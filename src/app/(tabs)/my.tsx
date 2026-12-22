@@ -161,7 +161,7 @@ export default function MyScreen() {
         {/* 등급 안내 */}
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>메이커 등급</Text>
-          <Text style={styles.sectionSub}>루키 → 레귤러 → 프로 → 마스터 → 장인</Text>
+          <Text style={styles.sectionSub}>루키 → 프로 → 마스터</Text>
         </View>
         <View style={styles.levelList}>
           {LEVELS.map((spec) => {
@@ -177,7 +177,7 @@ export default function MyScreen() {
                         spec.minTemp > 0 ? `신뢰도 ${spec.minTemp}°+` : null,
                         spec.minRehires > 0 ? `재호출 ${spec.minRehires}회+` : null,
                         spec.minTags > 0 ? `추천 ${spec.minTags}개+` : null,
-                        spec.key === 'master' || spec.key === 'artisan' ? '노쇼 0건' : null,
+                        spec.key === 'master' ? '노쇼 0건' : null,
                       ]
                         .filter(Boolean)
                         .join(' · ')}
