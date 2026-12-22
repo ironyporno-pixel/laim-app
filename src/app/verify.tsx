@@ -16,7 +16,7 @@ const DEMO_CODE = '123456';
 
 export default function VerifyScreen() {
   const router = useRouter();
-  const { state, notify, updateProfile } = useApp();
+  const { state, notify, updateProfile, mode } = useApp();
   const me = state.me;
 
   const [open, setOpen] = useState<Mode | null>(null);
@@ -36,6 +36,10 @@ export default function VerifyScreen() {
   const bizDigits = bizNo.replace(/[^0-9]/g, '');
 
   const sendCode = () => {
+    if (mode === 'live') {
+      notify('문자 인증은 다음 단계에서 연결돼요 · 지금은 체험 모드에서 인증 흐름을 볼 수 있어요');
+      return;
+    }
     if (phoneDigits.length < 10) {
       setPhoneError('휴대폰 번호를 정확히 입력해 주세요.');
       return;
@@ -46,6 +50,10 @@ export default function VerifyScreen() {
   };
 
   const confirmCode = () => {
+    if (mode === 'live') {
+      notify('문자 인증은 다음 단계에서 연결돼요 · 지금은 체험 모드에서 인증 흐름을 볼 수 있어요');
+      return;
+    }
     if (code.trim() !== DEMO_CODE) {
       setPhoneError('인증번호가 맞지 않아요.');
       return;
@@ -62,6 +70,10 @@ export default function VerifyScreen() {
   };
 
   const verifyBiz = () => {
+    if (mode === 'live') {
+      notify('사업자 인증은 다음 단계에서 연결돼요 · 지금은 체험 모드에서 인증 흐름을 볼 수 있어요');
+      return;
+    }
     if (bizDigits.length !== 10) {
       setBizError('사업자등록번호 10자리를 입력해 주세요.');
       return;

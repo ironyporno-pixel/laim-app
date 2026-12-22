@@ -28,26 +28,34 @@ export default function SeekerScreen() {
   const [payType, setPayType] = useState<PayType>('일당');
   const [amountDigits, setAmountDigits] = useState('');
   const [available, setAvailable] = useState(AVAILABLE_OPTIONS[1]);
+  const [submitting, setSubmitting] = useState(false);
 
   const amount = Number(amountDigits || '0');
   const valid = title.trim().length > 0 && body.trim().length > 0 && (payType === '협의' || amount >= 10000);
 
-  const submit = () => {
-    if (!valid) return;
-    addSeekerPost({
-      process,
-      role,
-      title: title.trim(),
-      body: body.trim(),
-      payType,
-      payAmount: payType === '협의' ? 0 : amount,
-      available,
-    });
-    if (Platform.OS !== 'web') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  const submit = async () => {
+    if (!valid || submitting) return;
+    setSubmitting(true);
+    try {
+      await addSeekerPost({
+        process,
+        role,
+        title: title.trim(),
+        body: body.trim(),
+        payType,
+        payAmount: payType === '협의' ? 0 : amount,
+        available,
+      });
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+      notify('구직글을 올렸어요 · 구인하는 분들이 볼 수 있어요');
+      router.back();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '구직글을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setSubmitting(false);
     }
-    notify('구직글을 올렸어요 · 구인하는 분들이 볼 수 있어요');
-    router.back();
   };
 
   return (
@@ -118,7 +126,7 @@ export default function SeekerScreen() {
         </ScrollView>
 
         <View style={styles.footer}>
-          <PrimaryButton label="구직글 올리기" onPress={submit} disabled={!valid} />
+          <PrimaryButton label={submitting ? '올리는 중…' : '구직글 올리기'} onPress={submit} disabled={!valid || submitting} />
         </View>
       </SafeAreaView>
     </View>

@@ -255,14 +255,20 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
   const [sent, setSent] = useState(false);
   const proposedAmount = Number(proposedDigits || '0');
 
-  const submit = () => {
+  const submit = async () => {
     if (!message.trim() || sent) return;
-    applyToJob(job.id, {
-      message: message.trim(),
-      available,
-      proposedPay: proposedAmount >= 10000 ? proposedAmount : undefined,
-    });
     setSent(true);
+    try {
+      await applyToJob(job.id, {
+        message: message.trim(),
+        available,
+        proposedPay: proposedAmount >= 10000 ? proposedAmount : undefined,
+      });
+    } catch (err) {
+      setSent(false);
+      notify(err instanceof Error ? err.message : '지원을 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }

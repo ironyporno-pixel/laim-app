@@ -1,0 +1,283 @@
+/**
+ * 라임(LAIM) API 클라이언트 — Cloudflare Pages Functions(`/api/*`) + D1
+ *
+ * · 웹(laim.co.kr, *.pages.dev, 로컬 wrangler pages dev)에서는 같은 주소의 `/api` 를 부른다.
+ * · 네이티브 앱에서는 EXPO_PUBLIC_API_URL 이 있으면 그 주소를, 없으면 https://laim.co.kr/api 를 쓴다.
+ * · 서버가 없거나(로컬 Expo 개발 서버 등) 실패하면 호출한 쪽(AppStore)이 체험 모드로 남는다.
+ */
+
+import type {
+  AppNotice,
+  Applicant,
+  ChatRoom,
+  ConfirmCard,
+  Job,
+  MyApplication,
+  PayType,
+  Process,
+  Profile,
+  SeekerPost,
+  WorkerRole,
+} from '@/domain/types';
+
+export class ApiClientError extends Error {
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'ApiClientError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const TOKEN_KEY = 'laim.auth.token.v1';
+
+/* ───────────── 토큰 저장 (웹: localStorage / 네이티브: 메모리) ───────────── */
+
+let memoryToken: string | null = null;
+
+export function getStoredToken(): string | null {
+  try {
+    if (typeof localStorage !== 'undefined') return localStorage.getItem(TOKEN_KEY);
+  } catch {
+    /* 저장소에 접근할 수 없으면 메모리 값 사용 */
+  }
+  return memoryToken;
+}
+
+export function setStoredToken(token: string | null): void {
+  memoryToken = token;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (token) localStorage.setItem(TOKEN_KEY, token);
+      else localStorage.removeItem(TOKEN_KEY);
+    }
+  } catch {
+    /* 무시 */
+  }
+}
+
+/* ───────────── 기본 요청 ───────────── */
+
+export function apiBaseUrl(): string {
+  const envUrl =
+    typeof process !== 'undefined' && process.env ? process.env.EXPO_PUBLIC_API_URL : undefined;
+  if (envUrl) return String(envUrl).replace(/\/+$/, '');
+  if (
+    typeof window !== 'undefined' &&
+    window.location &&
+    typeof window.location.origin === 'string' &&
+    /^https?:\/\//.test(window.location.origin)
+  ) {
+    return `${window.location.origin}/api`;
+  }
+  return 'https://laim.co.kr/api';
+}
+
+interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  token?: string | null;
+  timeoutMs?: number;
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, token, timeoutMs = 15000 } = options;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+  try {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const res = await fetch(apiBaseUrl() + path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller?.signal,
+    });
+
+    const text = await res.text();
+    let payload: Record<string, unknown> | null = null;
+    try {
+      payload = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+    } catch {
+      payload = null;
+    }
+
+    if (!res.ok || (payload && payload.ok === false)) {
+      const code = typeof payload?.code === 'string' ? payload.code : `http_${res.status}`;
+      const message =
+        typeof payload?.error === 'string'
+          ? payload.error
+          : res.status >= 500
+            ? '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.'
+            : `요청을 처리하지 못했어요 (${res.status})`;
+      throw new ApiClientError(res.status, code, message);
+    }
+    return (payload ?? {}) as T;
+  } catch (err) {
+    if (err instanceof ApiClientError) throw err;
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw new ApiClientError(0, 'timeout', '서버 응답이 늦어요. 잠시 후 다시 시도해 주세요.');
+    }
+    throw new ApiClientError(0, 'network_error', '서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.');
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/* ───────────── 응답 타입 ───────────── */
+
+export interface SyncResponse {
+  ok: true;
+  serverTime: number;
+  profile: Profile;
+  jobs: Job[];
+  myApplications: MyApplication[];
+  applicants: Applicant[];
+  rooms: ChatRoom[];
+  seekerPosts: SeekerPost[];
+  notices: AppNotice[];
+  favorites: string[];
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  name?: string;
+  version?: string;
+  db?: string;
+  time?: number;
+}
+
+export interface NewJobPayload {
+  process: Process;
+  role: WorkerRole;
+  title: string;
+  payType: PayType;
+  payAmount: number;
+  dongName: string;
+  startInDays: number;
+  urgent: boolean;
+  site: string;
+  memo: string;
+  photos?: string[];
+}
+
+export interface ApplyPayload {
+  message: string;
+  available: string;
+  proposedPay?: number;
+}
+
+export interface NewSeekerPayload {
+  process: Process;
+  role: WorkerRole;
+  title: string;
+  body: string;
+  payType: PayType;
+  payAmount: number;
+  available: string;
+}
+
+/* ───────────── 엔드포인트 ───────────── */
+
+export function apiHealth(): Promise<HealthResponse> {
+  return request<HealthResponse>('/health', { timeoutMs: 5000 });
+}
+
+export function apiRegister(input: { phone: string; name: string; pin: string }): Promise<{ token: string; profile: Profile }> {
+  return request('/auth/register', { method: 'POST', body: input });
+}
+
+export function apiLogin(input: { phone: string; pin: string }): Promise<{ token: string; profile: Profile }> {
+  return request('/auth/login', { method: 'POST', body: input });
+}
+
+export function apiLogout(token: string): Promise<{ ok: true }> {
+  return request('/auth/logout', { method: 'POST', token });
+}
+
+export function apiSync(token: string): Promise<SyncResponse> {
+  return request('/sync', { token, timeoutMs: 20000 });
+}
+
+export function apiUpdateMe(token: string, patch: Partial<Profile>): Promise<{ profile: Profile }> {
+  return request('/me', { method: 'PATCH', token, body: patch });
+}
+
+export function apiCreateJob(token: string, payload: NewJobPayload): Promise<{ job: Job }> {
+  return request('/jobs', { method: 'POST', token, body: payload, timeoutMs: 30000 });
+}
+
+export function apiApply(
+  token: string,
+  jobId: string,
+  payload: ApplyPayload,
+): Promise<{ applicationId: string; roomId: string; alreadyApplied?: boolean }> {
+  return request(`/jobs/${encodeURIComponent(jobId)}/apply`, { method: 'POST', token, body: payload });
+}
+
+export function apiApplicationChat(token: string, applicationId: string): Promise<{ roomId: string; room: ChatRoom }> {
+  return request(`/applications/${encodeURIComponent(applicationId)}/chat`, { method: 'POST', token });
+}
+
+export function apiPatchApplication(
+  token: string,
+  applicationId: string,
+  status: '다음에' | '지원완료',
+): Promise<{ application: MyApplication }> {
+  return request(`/applications/${encodeURIComponent(applicationId)}`, { method: 'PATCH', token, body: { status } });
+}
+
+export function apiGetRoom(token: string, roomId: string): Promise<{ room: ChatRoom }> {
+  return request(`/rooms/${encodeURIComponent(roomId)}`, { token });
+}
+
+export function apiSendMessage(token: string, roomId: string, text: string): Promise<{ room: ChatRoom }> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/messages`, { method: 'POST', token, body: { text } });
+}
+
+export function apiConfirmRoom(token: string, roomId: string, card: ConfirmCard): Promise<{ room: ChatRoom }> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/confirm`, { method: 'POST', token, body: { card } });
+}
+
+export function apiCompleteRoom(token: string, roomId: string): Promise<{ room: ChatRoom; me: Profile }> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/complete`, { method: 'POST', token });
+}
+
+export function apiReviewRoom(
+  token: string,
+  roomId: string,
+  tags: string[],
+  note?: string,
+): Promise<{ room: ChatRoom; me: Profile; delta: number }> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/review`, {
+    method: 'POST',
+    token,
+    body: { tags, note },
+  });
+}
+
+export function apiReadRoom(token: string, roomId: string): Promise<{ room: ChatRoom }> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/read`, { method: 'POST', token });
+}
+
+export function apiCreateSeeker(token: string, payload: NewSeekerPayload): Promise<{ post: SeekerPost }> {
+  return request('/seekers', { method: 'POST', token, body: payload });
+}
+
+export function apiDeleteSeeker(token: string, id: string): Promise<{ ok: true }> {
+  return request(`/seekers/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+export function apiToggleFavorite(token: string, jobId: string): Promise<{ favorite: boolean }> {
+  return request(`/favorites/${encodeURIComponent(jobId)}`, { method: 'POST', token });
+}
+
+export function apiReadNotices(token: string, opts: { id?: string; all?: boolean }): Promise<{ ok: true }> {
+  return request('/notices/read', { method: 'POST', token, body: opts });
+}

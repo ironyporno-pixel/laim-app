@@ -42,8 +42,8 @@ export default function ApplicantsScreen() {
     );
   }
 
-  const openChat = (a: Applicant) => {
-    const roomId = chatWithApplicant(a.id);
+  const openChat = async (a: Applicant) => {
+    const roomId = await chatWithApplicant(a.id);
     if (roomId) {
       setDetailId(null);
       router.push(`/room/${roomId}`);
@@ -56,10 +56,15 @@ export default function ApplicantsScreen() {
     notify(`${a.name}님을 '다음에'로 넘겼어요`);
   };
 
-  const submitConfirm = (a: Applicant, card: ConfirmCard) => {
-    const roomId = chatWithApplicant(a.id);
+  const submitConfirm = async (a: Applicant, card: ConfirmCard) => {
+    const roomId = await chatWithApplicant(a.id);
     if (!roomId) return;
-    confirmJob(roomId, card);
+    try {
+      await confirmJob(roomId, card);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '작업 확정을 보내지 못했어요.');
+      return;
+    }
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }

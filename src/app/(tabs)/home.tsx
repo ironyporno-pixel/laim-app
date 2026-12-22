@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -20,6 +20,8 @@ export default function HomeScreen() {
   const router = useRouter();
   const {
     state,
+    mode,
+    refresh,
     setProcess,
     setUrgentOnly,
     setSortMode,
@@ -31,6 +33,13 @@ export default function HomeScreen() {
   const [locOpen, setLocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [procSheetOpen, setProcSheetOpen] = useState(false);
+
+  // 실서버 모드: 홈에 돌아올 때 다른 사람이 올린 공고·구직글을 다시 불러온다
+  useFocusEffect(
+    useCallback(() => {
+      if (mode === 'live') refresh();
+    }, [mode, refresh]),
+  );
 
   const dong = getDong(state);
   const items = useMemo(() => filteredJobItems(state), [state]);

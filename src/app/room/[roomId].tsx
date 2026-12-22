@@ -34,6 +34,8 @@ export default function RoomScreen() {
   const params = useLocalSearchParams<{ roomId: string }>();
   const {
     state,
+    mode,
+    refreshRoom,
     setActiveRoom,
     markRoomRead,
     sendMessage,
@@ -63,6 +65,19 @@ export default function RoomScreen() {
   useEffect(() => {
     if (params.roomId) markRoomRead(params.roomId);
   }, [params.roomId, markRoomRead]);
+
+  // 실서버 모드: 상대가 보낸 새 메시지를 4초마다 받아온다
+  useEffect(() => {
+    if (mode !== 'live' || !params.roomId) return;
+    refreshRoom(params.roomId);
+    const timer = setInterval(() => refreshRoom(params.roomId), 4000);
+    return () => clearInterval(timer);
+  }, [mode, params.roomId, refreshRoom]);
+
+  // 보고 있는 방에 새 메시지가 쌓이면 바로 읽음 처리
+  useEffect(() => {
+    if (room && room.unread > 0) markRoomRead(room.id);
+  }, [room, markRoomRead]);
 
   const quickReplies = useMemo(() => (room ? suggestReplies(room) : []), [room]);
 
@@ -194,8 +209,13 @@ export default function RoomScreen() {
         onClose={() => setConfirmOpen(false)}
         room={room}
         job={job}
-        onSubmit={(card) => {
-          confirmJob(room.id, card);
+        onSubmit={async (card) => {
+          try {
+            await confirmJob(room.id, card);
+          } catch (err) {
+            notify(err instanceof Error ? err.message : '작업 확정을 보내지 못했어요.');
+            return;
+          }
           if (Platform.OS !== 'web') {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
           }
@@ -209,8 +229,13 @@ export default function RoomScreen() {
         visible={reviewOpen}
         onClose={() => setReviewOpen(false)}
         room={room}
-        onSubmit={(tags, note) => {
-          submitReview(room.id, tags, note);
+        onSubmit={async (tags, note) => {
+          try {
+            await submitReview(room.id, tags, note);
+          } catch (err) {
+            notify(err instanceof Error ? err.message : '후기를 보내지 못했어요.');
+            return;
+          }
           if (Platform.OS !== 'web') {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
           }

@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -35,8 +35,18 @@ function previewOf(room: ChatRoom): string {
 
 export default function ChatsScreen() {
   const router = useRouter();
-  const { state } = useApp();
+  const { state, mode, refresh } = useApp();
   const rooms = useMemo(() => sortedRooms(state), [state]);
+
+  // 실서버 모드: 채팅 탭에 있을 때 새 메시지·안읽음 수를 8초마다 갱신
+  useFocusEffect(
+    useCallback(() => {
+      if (mode !== 'live') return;
+      refresh();
+      const timer = setInterval(() => refresh(), 8000);
+      return () => clearInterval(timer);
+    }, [mode, refresh]),
+  );
 
   return (
     <View style={styles.root}>

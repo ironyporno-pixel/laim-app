@@ -62,7 +62,7 @@ const QUICK_AMOUNTS: Record<PayType, number[]> = {
 export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { state, addJob, notify } = useApp();
+  const { state, addJob, notify, mode } = useApp();
   const myDong = getDong(state);
 
   const [proc, setProc] = useState<Process | null>(null);
@@ -78,32 +78,44 @@ export default function RegisterScreen() {
   const [urgent, setUrgent] = useState(false);
   const [memo, setMemo] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
+  const [submitting, setSubmitting] = useState(false);
 
   const amount = useMemo(() => Number(amountDigits || '0'), [amountDigits]);
   const customDays = useMemo(() => parseStartInput(startText), [startText]);
   const valid = proc !== null && title.trim().length >= 2 && (payType === '협의' || amount >= 10000) && (!startCustom || customDays !== null);
   const dongFull = useMemo(() => DONG_LIST.find((d) => d.name === dongName)?.fullName ?? dongName, [dongName]);
 
-  const submit = () => {
-    if (!valid || !proc) return;
-    addJob({
-      process: proc,
-      role,
-      title: title.trim(),
-      payType,
-      payAmount: payType === '협의' ? 0 : amount,
-      dongName,
-      startInDays: startCustom && customDays !== null ? customDays : startDays,
-      urgent,
-      site: '',
-      memo: memo.trim(),
-      photos,
-    });
-    if (Platform.OS !== 'web') {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+  const submit = async () => {
+    if (!valid || !proc || submitting) return;
+    setSubmitting(true);
+    try {
+      await addJob({
+        process: proc,
+        role,
+        title: title.trim(),
+        payType,
+        payAmount: payType === '협의' ? 0 : amount,
+        dongName,
+        startInDays: startCustom && customDays !== null ? customDays : startDays,
+        urgent,
+        site: '',
+        memo: memo.trim(),
+        photos,
+      });
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+      notify(
+        mode === 'live'
+          ? '작업을 등록했어요 · 라임 서버에 올라갔어요'
+          : '작업을 등록했어요 · 홈 피드 최상단에 올라갔어요',
+      );
+      router.dismissTo('/home');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '공고를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setSubmitting(false);
     }
-    notify('작업을 등록했어요 · 홈 피드 최상단에 올라갔어요');
-    router.dismissTo('/home');
   };
 
   return (
@@ -330,7 +342,7 @@ export default function RegisterScreen() {
         />
 
         <View style={styles.submitBox}>
-          <PrimaryButton label="구인 등록하기" onPress={submit} disabled={!valid} />
+          <PrimaryButton label={submitting ? '등록 중…' : '구인 등록하기'} onPress={submit} disabled={!valid || submitting} />
           {!valid ? (
             <View style={styles.validHintRow}>
               <Ionicons name="information-circle-outline" size={15} color={colors.ink3} />

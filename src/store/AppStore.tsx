@@ -56,7 +56,11 @@ import {
   reviewDelta,
 } from '@/domain/levels';
 import { clockLabel, formatNumber, formatPay, haversineKm } from '@/domain/format';
+import * as api from '@/api/client';
+import type { SyncResponse } from '@/api/client';
 import { colors, radius, shadow, sp, type } from '@/theme/tokens';
+
+export type AppMode = 'demo' | 'live';
 
 /* ────────────────────────────── 상태 ────────────────────────────── */
 
@@ -236,8 +240,22 @@ export interface NewJobInput {
 
 interface AppContextValue {
   state: AppState;
+  /** demo = 체험 모드(시드 데이터), live = Cloudflare D1 실서버에 로그인한 상태 */
+  mode: AppMode;
+  /** 앱을 열 때 저장된 로그인 토큰으로 서버 상태를 불러오는 중인지 */
+  booting: boolean;
   toast: { id: number; text: string } | null;
   notify: (text: string) => void;
+  /** 휴대폰 번호 + PIN 로그인 → 실서버 모드로 전환 */
+  login: (phone: string, pin: string) => Promise<void>;
+  /** 휴대폰 번호 + 이름 + PIN 회원가입 → 바로 로그인 */
+  register: (phone: string, name: string, pin: string) => Promise<void>;
+  /** 로그아웃 → 체험 모드로 돌아간다 */
+  logout: () => Promise<void>;
+  /** 실서버 상태를 다시 불러온다 (채팅방·알림 새로고침) */
+  refresh: () => Promise<void>;
+  /** 채팅방 하나만 새로고침 (채팅 화면 폴링) */
+  refreshRoom: (roomId: string) => Promise<void>;
   setDong: (dongId: string) => void;
   setRadius: (km: number) => void;
   setDateFilter: (f: DateFilter) => void;
@@ -247,15 +265,15 @@ interface AppContextValue {
   setSortMode: (m: '추천순' | '가까운 순' | '날짜 순') => void;
   setQuery: (q: string) => void;
   toggleFavorite: (jobId: string) => void;
-  applyToJob: (jobId: string, input: ApplyInput) => string;
-  addJob: (input: NewJobInput) => Job;
-  addSeekerPost: (input: NewSeekerInput) => SeekerPost;
+  applyToJob: (jobId: string, input: ApplyInput) => Promise<string>;
+  addJob: (input: NewJobInput) => Promise<Job>;
+  addSeekerPost: (input: NewSeekerInput) => Promise<SeekerPost>;
   removeSeekerPost: (id: string) => void;
-  chatWithApplicant: (applicantId: string) => string | null;
+  chatWithApplicant: (applicantId: string) => Promise<string | null>;
   passApplicant: (applicantId: string) => void;
-  confirmJob: (roomId: string, card: ConfirmCard) => void;
-  completeJob: (roomId: string) => void;
-  submitReview: (roomId: string, tags: string[], note?: string) => void;
+  confirmJob: (roomId: string, card: ConfirmCard) => Promise<void>;
+  completeJob: (roomId: string) => Promise<void>;
+  submitReview: (roomId: string, tags: string[], note?: string) => Promise<void>;
   sendMessage: (roomId: string, text: string) => void;
   setActiveRoom: (roomId: string | null) => void;
   markRoomRead: (roomId: string) => void;
@@ -307,9 +325,14 @@ function nowClock(): string {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(() => createInitialState());
+  const [mode, setMode] = useState<AppMode>('demo');
+  const [booting, setBooting] = useState<boolean>(() => !!api.getStoredToken());
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const modeRef = useRef<AppMode>('demo');
+  modeRef.current = mode;
+  const tokenRef = useRef<string | null>(null);
   const activeRoomRef = useRef<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -324,6 +347,128 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 2600);
   }, []);
+
+  /** 서버(/api/sync) 응답을 앱 상태로 반영 — 화면 필터(반경·정렬·검색)는 그대로 둔다 */
+  const applySync = useCallback((data: SyncResponse, prev: AppState): AppState => {
+    const dong = DONG_LIST.find((d) => d.name === data.profile.dong);
+    return {
+      ...prev,
+      me: data.profile,
+      dongId: dong ? dong.id : prev.dongId,
+      jobs: data.jobs,
+      applicants: data.applicants,
+      myApplications: data.myApplications,
+      seekerPosts: data.seekerPosts,
+      favorites: data.favorites,
+      rooms: data.rooms,
+      notices: data.notices,
+    };
+  }, []);
+
+  /** 로그인 토큰으로 실서버 상태를 불러와 live 모드로 전환 */
+  const enterLive = useCallback(
+    async (token: string) => {
+      const data = await api.apiSync(token);
+      tokenRef.current = token;
+      api.setStoredToken(token);
+      setState((prev) => applySync(data, prev));
+      setMode('live');
+    },
+    [applySync],
+  );
+
+  const leaveLive = useCallback(() => {
+    tokenRef.current = null;
+    api.setStoredToken(null);
+    setMode('demo');
+    setState(createInitialState());
+  }, []);
+
+  const login = useCallback(
+    async (phone: string, pin: string) => {
+      const res = await api.apiLogin({ phone, pin });
+      await enterLive(res.token);
+    },
+    [enterLive],
+  );
+
+  const register = useCallback(
+    async (phone: string, name: string, pin: string) => {
+      const res = await api.apiRegister({ phone, name, pin });
+      await enterLive(res.token);
+    },
+    [enterLive],
+  );
+
+  const logout = useCallback(async () => {
+    const token = tokenRef.current;
+    const wasLive = modeRef.current === 'live';
+    if (token) {
+      api.apiLogout(token).catch(() => {});
+    }
+    leaveLive();
+    notify(wasLive ? '로그아웃했어요' : '체험 모드에서 나왔어요');
+  }, [leaveLive, notify]);
+
+  const refresh = useCallback(async () => {
+    const token = tokenRef.current;
+    if (!token || modeRef.current !== 'live') return;
+    try {
+      const data = await api.apiSync(token);
+      if (tokenRef.current !== token) return;
+      setState((prev) => applySync(data, prev));
+    } catch (err) {
+      if (err instanceof api.ApiClientError && err.status === 401) {
+        leaveLive();
+        notify('로그인이 만료됐어요. 다시 로그인해 주세요.');
+      }
+    }
+  }, [applySync, leaveLive, notify]);
+
+  const refreshRoom = useCallback(async (roomId: string) => {
+    const token = tokenRef.current;
+    if (!token || modeRef.current !== 'live') return;
+    try {
+      const res = await api.apiGetRoom(token, roomId);
+      setState((prev) => ({
+        ...prev,
+        rooms: prev.rooms.some((r) => r.id === roomId)
+          ? prev.rooms.map((r) => (r.id === roomId ? res.room : r))
+          : [res.room, ...prev.rooms],
+      }));
+    } catch {
+      /* 폴링 실패는 조용히 넘긴다 */
+    }
+  }, []);
+
+  // 앱을 열 때 저장된 로그인 토큰이 있으면 실서버 상태를 불러온다
+  useEffect(() => {
+    const token = api.getStoredToken();
+    if (!token) {
+      setBooting(false);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await api.apiSync(token);
+        if (cancelled) return;
+        tokenRef.current = token;
+        setState((prev) => applySync(data, prev));
+        setMode('live');
+      } catch (err) {
+        if (err instanceof api.ApiClientError && err.status === 401) {
+          api.setStoredToken(null);
+        }
+        // 네트워크 오류면 토큰을 지우지 않고 체험 모드로 연다 (다음에 다시 시도)
+      } finally {
+        if (!cancelled) setBooting(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [applySync]);
 
   const setDong = useCallback((dongId: string) => {
     setState((prev) => ({ ...prev, dongId }));
@@ -347,10 +492,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         favorites: has ? prev.favorites.filter((id) => id !== jobId) : [jobId, ...prev.favorites],
       };
     });
-  }, []);
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      api.apiToggleFavorite(token, jobId).catch(() => refresh());
+    }
+  }, [refresh]);
 
   const applyToJob = useCallback(
-    (jobId: string, input: ApplyInput): string => {
+    async (jobId: string, input: ApplyInput): Promise<string> => {
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        const res = await api.apiApply(token, jobId, input);
+        await refresh();
+        return res.roomId;
+      }
       const current = stateRef.current;
       const job = current.jobs.find((j) => j.id === jobId);
       if (!job) return '';
@@ -417,10 +572,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }));
       return roomId;
     },
-    [],
+    [refresh],
   );
 
-  const addSeekerPost = useCallback((input: NewSeekerInput): SeekerPost => {
+  const addSeekerPost = useCallback(async (input: NewSeekerInput): Promise<SeekerPost> => {
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      const res = await api.apiCreateSeeker(token, input);
+      await refresh();
+      return res.post;
+    }
     const current = stateRef.current;
     const dong = DONG_LIST.find((d) => d.name === current.me.dong) ?? getDong(current);
     const post: SeekerPost = {
@@ -455,13 +616,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ],
     }));
     return post;
-  }, []);
+  }, [refresh]);
 
-  const removeSeekerPost = useCallback((id: string) => {
-    setState((prev) => ({ ...prev, seekerPosts: prev.seekerPosts.filter((p) => p.id !== id) }));
-  }, []);
+  const removeSeekerPost = useCallback(
+    (id: string) => {
+      setState((prev) => ({ ...prev, seekerPosts: prev.seekerPosts.filter((p) => p.id !== id) }));
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        api.apiDeleteSeeker(token, id).catch(() => refresh());
+      }
+    },
+    [refresh],
+  );
 
-  const addJob = useCallback((input: NewJobInput): Job => {
+  const addJob = useCallback(async (input: NewJobInput): Promise<Job> => {
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      const res = await api.apiCreateJob(token, {
+        process: input.process,
+        role: input.role,
+        title: input.title.trim(),
+        payType: input.payType,
+        payAmount: input.payAmount,
+        dongName: input.dongName,
+        startInDays: input.startInDays,
+        urgent: input.urgent,
+        site: input.site.trim(),
+        memo: input.memo.trim(),
+        photos: input.photos ?? [],
+      });
+      const job: Job = { ...res.job, justCreated: true };
+      setState((prev) => ({
+        ...prev,
+        jobs: [job, ...prev.jobs.filter((j) => j.id !== job.id)],
+        process: '전체',
+        role: '전체',
+        dateFilter: '전체',
+        urgentOnly: false,
+        sortMode: '가까운 순',
+        query: '',
+        notices: [
+          {
+            id: uid('notice'),
+            kind: 'job' as const,
+            title: '구인을 등록했어요',
+            body: `${job.dong} · ${job.title}`,
+            createdAt: job.createdAt,
+            read: false,
+          },
+          ...prev.notices,
+        ],
+      }));
+      return job;
+    }
     const current = stateRef.current;
     const now = Date.now();
     const dong = DONG_LIST.find((d) => d.name === input.dongName) ?? getDong(current);
@@ -522,7 +729,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return job;
   }, []);
 
-  const chatWithApplicant = useCallback((applicantId: string): string | null => {
+  const chatWithApplicant = useCallback(async (applicantId: string): Promise<string | null> => {
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      const current = stateRef.current;
+      const existing = current.rooms.find((r) => r.applicantId === applicantId);
+      if (existing) return existing.id;
+      try {
+        const res = await api.apiApplicationChat(token, applicantId);
+        setState((prev) => ({
+          ...prev,
+          rooms: prev.rooms.some((r) => r.id === res.roomId)
+            ? prev.rooms.map((r) => (r.id === res.roomId ? res.room : r))
+            : [res.room, ...prev.rooms],
+          applicants: prev.applicants.map((a) =>
+            a.id === applicantId
+              ? {
+                  ...a,
+                  roomId: res.roomId,
+                  status: a.status === '지원완료' ? ('채팅중' as ApplicantStatus) : a.status,
+                }
+              : a,
+          ),
+        }));
+        return res.roomId;
+      } catch (err) {
+        notify(err instanceof Error ? err.message : '채팅방을 열지 못했어요.');
+        return null;
+      }
+    }
     const current = stateRef.current;
     const applicant = current.applicants.find((a) => a.id === applicantId);
     if (!applicant) return null;
@@ -578,18 +813,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ],
     }));
     return roomId;
-  }, []);
+  }, [notify]);
 
-  const passApplicant = useCallback((applicantId: string) => {
-    setState((prev) => ({
-      ...prev,
-      applicants: prev.applicants.map((a) =>
-        a.id === applicantId ? { ...a, status: '다음에' as ApplicantStatus } : a,
-      ),
-    }));
-  }, []);
+  const passApplicant = useCallback(
+    (applicantId: string) => {
+      setState((prev) => ({
+        ...prev,
+        applicants: prev.applicants.map((a) =>
+          a.id === applicantId ? { ...a, status: '다음에' as ApplicantStatus } : a,
+        ),
+      }));
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        api.apiPatchApplication(token, applicantId, '다음에').catch(() => refresh());
+      }
+    },
+    [refresh],
+  );
 
-  const confirmJob = useCallback((roomId: string, card: ConfirmCard) => {
+  const confirmJob = useCallback(async (roomId: string, card: ConfirmCard): Promise<void> => {
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      await api.apiConfirmRoom(token, roomId, card);
+      await refresh();
+      return;
+    }
     const now = Date.now();
     const time = clockLabel(new Date(now));
     setState((prev) => {
@@ -657,10 +905,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => {
       setState((prev) => appendAutoReply(prev, roomId, 'confirmed', activeRoomRef.current));
     }, 1300);
-  }, []);
+  }, [refresh]);
 
   const completeJob = useCallback(
-    (roomId: string) => {
+    async (roomId: string): Promise<void> => {
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        try {
+          const res = await api.apiCompleteRoom(token, roomId);
+          setState((prev) => ({
+            ...prev,
+            me: res.me,
+            rooms: prev.rooms.map((r) => (r.id === roomId ? res.room : r)),
+            applicants: prev.applicants.map((a) =>
+              res.room.applicantId === a.id && a.status === '작업확정'
+                ? { ...a, status: '작업완료' as ApplicantStatus }
+                : a,
+            ),
+            myApplications: prev.myApplications.map((a) =>
+              a.id === res.room.myApplicationId ? { ...a, status: '작업완료' as MyApplicationStatus } : a,
+            ),
+            jobs: prev.jobs.map((j) =>
+              j.id === res.room.jobId && j.mine ? { ...j, status: '완료' as const } : j,
+            ),
+          }));
+          notify(`작업 완료! 신뢰도 ${res.me.temp.toFixed(1)}°`);
+          refresh().catch(() => {});
+        } catch (err) {
+          notify(err instanceof Error ? err.message : '작업을 완료 처리하지 못했어요.');
+        }
+        return;
+      }
       const before = stateRef.current.me.temp;
       const after = clampTemp(before + COMPLETE_DELTA);
       const now = Date.now();
@@ -715,11 +990,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       notify(`작업 완료! 신뢰도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
     },
-    [notify],
+    [notify, refresh],
   );
 
   const submitReview = useCallback(
-    (roomId: string, tags: string[], note?: string) => {
+    async (roomId: string, tags: string[], note?: string): Promise<void> => {
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        const res = await api.apiReviewRoom(token, roomId, tags, note);
+        setState((prev) => ({
+          ...prev,
+          me: res.me,
+          rooms: prev.rooms.map((r) => (r.id === roomId ? res.room : r)),
+        }));
+        refresh().catch(() => {});
+        return;
+      }
       const current = stateRef.current;
       const room = current.rooms.find((r) => r.id === roomId);
       if (!room || room.reviewedByMe) return;
@@ -841,16 +1127,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         notify(`나도 추천 태그를 받았어요! 신뢰도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
       }, 1600);
     },
-    [notify],
+    [notify, refresh],
   );
 
-  const sendMessage = useCallback((roomId: string, text: string) => {
-    const body = text.trim();
-    if (!body) return;
-    const now = Date.now();
-    setState((prev) => {
-      const room = prev.rooms.find((r) => r.id === roomId);
-      if (!room) return prev;
+  const sendMessage = useCallback(
+    (roomId: string, text: string) => {
+      const body = text.trim();
+      if (!body) return;
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        const now = Date.now();
+        const tempId = `tmp-${now}`;
+        setState((prev) => {
+          const room = prev.rooms.find((r) => r.id === roomId);
+          if (!room) return prev;
+          const msg: ChatMessage = {
+            id: tempId,
+            from: 'me',
+            kind: 'text',
+            text: body,
+            time: clockLabel(new Date(now)),
+            createdAt: now,
+          };
+          const nextStatus: RoomStatus = room.status === '지원완료' ? '채팅중' : room.status;
+          return {
+            ...prev,
+            rooms: prev.rooms.map((r) =>
+              r.id === roomId
+                ? { ...r, status: nextStatus, messages: [...r.messages, msg], updatedAt: now, unread: 0 }
+                : r,
+            ),
+            applicants: room.applicantId
+              ? prev.applicants.map((a) =>
+                  a.id === room.applicantId && a.status === '지원완료'
+                    ? { ...a, status: '채팅중' as ApplicantStatus }
+                    : a,
+                )
+              : prev.applicants,
+            myApplications: room.myApplicationId
+              ? prev.myApplications.map((a) =>
+                  a.id === room.myApplicationId && a.status === '지원완료'
+                    ? { ...a, status: '채팅중' as MyApplicationStatus }
+                    : a,
+                )
+              : prev.myApplications,
+          };
+        });
+        api
+          .apiSendMessage(token, roomId, body)
+          .then((res) => {
+            setState((prev) => ({
+              ...prev,
+              rooms: prev.rooms.map((r) => (r.id === roomId ? res.room : r)),
+            }));
+          })
+          .catch((err) => {
+            notify(err instanceof Error ? err.message : '메시지를 보내지 못했어요.');
+            refreshRoom(roomId).catch(() => {});
+          });
+        return;
+      }
+      const now = Date.now();
+      setState((prev) => {
+        const room = prev.rooms.find((r) => r.id === roomId);
+        if (!room) return prev;
       const msg: ChatMessage = {
         id: uid('msg'),
         from: 'me',
@@ -884,7 +1224,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTimeout(() => {
       setState((prev) => appendAutoReply(prev, roomId, undefined, activeRoomRef.current));
     }, 900 + Math.round(Math.random() * 500));
-  }, []);
+    },
+    [notify, refreshRoom],
+  );
 
   const markRoomRead = useCallback((roomId: string) => {
     setState((prev) =>
@@ -892,6 +1234,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? { ...prev, rooms: prev.rooms.map((r) => (r.id === roomId ? { ...r, unread: 0 } : r)) }
         : prev,
     );
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      api
+        .apiReadRoom(token, roomId)
+        .then((res) => {
+          setState((prev) => ({
+            ...prev,
+            rooms: prev.rooms.map((r) => (r.id === roomId ? res.room : r)),
+          }));
+        })
+        .catch(() => {});
+    }
   }, []);
 
   const setActiveRoom = useCallback(
@@ -902,20 +1256,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [markRoomRead],
   );
 
-  const updateProfile = useCallback((patch: Partial<Profile>) => {
-    setState((prev) => ({ ...prev, me: { ...prev.me, ...patch } }));
-  }, []);
+  const updateProfile = useCallback(
+    (patch: Partial<Profile>) => {
+      setState((prev) => ({ ...prev, me: { ...prev.me, ...patch } }));
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        // 서버가 바꿀 수 있는 항목만 보낸다 (신뢰도·등급·인증 배지는 서버가 계산)
+        const allowed: Partial<Profile> = {};
+        if (patch.name !== undefined) allowed.name = patch.name;
+        if (patch.dong !== undefined) allowed.dong = patch.dong;
+        if (patch.processes !== undefined) allowed.processes = patch.processes;
+        if (patch.role !== undefined) allowed.role = patch.role;
+        if (patch.careerYears !== undefined) allowed.careerYears = patch.careerYears;
+        if (patch.bio !== undefined) allowed.bio = patch.bio;
+        if (patch.equipment !== undefined) allowed.equipment = patch.equipment;
+        if (patch.photoUri !== undefined) allowed.photoUri = patch.photoUri;
+        api
+          .apiUpdateMe(token, allowed)
+          .then((res) => setState((prev) => ({ ...prev, me: { ...prev.me, ...res.profile } })))
+          .catch((err) => {
+            notify(err instanceof Error ? err.message : '프로필을 저장하지 못했어요.');
+            refresh().catch(() => {});
+          });
+      }
+    },
+    [notify, refresh],
+  );
 
   const markAllNoticesRead = useCallback(() => {
     setState((prev) => ({ ...prev, notices: prev.notices.map((n) => ({ ...n, read: true })) }));
-  }, []);
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      api.apiReadNotices(token, { all: true }).catch(() => refresh());
+    }
+  }, [refresh]);
 
-  const markNoticeRead = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      notices: prev.notices.map((n) => (n.id === id ? { ...n, read: true } : n)),
-    }));
-  }, []);
+  const markNoticeRead = useCallback(
+    (id: string) => {
+      setState((prev) => ({
+        ...prev,
+        notices: prev.notices.map((n) => (n.id === id ? { ...n, read: true } : n)),
+      }));
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        api.apiReadNotices(token, { id }).catch(() => refresh());
+      }
+    },
+    [refresh],
+  );
 
   const toggleCommunityLike = useCallback((id: string) => {
     setState((prev) => ({
@@ -927,6 +1315,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetDemo = useCallback(() => {
+    if (modeRef.current === 'live') return;
     activeRoomRef.current = null;
     setState(createInitialState());
     notify('체험 데이터를 처음 상태로 되돌렸어요');
@@ -935,8 +1324,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppContextValue>(
     () => ({
       state,
+      mode,
+      booting,
       toast,
       notify,
+      login,
+      register,
+      logout,
+      refresh,
+      refreshRoom,
       setDong,
       setRadius,
       setDateFilter,
@@ -966,8 +1362,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       state,
+      mode,
+      booting,
       toast,
       notify,
+      login,
+      register,
+      logout,
+      refresh,
+      refreshRoom,
       setDong,
       setRadius,
       setDateFilter,
@@ -990,6 +1393,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setActiveRoom,
       markRoomRead,
       updateProfile,
+      markAllNoticesRead,
+      markNoticeRead,
+      toggleCommunityLike,
       resetDemo,
     ],
   );

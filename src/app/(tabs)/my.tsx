@@ -17,7 +17,7 @@ type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
 export default function MyScreen() {
   const router = useRouter();
-  const { state, resetDemo, notify } = useApp();
+  const { state, mode, resetDemo, logout } = useApp();
   const me = state.me;
   const reviewsCount = React.useMemo(
     () => state.rooms.reduce(
@@ -61,8 +61,8 @@ export default function MyScreen() {
     ]);
   };
 
-  const logout = () => {
-    notify('체험 모드에서 나왔어요');
+  const handleLogout = async () => {
+    await logout();
     router.replace('/');
   };
 
@@ -239,12 +239,18 @@ export default function MyScreen() {
             label="위치기반서비스 이용약관"
             onPress={() => router.push('/terms/location')}
           />
-          <MenuRow icon="refresh-outline" label="체험 데이터 초기화" sub="처음 상태로 되돌리기" onPress={confirmReset} />
-          <MenuRow icon="log-out-outline" label="로그아웃" onPress={logout} last />
+          {mode === 'demo' ? (
+            <MenuRow icon="refresh-outline" label="체험 데이터 초기화" sub="처음 상태로 되돌리기" onPress={confirmReset} />
+          ) : null}
+          <MenuRow icon="log-out-outline" label="로그아웃" onPress={handleLogout} last />
         </View>
 
         <Text style={styles.footBrand}>라임 LAIM · Link. Architecture. Interior. Makers.</Text>
-        <Text style={styles.footVer}>v1.0.0 체험 빌드 · 샘플 데이터로 동작해요</Text>
+        <Text style={styles.footVer}>
+          {mode === 'live'
+            ? 'v1.0.0 · 라임 서버 연결됨 (Cloudflare D1)'
+            : 'v1.0.0 체험 빌드 · 샘플 데이터로 동작해요'}
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );

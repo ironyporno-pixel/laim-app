@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
@@ -7,6 +7,7 @@ import * as Haptics from 'expo-haptics';
 import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { HERO_IMAGE } from '@/data/images';
 import { useApp } from '@/store/AppStore';
@@ -43,10 +44,16 @@ function SocialButton({ kind, onPress }: { kind: SocialKind; onPress: () => void
 /** 온보딩 · 로그인 화면 — 라임 LAIM · Link. Architecture. Interior. Makers. */
 export default function WelcomeScreen() {
   const router = useRouter();
-  const { notify } = useApp();
+  const { notify, mode } = useApp();
+  const [loginOpen, setLoginOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const heroHeight = Math.max(300, Math.min(440, Math.round(height * 0.45)));
+
+  // 저장된 로그인으로 실서버 모드가 되면 바로 홈으로
+  useEffect(() => {
+    if (mode === 'live') router.replace('/home');
+  }, [mode, router]);
 
   const enter = () => {
     if (Platform.OS !== 'web') {
@@ -127,11 +134,11 @@ export default function WelcomeScreen() {
           <SocialButton kind="naver" onPress={() => notReady('네이버')} />
           <SocialButton kind="apple" onPress={() => notReady('Apple')} />
           <PressableScale
-            onPress={() => notReady('이메일·휴대폰')}
+            onPress={() => setLoginOpen(true)}
             style={styles.emailBtn}
             accessibilityRole="button"
-            accessibilityLabel="이메일, 휴대폰으로 시작하기">
-            <Text style={styles.emailText}>이메일 · 휴대폰으로 시작하기</Text>
+            accessibilityLabel="휴대폰 번호로 로그인, 가입">
+            <Text style={styles.emailText}>휴대폰 번호로 로그인 · 가입</Text>
           </PressableScale>
         </View>
 
@@ -147,6 +154,15 @@ export default function WelcomeScreen() {
           에 동의하게 됩니다
         </Text>
       </ScrollView>
+
+      <LoginSheet
+        visible={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home');
+        }}
+      />
     </View>
   );
 }
