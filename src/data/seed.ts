@@ -1158,17 +1158,17 @@ export function buildSeedRooms(now: number): ChatRoom[] {
 }
 
 export const QUICK_REPLIES_GENERAL = [
-  '네, 그날 오전 8시 30분까지 가겠습니다',
-  '도면 사진 보내드릴게요',
-  '자재는 현장에서 지급 맞으시죠?',
-  '작업 후 정산 조건 확인 부탁드립니다',
+  '네, 확인했습니다',
+  '일정 맞춰서 가겠습니다',
+  '현장 주소 부탁드립니다',
+  '자재·공구 조건 확인 부탁드려요',
 ];
 
 export const QUICK_REPLIES_APPLICANT = [
-  '내일 오전 8시 30분까지 가겠습니다',
-  '주소 다시 보내주세요',
-  '도착했어요',
-  '확정 카드 보내드릴게요',
+  '네, 확인했습니다',
+  '일정 조율해 볼게요',
+  '현장 위치 보내드릴게요',
+  '급여·정산 조건 확인했습니다',
 ];
 
 export const AUTO_REPLIES = {
