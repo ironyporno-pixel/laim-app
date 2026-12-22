@@ -64,6 +64,8 @@ export interface Profile extends LevelMetrics {
   equipment: string;
   tagsReceived: string[];
   verifiedBiz: boolean;
+  /** 휴대폰 본인 인증 완료 여부 */
+  verifiedPhone: boolean;
   responseRate: number;
 }
 
@@ -170,6 +172,26 @@ export interface Applicant extends LevelMetrics {
   roomId?: string;
 }
 
+/** 내가 올린 구직글 — 구직자가 자기 소개와 희망 조건을 올려 구인하는 분들이 볼 수 있게 한다 */
+export interface SeekerPost {
+  id: string;
+  /** 올린 사람(구직자) 이름 · 이니셜 · 지역 · 경력 */
+  name: string;
+  initial: string;
+  dong: string;
+  careerYears: number;
+  process: Process;
+  role: WorkerRole;
+  title: string;
+  body: string;
+  payType: PayType;
+  payAmount: number;
+  available: string;
+  createdAt: number;
+  /** 내가 올린 구직글인지 */
+  mine?: boolean;
+}
+
 export type ChatMessageKind = 'text' | 'system' | 'confirm' | 'review';
 
 export interface ConfirmCard {
@@ -237,3 +259,38 @@ export interface Dong {
 }
 
 export type DateFilter = '전체' | '오늘' | '내일' | '이번 주';
+
+
+/** 커뮤니티 게시글 · 업체/자재 광고 */
+export interface CommunityPost {
+  id: string;
+  kind: 'post' | 'ad' | 'market';
+  category: string;
+  /** 공정별 게시판 분류 */
+  process: Process;
+  author: string;
+  initial: string;
+  title: string;
+  body: string;
+  likes: number;
+  comments: number;
+  /** 내가 좋아요를 눌렀는지 */
+  liked?: boolean;
+  createdAt: number;
+  /** 광고일 때 업체명 */
+  sponsor?: string;
+  /** 장터(중고·남은 자재) 가격 */
+  price?: number;
+}
+
+/** 종합 알림 (종 아이콘) */
+export type NoticeKind = 'chat' | 'job' | 'apply' | 'hired' | 'community' | 'system';
+
+export interface AppNotice {
+  id: string;
+  kind: NoticeKind;
+  title: string;
+  body: string;
+  createdAt: number;
+  read: boolean;
+}

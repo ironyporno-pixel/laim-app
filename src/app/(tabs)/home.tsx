@@ -10,6 +10,9 @@ import { LocationSheet } from '@/components/LocationSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessBar, ProcessGridSheet } from '@/components/ProcessBar';
 import { RegisterFab } from '@/components/RegisterFab';
+import { Avatar } from '@/components/Avatar';
+import { ProcessBadge, RoleBadge } from '@/components/Badges';
+import { formatPay } from '@/domain/format';
 import { filteredJobItems, getDong, useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
 
@@ -24,6 +27,7 @@ export default function HomeScreen() {
     setQuery,
     toggleFavorite,
   } = useApp();
+  const [board, setBoard] = useState<'jobs' | 'seekers'>('jobs');
   const [locOpen, setLocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [procSheetOpen, setProcSheetOpen] = useState(false);
@@ -71,6 +75,23 @@ export default function HomeScreen() {
             />
           </View>
 
+          <View style={styles.boardTabs}>
+            <PressableScale
+              onPress={() => setBoard('jobs')}
+              style={[styles.boardTab, board === 'jobs' && styles.boardTabOn]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: board === 'jobs' }}>
+              <Text style={[styles.boardTabText, board === 'jobs' && styles.boardTabTextOn]}>구인</Text>
+            </PressableScale>
+            <PressableScale
+              onPress={() => setBoard('seekers')}
+              style={[styles.boardTab, board === 'seekers' && styles.boardTabOn]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: board === 'seekers' }}>
+              <Text style={[styles.boardTabText, board === 'seekers' && styles.boardTabTextOn]}>구직</Text>
+            </PressableScale>
+          </View>
+
           {searchOpen ? (
             <View style={styles.searchRow}>
               <Ionicons name="search" size={18} color={colors.ink3} />
@@ -86,97 +107,133 @@ export default function HomeScreen() {
             </View>
           ) : null}
 
-          {/* 동네 · 반경 · 날짜 */}
-          <View style={styles.locRow}>
-            <PressableScale
-              onPress={() => setLocOpen(true)}
-              style={styles.locBtn}
-              accessibilityRole="button"
-              accessibilityLabel={`${dong.name}, 위치 변경`}>
-              <Text style={styles.locName}>{dong.name}</Text>
-              <Ionicons name="chevron-down" size={20} color={colors.lime} />
-            </PressableScale>
-            <FilterChip label={`반경 ${state.radiusKm}km`} onPress={() => setLocOpen(true)} compact />
-            <FilterChip label={`날짜 ${state.dateFilter}`} onPress={() => setLocOpen(true)} compact />
-          </View>
-
-          {/* 공정 바 — 1줄 가로 스크롤(전체 + 16개 공정) + 오른쪽 고정 '전체보기 ▾' */}
-          <ProcessBar
-            value={state.process}
-            onChange={setProcess}
-            onOpenAll={() => setProcSheetOpen(true)}
-          />
-
-          {/* 필터 */}
-          <View style={styles.filterRow}>
-            <FilterChip
-              label="추천순"
-              icon="sparkles-outline"
-              active={!state.sortByDistance}
-              onPress={() => setSortByDistance(false)}
-              compact
-            />
-            <FilterChip
-              label="가까운 순"
-              icon="navigate-outline"
-              active={state.sortByDistance}
-              onPress={() => setSortByDistance(!state.sortByDistance)}
-              compact
-            />
-            <FilterChip
-              label="급구만"
-              icon="alert-circle-outline"
-              active={state.urgentOnly}
-              onPress={() => setUrgentOnly(!state.urgentOnly)}
-              compact
-            />
-          </View>
-
-          {/* 섹션 헤드 */}
-          <View style={styles.secHead}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.secTitle}>지금 진행 중인 구인 목록</Text>
-              <Text style={styles.secSub}>
-                {dong.name} 반경 {state.radiusKm}km · {items.length}건
-              </Text>
-            </View>
-            {hasFilter ? (
-              <PressableScale onPress={resetFilters} hitSlop={8} accessibilityRole="button" accessibilityLabel="필터 초기화">
-                <Text style={styles.reset}>필터 초기화</Text>
+          {board === 'jobs' ? (
+            <>
+            {/* 동네 · 반경 · 날짜 */}
+            <View style={styles.locRow}>
+              <PressableScale
+                onPress={() => setLocOpen(true)}
+                style={styles.locBtn}
+                accessibilityRole="button"
+                accessibilityLabel={`${dong.name}, 위치 변경`}>
+                <Text style={styles.locName}>{dong.name}</Text>
+                <Ionicons name="chevron-down" size={20} color={colors.lime} />
               </PressableScale>
-            ) : null}
-          </View>
-
-          {/* 작업 카드 리스트 */}
-          {items.length === 0 ? (
-            <View style={styles.empty}>
-              <Ionicons name="search-outline" size={30} color={colors.ink4} />
-              <Text style={styles.emptyTitle}>조건에 맞는 구인이 없어요</Text>
-              <Text style={styles.emptyText}>반경을 넓히거나 필터를 바꿔서 다시 찾아보세요.</Text>
-              <View style={styles.emptyBtns}>
-                <PrimaryButton label="위치 · 반경 바꾸기" onPress={() => setLocOpen(true)} style={{ flexGrow: 1 }} />
-                {hasFilter ? (
-                  <PressableScale onPress={resetFilters} style={styles.emptyReset} accessibilityRole="button">
-                    <Text style={styles.emptyResetText}>필터 초기화</Text>
-                  </PressableScale>
-                ) : null}
-              </View>
+              <FilterChip label={`반경 ${state.radiusKm}km`} onPress={() => setLocOpen(true)} compact />
+              <FilterChip label={`날짜 ${state.dateFilter}`} onPress={() => setLocOpen(true)} compact />
             </View>
+
+            {/* 공정 바 — 1줄 가로 스크롤(전체 + 16개 공정) + 오른쪽 고정 '전체보기 ▾' */}
+            <ProcessBar
+              value={state.process}
+              onChange={setProcess}
+              onOpenAll={() => setProcSheetOpen(true)}
+            />
+
+            {/* 필터 */}
+            <View style={styles.filterRow}>
+              <FilterChip
+                label="추천순"
+                icon="sparkles-outline"
+                active={!state.sortByDistance}
+                onPress={() => setSortByDistance(false)}
+                compact
+              />
+              <FilterChip
+                label="가까운 순"
+                icon="navigate-outline"
+                active={state.sortByDistance}
+                onPress={() => setSortByDistance(!state.sortByDistance)}
+                compact
+              />
+              <FilterChip
+                label="급구만"
+                icon="alert-circle-outline"
+                active={state.urgentOnly}
+                onPress={() => setUrgentOnly(!state.urgentOnly)}
+                compact
+              />
+            </View>
+
+            {/* 섹션 헤드 */}
+            <View style={styles.secHead}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.secTitle}>지금 진행 중인 구인 목록</Text>
+                <Text style={styles.secSub}>
+                  {dong.name} 반경 {state.radiusKm}km · {items.length}건
+                </Text>
+              </View>
+              {hasFilter ? (
+                <PressableScale onPress={resetFilters} hitSlop={8} accessibilityRole="button" accessibilityLabel="필터 초기화">
+                  <Text style={styles.reset}>필터 초기화</Text>
+                </PressableScale>
+              ) : null}
+            </View>
+
+            {/* 작업 카드 리스트 */}
+            {items.length === 0 ? (
+              <View style={styles.empty}>
+                <Ionicons name="search-outline" size={30} color={colors.ink4} />
+                <Text style={styles.emptyTitle}>조건에 맞는 구인이 없어요</Text>
+                <Text style={styles.emptyText}>반경을 넓히거나 필터를 바꿔서 다시 찾아보세요.</Text>
+                <View style={styles.emptyBtns}>
+                  <PrimaryButton label="위치 · 반경 바꾸기" onPress={() => setLocOpen(true)} style={{ flexGrow: 1 }} />
+                  {hasFilter ? (
+                    <PressableScale onPress={resetFilters} style={styles.emptyReset} accessibilityRole="button">
+                      <Text style={styles.emptyResetText}>필터 초기화</Text>
+                    </PressableScale>
+                  ) : null}
+                </View>
+              </View>
+            ) : (
+              <View style={styles.list}>
+                {items.map((item) => (
+                  <JobCard
+                    key={item.job.id}
+                    item={item}
+                    favorite={state.favorites.includes(item.job.id)}
+                    applicationStatus={state.myApplications.find((a) => a.jobId === item.job.id)?.status}
+                    onPress={() => router.push(`/job/${item.job.id}`)}
+                    onToggleFavorite={() => toggleFavorite(item.job.id)}
+                  />
+                ))}
+                <Text style={styles.listFoot}>
+                  라임은 동네 반경 안의 현장과 기술자를 가장 빠르게 이어 드려요.
+                </Text>
+              </View>
+            )}
+            </>
           ) : (
-            <View style={styles.list}>
-              {items.map((item) => (
-                <JobCard
-                  key={item.job.id}
-                  item={item}
-                  favorite={state.favorites.includes(item.job.id)}
-                  applicationStatus={state.myApplications.find((a) => a.jobId === item.job.id)?.status}
-                  onPress={() => router.push(`/job/${item.job.id}`)}
-                  onToggleFavorite={() => toggleFavorite(item.job.id)}
-                />
+            <View style={{ gap: 12 }}>
+              <View style={styles.secHead}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.secTitle}>구직하는 작업자</Text>
+                  <Text style={styles.secSub}>우리 동네 구직글 {state.seekerPosts.length}명</Text>
+                </View>
+              </View>
+              <PrimaryButton label="구직글 쓰기" icon="create-outline" onPress={() => router.push('/seeker' as never)} />
+              {state.seekerPosts.map((p) => (
+                <View key={p.id} style={styles.seekerCard}>
+                  <View style={styles.seekerHead}>
+                    <Avatar initial={p.initial} size={42} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.seekerName}>{p.name}</Text>
+                      <Text style={styles.seekerSub} numberOfLines={1}>
+                        {p.process} · {p.role} · 경력 {p.careerYears}년 · {p.dong}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.seekerTitle}>{p.title}</Text>
+                  <Text style={styles.seekerBody}>{p.body}</Text>
+                  <View style={styles.seekerBadges}>
+                    <ProcessBadge process={p.process} />
+                    <RoleBadge role={p.role} />
+                  </View>
+                  <Text style={styles.seekerMeta}>
+                    {p.payType === '협의' ? '희망 급여 · 협의' : `희망 급여 · ${formatPay(p.payType, p.payAmount)}`} · {p.available}
+                  </Text>
+                </View>
               ))}
-              <Text style={styles.listFoot}>
-                라임은 동네 반경 안의 현장과 기술자를 가장 빠르게 이어 드려요.
-              </Text>
             </View>
           )}
         </ScrollView>
@@ -207,6 +264,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 48,
   },
+  boardTabs: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  boardTab: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  boardTabOn: {
+    backgroundColor: colors.lime,
+    borderColor: colors.lime,
+  },
+  boardTabText: {
+    ...type.chip,
+    color: colors.ink2,
+    fontWeight: '700',
+  },
+  boardTabTextOn: {
+    color: colors.onLime,
+  },
+  seekerCard: {
+    padding: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    gap: 8,
+  },
+  seekerHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  seekerName: { ...type.cardTitle },
+  seekerSub: { ...type.small, color: colors.ink3, marginTop: 2 },
+  seekerTitle: { ...type.body, color: colors.ink, fontWeight: '700' },
+  seekerBody: { ...type.sub, color: colors.ink2, lineHeight: 20 },
+  seekerBadges: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+  seekerMeta: { ...type.small, color: colors.ink3 },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'baseline',

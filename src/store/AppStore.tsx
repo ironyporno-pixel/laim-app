@@ -19,11 +19,16 @@ import {
   buildSeedApplicants,
   buildSeedJobs,
   buildSeedMyApplications,
+  buildSeedCommunity,
+  buildSeedNotices,
   buildSeedRooms,
+  buildSeedSeekerPosts,
 } from '@/data/seed';
 import type {
+  AppNotice,
   Applicant,
   ApplicantStatus,
+  CommunityPost,
   ChatMessage,
   ChatRoom,
   ConfirmCard,
@@ -33,6 +38,7 @@ import type {
   JobImageKey,
   MyApplication,
   MyApplicationStatus,
+  SeekerPost,
   PayType,
   Process,
   ProcessFilter,
@@ -67,8 +73,14 @@ export interface AppState {
   jobs: Job[];
   applicants: Applicant[];
   myApplications: MyApplication[];
+  /** 내가 올린 구직글 */
+  seekerPosts: SeekerPost[];
   favorites: string[];
   rooms: ChatRoom[];
+  /** 커뮤니티 게시글 · 광고 */
+  community: CommunityPost[];
+  /** 종합 알림 */
+  notices: AppNotice[];
 }
 
 export function createInitialState(): AppState {
@@ -86,8 +98,11 @@ export function createInitialState(): AppState {
     jobs: buildSeedJobs(now),
     applicants: buildSeedApplicants(),
     myApplications: buildSeedMyApplications(now),
+    seekerPosts: buildSeedSeekerPosts(now),
     favorites: ['j6'],
     rooms: buildSeedRooms(now),
+    community: buildSeedCommunity(now),
+    notices: buildSeedNotices(now),
   };
 }
 
@@ -170,6 +185,10 @@ export function applicantsForJob(state: AppState, jobId: string): Applicant[] {
   });
 }
 
+export function unreadNoticeCount(state: AppState): number {
+  return state.notices.filter((n) => !n.read).length;
+}
+
 export function unreadTotal(state: AppState): number {
   return state.rooms.reduce((sum, r) => sum + r.unread, 0);
 }
@@ -185,6 +204,16 @@ export interface ApplyInput {
   message: string;
   available: string;
   proposedPay?: number;
+}
+
+export interface NewSeekerInput {
+  process: Process;
+  role: WorkerRole;
+  title: string;
+  body: string;
+  payType: PayType;
+  payAmount: number;
+  available: string;
 }
 
 export interface NewJobInput {
@@ -215,6 +244,8 @@ interface AppContextValue {
   toggleFavorite: (jobId: string) => void;
   applyToJob: (jobId: string, input: ApplyInput) => string;
   addJob: (input: NewJobInput) => Job;
+  addSeekerPost: (input: NewSeekerInput) => SeekerPost;
+  removeSeekerPost: (id: string) => void;
   chatWithApplicant: (applicantId: string) => string | null;
   passApplicant: (applicantId: string) => void;
   confirmJob: (roomId: string, card: ConfirmCard) => void;
@@ -224,6 +255,9 @@ interface AppContextValue {
   setActiveRoom: (roomId: string | null) => void;
   markRoomRead: (roomId: string) => void;
   updateProfile: (patch: Partial<Profile>) => void;
+  markAllNoticesRead: () => void;
+  markNoticeRead: (id: string) => void;
+  toggleCommunityLike: (id: string) => void;
   resetDemo: () => void;
 }
 
@@ -364,11 +398,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         myApplications: [app, ...prev.myApplications],
         rooms: [room, ...prev.rooms],
         jobs: prev.jobs.map((j) => (j.id === jobId ? { ...j, applicants: j.applicants + 1 } : j)),
+        notices: [
+          {
+            id: uid('notice'),
+            kind: 'apply' as const,
+            title: '지원을 보냈어요',
+            body: `${job.title} · ${job.contractor}`,
+            createdAt: now,
+            read: false,
+          },
+          ...prev.notices,
+        ],
       }));
       return roomId;
     },
     [],
   );
+
+  const addSeekerPost = useCallback((input: NewSeekerInput): SeekerPost => {
+    const current = stateRef.current;
+    const dong = DONG_LIST.find((d) => d.name === current.me.dong) ?? getDong(current);
+    const post: SeekerPost = {
+      id: uid('seek'),
+      name: current.me.name,
+      initial: current.me.initial,
+      dong: current.me.dong || dong.name,
+      careerYears: current.me.careerYears,
+      process: input.process,
+      role: input.role,
+      title: input.title.trim(),
+      body: input.body.trim(),
+      payType: input.payType,
+      payAmount: input.payAmount,
+      available: input.available,
+      createdAt: Date.now(),
+      mine: true,
+    };
+    setState((prev) => ({
+      ...prev,
+      seekerPosts: [post, ...prev.seekerPosts],
+      notices: [
+        {
+          id: uid('notice'),
+          kind: 'community' as const,
+          title: '구직글을 올렸어요',
+          body: post.title,
+          createdAt: post.createdAt,
+          read: false,
+        },
+        ...prev.notices,
+      ],
+    }));
+    return post;
+  }, []);
+
+  const removeSeekerPost = useCallback((id: string) => {
+    setState((prev) => ({ ...prev, seekerPosts: prev.seekerPosts.filter((p) => p.id !== id) }));
+  }, []);
 
   const addJob = useCallback((input: NewJobInput): Job => {
     const current = stateRef.current;
@@ -415,6 +501,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       urgentOnly: false,
       sortByDistance: false,
       query: '',
+      notices: [
+        {
+          id: uid('notice'),
+          kind: 'job' as const,
+          title: '구인을 등록했어요',
+          body: `${job.dong} · ${job.title}`,
+          createdAt: now,
+          read: false,
+        },
+        ...prev.notices,
+      ],
     }));
     return job;
   }, []);
@@ -462,6 +559,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? { ...a, roomId, status: a.status === '지원완료' ? ('채팅중' as ApplicantStatus) : a.status }
           : a,
       ),
+      notices: [
+        {
+          id: uid('notice'),
+          kind: 'chat' as const,
+          title: '지원자와 채팅방이 열렸어요',
+          body: `${applicant.name} · ${applicant.processLabel}`,
+          createdAt: room.updatedAt,
+          read: false,
+        },
+        ...prev.notices,
+      ],
     }));
     return roomId;
   }, []);
@@ -520,7 +628,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ? { ...j, status: '마감' as const, confirmedWith: room.peerName }
           : j,
       );
-      return { ...prev, rooms, applicants, myApplications, jobs };
+      return {
+        ...prev,
+        rooms,
+        applicants,
+        myApplications,
+        jobs,
+        notices: [
+          {
+            id: uid('notice'),
+            kind: 'hired' as const,
+            title: '작업을 확정했어요',
+            body: `${room.jobTitle} · ${card.dateLabel} ${card.timeLabel}`,
+            createdAt: Date.now(),
+            read: false,
+          },
+          ...prev.notices,
+        ],
+      };
     });
     // 상대가 잠시 뒤 수락 메시지를 보낸다
     setTimeout(() => {
@@ -775,6 +900,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({ ...prev, me: { ...prev.me, ...patch } }));
   }, []);
 
+  const markAllNoticesRead = useCallback(() => {
+    setState((prev) => ({ ...prev, notices: prev.notices.map((n) => ({ ...n, read: true })) }));
+  }, []);
+
+  const markNoticeRead = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      notices: prev.notices.map((n) => (n.id === id ? { ...n, read: true } : n)),
+    }));
+  }, []);
+
+  const toggleCommunityLike = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      community: prev.community.map((c) =>
+        c.id === id ? { ...c, liked: !c.liked, likes: c.likes + (c.liked ? -1 : 1) } : c,
+      ),
+    }));
+  }, []);
+
   const resetDemo = useCallback(() => {
     activeRoomRef.current = null;
     setState(createInitialState());
@@ -797,6 +942,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toggleFavorite,
       applyToJob,
       addJob,
+      addSeekerPost,
+      removeSeekerPost,
       chatWithApplicant,
       passApplicant,
       confirmJob,
@@ -806,6 +953,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setActiveRoom,
       markRoomRead,
       updateProfile,
+      markAllNoticesRead,
+      markNoticeRead,
+      toggleCommunityLike,
       resetDemo,
     }),
     [
@@ -823,6 +973,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toggleFavorite,
       applyToJob,
       addJob,
+      addSeekerPost,
+      removeSeekerPost,
       chatWithApplicant,
       passApplicant,
       confirmJob,

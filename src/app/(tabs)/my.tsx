@@ -82,6 +82,11 @@ export default function MyScreen() {
             <View style={styles.profileBadges}>
               <LevelBadge level={myLevel} size="sm" />
               <RoleBadge role={me.role} compact />
+              {me.verifiedPhone ? (
+                <View style={styles.phoneBadge}>
+                  <Text style={styles.phoneBadgeText}>휴대폰 인증</Text>
+                </View>
+              ) : null}
               {me.verifiedBiz ? <BizBadge compact /> : null}
               <Text style={styles.responseText}>응답률 {me.responseRate}%</Text>
             </View>
@@ -188,8 +193,22 @@ export default function MyScreen() {
           <MenuRow
             icon="clipboard-outline"
             label="내 활동"
-            sub="지원한 작업 · 올린 구인 · 찜"
+            sub="지원한 구인 · 올린 구인 · 구직글 · 찜"
             onPress={() => router.push('/work')}
+          />
+          <MenuRow
+            icon="shield-checkmark-outline"
+            label="인증 센터"
+            sub={
+              me.verifiedPhone && me.verifiedBiz
+                ? '휴대폰 · 사업자 인증 완료'
+                : me.verifiedPhone
+                  ? '사업자 인증을 마치면 배지가 달려요'
+                  : me.verifiedBiz
+                    ? '휴대폰 인증을 마치면 배지가 달려요'
+                    : '휴대폰 · 사업자 인증하고 배지 받기'
+            }
+            onPress={() => router.push('/verify' as never)}
           />
           <MenuRow
             icon="create-outline"
@@ -308,6 +327,20 @@ const styles = StyleSheet.create({
   profileSub: {
     ...type.sub,
     marginTop: 3,
+  },
+  phoneBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.line2,
+  },
+  phoneBadgeText: {
+    ...type.small,
+    fontSize: 10.5,
+    color: colors.ink2,
+    fontWeight: '700',
   },
   profileBadges: {
     flexDirection: 'row',

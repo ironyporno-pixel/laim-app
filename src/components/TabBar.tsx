@@ -7,18 +7,21 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
 import { colors, type } from '@/theme/tokens';
-import { unreadTotal, useApp } from '@/store/AppStore';
+import { unreadNoticeCount, unreadTotal, useApp } from '@/store/AppStore';
 
 const TAB_META: Record<string, { label: string; icon: IoniconName; active: IoniconName }> = {
   home: { label: '홈', icon: 'home-outline', active: 'home' },
+  community: { label: '커뮤니티', icon: 'people-outline', active: 'people' },
   chats: { label: '채팅', icon: 'chatbubble-ellipses-outline', active: 'chatbubble-ellipses' },
+  notices: { label: '알림', icon: 'notifications-outline', active: 'notifications' },
   my: { label: '마이', icon: 'person-outline', active: 'person' },
 };
 
-/** 라임 하단 3탭 바 — 홈 · 채팅 · 마이 */
+/** 라임 하단 5탭 바 — 홈 · 커뮤니티 · 채팅 · 알림 · 마이 */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { state: appState } = useApp();
   const unread = unreadTotal(appState);
+  const unreadNotices = unreadNoticeCount(appState);
   const { routes } = state;
 
   return (
@@ -58,9 +61,15 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
                 size={24}
                 color={focused ? colors.lime : colors.ink4}
               />
-              {route.name === 'chats' && unread > 0 ? (
+              {(route.name === 'chats' && unread > 0) || (route.name === 'notices' && unreadNotices > 0) ? (
                 <View style={styles.badge}>
-                  <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
+                  <Text style={styles.badgeText}>
+                    {(route.name === 'chats' ? unread : unreadNotices) > 9
+                      ? '9+'
+                      : route.name === 'chats'
+                        ? unread
+                        : unreadNotices}
+                  </Text>
                 </View>
               ) : null}
             </View>

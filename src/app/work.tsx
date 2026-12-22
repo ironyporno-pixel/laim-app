@@ -20,11 +20,11 @@ import type { Job } from '@/domain/types';
 import { getJob, jobsWithDistance, myApplicationForJob, useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
 
-type Segment = 'applied' | 'posted' | 'saved';
+type Segment = 'applied' | 'posted' | 'seeker' | 'saved';
 
 export default function WorkScreen() {
   const router = useRouter();
-  const { state, toggleFavorite } = useApp();
+  const { state, toggleFavorite, removeSeekerPost } = useApp();
   const [seg, setSeg] = useState<Segment>('applied');
 
   const applied = useMemo(
@@ -55,8 +55,9 @@ export default function WorkScreen() {
 
           {/* 세그먼트 탭 */}
           <View style={styles.segment}>
-            <SegmentButton label={`지원한 작업 ${applied.length}`} active={seg === 'applied'} onPress={() => setSeg('applied')} />
-            <SegmentButton label={`올린 공고 ${posted.length}`} active={seg === 'posted'} onPress={() => setSeg('posted')} />
+            <SegmentButton label={`지원한 구인 ${applied.length}`} active={seg === 'applied'} onPress={() => setSeg('applied')} />
+            <SegmentButton label={`올린 구인 ${posted.length}`} active={seg === 'posted'} onPress={() => setSeg('posted')} />
+            <SegmentButton label={`구직글 ${state.seekerPosts.filter((p) => p.mine).length}`} active={seg === 'seeker'} onPress={() => setSeg('seeker')} />
             <SegmentButton label={`찜 ${savedItems.length}`} active={seg === 'saved'} onPress={() => setSeg('saved')} />
           </View>
 
@@ -149,6 +150,41 @@ export default function WorkScreen() {
                 ))}
               </View>
             )
+          ) : null}
+
+          {/* 구직글 */}
+          {seg === 'seeker' ? (
+            <View style={{ gap: 10 }}>
+              <PrimaryButton label="구직글 쓰기" icon="create-outline" onPress={() => router.push('/seeker' as never)} />
+              {state.seekerPosts.filter((p) => p.mine).length === 0 ? (
+                <EmptyBox
+                  icon="megaphone-outline"
+                  title="올린 구직글이 없어요"
+                  text="구인하는 분들이 내 소개를 보고 먼저 연락할 수 있어요. 구직글을 올려 보세요."
+                  actionLabel="구직글 쓰기"
+                  onAction={() => router.push('/seeker' as never)}
+                />
+              ) : (
+                <View style={styles.list}>
+                  {state.seekerPosts.filter((p) => p.mine).map((p) => (
+                    <View key={p.id} style={styles.card}>
+                      <View style={styles.badgeRow}>
+                        <ProcessBadge process={p.process} />
+                        <RoleBadge role={p.role} />
+                      </View>
+                      <Text style={styles.jobTitle}>{p.title}</Text>
+                      <Text style={styles.postBody}>{p.body}</Text>
+                      <Text style={styles.postMeta}>
+                        {p.payType === '협의' ? '희망 급여 · 협의' : `희망 급여 · ${formatPay(p.payType, p.payAmount)}`} · {p.available}
+                      </Text>
+                      <View style={styles.postActions}>
+                        <GhostButton label="삭제" onPress={() => removeSeekerPost(p.id)} small />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
           ) : null}
 
           {/* 찜 */}
@@ -282,6 +318,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     marginBottom: 4,
+  },
+  jobTitle: {
+    ...type.cardTitle,
+  },
+  postBody: {
+    ...type.sub,
+    color: colors.ink2,
+    lineHeight: 20,
+  },
+  postMeta: {
+    ...type.small,
+    color: colors.ink3,
+  },
+  postActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
   },
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },

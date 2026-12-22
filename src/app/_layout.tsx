@@ -37,6 +37,8 @@ export default function RootLayout() {
         <Stack.Screen name="applicants/[jobId]" />
         <Stack.Screen name="room/[roomId]" />
         <Stack.Screen name="register" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
+        <Stack.Screen name="verify" />
+        <Stack.Screen name="seeker" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="profile" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="terms/[slug]" />
       </Stack>
