@@ -201,7 +201,7 @@ export default function RoomScreen() {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
           }
           setConfirmOpen(false);
-          notify('작업 확정 카드를 보냈어요 · 양쪽 내 작업에 표시됩니다');
+          notify('작업 확정 카드를 보냈어요 · 양쪽 내 활동에 표시됩니다');
         }}
       />
 

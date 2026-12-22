@@ -495,7 +495,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           id: uid('msg'),
           from: 'system',
           kind: 'system',
-          text: '작업이 확정됐어요. 양쪽 내 작업에 표시됩니다.',
+          text: '작업이 확정됐어요. 양쪽 내 활동에 표시됩니다.',
           time,
           createdAt: now + 1,
         },

@@ -11,12 +11,11 @@ import { unreadTotal, useApp } from '@/store/AppStore';
 
 const TAB_META: Record<string, { label: string; icon: IoniconName; active: IoniconName }> = {
   home: { label: '홈', icon: 'home-outline', active: 'home' },
-  work: { label: '내 작업', icon: 'clipboard-outline', active: 'clipboard' },
   chats: { label: '채팅', icon: 'chatbubble-ellipses-outline', active: 'chatbubble-ellipses' },
   my: { label: '마이', icon: 'person-outline', active: 'person' },
 };
 
-/** 라임 하단 4탭 바 — 홈 · 내 작업 · 채팅 · 마이 */
+/** 라임 하단 3탭 바 — 홈 · 채팅 · 마이 */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { state: appState } = useApp();
   const unread = unreadTotal(appState);

@@ -330,7 +330,7 @@ function ConfirmSheet({
       visible={visible}
       onClose={onClose}
       title={`${applicant.name}님과 작업 확정`}
-      subtitle="확정 카드를 보내면 양쪽 '내 작업'에 표시돼요."
+      subtitle="확정 카드를 보내면 양쪽 '내 활동'에 표시돼요."
       footer={
         <PrimaryButton
           label="확정 카드 보내기"

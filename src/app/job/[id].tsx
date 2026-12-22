@@ -255,7 +255,7 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }
-    notify(`지원 완료! '내 작업'과 '채팅'에 반영했어요`);
+    notify(`지원 완료! '내 활동'과 '채팅'에 반영했어요`);
     onClose();
   };
 

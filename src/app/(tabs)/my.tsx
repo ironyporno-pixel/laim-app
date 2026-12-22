@@ -186,6 +186,12 @@ export default function MyScreen() {
         {/* 메뉴 */}
         <View style={styles.menuCard}>
           <MenuRow
+            icon="clipboard-outline"
+            label="내 활동"
+            sub="지원한 작업 · 올린 구인 · 찜"
+            onPress={() => router.push('/work')}
+          />
+          <MenuRow
             icon="create-outline"
             label="간편 지원 프로필 편집"
             sub="주력 공정 · 역할 · 경력 · 자기소개 · 장비"

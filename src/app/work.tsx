@@ -11,7 +11,7 @@ import {
   RoleBadge,
   UrgentBadge,
 } from '@/components/Badges';
-import { GhostButton, PrimaryButton } from '@/components/Buttons';
+import { CircleIconButton, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
 import { PressableScale } from '@/components/PressableScale';
 import { RegisterFab } from '@/components/RegisterFab';
@@ -47,7 +47,10 @@ export default function WorkScreen() {
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <Text style={styles.title}>내 작업</Text>
+          <View style={styles.headRow}>
+            <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" size={40} />
+            <Text style={[styles.title, { marginTop: 0 }]}>내 활동</Text>
+          </View>
           <Text style={styles.subtitle}>지원 현황과 내가 올린 공고를 한 곳에서 관리해요.</Text>
 
           {/* 세그먼트 탭 */}
@@ -274,6 +277,12 @@ function EmptyBox({
 }
 
 const styles = StyleSheet.create({
+  headRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 4,
+  },
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: {
