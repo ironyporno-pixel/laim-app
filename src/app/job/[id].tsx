@@ -74,8 +74,13 @@ export default function JobDetailScreen() {
         showsVerticalScrollIndicator={false}>
         {/* 현장 사진 */}
         <View style={styles.hero}>
-          {job.imageKey ? (
-            <Image source={JOB_IMAGES[job.imageKey]} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+          {job.photos?.[0] || job.imageKey ? (
+            <Image
+              source={job.photos?.[0] ? { uri: job.photos[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              transition={150}
+            />
           ) : (
             <View style={[StyleSheet.absoluteFill, styles.heroEmpty]}>
               <Text style={styles.heroEmptyText}>현장 사진 없음</Text>
@@ -143,7 +148,7 @@ export default function JobDetailScreen() {
 
           {/* 발주자 */}
           <View style={styles.ownerRow}>
-            <Avatar initial={isMine ? state.me.initial : job.contractor.charAt(0)} size={46} />
+            <Avatar initial={isMine ? state.me.initial : job.contractor.charAt(0)} size={46} uri={isMine ? state.me.photoUri : null} />
             <View style={{ flex: 1 }}>
               <View style={styles.ownerNameRow}>
                 <Text style={styles.ownerName}>{job.contractor}</Text>
@@ -275,7 +280,7 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
       {/* 내 지원 프로필 요약 */}
       <View style={styles.profileCard}>
         <View style={styles.profileHead}>
-          <Avatar initial={me.initial} size={44} highlight />
+          <Avatar initial={me.initial} size={44} highlight uri={me.photoUri} />
           <View style={{ flex: 1 }}>
             <View style={styles.profileNameRow}>
               <Text style={styles.profileName}>{me.name}</Text>

@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/Avatar';
 import { LevelBadge } from '@/components/Badges';
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
@@ -22,6 +23,7 @@ import { ROLE_META } from '@/domain/format';
 import { levelOf } from '@/domain/levels';
 import type { Process, WorkerRole } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
+import { pickImages } from '@/utils/photoPicker';
 import { colors, radius, type } from '@/theme/tokens';
 
 /** 간편 지원 프로필 편집 — 한 번 저장해 두고 계속 원탭 지원 */
@@ -38,6 +40,7 @@ export default function ProfileEditScreen() {
   const [careerYears, setCareerYears] = useState(me.careerYears);
   const [bio, setBio] = useState(me.bio);
   const [equipment, setEquipment] = useState(me.equipment);
+  const [photoUri, setPhotoUri] = useState<string | null>(me.photoUri ?? null);
 
   const myLevel = levelOf({ ...me, tagsCount: me.tagsReceived.length });
 
@@ -65,6 +68,7 @@ export default function ProfileEditScreen() {
       careerYears,
       bio: bio.trim(),
       equipment: equipment.trim(),
+      photoUri,
     });
     notify('간편 지원 프로필을 저장했어요');
     router.back();
@@ -98,6 +102,34 @@ export default function ProfileEditScreen() {
                 완료 {me.completedJobs}건 · 재호출 {me.rehires}회
               </Text>
             </View>
+          </View>
+
+          <FieldLabel label="프로필 사진" hint="선택 · 채팅과 지원자 목록에 보여요" />
+          <View style={styles.photoRow}>
+            <Avatar initial={name.trim().charAt(0) || me.initial} size={68} highlight uri={photoUri} />
+            <PressableScale
+              onPress={async () => {
+                if (Platform.OS !== 'web') {
+                  notify('사진 첨부는 웹 체험판에서 먼저 열었어요');
+                  return;
+                }
+                const urls = await pickImages(1);
+                if (urls[0]) setPhotoUri(urls[0]);
+              }}
+              style={styles.photoBtn}
+              accessibilityRole="button"
+              accessibilityLabel="프로필 사진 고르기">
+              <Text style={styles.photoBtnText}>{photoUri ? '사진 바꾸기' : '사진 올리기'}</Text>
+            </PressableScale>
+            {photoUri ? (
+              <PressableScale
+                onPress={() => setPhotoUri(null)}
+                style={styles.photoRemoveBtn}
+                accessibilityRole="button"
+                accessibilityLabel="프로필 사진 지우기">
+                <Text style={styles.photoRemoveText}>지우기</Text>
+              </PressableScale>
+            ) : null}
           </View>
 
           <FieldLabel label="닉네임" required />
@@ -206,6 +238,36 @@ function FieldLabel({ label, required, hint }: { label: string; required?: boole
 }
 
 const styles = StyleSheet.create({
+  photoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  photoBtn: {
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+  },
+  photoBtnText: {
+    ...type.chip,
+    color: colors.ink,
+    fontSize: 14,
+  },
+  photoRemoveBtn: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    justifyContent: 'center',
+  },
+  photoRemoveText: {
+    ...type.small,
+    color: colors.ink4,
+    fontWeight: '700',
+  },
   root: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',

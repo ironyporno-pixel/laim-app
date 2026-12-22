@@ -27,8 +27,13 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
 
   return (
     <PressableScale onPress={onPress} style={styles.card} accessibilityRole="button" accessibilityLabel={job.title}>
-      {job.imageKey ? (
-        <Image source={JOB_IMAGES[job.imageKey]} style={styles.thumb} contentFit="cover" transition={120} />
+      {job.photos?.[0] || job.imageKey ? (
+        <Image
+          source={job.photos?.[0] ? { uri: job.photos[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
+          style={styles.thumb}
+          contentFit="cover"
+          transition={120}
+        />
       ) : (
         <View style={[styles.thumb, styles.thumbEmpty]} accessibilityLabel="현장 사진 없음">
           <Ionicons name={processIcon(job.process)} size={26} color={colors.ink3} />

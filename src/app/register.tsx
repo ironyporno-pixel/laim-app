@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
@@ -14,6 +15,7 @@ import { DONG_LIST, PAY_TYPES, ROLES } from '@/data/seed';
 import { ROLE_META, dateLabelFromToday, formatNumber, formatPay } from '@/domain/format';
 import type { PayType, Process, WorkerRole } from '@/domain/types';
 import { getDong, useApp } from '@/store/AppStore';
+import { pickImages } from '@/utils/photoPicker';
 import { colors, radius, type } from '@/theme/tokens';
 
 const START_OPTIONS = [
@@ -75,6 +77,7 @@ export default function RegisterScreen() {
   const [startText, setStartText] = useState('');
   const [urgent, setUrgent] = useState(false);
   const [memo, setMemo] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
 
   const amount = useMemo(() => Number(amountDigits || '0'), [amountDigits]);
   const customDays = useMemo(() => parseStartInput(startText), [startText]);
@@ -94,6 +97,7 @@ export default function RegisterScreen() {
       urgent,
       site: '',
       memo: memo.trim(),
+      photos,
     });
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -152,6 +156,46 @@ export default function RegisterScreen() {
           placeholderTextColor={colors.ink4}
           maxLength={50}
         />
+
+        {/* 현장 사진 */}
+        <FieldLabel label="현장 사진" hint="선택 · 최대 5장 · 첫 장이 홈 썸네일" />
+        <View style={styles.photoRow}>
+          {photos.map((uri, i) => (
+            <View key={`${i}-${uri.slice(-12)}`} style={styles.photoWrap}>
+              <Image source={{ uri }} style={styles.photoThumb} contentFit="cover" transition={100} />
+              {i === 0 ? (
+                <View style={styles.photoMainTag}>
+                  <Text style={styles.photoMainTagText}>대표</Text>
+                </View>
+              ) : null}
+              <PressableScale
+                onPress={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))}
+                style={styles.photoRemove}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="사진 삭제">
+                <Ionicons name="close" size={14} color={colors.ink} />
+              </PressableScale>
+            </View>
+          ))}
+          {photos.length < 5 ? (
+            <PressableScale
+              onPress={async () => {
+                if (Platform.OS !== 'web') {
+                  notify('사진 첨부는 웹 체험판에서 먼저 열었어요');
+                  return;
+                }
+                const urls = await pickImages(5 - photos.length);
+                if (urls.length) setPhotos((prev) => [...prev, ...urls].slice(0, 5));
+              }}
+              style={styles.photoAdd}
+              accessibilityRole="button"
+              accessibilityLabel="현장 사진 추가">
+              <Ionicons name="camera-outline" size={22} color={colors.ink3} />
+              <Text style={styles.photoAddText}>{photos.length}/5</Text>
+            </PressableScale>
+          ) : null}
+        </View>
 
         {/* 금액 */}
         <FieldLabel label="금액" required hint="일당 / 도급 / 팀 / 협의 중 고르고 금액을 입력해요" />
@@ -317,6 +361,65 @@ function FieldLabel({ label, required, hint }: { label: string; required?: boole
 }
 
 const styles = StyleSheet.create({
+  photoRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  photoWrap: {
+    width: 78,
+    height: 78,
+  },
+  photoThumb: {
+    width: 78,
+    height: 78,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface3,
+  },
+  photoMainTag: {
+    position: 'absolute',
+    left: 5,
+    bottom: 5,
+    borderRadius: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    backgroundColor: colors.lime,
+  },
+  photoMainTagText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: colors.onLime,
+  },
+  photoRemove: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.ink2,
+    borderWidth: 2,
+    borderColor: colors.bg,
+  },
+  photoAdd: {
+    width: 78,
+    height: 78,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    borderStyle: 'dashed',
+  },
+  photoAddText: {
+    ...type.small,
+    color: colors.ink4,
+    fontWeight: '700',
+  },
   root: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',

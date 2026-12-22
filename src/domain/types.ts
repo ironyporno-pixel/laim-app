@@ -67,6 +67,8 @@ export interface Profile extends LevelMetrics {
   /** 휴대폰 본인 인증 완료 여부 */
   verifiedPhone: boolean;
   responseRate: number;
+  /** 프로필 사진 (없으면 첫 글자 아바타) */
+  photoUri?: string | null;
 }
 
 export type JobStatus = '모집중' | '마감' | '완료';
@@ -104,6 +106,8 @@ export interface Job {
   minsAgo: number;
   /** assets/jobs 파일 키 (현장 사진을 안 올린 공고는 없음) */
   imageKey?: JobImageKey | null;
+  /** 사용자가 올린 현장 사진 (최대 5장, 데이터 URL) */
+  photos?: string[];
   memo: string;
   mine?: boolean;
   status: JobStatus;

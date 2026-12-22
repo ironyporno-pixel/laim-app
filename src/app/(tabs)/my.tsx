@@ -66,7 +66,7 @@ export default function MyScreen() {
 
         {/* 통합 계정 프로필 */}
         <View style={styles.profileCard}>
-          <Avatar initial={me.initial} size={58} highlight />
+          <Avatar initial={me.initial} size={58} highlight uri={me.photoUri} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={styles.nameRow}>
               <Text style={styles.name} numberOfLines={1}>

@@ -22,7 +22,7 @@ export default function HomeScreen() {
     state,
     setProcess,
     setUrgentOnly,
-    setSortByDistance,
+    setSortMode,
     setDateFilter,
     setQuery,
     toggleFavorite,
@@ -39,14 +39,14 @@ export default function HomeScreen() {
     state.process !== '전체' ||
     state.urgentOnly ||
     state.dateFilter !== '전체' ||
-    state.sortByDistance ||
+    state.sortMode !== '가까운 순' ||
     state.query.trim().length > 0;
 
   const resetFilters = () => {
     setProcess('전체');
     setUrgentOnly(false);
     setDateFilter('전체');
-    setSortByDistance(false);
+    setSortMode('가까운 순');
     setQuery('');
   };
 
@@ -135,15 +135,22 @@ export default function HomeScreen() {
               <FilterChip
                 label="추천순"
                 icon="sparkles-outline"
-                active={!state.sortByDistance}
-                onPress={() => setSortByDistance(false)}
+                active={state.sortMode === '추천순'}
+                onPress={() => setSortMode('추천순')}
                 compact
               />
               <FilterChip
                 label="가까운 순"
                 icon="navigate-outline"
-                active={state.sortByDistance}
-                onPress={() => setSortByDistance(!state.sortByDistance)}
+                active={state.sortMode === '가까운 순'}
+                onPress={() => setSortMode('가까운 순')}
+                compact
+              />
+              <FilterChip
+                label="날짜 순"
+                icon="calendar-outline"
+                active={state.sortMode === '날짜 순'}
+                onPress={() => setSortMode('날짜 순')}
                 compact
               />
               <FilterChip

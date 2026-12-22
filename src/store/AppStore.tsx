@@ -68,7 +68,7 @@ export interface AppState {
   process: ProcessFilter;
   role: RoleFilter;
   urgentOnly: boolean;
-  sortByDistance: boolean;
+  sortMode: '추천순' | '가까운 순' | '날짜 순';
   query: string;
   jobs: Job[];
   applicants: Applicant[];
@@ -93,7 +93,7 @@ export function createInitialState(): AppState {
     process: '전체',
     role: '전체',
     urgentOnly: false,
-    sortByDistance: false,
+    sortMode: '가까운 순',
     query: '',
     jobs: buildSeedJobs(now),
     applicants: buildSeedApplicants(),
@@ -161,7 +161,11 @@ export function filteredJobItems(state: AppState): JobItem[] {
   });
 
   items.sort((a, b) => {
-    if (state.sortByDistance) return a.distanceKm - b.distanceKm;
+    if (state.sortMode === '가까운 순') return a.distanceKm - b.distanceKm;
+    if (state.sortMode === '날짜 순') {
+      if (a.job.startInDays !== b.job.startInDays) return a.job.startInDays - b.job.startInDays;
+      return a.job.minsAgo - b.job.minsAgo;
+    }
     // 추천순: 방금 등록한 내 공고 → 급구 우선 → 최신 등록
     const aNew = a.job.justCreated ? 0 : 1;
     const bNew = b.job.justCreated ? 0 : 1;
@@ -227,6 +231,7 @@ export interface NewJobInput {
   urgent: boolean;
   site: string;
   memo: string;
+  photos?: string[];
 }
 
 interface AppContextValue {
@@ -239,7 +244,7 @@ interface AppContextValue {
   setProcess: (p: ProcessFilter) => void;
   setRole: (r: RoleFilter) => void;
   setUrgentOnly: (v: boolean) => void;
-  setSortByDistance: (v: boolean) => void;
+  setSortMode: (m: '추천순' | '가까운 순' | '날짜 순') => void;
   setQuery: (q: string) => void;
   toggleFavorite: (jobId: string) => void;
   applyToJob: (jobId: string, input: ApplyInput) => string;
@@ -328,8 +333,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setProcess = useCallback((p: ProcessFilter) => setState((prev) => ({ ...prev, process: p })), []);
   const setRole = useCallback((r: RoleFilter) => setState((prev) => ({ ...prev, role: r })), []);
   const setUrgentOnly = useCallback((v: boolean) => setState((prev) => ({ ...prev, urgentOnly: v })), []);
-  const setSortByDistance = useCallback(
-    (v: boolean) => setState((prev) => ({ ...prev, sortByDistance: v })),
+  const setSortMode = useCallback(
+    (m: '추천순' | '가까운 순' | '날짜 순') => setState((prev) => ({ ...prev, sortMode: m })),
     [],
   );
   const setQuery = useCallback((q: string) => setState((prev) => ({ ...prev, query: q })), []);
@@ -484,7 +489,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       contractorResponseRate: current.me.responseRate,
       applicants: 0,
       minsAgo: 0,
-      imageKey: PROCESS_IMAGE[input.process],
+      imageKey: input.photos?.length ? undefined : PROCESS_IMAGE[input.process],
+      photos: input.photos?.length ? input.photos : undefined,
       memo: input.memo.trim() || '작업 내용은 채팅으로 협의해 주세요.',
       mine: true,
       status: '모집중',
@@ -499,7 +505,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       role: '전체',
       dateFilter: '전체',
       urgentOnly: false,
-      sortByDistance: false,
+      sortMode: '가까운 순',
       query: '',
       notices: [
         {
@@ -937,7 +943,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setProcess,
       setRole,
       setUrgentOnly,
-      setSortByDistance,
+      setSortMode,
       setQuery,
       toggleFavorite,
       applyToJob,
@@ -968,7 +974,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setProcess,
       setRole,
       setUrgentOnly,
-      setSortByDistance,
+      setSortMode,
       setQuery,
       toggleFavorite,
       applyToJob,

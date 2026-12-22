@@ -1,4 +1,5 @@
 import React from 'react';
+import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { colors } from '@/theme/tokens';
@@ -8,10 +9,12 @@ export function Avatar({
   initial,
   size = 44,
   highlight,
+  uri,
 }: {
   initial: string;
   size?: number;
   highlight?: boolean;
+  uri?: string | null;
 }) {
   return (
     <View
@@ -25,9 +28,13 @@ export function Avatar({
           borderColor: highlight ? colors.limeLine : colors.line,
         },
       ]}>
-      <Text style={[styles.text, { fontSize: Math.round(size * 0.42), color: highlight ? colors.lime : colors.ink }]}>
-        {initial}
-      </Text>
+      {uri ? (
+        <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" />
+      ) : (
+        <Text style={[styles.text, { fontSize: Math.round(size * 0.42), color: highlight ? colors.lime : colors.ink }]}>
+          {initial}
+        </Text>
+      )}
     </View>
   );
 }
@@ -37,6 +44,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
+    overflow: 'hidden',
   },
   text: {
     fontWeight: '700',
