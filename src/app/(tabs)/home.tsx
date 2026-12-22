@@ -205,7 +205,7 @@ export default function HomeScreen() {
                   />
                 ))}
                 <Text style={styles.listFoot}>
-                  라임은 동네 반경 안의 현장과 기술자를 가장 빠르게 이어 드려요.
+                  라임은 내 위치 반경 안의 현장과 기술자를 가장 빠르게 이어 드려요.
                 </Text>
               </View>
             )}
@@ -215,7 +215,7 @@ export default function HomeScreen() {
               <View style={styles.secHead}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.secTitle}>구직하는 작업자</Text>
-                  <Text style={styles.secSub}>우리 동네 구직글 {state.seekerPosts.length}명</Text>
+                  <Text style={styles.secSub}>내 주변 구직글 {state.seekerPosts.length}명</Text>
                 </View>
               </View>
               <PrimaryButton label="구직글 쓰기" icon="create-outline" onPress={() => router.push('/seeker' as never)} />

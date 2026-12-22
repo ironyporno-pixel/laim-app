@@ -142,7 +142,7 @@ export default function ProfileEditScreen() {
             maxLength={20}
           />
 
-          <FieldLabel label="내 동네" required />
+          <FieldLabel label="내 위치" required />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dongRow}>
             {DONG_LIST.map((d) => (
               <FilterChip key={d.id} label={d.name} compact active={dong === d.name} onPress={() => setDong(d.name)} />

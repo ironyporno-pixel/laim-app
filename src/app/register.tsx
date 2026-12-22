@@ -245,7 +245,7 @@ export default function RegisterScreen() {
         )}
 
         {/* 위치 */}
-        <FieldLabel label="위치" required hint="누르면 현재 위치로 찾거나 다른 동네를 골라요" />
+        <FieldLabel label="위치" required hint="누르면 현재 위치로 찾거나 다른 위치를 골라요" />
         <PressableScale
           onPress={() => setLocOpen(true)}
           style={styles.locField}

@@ -38,7 +38,7 @@ export function LocationSheet({ visible, onClose }: Props) {
       setKeyword('');
       notify(
         fromGps
-          ? `GPS 기준 ${nearest.fullName}으로 내 동네를 잡았어요`
+          ? `GPS 기준 ${nearest.fullName}으로 내 위치를 잡았어요`
           : `위치를 못 받아 잠실 기준으로 잡았어요`,
       );
     };
@@ -98,7 +98,7 @@ export function LocationSheet({ visible, onClose }: Props) {
         <TextInput
           value={keyword}
           onChangeText={setKeyword}
-          placeholder="동네 이름 검색 (예: 잠실동)"
+          placeholder="지역 이름 검색 (예: 잠실동)"
           placeholderTextColor={colors.ink4}
           style={styles.searchInput}
           returnKeyType="search"
@@ -134,7 +134,7 @@ export function LocationSheet({ visible, onClose }: Props) {
             </PressableScale>
           );
         })}
-        {dongList.length === 0 ? <Text style={styles.emptyText}>검색된 동네가 없어요.</Text> : null}
+        {dongList.length === 0 ? <Text style={styles.emptyText}>검색된 지역이 없어요.</Text> : null}
       </View>
     </BottomSheet>
   );

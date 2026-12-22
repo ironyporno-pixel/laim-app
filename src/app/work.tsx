@@ -67,7 +67,7 @@ export default function WorkScreen() {
               <EmptyBox
                 icon="paper-plane-outline"
                 title="아직 지원한 작업이 없어요"
-                text="홈에서 내 동네 반경의 작업을 찾아 원탭으로 지원해 보세요."
+                text="홈에서 내 위치 반경의 작업을 찾아 원탭으로 지원해 보세요."
                 actionLabel="홈에서 작업 찾기"
                 onAction={() => router.navigate('/home')}
               />

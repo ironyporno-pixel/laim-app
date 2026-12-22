@@ -174,9 +174,9 @@ export default function JobDetailScreen() {
 
           <Text style={styles.sectionTitle}>현장 정보</Text>
           <View style={styles.factRow}>
-            <Text style={styles.factKey}>동네</Text>
+            <Text style={styles.factKey}>위치</Text>
             <Text style={styles.factVal}>
-              {job.dong} · 내 동네({dong.name})에서 {distanceKm.toFixed(1)}km
+              내 위치에서 {distanceKm.toFixed(1)}km
             </Text>
           </View>
           <View style={styles.factRow}>

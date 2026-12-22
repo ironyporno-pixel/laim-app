@@ -96,7 +96,7 @@ export default function WelcomeScreen() {
         <Text style={styles.slogan}>Link. Architecture. Interior. Makers.</Text>
 
         <View style={styles.headlineWrap}>
-          <Text style={styles.headline}>내 동네 현장 일감,</Text>
+          <Text style={styles.headline}>내 주변 현장 일감,</Text>
           <View style={styles.headlineUnder}>
             <Text style={styles.headline}>간편하게 시작하세요</Text>
             <View style={styles.underline} pointerEvents="none" />
@@ -104,7 +104,7 @@ export default function WelcomeScreen() {
         </View>
 
         <Text style={styles.desc}>
-          목공, 전기, 타일, 도배, 설비, 철거 — 동네 반경 안의 현장과 기술자를 가장 빠르게 이어 드려요.
+          목공, 전기, 타일, 도배, 설비, 철거 — 내 위치 반경 안의 현장과 기술자를 가장 빠르게 이어 드려요.
         </Text>
 
         <View style={styles.spacer} />
