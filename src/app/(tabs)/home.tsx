@@ -34,6 +34,10 @@ export default function HomeScreen() {
 
   const dong = getDong(state);
   const items = useMemo(() => filteredJobItems(state), [state]);
+  const seekerItems = useMemo(
+    () => (state.process === '전체' ? state.seekerPosts : state.seekerPosts.filter((p) => p.process === state.process)),
+    [state.seekerPosts, state.process],
+  );
 
   const hasFilter =
     state.process !== '전체' ||
@@ -211,14 +215,27 @@ export default function HomeScreen() {
             )}
             </>
           ) : (
+            <>
+            <ProcessBar
+              value={state.process}
+              onChange={setProcess}
+              onOpenAll={() => setProcSheetOpen(true)}
+            />
             <View style={{ gap: 12 }}>
               <View style={styles.secHead}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.secTitle}>구직하는 작업자</Text>
-                  <Text style={styles.secSub}>내 주변 구직글 {state.seekerPosts.length}명</Text>
+                  <Text style={styles.secSub}>내 주변 구직글 {seekerItems.length}명</Text>
                 </View>
               </View>
-              {state.seekerPosts.map((p) => (
+              {seekerItems.length === 0 ? (
+                <View style={styles.empty}>
+                  <Ionicons name="search-outline" size={30} color={colors.ink4} />
+                  <Text style={styles.emptyTitle}>조건에 맞는 구직글이 없어요</Text>
+                  <Text style={styles.emptyText}>다른 공정을 골라 다시 찾아보세요.</Text>
+                </View>
+              ) : null}
+              {seekerItems.map((p) => (
                 <View key={p.id} style={styles.seekerCard}>
                   <View style={styles.seekerHead}>
                     <Avatar initial={p.initial} size={42} />
@@ -241,6 +258,7 @@ export default function HomeScreen() {
                 </View>
               ))}
             </View>
+            </>
           )}
         </ScrollView>
       </SafeAreaView>
