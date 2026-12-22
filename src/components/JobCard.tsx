@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from './PressableScale';
+import { processIcon } from './ProcessIcon';
 import { ApplicationStatusChip, MineBadge, ProcessBadge, RoleBadge, UrgentBadge } from './Badges';
 import { JOB_IMAGES } from '@/data/images';
 import { formatPay, startInLabel, timeAgo } from '@/domain/format';
@@ -26,7 +27,14 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
 
   return (
     <PressableScale onPress={onPress} style={styles.card} accessibilityRole="button" accessibilityLabel={job.title}>
-      <Image source={JOB_IMAGES[job.imageKey]} style={styles.thumb} contentFit="cover" transition={120} />
+      {job.imageKey ? (
+        <Image source={JOB_IMAGES[job.imageKey]} style={styles.thumb} contentFit="cover" transition={120} />
+      ) : (
+        <View style={[styles.thumb, styles.thumbEmpty]} accessibilityLabel="현장 사진 없음">
+          <Ionicons name={processIcon(job.process)} size={26} color={colors.ink3} />
+          <Text style={styles.thumbEmptyText}>{job.process}</Text>
+        </View>
+      )}
       <View style={styles.body}>
         <View style={styles.badges}>
           {job.urgent ? <UrgentBadge /> : null}
@@ -92,6 +100,18 @@ const styles = StyleSheet.create({
     height: 92,
     borderRadius: 13,
     backgroundColor: colors.surface3,
+  },
+  thumbEmpty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  thumbEmptyText: {
+    ...type.small,
+    color: colors.ink3,
+    fontWeight: '700',
   },
   body: {
     flex: 1,

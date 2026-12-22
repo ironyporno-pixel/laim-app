@@ -102,8 +102,8 @@ export interface Job {
   applicants: number;
   /** 등록 경과 분 (추천순 정렬용) */
   minsAgo: number;
-  /** assets/jobs 파일 키 */
-  imageKey: JobImageKey;
+  /** assets/jobs 파일 키 (현장 사진을 안 올린 공고는 없음) */
+  imageKey?: JobImageKey | null;
   memo: string;
   mine?: boolean;
   status: JobStatus;

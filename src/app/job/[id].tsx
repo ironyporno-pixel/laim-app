@@ -74,7 +74,13 @@ export default function JobDetailScreen() {
         showsVerticalScrollIndicator={false}>
         {/* 현장 사진 */}
         <View style={styles.hero}>
-          <Image source={JOB_IMAGES[job.imageKey]} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+          {job.imageKey ? (
+            <Image source={JOB_IMAGES[job.imageKey]} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+          ) : (
+            <View style={[StyleSheet.absoluteFill, styles.heroEmpty]}>
+              <Text style={styles.heroEmptyText}>현장 사진 없음</Text>
+            </View>
+          )}
           <LinearGradient
             colors={['rgba(14,15,16,0.55)', 'rgba(14,15,16,0.05)', 'rgba(14,15,16,0.55)']}
             locations={[0, 0.4, 1]}
@@ -359,6 +365,16 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
 }
 
 const styles = StyleSheet.create({
+  heroEmpty: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface3,
+  },
+  heroEmptyText: {
+    ...type.sub,
+    color: colors.ink3,
+    fontWeight: '700',
+  },
   root: { flex: 1, backgroundColor: colors.bg },
   content: {},
   hero: {

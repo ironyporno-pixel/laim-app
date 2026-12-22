@@ -125,7 +125,7 @@ interface SeedSpec {
   lng: number;
   applicants: number;
   minsAgo: number;
-  imageKey: JobImageKey;
+  imageKey?: JobImageKey | null;
   memo: string;
   mine?: boolean;
   status?: JobStatus;
@@ -289,7 +289,6 @@ export function buildSeedJobs(now: number): Job[] {
       lng: 127.0965,
       applicants: 1,
       minsAgo: 15,
-      imageKey: 'sub-paper-silk',
       memo: '실크 도배, 거실·안방·작은방 2개. 기존 벽지 철거 후 시공하며 가구 보양 포함입니다.',
     },
     {
