@@ -53,7 +53,6 @@ export default function CommunityScreen() {
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <Text style={styles.title}>커뮤니티</Text>
-          x
 
           <ScrollView
             horizontal

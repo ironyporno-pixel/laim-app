@@ -19,6 +19,13 @@ export default function MyScreen() {
   const router = useRouter();
   const { state, resetDemo, notify } = useApp();
   const me = state.me;
+  const reviewsCount = React.useMemo(
+    () => state.rooms.reduce(
+      (n, r) => n + r.messages.filter((m) => m.kind === 'review' && m.review?.direction === 'to-me').length,
+      0,
+    ),
+    [state.rooms],
+  );
 
   const metrics: LevelMetrics = useMemo(
     () => ({
@@ -190,6 +197,12 @@ export default function MyScreen() {
 
         {/* 메뉴 */}
         <View style={styles.menuCard}>
+          <MenuRow
+            icon="chatbubble-ellipses-outline"
+            label="받은 후기"
+            sub={`받은 후기 ${reviewsCount}건 · 추천 태그 ${me.tagsReceived.length}개`}
+            onPress={() => router.push('/reviews' as never)}
+          />
           <MenuRow
             icon="clipboard-outline"
             label="내 활동"
