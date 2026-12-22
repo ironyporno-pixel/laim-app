@@ -12,7 +12,7 @@ import { ProcessBar, ProcessGridSheet } from '@/components/ProcessBar';
 import { RegisterFab } from '@/components/RegisterFab';
 import { Avatar } from '@/components/Avatar';
 import { ProcessBadge, RoleBadge } from '@/components/Badges';
-import { formatPay } from '@/domain/format';
+import { formatPay, formatRadiusLabel } from '@/domain/format';
 import { filteredJobItems, getDong, useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
 
@@ -119,7 +119,7 @@ export default function HomeScreen() {
                 <Text style={styles.locName}>{dong.name}</Text>
                 <Ionicons name="chevron-down" size={20} color={colors.lime} />
               </PressableScale>
-              <FilterChip label={`반경 ${state.radiusKm}km`} onPress={() => setLocOpen(true)} compact />
+              <FilterChip label={formatRadiusLabel(state.radiusKm)} onPress={() => setLocOpen(true)} compact />
               <FilterChip label={`날짜 ${state.dateFilter}`} onPress={() => setLocOpen(true)} compact />
             </View>
 
@@ -160,7 +160,7 @@ export default function HomeScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.secTitle}>지금 진행 중인 구인 목록</Text>
                 <Text style={styles.secSub}>
-                  {dong.name} 반경 {state.radiusKm}km · {items.length}건
+                  {dong.name} {formatRadiusLabel(state.radiusKm)} · {items.length}건
                 </Text>
               </View>
               {hasFilter ? (

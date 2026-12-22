@@ -4,9 +4,10 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { FilterChip, PrimaryButton } from './Buttons';
+import { RadiusSlider } from './RadiusSlider';
 import { PressableScale } from './PressableScale';
 import { DATE_FILTERS, DONG_LIST, RADII } from '@/data/seed';
-import { haversineKm } from '@/domain/format';
+import { formatRadiusLabel, haversineKm } from '@/domain/format';
 import type { DateFilter, Dong } from '@/domain/types';
 import { getDong, useApp } from '@/store/AppStore';
 import { colors, radius, sp, type } from '@/theme/tokens';
@@ -43,12 +44,25 @@ export function LocationSheet({ visible, onClose }: Props) {
       onClose={onClose}
       title="내 위치 · 반경 · 날짜"
       subtitle="내 위치를 기준으로 반경 안의 현장 공고를 보여 드려요."
-      footer={<PrimaryButton label={`${dong.name} · 반경 ${state.radiusKm}km 로 보기`} onPress={onClose} />}>
+      footer={<PrimaryButton label={`${dong.name} · ${formatRadiusLabel(state.radiusKm)} 로 보기`} onPress={onClose} />}>
       {/* 반경 */}
-      <Text style={styles.section}>반경</Text>
+      <View style={styles.radiusHead}>
+        <Text style={styles.section}>활동 반경</Text>
+        <Text style={styles.radiusValue}>{state.radiusKm >= 300 ? '전국' : `${state.radiusKm}km`}</Text>
+      </View>
+      <RadiusSlider value={state.radiusKm} min={1} max={300} onChange={setRadius} />
+      <View style={styles.radiusHintRow}>
+        <Text style={styles.radiusHint}>1km</Text>
+        <Text style={[styles.radiusHint, { marginLeft: 'auto' }]}>전국 (300km)</Text>
+      </View>
       <View style={styles.chipRow}>
         {RADII.map((km) => (
-          <FilterChip key={km} label={`${km}km`} active={state.radiusKm === km} onPress={() => setRadius(km)} />
+          <FilterChip
+            key={km}
+            label={km >= 300 ? '전국' : `${km}km`}
+            active={state.radiusKm === km}
+            onPress={() => setRadius(km)}
+          />
         ))}
       </View>
 
@@ -110,6 +124,25 @@ export function LocationSheet({ visible, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
+  radiusHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  radiusValue: {
+    ...type.bodyBold,
+    color: colors.lime,
+    fontSize: 16,
+  },
+  radiusHintRow: {
+    flexDirection: 'row',
+    marginTop: -6,
+    marginBottom: 8,
+  },
+  radiusHint: {
+    ...type.small,
+    color: colors.ink4,
+  },
   section: {
     ...type.chip,
     color: colors.ink,

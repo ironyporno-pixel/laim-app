@@ -121,3 +121,8 @@ export function clockLabel(d: Date): string {
 export function dateTimeLabel(days: number, time: string, today: Date = new Date()): string {
   return `${dateLabelFromToday(days, today)} ${time}`;
 }
+
+/** 반경 표시 — 300km는 '전국'으로 부른다 */
+export function formatRadiusLabel(km: number): string {
+  return km >= 300 ? '전국' : `반경 ${km}km`;
+}
