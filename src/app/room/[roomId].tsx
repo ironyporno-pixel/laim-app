@@ -20,11 +20,10 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
 import {
-  QUICK_REPLIES_APPLICANT,
-  QUICK_REPLIES_GENERAL,
 } from '@/data/seed';
 import { dateLabelFromToday, formatPay } from '@/domain/format';
 import { REHIRE_TAG, REVIEW_TAGS, reviewDelta } from '@/domain/levels';
+import { suggestReplies } from '@/domain/replies';
 import type { ChatMessage, ChatRoom, ConfirmCard, Job, ReviewCard } from '@/domain/types';
 import { getJob, getRoom, useApp } from '@/store/AppStore';
 import { colors, radius, sp, type } from '@/theme/tokens';
@@ -65,7 +64,7 @@ export default function RoomScreen() {
     if (params.roomId) markRoomRead(params.roomId);
   }, [params.roomId, markRoomRead]);
 
-  const quickReplies = room?.peerRole === 'applicant' ? QUICK_REPLIES_APPLICANT : QUICK_REPLIES_GENERAL;
+  const quickReplies = useMemo(() => (room ? suggestReplies(room) : []), [room]);
 
   const send = (body?: string) => {
     const value = (body ?? text).trim();
