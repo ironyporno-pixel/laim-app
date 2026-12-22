@@ -2,12 +2,12 @@ import type { LevelKey, LevelMetrics, LevelSpec } from './types';
 
 /**
  * 메이커 등급 3단계 — 시공자·발주자 공통
- * · Lv.1 루키   : 가입 완료
+ * · Lv.1 베이직 : 가입 완료
  * · Lv.2 프로   : 완료 5건+ · 신뢰도 45°+
  * · Lv.3 마스터 : 완료 20건+ · 신뢰도 65°+ · 노쇼 0건
  */
 export const LEVELS: readonly LevelSpec[] = [
-  { key: 'rookie', lv: 1, ko: '루키', en: 'Rookie', minTemp: 0, minJobs: 0, minRehires: 0, minTags: 0 },
+  { key: 'rookie', lv: 1, ko: '베이직', en: 'Basic', minTemp: 0, minJobs: 0, minRehires: 0, minTags: 0 },
   { key: 'pro', lv: 2, ko: '프로', en: 'PRO', minTemp: 45, minJobs: 5, minRehires: 0, minTags: 0 },
   { key: 'master', lv: 3, ko: '마스터', en: 'Master', minTemp: 65, minJobs: 20, minRehires: 0, minTags: 0 },
 ] as const;

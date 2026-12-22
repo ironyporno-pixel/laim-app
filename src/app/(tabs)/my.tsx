@@ -168,7 +168,7 @@ export default function MyScreen() {
         {/* 등급 안내 */}
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>메이커 등급</Text>
-          <Text style={styles.sectionSub}>루키 → 프로 → 마스터</Text>
+          <Text style={styles.sectionSub}>베이직 → 프로 → 마스터</Text>
         </View>
         <View style={styles.levelList}>
           {LEVELS.map((spec) => {
