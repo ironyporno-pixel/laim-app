@@ -141,7 +141,7 @@ export function JobStatusChip({ status }: { status: JobStatus }) {
   return <StatusPill label={status} tone={toneOfJobStatus(status)} />;
 }
 
-/** 시공 온도 한 줄 표시 (온도계 아이콘 없이 숫자만 쓰는 곳도 있어 분리) */
+/** 신뢰도 한 줄 표시 (온도계 아이콘 없이 숫자만 쓰는 곳도 있어 분리) */
 export function levelKo(level: LevelKey): string {
   return levelSpec(level).ko;
 }

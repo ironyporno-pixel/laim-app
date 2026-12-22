@@ -48,7 +48,7 @@ export default function MyScreen() {
       run();
       return;
     }
-    Alert.alert('체험 데이터 초기화', '지원 · 채팅 · 온도 변화를 처음 상태로 되돌려요.', [
+    Alert.alert('체험 데이터 초기화', '지원 · 채팅 · 신뢰도 변화를 처음 상태로 되돌려요.', [
       { text: '취소', style: 'cancel' },
       { text: '초기화', style: 'destructive', onPress: run },
     ]);
@@ -93,11 +93,11 @@ export default function MyScreen() {
           </View>
         </View>
 
-        {/* 시공 온도 + 등급 진행바 */}
+        {/* 신뢰도 + 등급 진행바 */}
         <View style={styles.tempCard}>
           <View style={styles.tempTop}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.tempLabel}>시공 온도</Text>
+              <Text style={styles.tempLabel}>신뢰도</Text>
               <View style={styles.tempValueRow}>
                 <Text style={styles.tempValue}>{me.temp.toFixed(1)}°</Text>
                 <LevelBadge level={myLevel} />
@@ -174,7 +174,7 @@ export default function MyScreen() {
                     ? '가입 완료'
                     : [
                         spec.minJobs > 0 ? `완료 ${spec.minJobs}건+` : null,
-                        spec.minTemp > 0 ? `온도 ${spec.minTemp}°+` : null,
+                        spec.minTemp > 0 ? `신뢰도 ${spec.minTemp}°+` : null,
                         spec.minRehires > 0 ? `재호출 ${spec.minRehires}회+` : null,
                         spec.minTags > 0 ? `추천 ${spec.minTags}개+` : null,
                         spec.key === 'master' || spec.key === 'artisan' ? '노쇼 0건' : null,

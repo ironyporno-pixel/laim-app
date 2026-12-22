@@ -107,7 +107,7 @@ export default function ApplicantsScreen() {
                   style={styles.card}
                   accessibilityRole="button"
                   accessibilityLabel={`${a.name} 지원자 상세`}>
-                  {/* 이름 · 등급 · 거리 · 시공 온도 */}
+                  {/* 이름 · 등급 · 거리 · 신뢰도 */}
                   <View style={styles.cardHead}>
                     <Avatar initial={a.initial} size={46} />
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -124,7 +124,7 @@ export default function ApplicantsScreen() {
                       </View>
                     </View>
                     <View style={styles.tempBox}>
-                      <Text style={styles.tempLabel}>시공 온도</Text>
+                      <Text style={styles.tempLabel}>신뢰도</Text>
                       <View style={styles.tempValueRow}>
                         <Ionicons name="thermometer-outline" size={16} color={colors.lime} />
                         <Text style={styles.tempValue}>{a.temp.toFixed(1)}°</Text>
@@ -218,7 +218,7 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
           </Text>
         </View>
         <View style={styles.tempBox}>
-          <Text style={styles.tempLabel}>시공 온도</Text>
+          <Text style={styles.tempLabel}>신뢰도</Text>
           <View style={styles.tempValueRow}>
             <Ionicons name="thermometer-outline" size={16} color={colors.lime} />
             <Text style={styles.tempValue}>{a.temp.toFixed(1)}°</Text>

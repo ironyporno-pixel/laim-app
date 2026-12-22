@@ -673,7 +673,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             id: uid('msg'),
             from: 'system',
             kind: 'system',
-            text: `작업이 완료됐어요 · 시공 온도 +${COMPLETE_DELTA.toFixed(1)}° (${before.toFixed(1)}° → ${after.toFixed(1)}°)`,
+            text: `작업이 완료됐어요 · 신뢰도 +${COMPLETE_DELTA.toFixed(1)}° (${before.toFixed(1)}° → ${after.toFixed(1)}°)`,
             time,
             createdAt: now,
           },
@@ -713,7 +713,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           me: { ...prev.me, temp: after, completedJobs: prev.me.completedJobs + 1 },
         };
       });
-      notify(`작업 완료! 시공 온도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
+      notify(`작업 완료! 신뢰도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
     },
     [notify],
   );
@@ -747,7 +747,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             id: uid('msg'),
             from: 'system',
             kind: 'system',
-            text: `${r0.peerName}님의 시공 온도가 ${peerBefore.toFixed(1)}° → ${peerAfter.toFixed(1)}°가 됐어요 (+${delta.toFixed(1)}°)`,
+            text: `${r0.peerName}님의 신뢰도가 ${peerBefore.toFixed(1)}° → ${peerAfter.toFixed(1)}°가 됐어요 (+${delta.toFixed(1)}°)`,
             time,
             createdAt: now + 1,
           },
@@ -783,7 +783,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ...prev, rooms, applicants, jobs };
       });
 
-      // 상대도 잠시 뒤 나에게 추천 태그를 남긴다 (시공 온도 반영 시뮬레이션)
+      // 상대도 잠시 뒤 나에게 추천 태그를 남긴다 (신뢰도 반영 시뮬레이션)
       const counterTags: string[] = tags2.includes(REHIRE_TAG)
         ? ['시간 약속을 잘 지켜요', REHIRE_TAG]
         : [...COUNTER_REVIEW_TAGS];
@@ -818,7 +818,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               id: uid('msg'),
               from: 'system',
               kind: 'system',
-              text: `내 시공 온도가 ${before.toFixed(1)}° → ${after.toFixed(1)}°가 됐어요 (+${counterDelta.toFixed(1)}°)`,
+              text: `내 신뢰도가 ${before.toFixed(1)}° → ${after.toFixed(1)}°가 됐어요 (+${counterDelta.toFixed(1)}°)`,
               time: t,
               createdAt: tNow + 2,
             },
@@ -838,7 +838,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             },
           };
         });
-        notify(`나도 추천 태그를 받았어요! 시공 온도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
+        notify(`나도 추천 태그를 받았어요! 신뢰도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
       }, 1600);
     },
     [notify],

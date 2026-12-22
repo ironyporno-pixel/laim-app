@@ -5,7 +5,7 @@ import { colors, type } from '@/theme/tokens';
 
 const TICKS = [40, 55, 70, 85] as const;
 
-/** 시공 온도 게이지 (0°~99.9°) — 40/55/70/85° 에 등급 문턱 표시 */
+/** 신뢰도 게이지 (0°~99.9°) — 40/55/70/85° 에 등급 문턱 표시 */
 export function TempGauge({ temp, showScale = true }: { temp: number; showScale?: boolean }) {
   const pct = Math.min(100, Math.max(0, temp));
   return (

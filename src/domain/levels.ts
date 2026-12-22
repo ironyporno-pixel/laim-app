@@ -3,10 +3,10 @@ import type { LevelKey, LevelMetrics, LevelSpec } from './types';
 /**
  * 메이커 등급 5단계 — projects/라임-앱/2026-12-22-v1-기획서.md §4-B
  * · Lv.1 루키   : 가입 완료
- * · Lv.2 레귤러 : 완료 3건+ · 온도 40°+
- * · Lv.3 프로   : 완료 10건+ · 온도 55°+ · 재요청 2회+
- * · Lv.4 마스터 : 완료 30건+ · 온도 70°+ · 노쇼 0건 · 추천 20개+
- * · Lv.5 장인   : 완료 60건+ · 온도 85°+ · 다수 재호출(5회+)
+ * · Lv.2 레귤러 : 완료 3건+ · 신뢰도 40°+
+ * · Lv.3 프로   : 완료 10건+ · 신뢰도 55°+ · 재요청 2회+
+ * · Lv.4 마스터 : 완료 30건+ · 신뢰도 70°+ · 노쇼 0건 · 추천 20개+
+ * · Lv.5 장인   : 완료 60건+ · 신뢰도 85°+ · 다수 재호출(5회+)
  */
 export const LEVELS: readonly LevelSpec[] = [
   { key: 'rookie', lv: 1, ko: '루키', en: 'Rookie', minTemp: 0, minJobs: 0, minRehires: 0, minTags: 0 },
@@ -58,7 +58,7 @@ export interface NextLevelInfo {
   /** 0 ~ 1 */
   progress: number;
   remaining: { jobs: number; rehires: number; temp: number; tags: number };
-  /** 예: "프로(PRO)까지 작업 4건 · 재요청 1회 · 온도 12.2° 남았어요" */
+  /** 예: "프로(PRO)까지 작업 4건 · 재요청 1회 · 신뢰도 12.2° 남았어요" */
   summary: string;
 }
 
@@ -96,7 +96,7 @@ export function nextLevelInfo(m: LevelMetrics): NextLevelInfo {
   if (remaining.jobs > 0) parts.push(`작업 ${remaining.jobs}건`);
   if (remaining.rehires > 0) parts.push(`재요청 ${remaining.rehires}회`);
   if (remaining.tags > 0) parts.push(`추천 태그 ${remaining.tags}개`);
-  if (remaining.temp > 0) parts.push(`온도 ${remaining.temp.toFixed(1)}°`);
+  if (remaining.temp > 0) parts.push(`신뢰도 ${remaining.temp.toFixed(1)}°`);
   const name = next.key === 'pro' ? '프로(PRO)' : next.key === 'master' ? '마스터(Master)' : '장인(Artisan)';
   const summary = parts.length
     ? `${name}까지 ${parts.join(' · ')} 남았어요`
@@ -117,7 +117,7 @@ export const REVIEW_TAGS = [
 export const REHIRE_TAG = '다시 부르고 싶어요';
 
 /**
- * 추천 태그로 오르는 시공 온도 (plan §4-A)
+ * 추천 태그로 오르는 신뢰도 (plan §4-A)
  * · 긍정 추천 태그: 태그 1개 0.5° / 2개 1.0° / 3개 이상 최대 1.5°
  * · "다시 부르고 싶어요" 재요청 체크: +2.0°
  */

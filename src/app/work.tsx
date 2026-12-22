@@ -108,7 +108,7 @@ export default function WorkScreen() {
                               : app.status === '작업확정'
                                 ? '작업이 끝나면 완료 처리하고 후기를 남겨요'
                                 : app.status === '작업완료'
-                                  ? '추천 태그로 시공 온도를 올려 보세요'
+                                  ? '추천 태그로 신뢰도를 올려 보세요'
                                   : '다음에 볼 공고로 넘겼어요'}
                         </Text>
                         {room ? (

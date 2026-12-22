@@ -33,7 +33,7 @@ export interface LevelSpec {
   lv: number;
   ko: string;
   en: string;
-  /** 이 등급이 되기 위한 최소 시공 온도 */
+  /** 이 등급이 되기 위한 최소 신뢰도 */
   minTemp: number;
   /** 완료 작업 수 */
   minJobs: number;

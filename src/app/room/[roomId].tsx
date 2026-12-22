@@ -82,7 +82,7 @@ export default function RoomScreen() {
       doIt();
       return;
     }
-    Alert.alert('작업을 완료할까요?', '완료 처리하면 시공 온도 +1.0° 오르고, 서로 추천 태그를 남길 수 있어요.', [
+    Alert.alert('작업을 완료할까요?', '완료 처리하면 신뢰도 +1.0° 오르고, 서로 추천 태그를 남길 수 있어요.', [
       { text: '취소', style: 'cancel' },
       { text: '작업 완료', onPress: doIt },
     ]);
@@ -434,7 +434,7 @@ function ReviewSheet({
       </View>
 
       <View style={styles.deltaBox}>
-        <Text style={styles.deltaLabel}>{room.peerName}님의 시공 온도</Text>
+        <Text style={styles.deltaLabel}>{room.peerName}님의 신뢰도</Text>
         <Text style={styles.deltaValue}>
           {room.peerTemp.toFixed(1)}° → {Math.min(99.9, Math.round((room.peerTemp + delta) * 10) / 10).toFixed(1)}°
         </Text>
