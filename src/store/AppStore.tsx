@@ -333,6 +333,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const modeRef = useRef<AppMode>('demo');
   modeRef.current = mode;
   const tokenRef = useRef<string | null>(null);
+  /** 로그인/로그아웃이 일어날 때마다 올라간다 — 늦게 도착한 토큰 복원 응답이 새 세션을 덮어쓰지 않도록 */
+  const sessionEpochRef = useRef(0);
   const activeRoomRef = useRef<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -368,6 +370,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   /** 로그인 토큰으로 실서버 상태를 불러와 live 모드로 전환 */
   const enterLive = useCallback(
     async (token: string) => {
+      sessionEpochRef.current += 1;
       const data = await api.apiSync(token);
       tokenRef.current = token;
       api.setStoredToken(token);
@@ -378,6 +381,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const leaveLive = useCallback(() => {
+    sessionEpochRef.current += 1;
     tokenRef.current = null;
     api.setStoredToken(null);
     setMode('demo');
@@ -449,10 +453,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     let cancelled = false;
+    const epoch = sessionEpochRef.current;
     (async () => {
       try {
         const data = await api.apiSync(token);
-        if (cancelled) return;
+        // 기다리는 사이 로그아웃/로그인이 일어났다면 이 응답은 버린다
+        if (cancelled || sessionEpochRef.current !== epoch) return;
         tokenRef.current = token;
         setState((prev) => applySync(data, prev));
         setMode('live');
