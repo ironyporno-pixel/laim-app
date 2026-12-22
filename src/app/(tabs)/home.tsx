@@ -218,7 +218,6 @@ export default function HomeScreen() {
                   <Text style={styles.secSub}>내 주변 구직글 {state.seekerPosts.length}명</Text>
                 </View>
               </View>
-              <PrimaryButton label="구직글 쓰기" icon="create-outline" onPress={() => router.push('/seeker' as never)} />
               {state.seekerPosts.map((p) => (
                 <View key={p.id} style={styles.seekerCard}>
                   <View style={styles.seekerHead}>
