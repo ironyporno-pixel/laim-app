@@ -30,12 +30,29 @@ export function LocationSheet({ visible, onClose }: Props) {
   }, [keyword]);
 
   const gpsPick = () => {
-    const nearest = [...DONG_LIST].sort(
-      (a, b) => haversineKm(37.5133, 127.1, a.lat, a.lng) - haversineKm(37.5133, 127.1, b.lat, b.lng),
-    )[0] as Dong;
-    setDong(nearest.id);
-    setKeyword('');
-    notify(`GPS 기준 ${nearest.fullName}으로 내 동네를 잡았어요`);
+    const applyAt = (lat: number, lng: number, fromGps: boolean) => {
+      const nearest = [...DONG_LIST].sort(
+        (a, b) => haversineKm(lat, lng, a.lat, a.lng) - haversineKm(lat, lng, b.lat, b.lng),
+      )[0] as Dong;
+      setDong(nearest.id);
+      setKeyword('');
+      notify(
+        fromGps
+          ? `GPS 기준 ${nearest.fullName}으로 내 동네를 잡았어요`
+          : `위치를 못 받아 잠실 기준으로 잡았어요`,
+      );
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      notify('현재 위치를 확인하고 있어요…');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => applyAt(pos.coords.latitude, pos.coords.longitude, true),
+        () => applyAt(37.5133, 127.1, false),
+        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+      );
+    } else {
+      applyAt(37.5133, 127.1, false);
+    }
   };
 
   return (
@@ -96,7 +113,7 @@ export function LocationSheet({ visible, onClose }: Props) {
       <PressableScale onPress={gpsPick} style={styles.gpsBtn} accessibilityRole="button" accessibilityLabel="현재 위치로 찾기">
         <Ionicons name="locate-outline" size={18} color={colors.lime} />
         <Text style={styles.gpsText}>현재 위치로 찾기</Text>
-        <Text style={styles.gpsHint}>시안에서는 잠실 기준</Text>
+        <Text style={styles.gpsHint}>내 위치 사용</Text>
       </PressableScale>
 
       <View style={styles.dongList}>
