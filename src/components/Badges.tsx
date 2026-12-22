@@ -57,11 +57,12 @@ const LEVEL_LOOK: Record<
   { label: string; bg?: string; border?: string; color: string }
 > = {
   rookie: { label: '베이직', border: colors.line2, color: colors.ink3 },
-  pro: { label: 'PRO', bg: colors.lime, color: colors.onLime },
+  standard: { label: '스탠다드', bg: colors.surface2, border: colors.line2, color: colors.ink },
+  pro: { label: '프로', bg: colors.lime, color: colors.onLime },
   master: { label: '마스터', bg: colors.gold, color: colors.goldInk },
 };
 
-/** 메이커 등급 배지 — 베이직 / 프로 / 마스터 */
+/** 메이커 등급 배지 — 베이직 / 스탠다드 / 프로 / 마스터 */
 export function LevelBadge({ level, size = 'md' }: { level: LevelKey; size?: 'sm' | 'md' }) {
   const look = LEVEL_LOOK[level] ?? LEVEL_LOOK.rookie;
   return (

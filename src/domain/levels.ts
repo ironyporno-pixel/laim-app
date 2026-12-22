@@ -1,15 +1,17 @@
 import type { LevelKey, LevelMetrics, LevelSpec } from './types';
 
 /**
- * 메이커 등급 3단계 — 시공자·발주자 공통
- * · Lv.1 베이직 : 가입 완료
- * · Lv.2 프로   : 완료 5건+ · 신뢰도 45°+
- * · Lv.3 마스터 : 완료 20건+ · 신뢰도 65°+ · 노쇼 0건
+ * 메이커 등급 4단계 — 시공자·발주자 공통
+ * · Lv.1 베이직   : 가입 완료
+ * · Lv.2 스탠다드 : 완료 2건+ · 신뢰도 38°+
+ * · Lv.3 프로     : 완료 8건+ · 신뢰도 55°+
+ * · Lv.4 마스터   : 완료 25건+ · 신뢰도 70°+ · 노쇼 0건
  */
 export const LEVELS: readonly LevelSpec[] = [
   { key: 'rookie', lv: 1, ko: '베이직', en: 'Basic', minTemp: 0, minJobs: 0, minRehires: 0, minTags: 0 },
-  { key: 'pro', lv: 2, ko: '프로', en: 'PRO', minTemp: 45, minJobs: 5, minRehires: 0, minTags: 0 },
-  { key: 'master', lv: 3, ko: '마스터', en: 'Master', minTemp: 65, minJobs: 20, minRehires: 0, minTags: 0 },
+  { key: 'standard', lv: 2, ko: '스탠다드', en: 'Standard', minTemp: 38, minJobs: 2, minRehires: 0, minTags: 0 },
+  { key: 'pro', lv: 3, ko: '프로', en: 'PRO', minTemp: 55, minJobs: 8, minRehires: 0, minTags: 0 },
+  { key: 'master', lv: 4, ko: '마스터', en: 'Master', minTemp: 70, minJobs: 25, minRehires: 0, minTags: 0 },
 ] as const;
 
 export const TEMP_START = 36.5;
@@ -93,7 +95,7 @@ export function nextLevelInfo(m: LevelMetrics): NextLevelInfo {
   if (remaining.rehires > 0) parts.push(`재요청 ${remaining.rehires}회`);
   if (remaining.tags > 0) parts.push(`추천 태그 ${remaining.tags}개`);
   if (remaining.temp > 0) parts.push(`신뢰도 ${remaining.temp.toFixed(1)}°`);
-  const name = next.key === 'pro' ? '프로(PRO)' : '마스터(Master)';
+  const name = next.key === 'standard' ? '스탠다드(Standard)' : next.key === 'pro' ? '프로(PRO)' : '마스터(Master)';
   const summary = parts.length
     ? `${name}까지 ${parts.join(' · ')} 남았어요`
     : `${name} 조건을 모두 채웠어요!`;
