@@ -1,0 +1,404 @@
+import React, { useMemo, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import { Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
+import { PressableScale } from '@/components/PressableScale';
+import { processIcon } from '@/components/ProcessIcon';
+import { DONG_LIST, PROCESSES } from '@/data/seed';
+import { dateLabelFromToday, formatNumber, formatPay } from '@/domain/format';
+import type { PayType, Process } from '@/domain/types';
+import { getDong, useApp } from '@/store/AppStore';
+import { colors, radius, type } from '@/theme/tokens';
+
+const START_OPTIONS = [
+  { label: '오늘', days: 0 },
+  { label: '내일', days: 1 },
+  { label: '2일 후', days: 2 },
+  { label: '3일 후', days: 3 },
+  { label: '1주일 후', days: 7 },
+];
+
+const QUICK_AMOUNTS: Record<PayType, number[]> = {
+  일당: [250000, 300000, 320000, 350000],
+  도급: [1500000, 2000000, 2600000, 3800000],
+};
+
+export default function RegisterScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { state, addJob, notify } = useApp();
+  const myDong = getDong(state);
+
+  const [proc, setProc] = useState<Process | null>(null);
+  const [title, setTitle] = useState('');
+  const [payType, setPayType] = useState<PayType>('일당');
+  const [amountDigits, setAmountDigits] = useState('');
+  const [dongName, setDongName] = useState(myDong.name);
+  const [startDays, setStartDays] = useState(1);
+  const [urgent, setUrgent] = useState(false);
+  const [site, setSite] = useState('');
+  const [memo, setMemo] = useState('');
+
+  const amount = useMemo(() => Number(amountDigits || '0'), [amountDigits]);
+  const valid = proc !== null && title.trim().length >= 2 && amount >= 10000;
+
+  const submit = () => {
+    if (!valid || !proc) return;
+    addJob({
+      process: proc,
+      title: title.trim(),
+      payType,
+      payAmount: amount,
+      dongName,
+      startInDays: startDays,
+      urgent,
+      site: site.trim(),
+      memo: memo.trim(),
+    });
+    if (Platform.OS !== 'web') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    }
+    notify('작업을 등록했어요 · 홈 피드 최상단에 올라갔어요');
+    router.dismissTo('/home');
+  };
+
+  return (
+    <View style={styles.root}>
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <CircleIconButton icon="close" onPress={() => router.back()} accessibilityLabel="등록 닫기" size={40} />
+        <Text style={styles.headerTitle}>작업 등록</Text>
+        <View style={{ width: 40 }} />
+      </View>
+
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 28 }]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets>
+        <Text style={styles.lead}>공정 · 제목 · 금액만 넣으면 1분이면 끝나요.</Text>
+
+        {/* 공정 */}
+        <FieldLabel label="공정" required />
+        <View style={styles.chipWrap}>
+          {PROCESSES.map((p) => (
+            <FilterChip
+              key={p}
+              label={p}
+              icon={processIcon(p)}
+              active={proc === p}
+              onPress={() => setProc(p)}
+            />
+          ))}
+        </View>
+
+        {/* 제목 */}
+        <FieldLabel label="제목" required hint="현장 일을 한 줄로 설명해 주세요" />
+        <TextInput
+          value={title}
+          onChangeText={setTitle}
+          style={styles.input}
+          placeholder="예) 아파트 거실 간접등 박스 시공 2일"
+          placeholderTextColor={colors.ink4}
+          maxLength={50}
+        />
+
+        {/* 금액 */}
+        <FieldLabel label="금액" required hint="일당 / 도급 중 고르고 금액을 입력해요" />
+        <View style={styles.segment}>
+          {(['일당', '도급'] as PayType[]).map((t) => (
+            <PressableScale
+              key={t}
+              onPress={() => setPayType(t)}
+              style={[styles.segmentBtn, payType === t && styles.segmentBtnOn]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: payType === t }}>
+              <Text style={[styles.segmentText, payType === t && styles.segmentTextOn]}>{t}</Text>
+            </PressableScale>
+          ))}
+        </View>
+        <View style={styles.amountRow}>
+          <TextInput
+            value={amountDigits ? formatNumber(amount) : ''}
+            onChangeText={(v) => setAmountDigits(v.replace(/[^0-9]/g, '').slice(0, 9))}
+            style={[styles.input, { flex: 1 }]}
+            placeholder="금액 입력"
+            placeholderTextColor={colors.ink4}
+            keyboardType="number-pad"
+            maxLength={11}
+          />
+          <Text style={styles.won}>원</Text>
+        </View>
+        <View style={styles.chipWrap}>
+          {QUICK_AMOUNTS[payType].map((v) => (
+            <FilterChip
+              key={v}
+              label={`${formatNumber(v)}원`}
+              compact
+              active={amount === v}
+              onPress={() => setAmountDigits(String(v))}
+            />
+          ))}
+        </View>
+        {amount >= 10000 ? (
+          <Text style={styles.payPreview}>미리 보기 · {formatPay(payType, amount)}</Text>
+        ) : null}
+
+        {/* 동네 */}
+        <FieldLabel label="동네" required hint="현장이 있는 동네를 골라 주세요" />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dongRow}>
+          {DONG_LIST.map((d) => (
+            <FilterChip
+              key={d.id}
+              label={d.name}
+              compact
+              active={dongName === d.name}
+              onPress={() => setDongName(d.name)}
+            />
+          ))}
+        </ScrollView>
+
+        {/* 시작일 */}
+        <FieldLabel label="시작일" required hint={`선택한 날짜부터 시작하는 공고로 올라가요`} />
+        <View style={styles.chipWrap}>
+          {START_OPTIONS.map((o) => (
+            <FilterChip
+              key={o.label}
+              label={o.label}
+              compact
+              active={startDays === o.days}
+              onPress={() => setStartDays(o.days)}
+            />
+          ))}
+        </View>
+        <Text style={styles.dateHint}>선택한 시작일 · {dateLabelFromToday(startDays)}</Text>
+
+        {/* 급구 */}
+        <View style={styles.switchRow}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.switchLabel}>급구로 올리기</Text>
+            <Text style={styles.switchSub}>지금 바로 사람이 필요한 현장이면 급구 배지가 붙고 상단에 먼저 보여요.</Text>
+          </View>
+          <Switch
+            value={urgent}
+            onValueChange={setUrgent}
+            trackColor={{ false: colors.surface3, true: colors.lime }}
+            thumbColor={urgent ? colors.onLime : colors.ink2}
+            ios_backgroundColor={colors.surface3}
+          />
+        </View>
+
+        {/* 현장명 */}
+        <FieldLabel label="현장명" hint="선택 · 비워 두면 '동네 현장'으로 표시돼요" />
+        <TextInput
+          value={site}
+          onChangeText={setSite}
+          style={styles.input}
+          placeholder="예) 잠실 리센츠 34평"
+          placeholderTextColor={colors.ink4}
+          maxLength={40}
+        />
+
+        {/* 메모 */}
+        <FieldLabel label="작업 내용 메모" hint="선택 · 자재 지급, 공구, 인원 같은 조건을 적어 주세요" />
+        <TextInput
+          value={memo}
+          onChangeText={setMemo}
+          style={[styles.input, styles.memoInput]}
+          placeholder="예) 석고보드 시공 및 간접등 박스 마감입니다. 개인 기본 공구 지참 부탁드립니다."
+          placeholderTextColor={colors.ink4}
+          multiline
+          maxLength={300}
+        />
+
+        <View style={styles.submitBox}>
+          <PrimaryButton label="작업 등록하기" onPress={submit} disabled={!valid} />
+          {!valid ? (
+            <View style={styles.validHintRow}>
+              <Ionicons name="information-circle-outline" size={15} color={colors.ink3} />
+              <Text style={styles.validHint}>공정 · 제목(2자 이상) · 금액(1만원 이상)을 입력하면 등록할 수 있어요</Text>
+            </View>
+          ) : null}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+function FieldLabel({ label, required, hint }: { label: string; required?: boolean; hint?: string }) {
+  return (
+    <View style={styles.fieldLabelRow}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      {required ? <Text style={styles.required}>필수</Text> : null}
+      {hint ? <Text style={styles.fieldHint} numberOfLines={1}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+  },
+  headerTitle: {
+    ...type.cardTitle,
+    fontSize: 18,
+  },
+  content: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+  },
+  lead: {
+    ...type.sub,
+    marginBottom: 6,
+  },
+  fieldLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 20,
+    marginBottom: 8,
+  },
+  fieldLabel: {
+    ...type.chip,
+    color: colors.ink,
+    fontSize: 15.5,
+  },
+  required: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
+    color: colors.onLime,
+    backgroundColor: colors.lime,
+    borderRadius: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    overflow: 'hidden',
+  },
+  fieldHint: {
+    ...type.small,
+    flex: 1,
+    color: colors.ink4,
+    textAlign: 'right',
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  input: {
+    minHeight: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    ...type.body,
+    color: colors.ink,
+    fontSize: 16,
+  },
+  memoInput: {
+    minHeight: 96,
+    textAlignVertical: 'top',
+    lineHeight: 23,
+  },
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 4,
+    gap: 4,
+    marginBottom: 10,
+  },
+  segmentBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentBtnOn: {
+    backgroundColor: colors.lime,
+  },
+  segmentText: {
+    ...type.chip,
+    fontSize: 14.5,
+    color: colors.ink2,
+  },
+  segmentTextOn: {
+    color: colors.onLime,
+    fontWeight: '700',
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
+  won: {
+    ...type.bodyBold,
+    color: colors.ink2,
+    fontSize: 16,
+  },
+  payPreview: {
+    ...type.sub,
+    color: colors.lime,
+    fontWeight: '600',
+    marginTop: 8,
+  },
+  dongRow: {
+    gap: 8,
+    paddingRight: 8,
+  },
+  dateHint: {
+    ...type.small,
+    color: colors.ink3,
+    marginTop: 8,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 22,
+    padding: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  switchLabel: {
+    ...type.bodyBold,
+    fontSize: 15.5,
+  },
+  switchSub: {
+    ...type.small,
+    marginTop: 3,
+    lineHeight: 17,
+  },
+  submitBox: {
+    marginTop: 26,
+    gap: 8,
+  },
+  validHintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+  },
+  validHint: {
+    ...type.small,
+    color: colors.ink3,
+    flexShrink: 1,
+  },
+});

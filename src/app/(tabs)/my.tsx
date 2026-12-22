@@ -1,0 +1,554 @@
+import React, { useMemo } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Avatar } from '@/components/Avatar';
+import { BizBadge, LevelBadge } from '@/components/Badges';
+import { PressableScale } from '@/components/PressableScale';
+import { TempGauge } from '@/components/TempGauge';
+import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
+import type { LevelMetrics } from '@/domain/types';
+import { useApp } from '@/store/AppStore';
+import { colors, radius, type } from '@/theme/tokens';
+
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
+
+export default function MyScreen() {
+  const router = useRouter();
+  const { state, resetDemo, notify } = useApp();
+  const me = state.me;
+
+  const metrics: LevelMetrics = useMemo(
+    () => ({
+      temp: me.temp,
+      completedJobs: me.completedJobs,
+      rehires: me.rehires,
+      tagsCount: me.tagsReceived.length,
+      noShows: 0,
+    }),
+    [me],
+  );
+  const myLevel = levelOf(metrics);
+  const next = nextLevelInfo(metrics);
+  const nextSpec = next.next;
+
+  const tagCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const t of me.tagsReceived) map.set(t, (map.get(t) ?? 0) + 1);
+    return Array.from(map.entries()).map(([tag, count]) => ({ tag, count }));
+  }, [me.tagsReceived]);
+
+  const confirmReset = () => {
+    const run = () => {
+      resetDemo();
+    };
+    if (Platform.OS === 'web') {
+      run();
+      return;
+    }
+    Alert.alert('체험 데이터 초기화', '지원 · 채팅 · 온도 변화를 처음 상태로 되돌려요.', [
+      { text: '취소', style: 'cancel' },
+      { text: '초기화', style: 'destructive', onPress: run },
+    ]);
+  };
+
+  const logout = () => {
+    notify('체험 모드에서 나왔어요');
+    router.replace('/');
+  };
+
+  return (
+    <SafeAreaView edges={['top']} style={styles.root}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <Text style={styles.title}>마이</Text>
+
+        {/* 통합 계정 프로필 */}
+        <View style={styles.profileCard}>
+          <Avatar initial={me.initial} size={58} highlight />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={styles.nameRow}>
+              <Text style={styles.name} numberOfLines={1}>
+                {me.name}
+              </Text>
+              <View style={styles.unified}>
+                <Text style={styles.unifiedText}>통합 계정</Text>
+              </View>
+            </View>
+            <Text style={styles.profileSub} numberOfLines={1}>
+              {me.dong} · {me.processes.join(' · ')} · 경력 {me.careerYears}년
+            </Text>
+            <View style={styles.profileBadges}>
+              <LevelBadge level={myLevel} size="sm" />
+              {me.verifiedBiz ? <BizBadge compact /> : null}
+              <Text style={styles.responseText}>응답률 {me.responseRate}%</Text>
+            </View>
+          </View>
+        </View>
+
+        {/* 시공 온도 + 등급 진행바 */}
+        <View style={styles.tempCard}>
+          <View style={styles.tempTop}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.tempLabel}>시공 온도</Text>
+              <View style={styles.tempValueRow}>
+                <Text style={styles.tempValue}>{me.temp.toFixed(1)}°</Text>
+                <LevelBadge level={myLevel} />
+              </View>
+            </View>
+            <View style={styles.levelPath}>
+              <Text style={styles.levelPathText}>
+                Lv.{next.current.lv} {next.current.ko}
+              </Text>
+              <Text style={styles.levelPathArrow}>→</Text>
+              <Text style={styles.levelPathNext}>
+                {nextSpec ? `Lv.${nextSpec.lv} ${nextSpec.ko}` : '최고 등급'}
+              </Text>
+            </View>
+          </View>
+
+          <TempGauge temp={me.temp} />
+
+          <View style={styles.progressBox}>
+            <View style={styles.progressHead}>
+              <Text style={styles.progressLabel}>
+                {nextSpec ? `${nextSpec.ko} 등급 진행률` : '등급 진행률'}
+              </Text>
+              <Text style={styles.progressPct}>{Math.round(next.progress * 100)}%</Text>
+            </View>
+            <View style={styles.progressTrack}>
+              <View style={[styles.progressFill, { width: `${Math.round(next.progress * 100)}%` }]} />
+            </View>
+            <Text style={styles.progressSummary}>{next.summary}</Text>
+          </View>
+
+          <View style={styles.statRow}>
+            <Stat label="완료 작업" value={`${me.completedJobs}건`} />
+            <Stat label="재호출" value={`${me.rehires}회`} />
+            <Stat label="받은 추천" value={`${me.tagsReceived.length}개`} />
+            <Stat label="노쇼" value="0건" />
+          </View>
+        </View>
+
+        {/* 받은 추천 태그 */}
+        <View style={styles.sectionHead}>
+          <Text style={styles.sectionTitle}>받은 추천 태그</Text>
+          <Text style={styles.sectionSub}>다음 지원자 카드에 신뢰 자산으로 보여요</Text>
+        </View>
+        {tagCounts.length === 0 ? (
+          <View style={styles.emptyTags}>
+            <Text style={styles.emptyTagsText}>아직 받은 추천 태그가 없어요. 작업을 완료하면 서로 태그를 남길 수 있어요.</Text>
+          </View>
+        ) : (
+          <View style={styles.tagWrap}>
+            {tagCounts.map(({ tag, count }) => (
+              <View key={tag} style={styles.tagPill}>
+                <Ionicons name="thumbs-up" size={12} color={colors.lime} />
+                <Text style={styles.tagText}>{tag}</Text>
+                {count > 1 ? <Text style={styles.tagCount}>×{count}</Text> : null}
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* 등급 안내 */}
+        <View style={styles.sectionHead}>
+          <Text style={styles.sectionTitle}>메이커 등급</Text>
+          <Text style={styles.sectionSub}>루키 → 레귤러 → 프로 → 마스터 → 장인</Text>
+        </View>
+        <View style={styles.levelList}>
+          {LEVELS.map((spec) => {
+            const cur = spec.key === myLevel;
+            return (
+              <View key={spec.key} style={[styles.levelRow, cur && styles.levelRowCur]}>
+                <LevelBadge level={spec.key} size="sm" />
+                <Text style={styles.levelCond} numberOfLines={2}>
+                  {spec.key === 'rookie'
+                    ? '가입 완료'
+                    : [
+                        spec.minJobs > 0 ? `완료 ${spec.minJobs}건+` : null,
+                        spec.minTemp > 0 ? `온도 ${spec.minTemp}°+` : null,
+                        spec.minRehires > 0 ? `재호출 ${spec.minRehires}회+` : null,
+                        spec.minTags > 0 ? `추천 ${spec.minTags}개+` : null,
+                        spec.key === 'master' || spec.key === 'artisan' ? '노쇼 0건' : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                </Text>
+                {cur ? <Text style={styles.levelCurrent}>현재</Text> : null}
+              </View>
+            );
+          })}
+        </View>
+
+        {/* 메뉴 */}
+        <View style={styles.menuCard}>
+          <MenuRow
+            icon="create-outline"
+            label="간편 지원 프로필 편집"
+            sub="주력 공정 · 경력 · 자기소개 · 장비"
+            onPress={() => router.push('/profile')}
+          />
+          <MenuRow
+            icon="document-text-outline"
+            label="이용약관"
+            onPress={() => router.push('/terms/terms')}
+          />
+          <MenuRow
+            icon="location-outline"
+            label="위치기반서비스 이용약관"
+            onPress={() => router.push('/terms/location')}
+          />
+          <MenuRow icon="refresh-outline" label="체험 데이터 초기화" sub="처음 상태로 되돌리기" onPress={confirmReset} />
+          <MenuRow icon="log-out-outline" label="로그아웃" onPress={logout} last />
+        </View>
+
+        <Text style={styles.footBrand}>라임 LAIM · Link. Architecture. Interior. Makers.</Text>
+        <Text style={styles.footVer}>v1.0.0 체험 빌드 · 샘플 데이터로 동작해요</Text>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.stat}>
+      <Text style={styles.statValue}>{value}</Text>
+      <Text style={styles.statLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function MenuRow({
+  icon,
+  label,
+  sub,
+  onPress,
+  last,
+}: {
+  icon: IoniconName;
+  label: string;
+  sub?: string;
+  onPress: () => void;
+  last?: boolean;
+}) {
+  return (
+    <PressableScale
+      onPress={onPress}
+      style={[styles.menuRow, !last && styles.menuRowBorder]}
+      accessibilityRole="button"
+      accessibilityLabel={label}>
+      <Ionicons name={icon} size={20} color={colors.ink2} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.menuLabel}>{label}</Text>
+        {sub ? <Text style={styles.menuSub}>{sub}</Text> : null}
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={colors.ink4} />
+    </PressableScale>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  content: {
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    paddingBottom: 44,
+  },
+  title: {
+    ...type.screenTitle,
+    marginBottom: 14,
+  },
+  profileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 16,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  name: {
+    fontSize: 21,
+    lineHeight: 27,
+    fontWeight: '700',
+    color: colors.ink,
+    letterSpacing: -0.4,
+    flexShrink: 1,
+  },
+  unified: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: colors.surface3,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  unifiedText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '700',
+    color: colors.ink2,
+  },
+  profileSub: {
+    ...type.sub,
+    marginTop: 3,
+  },
+  profileBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 7,
+  },
+  responseText: {
+    ...type.small,
+    color: colors.ink3,
+    fontWeight: '600',
+  },
+  tempCard: {
+    marginTop: 12,
+    padding: 18,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    gap: 14,
+  },
+  tempTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 10,
+  },
+  tempLabel: {
+    ...type.sub,
+    color: colors.ink3,
+  },
+  tempValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  tempValue: {
+    fontSize: 38,
+    lineHeight: 44,
+    fontWeight: '700',
+    color: colors.lime,
+    letterSpacing: -1,
+  },
+  levelPath: {
+    alignItems: 'flex-end',
+    gap: 1,
+    paddingBottom: 4,
+  },
+  levelPathText: {
+    ...type.small,
+    color: colors.ink3,
+  },
+  levelPathArrow: {
+    ...type.small,
+    color: colors.ink4,
+    fontSize: 11,
+  },
+  levelPathNext: {
+    ...type.chip,
+    fontSize: 13.5,
+    color: colors.ink,
+  },
+  progressBox: {
+    padding: 14,
+    borderRadius: radius.lg,
+    backgroundColor: colors.bg2,
+    borderWidth: 1,
+    borderColor: colors.line,
+    gap: 8,
+  },
+  progressHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  progressLabel: {
+    ...type.chip,
+    fontSize: 13.5,
+    color: colors.ink2,
+  },
+  progressPct: {
+    ...type.chip,
+    fontSize: 13.5,
+    color: colors.lime,
+  },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.surface3,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 4,
+    backgroundColor: colors.lime,
+  },
+  progressSummary: {
+    ...type.sub,
+    color: colors.ink2,
+    lineHeight: 19,
+  },
+  statRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  stat: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.bg2,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  statValue: {
+    ...type.cardTitle,
+    fontSize: 16.5,
+  },
+  statLabel: {
+    ...type.small,
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  sectionHead: {
+    marginTop: 22,
+    marginBottom: 10,
+  },
+  sectionTitle: {
+    ...type.header,
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  sectionSub: {
+    ...type.small,
+    marginTop: 2,
+  },
+  emptyTags: {
+    padding: 16,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.line2,
+    backgroundColor: colors.bg2,
+  },
+  emptyTagsText: {
+    ...type.sub,
+    textAlign: 'center',
+    lineHeight: 19,
+  },
+  tagWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  tagPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.28)',
+  },
+  tagText: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: colors.lime,
+  },
+  tagCount: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: colors.lime,
+    opacity: 0.85,
+  },
+  levelList: {
+    gap: 6,
+  },
+  levelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  levelRowCur: {
+    borderColor: colors.limeLine,
+    backgroundColor: 'rgba(200,255,62,0.06)',
+  },
+  levelCond: {
+    ...type.sub,
+    flex: 1,
+    color: colors.ink2,
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  levelCurrent: {
+    ...type.small,
+    fontSize: 11.5,
+    color: colors.lime,
+    fontWeight: '700',
+  },
+  menuCard: {
+    marginTop: 22,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    overflow: 'hidden',
+  },
+  menuRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  menuRowBorder: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+  },
+  menuLabel: {
+    ...type.bodyBold,
+    fontSize: 15.5,
+  },
+  menuSub: {
+    ...type.small,
+    marginTop: 2,
+    color: colors.ink3,
+  },
+  footBrand: {
+    ...type.small,
+    textAlign: 'center',
+    color: colors.ink3,
+    marginTop: 24,
+  },
+  footVer: {
+    ...type.small,
+    textAlign: 'center',
+    color: colors.ink4,
+    marginTop: 4,
+  },
+});

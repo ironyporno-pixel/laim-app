@@ -1,0 +1,945 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import {
+  AUTO_REPLIES,
+  COUNTER_REVIEW_TAGS,
+  DONG_LIST,
+  DEFAULT_DONG_ID,
+  ME_SEED,
+  buildSeedApplicants,
+  buildSeedJobs,
+  buildSeedMyApplications,
+  buildSeedRooms,
+} from '@/data/seed';
+import type {
+  Applicant,
+  ApplicantStatus,
+  ChatMessage,
+  ChatRoom,
+  ConfirmCard,
+  DateFilter,
+  Dong,
+  Job,
+  JobImageKey,
+  MyApplication,
+  MyApplicationStatus,
+  PayType,
+  Process,
+  ProcessFilter,
+  Profile,
+  RoomStatus,
+} from '@/domain/types';
+import {
+  COMPLETE_DELTA,
+  REHIRE_TAG,
+  clampTemp,
+  levelOf,
+  levelSpec,
+  reviewDelta,
+} from '@/domain/levels';
+import { clockLabel, formatPay, haversineKm } from '@/domain/format';
+import { colors, radius, shadow, sp, type } from '@/theme/tokens';
+
+/* ────────────────────────────── 상태 ────────────────────────────── */
+
+export interface AppState {
+  me: Profile;
+  dongId: string;
+  radiusKm: number;
+  dateFilter: DateFilter;
+  process: ProcessFilter;
+  urgentOnly: boolean;
+  sortByDistance: boolean;
+  query: string;
+  jobs: Job[];
+  applicants: Applicant[];
+  myApplications: MyApplication[];
+  favorites: string[];
+  rooms: ChatRoom[];
+}
+
+export function createInitialState(): AppState {
+  const now = Date.now();
+  return {
+    me: { ...ME_SEED, tagsReceived: [...ME_SEED.tagsReceived], processes: [...ME_SEED.processes] },
+    dongId: DEFAULT_DONG_ID,
+    radiusKm: 5,
+    dateFilter: '전체',
+    process: '전체',
+    urgentOnly: false,
+    sortByDistance: false,
+    query: '',
+    jobs: buildSeedJobs(now),
+    applicants: buildSeedApplicants(),
+    myApplications: buildSeedMyApplications(now),
+    favorites: ['j6'],
+    rooms: buildSeedRooms(now),
+  };
+}
+
+/* ───────────────────────── 파생 선택자 ───────────────────────── */
+
+export interface JobItem {
+  job: Job;
+  distanceKm: number;
+}
+
+export function getDong(state: AppState): Dong {
+  return DONG_LIST.find((d) => d.id === state.dongId) ?? DONG_LIST[0];
+}
+
+export function getJob(state: AppState, jobId: string | undefined): Job | undefined {
+  return state.jobs.find((j) => j.id === jobId);
+}
+
+export function getRoom(state: AppState, roomId: string | undefined): ChatRoom | undefined {
+  return state.rooms.find((r) => r.id === roomId);
+}
+
+export function getApplicant(state: AppState, applicantId: string | undefined): Applicant | undefined {
+  return state.applicants.find((a) => a.id === applicantId);
+}
+
+export function myApplicationForJob(state: AppState, jobId: string): MyApplication | undefined {
+  return state.myApplications.find((a) => a.jobId === jobId);
+}
+
+export function jobsWithDistance(state: AppState): JobItem[] {
+  const dong = getDong(state);
+  return state.jobs.map((job) => ({
+    job,
+    distanceKm: haversineKm(dong.lat, dong.lng, job.lat, job.lng),
+  }));
+}
+
+/** 홈 피드: 동네 반경 · 공정 · 날짜 · 급구 · 검색 필터 + 정렬 */
+export function filteredJobItems(state: AppState): JobItem[] {
+  const q = state.query.trim().toLowerCase();
+  const items = jobsWithDistance(state).filter(({ job, distanceKm }) => {
+    if (job.status !== '모집중') return false;
+    if (distanceKm > state.radiusKm) return false;
+    if (state.process !== '전체' && job.process !== state.process) return false;
+    if (state.urgentOnly && !job.urgent) return false;
+    if (state.dateFilter === '오늘' && job.startInDays !== 0) return false;
+    if (state.dateFilter === '내일' && job.startInDays !== 1) return false;
+    if (state.dateFilter === '이번 주' && job.startInDays > 7) return false;
+    if (q) {
+      const hay = `${job.title} ${job.site} ${job.dong} ${job.process} ${job.contractor}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  items.sort((a, b) => {
+    if (state.sortByDistance) return a.distanceKm - b.distanceKm;
+    // 추천순: 방금 등록한 내 공고 → 급구 우선 → 최신 등록
+    const aNew = a.job.justCreated ? 0 : 1;
+    const bNew = b.job.justCreated ? 0 : 1;
+    if (aNew !== bNew) return aNew - bNew;
+    if (a.job.urgent !== b.job.urgent) return a.job.urgent ? -1 : 1;
+    return a.job.minsAgo - b.job.minsAgo;
+  });
+  return items;
+}
+
+/** 지원자 목록: 프로 이상 우선 표시(plan §4-B), '다음에'는 뒤로 */
+export function applicantsForJob(state: AppState, jobId: string): Applicant[] {
+  const list = state.applicants.filter((a) => a.jobId === jobId);
+  return [...list].sort((a, b) => {
+    const aPassed = a.status === '다음에' ? 1 : 0;
+    const bPassed = b.status === '다음에' ? 1 : 0;
+    if (aPassed !== bPassed) return aPassed - bPassed;
+    const lvDiff = levelSpec(levelOf(b)).lv - levelSpec(levelOf(a)).lv;
+    if (lvDiff !== 0) return lvDiff;
+    return b.temp - a.temp;
+  });
+}
+
+export function unreadTotal(state: AppState): number {
+  return state.rooms.reduce((sum, r) => sum + r.unread, 0);
+}
+
+/** 채팅 목록 정렬: 최근 메시지 순 */
+export function sortedRooms(state: AppState): ChatRoom[] {
+  return [...state.rooms].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+/* ───────────────────────── 액션 타입 ───────────────────────── */
+
+export interface ApplyInput {
+  message: string;
+  available: string;
+}
+
+export interface NewJobInput {
+  process: Process;
+  title: string;
+  payType: PayType;
+  payAmount: number;
+  dongName: string;
+  startInDays: number;
+  urgent: boolean;
+  site: string;
+  memo: string;
+}
+
+interface AppContextValue {
+  state: AppState;
+  toast: { id: number; text: string } | null;
+  notify: (text: string) => void;
+  setDong: (dongId: string) => void;
+  setRadius: (km: number) => void;
+  setDateFilter: (f: DateFilter) => void;
+  setProcess: (p: ProcessFilter) => void;
+  setUrgentOnly: (v: boolean) => void;
+  setSortByDistance: (v: boolean) => void;
+  setQuery: (q: string) => void;
+  toggleFavorite: (jobId: string) => void;
+  applyToJob: (jobId: string, input: ApplyInput) => string;
+  addJob: (input: NewJobInput) => Job;
+  chatWithApplicant: (applicantId: string) => string | null;
+  passApplicant: (applicantId: string) => void;
+  confirmJob: (roomId: string, card: ConfirmCard) => void;
+  completeJob: (roomId: string) => void;
+  submitReview: (roomId: string, tags: string[], note?: string) => void;
+  sendMessage: (roomId: string, text: string) => void;
+  setActiveRoom: (roomId: string | null) => void;
+  markRoomRead: (roomId: string) => void;
+  updateProfile: (patch: Partial<Profile>) => void;
+  resetDemo: () => void;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside <AppProvider>');
+  return ctx;
+}
+
+let seq = 0;
+function uid(prefix: string): string {
+  seq += 1;
+  return `${prefix}-${Date.now().toString(36)}-${seq}`;
+}
+
+const PROCESS_IMAGE: Record<Process, JobImageKey> = {
+  목공: 'sub-mok-kitchen',
+  전기: 'sub-elec-light',
+  타일: 'sub-tile-bath',
+  도배: 'sub-paper-silk',
+  설비: 'sub-plumb-faucet',
+  철거: 'sub-demo-full',
+};
+
+function nowClock(): string {
+  return clockLabel(new Date());
+}
+
+/* ───────────────────────── Provider ───────────────────────── */
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<AppState>(() => createInitialState());
+  const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const activeRoomRef = useRef<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    };
+  }, []);
+
+  const notify = useCallback((text: string) => {
+    setToast({ id: Date.now(), text });
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const setDong = useCallback((dongId: string) => {
+    setState((prev) => ({ ...prev, dongId }));
+  }, []);
+  const setRadius = useCallback((km: number) => setState((prev) => ({ ...prev, radiusKm: km })), []);
+  const setDateFilter = useCallback((f: DateFilter) => setState((prev) => ({ ...prev, dateFilter: f })), []);
+  const setProcess = useCallback((p: ProcessFilter) => setState((prev) => ({ ...prev, process: p })), []);
+  const setUrgentOnly = useCallback((v: boolean) => setState((prev) => ({ ...prev, urgentOnly: v })), []);
+  const setSortByDistance = useCallback(
+    (v: boolean) => setState((prev) => ({ ...prev, sortByDistance: v })),
+    [],
+  );
+  const setQuery = useCallback((q: string) => setState((prev) => ({ ...prev, query: q })), []);
+
+  const toggleFavorite = useCallback((jobId: string) => {
+    setState((prev) => {
+      const has = prev.favorites.includes(jobId);
+      return {
+        ...prev,
+        favorites: has ? prev.favorites.filter((id) => id !== jobId) : [jobId, ...prev.favorites],
+      };
+    });
+  }, []);
+
+  const applyToJob = useCallback(
+    (jobId: string, input: ApplyInput): string => {
+      const current = stateRef.current;
+      const job = current.jobs.find((j) => j.id === jobId);
+      if (!job) return '';
+      const existing = current.myApplications.find((a) => a.jobId === jobId);
+      if (existing) return existing.roomId;
+
+      const now = Date.now();
+      const roomId = uid('room');
+      const appId = uid('app');
+      const room: ChatRoom = {
+        id: roomId,
+        jobId,
+        peerName: job.contractor,
+        peerInitial: job.contractor.charAt(0),
+        peerTemp: job.contractorTemp,
+        peerRole: 'contractor',
+        jobTitle: job.title,
+        payLabel: formatPay(job.payType, job.payAmount),
+        status: '지원완료',
+        unread: 0,
+        updatedAt: now,
+        myApplicationId: appId,
+        messages: [
+          {
+            id: uid('msg'),
+            from: 'me',
+            kind: 'text',
+            text: input.message,
+            time: clockLabel(new Date(now)),
+            createdAt: now,
+          },
+        ],
+      };
+      const app: MyApplication = {
+        id: appId,
+        jobId,
+        roomId,
+        status: '지원완료',
+        message: input.message,
+        available: input.available,
+        createdAt: now,
+      };
+      setState((prev) => ({
+        ...prev,
+        myApplications: [app, ...prev.myApplications],
+        rooms: [room, ...prev.rooms],
+        jobs: prev.jobs.map((j) => (j.id === jobId ? { ...j, applicants: j.applicants + 1 } : j)),
+      }));
+      return roomId;
+    },
+    [],
+  );
+
+  const addJob = useCallback((input: NewJobInput): Job => {
+    const current = stateRef.current;
+    const now = Date.now();
+    const dong = DONG_LIST.find((d) => d.name === input.dongName) ?? getDong(current);
+    const jitterLat = (Math.random() - 0.5) * 0.004;
+    const jitterLng = (Math.random() - 0.5) * 0.004;
+    const job: Job = {
+      id: uid('my'),
+      urgent: input.urgent,
+      process: input.process,
+      title: input.title.trim(),
+      shortTitle: input.title.trim(),
+      site: input.site.trim() || `${input.dongName} 현장`,
+      dong: input.dongName,
+      lat: dong.lat + jitterLat,
+      lng: dong.lng + jitterLng,
+      startInDays: input.startInDays,
+      periodDays: 1,
+      timeRange: '08:00~17:00',
+      payType: input.payType,
+      payAmount: input.payAmount,
+      contractor: current.me.name,
+      contractorTemp: current.me.temp,
+      contractorBiz: current.me.verifiedBiz,
+      contractorResponseRate: current.me.responseRate,
+      applicants: 0,
+      minsAgo: 0,
+      imageKey: PROCESS_IMAGE[input.process],
+      memo: input.memo.trim() || '작업 내용은 채팅으로 협의해 주세요.',
+      mine: true,
+      status: '모집중',
+      justCreated: true,
+      createdAt: now,
+    };
+    // 방금 등록한 공고가 홈 피드 맨 위에 보이도록 필터를 초기화한다
+    setState((prev) => ({
+      ...prev,
+      jobs: [job, ...prev.jobs],
+      process: '전체',
+      dateFilter: '전체',
+      urgentOnly: false,
+      sortByDistance: false,
+      query: '',
+    }));
+    return job;
+  }, []);
+
+  const chatWithApplicant = useCallback((applicantId: string): string | null => {
+    const current = stateRef.current;
+    const applicant = current.applicants.find((a) => a.id === applicantId);
+    if (!applicant) return null;
+    const existing = current.rooms.find((r) => r.applicantId === applicantId);
+    if (existing) return existing.id;
+
+    const job = current.jobs.find((j) => j.id === applicant.jobId);
+    const now = Date.now();
+    const roomId = uid('room');
+    const room: ChatRoom = {
+      id: roomId,
+      jobId: applicant.jobId,
+      peerName: applicant.name,
+      peerInitial: applicant.initial,
+      peerTemp: applicant.temp,
+      peerLevel: levelOf(applicant),
+      peerRole: 'applicant',
+      jobTitle: job?.title ?? '내 공고',
+      payLabel: job ? formatPay(job.payType, job.payAmount) : '',
+      status: '채팅중',
+      unread: 0,
+      updatedAt: now,
+      applicantId,
+      messages: [
+        {
+          id: uid('msg'),
+          from: 'them',
+          kind: 'text',
+          text: `안녕하세요, 지원한 ${applicant.name}입니다.\n${applicant.message}`,
+          time: clockLabel(new Date(now)),
+          createdAt: now,
+        },
+      ],
+    };
+    setState((prev) => ({
+      ...prev,
+      rooms: [room, ...prev.rooms],
+      applicants: prev.applicants.map((a) =>
+        a.id === applicantId
+          ? { ...a, roomId, status: a.status === '지원완료' ? ('채팅중' as ApplicantStatus) : a.status }
+          : a,
+      ),
+    }));
+    return roomId;
+  }, []);
+
+  const passApplicant = useCallback((applicantId: string) => {
+    setState((prev) => ({
+      ...prev,
+      applicants: prev.applicants.map((a) =>
+        a.id === applicantId ? { ...a, status: '다음에' as ApplicantStatus } : a,
+      ),
+    }));
+  }, []);
+
+  const confirmJob = useCallback((roomId: string, card: ConfirmCard) => {
+    const now = Date.now();
+    const time = clockLabel(new Date(now));
+    setState((prev) => {
+      const room = prev.rooms.find((r) => r.id === roomId);
+      if (!room) return prev;
+      const newMsgs: ChatMessage[] = [
+        {
+          id: uid('msg'),
+          from: 'me',
+          kind: 'confirm',
+          text: '작업 확정',
+          time,
+          createdAt: now,
+          confirm: card,
+        },
+        {
+          id: uid('msg'),
+          from: 'system',
+          kind: 'system',
+          text: '작업이 확정됐어요. 양쪽 내 작업에 표시됩니다.',
+          time,
+          createdAt: now + 1,
+        },
+      ];
+      const rooms = prev.rooms.map((r) =>
+        r.id === roomId
+          ? { ...r, status: '작업확정' as RoomStatus, messages: [...r.messages, ...newMsgs], updatedAt: now }
+          : r,
+      );
+      const applicants = room.applicantId
+        ? prev.applicants.map((a) =>
+            a.id === room.applicantId ? { ...a, status: '작업확정' as ApplicantStatus } : a,
+          )
+        : prev.applicants;
+      const myApplications = room.myApplicationId
+        ? prev.myApplications.map((a) =>
+            a.id === room.myApplicationId ? { ...a, status: '작업확정' as MyApplicationStatus } : a,
+          )
+        : prev.myApplications;
+      const jobs = prev.jobs.map((j) =>
+        j.id === room.jobId && j.mine
+          ? { ...j, status: '마감' as const, confirmedWith: room.peerName }
+          : j,
+      );
+      return { ...prev, rooms, applicants, myApplications, jobs };
+    });
+    // 상대가 잠시 뒤 수락 메시지를 보낸다
+    setTimeout(() => {
+      setState((prev) => appendAutoReply(prev, roomId, 'confirmed', activeRoomRef.current));
+    }, 1300);
+  }, []);
+
+  const completeJob = useCallback(
+    (roomId: string) => {
+      const before = stateRef.current.me.temp;
+      const after = clampTemp(before + COMPLETE_DELTA);
+      const now = Date.now();
+      const time = clockLabel(new Date(now));
+      setState((prev) => {
+        const room = prev.rooms.find((r) => r.id === roomId);
+        if (!room || room.status !== '작업확정') return prev;
+        const newMsgs: ChatMessage[] = [
+          {
+            id: uid('msg'),
+            from: 'system',
+            kind: 'system',
+            text: `작업이 완료됐어요 · 시공 온도 +${COMPLETE_DELTA.toFixed(1)}° (${before.toFixed(1)}° → ${after.toFixed(1)}°)`,
+            time,
+            createdAt: now,
+          },
+          {
+            id: uid('msg'),
+            from: 'them',
+            kind: 'text',
+            text: '수고하셨습니다! 오늘 작업 어떠셨나요? 추천 태그를 남겨 주세요.',
+            time,
+            createdAt: now + 1,
+          },
+        ];
+        const rooms = prev.rooms.map((r) =>
+          r.id === roomId
+            ? { ...r, status: '작업완료' as RoomStatus, messages: [...r.messages, ...newMsgs], updatedAt: now }
+            : r,
+        );
+        const applicants = room.applicantId
+          ? prev.applicants.map((a) =>
+              a.id === room.applicantId ? { ...a, status: '작업완료' as ApplicantStatus } : a,
+            )
+          : prev.applicants;
+        const myApplications = room.myApplicationId
+          ? prev.myApplications.map((a) =>
+              a.id === room.myApplicationId ? { ...a, status: '작업완료' as MyApplicationStatus } : a,
+            )
+          : prev.myApplications;
+        const jobs = prev.jobs.map((j) =>
+          j.id === room.jobId && j.mine ? { ...j, status: '완료' as const } : j,
+        );
+        return {
+          ...prev,
+          rooms,
+          applicants,
+          myApplications,
+          jobs,
+          me: { ...prev.me, temp: after, completedJobs: prev.me.completedJobs + 1 },
+        };
+      });
+      notify(`작업 완료! 시공 온도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
+    },
+    [notify],
+  );
+
+  const submitReview = useCallback(
+    (roomId: string, tags: string[], note?: string) => {
+      const current = stateRef.current;
+      const room = current.rooms.find((r) => r.id === roomId);
+      if (!room || room.reviewedByMe) return;
+      const now = Date.now();
+      const time = clockLabel(new Date(now));
+      const delta = reviewDelta(tags);
+      const peerBefore = room.peerTemp;
+      const peerAfter = clampTemp(peerBefore + delta);
+      const tags2 = Array.from(new Set(tags));
+
+      setState((prev) => {
+        const r0 = prev.rooms.find((r) => r.id === roomId);
+        if (!r0 || r0.reviewedByMe) return prev;
+        const newMsgs: ChatMessage[] = [
+          {
+            id: uid('msg'),
+            from: 'me',
+            kind: 'review',
+            text: '추천 태그를 남겼어요',
+            time,
+            createdAt: now,
+            review: { tags: tags2, delta, direction: 'to-them', note },
+          },
+          {
+            id: uid('msg'),
+            from: 'system',
+            kind: 'system',
+            text: `${r0.peerName}님의 시공 온도가 ${peerBefore.toFixed(1)}° → ${peerAfter.toFixed(1)}°가 됐어요 (+${delta.toFixed(1)}°)`,
+            time,
+            createdAt: now + 1,
+          },
+        ];
+        const rooms = prev.rooms.map((r) =>
+          r.id === roomId
+            ? {
+                ...r,
+                peerTemp: peerAfter,
+                reviewedByMe: true,
+                messages: [...r.messages, ...newMsgs],
+                updatedAt: now,
+              }
+            : r,
+        );
+        const applicants = r0.applicantId
+          ? prev.applicants.map((a) =>
+              a.id === r0.applicantId
+                ? {
+                    ...a,
+                    temp: peerAfter,
+                    completedJobs: a.completedJobs + 1,
+                    rehires: a.rehires + (tags2.includes(REHIRE_TAG) ? 1 : 0),
+                    tagsCount: a.tagsCount + tags2.length,
+                    tags: Array.from(new Set([...tags2, ...a.tags])).slice(0, 3),
+                  }
+                : a,
+            )
+          : prev.applicants;
+        const jobs = r0.peerRole === 'contractor'
+          ? prev.jobs.map((j) => (j.id === r0.jobId ? { ...j, contractorTemp: peerAfter } : j))
+          : prev.jobs;
+        return { ...prev, rooms, applicants, jobs };
+      });
+
+      // 상대도 잠시 뒤 나에게 추천 태그를 남긴다 (시공 온도 반영 시뮬레이션)
+      const counterTags: string[] = tags2.includes(REHIRE_TAG)
+        ? ['시간 약속을 잘 지켜요', REHIRE_TAG]
+        : [...COUNTER_REVIEW_TAGS];
+      const counterDelta = reviewDelta(counterTags);
+      setTimeout(() => {
+        const before = stateRef.current.me.temp;
+        const after = clampTemp(before + counterDelta);
+        setState((prev) => {
+          const r0 = prev.rooms.find((r) => r.id === roomId);
+          if (!r0 || !r0.reviewedByMe || r0.reviewedByThem) return prev;
+          const t = clockLabel(new Date());
+          const tNow = Date.now();
+          const newMsgs: ChatMessage[] = [
+            {
+              id: uid('msg'),
+              from: 'them',
+              kind: 'text',
+              text: '감사합니다! 저도 추천 태그 남겼어요.',
+              time: t,
+              createdAt: tNow,
+            },
+            {
+              id: uid('msg'),
+              from: 'them',
+              kind: 'review',
+              text: '추천 태그를 남겼어요',
+              time: t,
+              createdAt: tNow + 1,
+              review: { tags: counterTags, delta: counterDelta, direction: 'to-me' },
+            },
+            {
+              id: uid('msg'),
+              from: 'system',
+              kind: 'system',
+              text: `내 시공 온도가 ${before.toFixed(1)}° → ${after.toFixed(1)}°가 됐어요 (+${counterDelta.toFixed(1)}°)`,
+              time: t,
+              createdAt: tNow + 2,
+            },
+          ];
+          return {
+            ...prev,
+            rooms: prev.rooms.map((r) =>
+              r.id === roomId
+                ? { ...r, reviewedByThem: true, messages: [...r.messages, ...newMsgs], updatedAt: tNow }
+                : r,
+            ),
+            me: {
+              ...prev.me,
+              temp: after,
+              rehires: prev.me.rehires + (counterTags.includes(REHIRE_TAG) ? 1 : 0),
+              tagsReceived: [...counterTags, ...prev.me.tagsReceived],
+            },
+          };
+        });
+        notify(`나도 추천 태그를 받았어요! 시공 온도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
+      }, 1600);
+    },
+    [notify],
+  );
+
+  const sendMessage = useCallback((roomId: string, text: string) => {
+    const body = text.trim();
+    if (!body) return;
+    const now = Date.now();
+    setState((prev) => {
+      const room = prev.rooms.find((r) => r.id === roomId);
+      if (!room) return prev;
+      const msg: ChatMessage = {
+        id: uid('msg'),
+        from: 'me',
+        kind: 'text',
+        text: body,
+        time: clockLabel(new Date(now)),
+        createdAt: now,
+      };
+      const nextStatus: RoomStatus = room.status === '지원완료' ? '채팅중' : room.status;
+      return {
+        ...prev,
+        rooms: prev.rooms.map((r) =>
+          r.id === roomId ? { ...r, status: nextStatus, messages: [...r.messages, msg], updatedAt: now } : r,
+        ),
+        applicants: room.applicantId
+          ? prev.applicants.map((a) =>
+              a.id === room.applicantId && a.status === '지원완료'
+                ? { ...a, status: '채팅중' as ApplicantStatus }
+                : a,
+            )
+          : prev.applicants,
+        myApplications: room.myApplicationId
+          ? prev.myApplications.map((a) =>
+              a.id === room.myApplicationId && a.status === '지원완료'
+                ? { ...a, status: '채팅중' as MyApplicationStatus }
+                : a,
+            )
+          : prev.myApplications,
+      };
+    });
+    setTimeout(() => {
+      setState((prev) => appendAutoReply(prev, roomId, undefined, activeRoomRef.current));
+    }, 900 + Math.round(Math.random() * 500));
+  }, []);
+
+  const markRoomRead = useCallback((roomId: string) => {
+    setState((prev) =>
+      prev.rooms.some((r) => r.id === roomId && r.unread > 0)
+        ? { ...prev, rooms: prev.rooms.map((r) => (r.id === roomId ? { ...r, unread: 0 } : r)) }
+        : prev,
+    );
+  }, []);
+
+  const setActiveRoom = useCallback(
+    (roomId: string | null) => {
+      activeRoomRef.current = roomId;
+      if (roomId) markRoomRead(roomId);
+    },
+    [markRoomRead],
+  );
+
+  const updateProfile = useCallback((patch: Partial<Profile>) => {
+    setState((prev) => ({ ...prev, me: { ...prev.me, ...patch } }));
+  }, []);
+
+  const resetDemo = useCallback(() => {
+    activeRoomRef.current = null;
+    setState(createInitialState());
+    notify('체험 데이터를 처음 상태로 되돌렸어요');
+  }, [notify]);
+
+  const value = useMemo<AppContextValue>(
+    () => ({
+      state,
+      toast,
+      notify,
+      setDong,
+      setRadius,
+      setDateFilter,
+      setProcess,
+      setUrgentOnly,
+      setSortByDistance,
+      setQuery,
+      toggleFavorite,
+      applyToJob,
+      addJob,
+      chatWithApplicant,
+      passApplicant,
+      confirmJob,
+      completeJob,
+      submitReview,
+      sendMessage,
+      setActiveRoom,
+      markRoomRead,
+      updateProfile,
+      resetDemo,
+    }),
+    [
+      state,
+      toast,
+      notify,
+      setDong,
+      setRadius,
+      setDateFilter,
+      setProcess,
+      setUrgentOnly,
+      setSortByDistance,
+      setQuery,
+      toggleFavorite,
+      applyToJob,
+      addJob,
+      chatWithApplicant,
+      passApplicant,
+      confirmJob,
+      completeJob,
+      submitReview,
+      sendMessage,
+      setActiveRoom,
+      markRoomRead,
+      updateProfile,
+      resetDemo,
+    ],
+  );
+
+  return (
+    <AppContext.Provider value={value}>
+      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+        {children}
+        <ToastHost />
+      </View>
+    </AppContext.Provider>
+  );
+}
+
+/** 상대 자동 답장 추가 */
+function appendAutoReply(
+  prev: AppState,
+  roomId: string,
+  poolKey: keyof typeof AUTO_REPLIES | undefined,
+  activeRoom: string | null,
+): AppState {
+  const room = prev.rooms.find((r) => r.id === roomId);
+  if (!room) return prev;
+  const key: keyof typeof AUTO_REPLIES =
+    poolKey ?? (room.status === '작업확정' ? 'confirmed' : room.status === '작업완료' ? 'completed' : 'open');
+  const pool = AUTO_REPLIES[key];
+  const text = pool[room.messages.length % pool.length];
+  const now = Date.now();
+  const msg: ChatMessage = {
+    id: uid('msg'),
+    from: 'them',
+    kind: 'text',
+    text,
+    time: clockLabel(new Date(now)),
+    createdAt: now,
+  };
+  const nextStatus: RoomStatus = room.status === '지원완료' ? '채팅중' : room.status;
+  const isActive = activeRoom === roomId;
+  return {
+    ...prev,
+    rooms: prev.rooms.map((r) =>
+      r.id === roomId
+        ? {
+            ...r,
+            status: nextStatus,
+            messages: [...r.messages, msg],
+            updatedAt: now,
+            unread: isActive ? 0 : r.unread + 1,
+          }
+        : r,
+    ),
+    applicants: room.applicantId
+      ? prev.applicants.map((a) =>
+          a.id === room.applicantId && a.status === '지원완료'
+            ? { ...a, status: '채팅중' as ApplicantStatus }
+            : a,
+        )
+      : prev.applicants,
+    myApplications: room.myApplicationId
+      ? prev.myApplications.map((a) =>
+          a.id === room.myApplicationId && a.status === '지원완료'
+            ? { ...a, status: '채팅중' as MyApplicationStatus }
+            : a,
+        )
+      : prev.myApplications,
+  };
+}
+
+/* ───────────────────────── Toast ───────────────────────── */
+
+function ToastHost() {
+  const { toast } = useApp();
+  const insets = useSafeAreaInsets();
+  const anim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (toast) {
+      anim.setValue(0);
+      Animated.timing(anim, { toValue: 1, duration: 180, useNativeDriver: true }).start();
+    }
+  }, [toast, anim]);
+
+  if (!toast) return null;
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.toastWrap,
+        {
+          top: insets.top + 10,
+          opacity: anim,
+          transform: [{ translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }) }],
+        },
+      ]}>
+      <View style={styles.toast}>
+        <View style={styles.toastDot} />
+        <Text style={styles.toastText} numberOfLines={2}>
+          {toast.text}
+        </Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+const styles = StyleSheet.create({
+  toastWrap: {
+    position: 'absolute',
+    left: sp.lg,
+    right: sp.lg,
+    alignItems: 'center',
+    zIndex: 1000,
+  },
+  toast: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: sp.sm,
+    maxWidth: '100%',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+    ...shadow,
+  },
+  toastDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.lime,
+  },
+  toastText: {
+    ...type.chip,
+    color: colors.ink,
+    flexShrink: 1,
+    fontWeight: '700',
+  },
+});

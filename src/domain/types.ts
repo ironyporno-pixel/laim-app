@@ -1,0 +1,207 @@
+/** 라임(LAIM) v1 도메인 타입 */
+
+export type Process = '목공' | '전기' | '타일' | '도배' | '설비' | '철거';
+export type ProcessFilter = '전체' | Process;
+export type PayType = '일당' | '도급';
+
+export type LevelKey = 'rookie' | 'regular' | 'pro' | 'master' | 'artisan';
+
+export interface LevelSpec {
+  key: LevelKey;
+  lv: number;
+  ko: string;
+  en: string;
+  /** 이 등급이 되기 위한 최소 시공 온도 */
+  minTemp: number;
+  /** 완료 작업 수 */
+  minJobs: number;
+  /** 재호출(다시 부르고 싶어요) 횟수 */
+  minRehires: number;
+  /** 받은 추천 태그 수 */
+  minTags: number;
+}
+
+/** 등급 판정에 필요한 최소 지표 */
+export interface LevelMetrics {
+  temp: number;
+  completedJobs: number;
+  rehires: number;
+  tagsCount: number;
+  noShows?: number;
+}
+
+export interface Profile extends LevelMetrics {
+  name: string;
+  initial: string;
+  dong: string;
+  processes: Process[];
+  careerYears: number;
+  bio: string;
+  equipment: string;
+  tagsReceived: string[];
+  verifiedBiz: boolean;
+  responseRate: number;
+}
+
+export type JobStatus = '모집중' | '마감' | '완료';
+
+export interface Job {
+  id: string;
+  urgent: boolean;
+  process: Process;
+  title: string;
+  /** 지원자 목록 요약 바에 쓰는 짧은 제목 */
+  shortTitle: string;
+  /** 현장명 예: 잠실 리센츠 34평 */
+  site: string;
+  dong: string;
+  lat: number;
+  lng: number;
+  /** 시작일: 오늘로부터 며칠 뒤 (0 = 오늘) */
+  startInDays: number;
+  /** 기간 (일) */
+  periodDays: number;
+  /** 작업 시간 예: 08:30~17:30 */
+  timeRange: string;
+  payType: PayType;
+  /** 원 단위 */
+  payAmount: number;
+  contractor: string;
+  contractorTemp: number;
+  contractorBiz: boolean;
+  contractorResponseRate: number;
+  /** 시작 전 지원자 수 (내가 지원하지 않은 남의 공고 표시용) */
+  applicants: number;
+  /** 등록 경과 분 (추천순 정렬용) */
+  minsAgo: number;
+  /** assets/jobs 파일 키 */
+  imageKey: JobImageKey;
+  memo: string;
+  mine?: boolean;
+  status: JobStatus;
+  /** 방금 등록한 내 공고 — 홈 피드 최상단 고정 */
+  justCreated?: boolean;
+  /** 확정된 지원자 이름 (마감된 내 공고) */
+  confirmedWith?: string;
+  createdAt: number;
+}
+
+export type JobImageKey =
+  | 'sub-mok-kitchen'
+  | 'sub-mok-ceiling'
+  | 'sub-mok-door'
+  | 'sub-mok-floor'
+  | 'sub-elec-light'
+  | 'sub-elec-panel'
+  | 'sub-tile-bath'
+  | 'sub-tile-kitchen'
+  | 'sub-paper-silk'
+  | 'sub-paper-hapji'
+  | 'sub-plumb-faucet'
+  | 'sub-plumb-leak'
+  | 'sub-demo-full'
+  | 'sub-demo-waste'
+  | 'sub-film-door'
+  | 'sub-film-kitchen';
+
+/** 내가 남의 공고에 지원한 상태 */
+export type MyApplicationStatus = '지원완료' | '채팅중' | '작업확정' | '작업완료' | '다음에';
+
+export interface MyApplication {
+  id: string;
+  jobId: string;
+  roomId: string;
+  status: MyApplicationStatus;
+  message: string;
+  available: string;
+  createdAt: number;
+}
+
+/** 내가 올린 공고에 들어온 지원자 */
+export type ApplicantStatus = '지원완료' | '채팅중' | '작업확정' | '작업완료' | '다음에';
+
+export interface Applicant extends LevelMetrics {
+  id: string;
+  jobId: string;
+  name: string;
+  initial: string;
+  /** 주력 공정 텍스트 예: '목공', '목공 보조' */
+  processLabel: string;
+  careerYears: number;
+  yearsLabel: string;
+  distanceKm: number;
+  /** 받은 추천 태그 (최신·대표 순) */
+  tags: string[];
+  message: string;
+  available: string;
+  status: ApplicantStatus;
+  roomId?: string;
+}
+
+export type ChatMessageKind = 'text' | 'system' | 'confirm' | 'review';
+
+export interface ConfirmCard {
+  dateLabel: string;
+  timeLabel: string;
+  address: string;
+  payLabel: string;
+  payNote: string;
+}
+
+export interface ReviewCard {
+  tags: string[];
+  delta: number;
+  /** 'to-them' = 내가 상대에게 남긴 후기, 'to-me' = 상대가 나에게 남긴 후기 */
+  direction: 'to-them' | 'to-me';
+  note?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  from: 'me' | 'them' | 'system';
+  kind: ChatMessageKind;
+  text: string;
+  /** 표시용 시간 예: '오전 10:24' */
+  time: string;
+  createdAt: number;
+  confirm?: ConfirmCard;
+  review?: ReviewCard;
+}
+
+export type RoomStatus = '지원완료' | '채팅중' | '작업확정' | '작업완료';
+
+export interface ChatRoom {
+  id: string;
+  jobId: string;
+  /** 상대 이름 */
+  peerName: string;
+  peerInitial: string;
+  peerTemp: number;
+  /** 상대가 지원자일 때만 등급 배지를 보여 준다 */
+  peerLevel?: LevelKey;
+  peerRole: 'contractor' | 'applicant';
+  jobTitle: string;
+  payLabel: string;
+  status: RoomStatus;
+  unread: number;
+  messages: ChatMessage[];
+  updatedAt: number;
+  /** 내가 지원한 공고의 채팅방이면 연결된 지원 id */
+  myApplicationId?: string;
+  /** 내 공고에 지원한 지원자와의 채팅방이면 지원자 id */
+  applicantId?: string;
+  reviewedByMe?: boolean;
+  reviewedByThem?: boolean;
+}
+
+export interface Dong {
+  id: string;
+  /** 짧은 이름 예: 잠실동 */
+  name: string;
+  /** 전체 이름 예: 송파구 잠실동 */
+  fullName: string;
+  lat: number;
+  lng: number;
+}
+
+export type DateFilter = '전체' | '오늘' | '내일' | '이번 주';

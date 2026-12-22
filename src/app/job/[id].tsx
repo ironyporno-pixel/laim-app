@@ -1,0 +1,576 @@
+import React, { useMemo, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, UrgentBadge } from '@/components/Badges';
+import { BottomSheet } from '@/components/BottomSheet';
+import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
+import { PressableScale } from '@/components/PressableScale';
+import { Avatar } from '@/components/Avatar';
+import { JOB_IMAGES } from '@/data/images';
+import { dateLabelFromToday, formatPay, haversineKm, scheduleLabel, timeAgo } from '@/domain/format';
+import { levelOf } from '@/domain/levels';
+import type { Job } from '@/domain/types';
+import { getDong, getJob, myApplicationForJob, useApp } from '@/store/AppStore';
+import { colors, radius, sp, type } from '@/theme/tokens';
+
+const MESSAGE_EXAMPLES = ['내일 오전부터 바로 가능합니다', '팀 2인으로 출근 가능해요', '비슷한 현장 경험 많습니다'];
+
+export default function JobDetailScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ id: string }>();
+  const { state, notify, toggleFavorite, applyToJob } = useApp();
+  const [applyOpen, setApplyOpen] = useState(false);
+
+  const job = getJob(state, params.id);
+  const dong = getDong(state);
+
+  const applied = job ? myApplicationForJob(state, job.id) : undefined;
+  const favorite = job ? state.favorites.includes(job.id) : false;
+  const applicantsCount = useMemo(
+    () => (job ? state.applicants.filter((a) => a.jobId === job.id && a.status !== '다음에').length : 0),
+    [state.applicants, job],
+  );
+
+  if (!job) {
+    return (
+      <View style={[styles.root, { paddingTop: insets.top + 12, paddingHorizontal: 16 }]}>
+        <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" />
+        <View style={styles.notFound}>
+          <Text style={styles.title}>공고를 찾을 수 없어요</Text>
+          <Text style={styles.memoText}>이미 마감됐거나 삭제된 공고예요.</Text>
+        </View>
+      </View>
+    );
+  }
+
+  const distanceKm = haversineKm(dong.lat, dong.lng, job.lat, job.lng);
+  const isMine = !!job.mine;
+  const contractorTemp = isMine ? state.me.temp : job.contractorTemp;
+  const contractorBiz = isMine ? state.me.verifiedBiz : job.contractorBiz;
+  const contractorResponse = isMine ? state.me.responseRate : job.contractorResponseRate;
+  const contractorLevel = levelOf({ temp: contractorTemp, completedJobs: 6, rehires: 0, tagsCount: 0 });
+
+  return (
+    <View style={styles.root}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: 110 + insets.bottom }]}
+        showsVerticalScrollIndicator={false}>
+        {/* 현장 사진 */}
+        <View style={styles.hero}>
+          <Image source={JOB_IMAGES[job.imageKey]} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+          <LinearGradient
+            colors={['rgba(14,15,16,0.55)', 'rgba(14,15,16,0.05)', 'rgba(14,15,16,0.55)']}
+            locations={[0, 0.4, 1]}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={[styles.heroTop, { top: insets.top + 8 }]}>
+            <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" variant="overlay" size={42} />
+            <CircleIconButton
+              icon={favorite ? 'heart' : 'heart-outline'}
+              onPress={() => toggleFavorite(job.id)}
+              accessibilityLabel={favorite ? '찜 해제' : '찜하기'}
+              variant="overlay"
+              size={42}
+              iconColor={favorite ? colors.lime : colors.ink}
+            />
+          </View>
+        </View>
+
+        <View style={styles.body}>
+          <View style={styles.badges}>
+            {job.urgent ? <UrgentBadge /> : null}
+            <ProcessBadge process={job.process} />
+            {applied ? <ApplicationStatusChip status={applied.status} /> : null}
+            {job.status !== '모집중' ? <ApplicationStatusChip status={job.status === '마감' ? '작업확정' : '작업완료'} /> : null}
+          </View>
+
+          <Text style={styles.title}>{job.title}</Text>
+
+          {/* 핵심 정보 카드 */}
+          <View style={styles.infoCard}>
+            <View style={styles.infoRow}>
+              <Ionicons name="cash-outline" size={19} color={colors.lime} />
+              <Text style={styles.infoPay}>{formatPay(job.payType, job.payAmount)}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Ionicons name="calendar-outline" size={18} color={colors.lime} />
+              <Text style={styles.infoText}>{scheduleLabel(job)}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Ionicons name="location-outline" size={18} color={colors.lime} />
+              <Text style={styles.infoText}>
+                {job.dong} · {distanceKm.toFixed(1)}km · {job.site}
+              </Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Ionicons name="hourglass-outline" size={18} color={colors.lime} />
+              <Text style={styles.infoText}>
+                {isMine ? `지원자 ${applicantsCount}명` : `지원자 ${job.applicants}명`} · {timeAgo(job.minsAgo)} 등록
+              </Text>
+            </View>
+          </View>
+
+          {/* 발주자 */}
+          <View style={styles.ownerRow}>
+            <Avatar initial={isMine ? state.me.initial : job.contractor.charAt(0)} size={46} />
+            <View style={{ flex: 1 }}>
+              <View style={styles.ownerNameRow}>
+                <Text style={styles.ownerName}>{job.contractor}</Text>
+                {contractorBiz ? <BizBadge compact /> : null}
+              </View>
+              <View style={styles.ownerMetaRow}>
+                <Ionicons name="thermometer-outline" size={14} color={colors.lime} />
+                <Text style={styles.ownerMeta}>시공 온도 {contractorTemp.toFixed(1)}°</Text>
+                <View style={styles.dotSep} />
+                <Text style={styles.ownerMeta}>응답률 {contractorResponse}%</Text>
+                <View style={styles.dotSep} />
+                <LevelBadge level={contractorLevel} size="sm" />
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.divider} />
+
+          <Text style={styles.sectionTitle}>작업 내용</Text>
+          <Text style={styles.memoText}>{job.memo}</Text>
+
+          <View style={styles.divider} />
+
+          <Text style={styles.sectionTitle}>현장 정보</Text>
+          <View style={styles.factRow}>
+            <Text style={styles.factKey}>현장</Text>
+            <Text style={styles.factVal}>{job.site}</Text>
+          </View>
+          <View style={styles.factRow}>
+            <Text style={styles.factKey}>동네</Text>
+            <Text style={styles.factVal}>
+              {job.dong} · 내 동네({dong.name})에서 {distanceKm.toFixed(1)}km
+            </Text>
+          </View>
+          <View style={styles.factRow}>
+            <Text style={styles.factKey}>날짜</Text>
+            <Text style={styles.factVal}>
+              {dateLabelFromToday(job.startInDays)}부터 · {job.periodDays}일간
+            </Text>
+          </View>
+          <View style={styles.factRow}>
+            <Text style={styles.factKey}>지급</Text>
+            <Text style={styles.factVal}>
+              {job.payType === '일당' ? '작업일 당일 또는 익일 지급 협의' : '작업 완료 후 지급 협의'}
+            </Text>
+          </View>
+        </View>
+      </ScrollView>
+
+      {/* 하단 고정 바 */}
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+        <PressableScale
+          onPress={() => toggleFavorite(job.id)}
+          style={styles.heartBtn}
+          accessibilityRole="button"
+          accessibilityLabel={favorite ? '찜 해제' : '찜하기'}>
+          <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={24} color={favorite ? colors.lime : colors.ink} />
+        </PressableScale>
+
+        {isMine ? (
+          <PrimaryButton
+            label={`지원자 ${applicantsCount}명 보기`}
+            onPress={() => router.push(`/applicants/${job.id}`)}
+            style={{ flex: 1 }}
+          />
+        ) : applied ? (
+          <PressableScale
+            onPress={() => router.push(`/room/${applied.roomId}`)}
+            style={styles.appliedBtn}
+            accessibilityRole="button"
+            accessibilityLabel="지원 완료, 채팅 보기">
+            <Ionicons name="checkmark-circle" size={20} color={colors.lime} />
+            <Text style={styles.appliedText}>
+              {applied.status === '지원완료' ? '지원 완료 · 채팅 보기' : `${applied.status === '채팅중' ? '채팅중' : applied.status === '작업확정' ? '작업 확정' : '작업 완료'} · 채팅 보기`}
+            </Text>
+          </PressableScale>
+        ) : (
+          <PrimaryButton label="지원하기" onPress={() => setApplyOpen(true)} style={{ flex: 1 }} />
+        )}
+      </View>
+
+      {!isMine && !applied ? (
+        <ApplySheet job={job} visible={applyOpen} onClose={() => setApplyOpen(false)} />
+      ) : null}
+    </View>
+  );
+}
+
+/** 지원하기 바텀시트 — 내 간편 지원 프로필 요약 + 한마디 + 가능 날짜 */
+function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onClose: () => void }) {
+  const router = useRouter();
+  const { state, notify, applyToJob } = useApp();
+  const me = state.me;
+  const myLevel = levelOf({ ...me, tagsCount: me.tagsReceived.length });
+
+  const defaultMessage = `안녕하세요! ${me.processes.join('·')} ${me.careerYears}년차 ${me.name}입니다. 바로 출근 가능합니다.`;
+  const [message, setMessage] = useState(defaultMessage);
+  const dateOptions = ['오늘부터 가능', '내일부터 가능', `${dateLabelFromToday(job.startInDays)}부터 가능`];
+  const [available, setAvailable] = useState(dateOptions[2]);
+  const [sent, setSent] = useState(false);
+
+  const submit = () => {
+    if (!message.trim() || sent) return;
+    applyToJob(job.id, { message: message.trim(), available });
+    setSent(true);
+    if (Platform.OS !== 'web') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    }
+    notify(`지원 완료! '내 작업'과 '채팅'에 반영했어요`);
+    onClose();
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      title="지원하기"
+      subtitle={job.title}
+      footer={<PrimaryButton label="지원 보내기" icon="paper-plane-outline" onPress={submit} disabled={!message.trim()} />}>
+      {/* 내 지원 프로필 요약 */}
+      <View style={styles.profileCard}>
+        <View style={styles.profileHead}>
+          <Avatar initial={me.initial} size={44} highlight />
+          <View style={{ flex: 1 }}>
+            <View style={styles.profileNameRow}>
+              <Text style={styles.profileName}>{me.name}</Text>
+              <LevelBadge level={myLevel} size="sm" />
+            </View>
+            <Text style={styles.profileSub}>
+              {me.processes.join(' · ')} · 경력 {me.careerYears}년 · {me.dong}
+            </Text>
+          </View>
+          <View style={styles.profileTemp}>
+            <Text style={styles.profileTempLabel}>시공 온도</Text>
+            <Text style={styles.profileTempValue}>{me.temp.toFixed(1)}°</Text>
+          </View>
+        </View>
+        <View style={styles.tagRow}>
+          {me.tagsReceived.slice(0, 2).map((t) => (
+            <View key={t} style={styles.tagPill}>
+              <Ionicons name="thumbs-up" size={12} color={colors.lime} />
+              <Text style={styles.tagText}>{t}</Text>
+            </View>
+          ))}
+          {me.verifiedBiz ? <BizBadge compact /> : null}
+        </View>
+        <PressableScale
+          onPress={() => {
+            onClose();
+            router.push('/profile');
+          }}
+          style={styles.editProfileRow}
+          accessibilityRole="button"
+          accessibilityLabel="간편 지원 프로필 편집">
+          <Ionicons name="create-outline" size={15} color={colors.ink2} />
+          <Text style={styles.editProfileText}>한 번 저장해 둔 간편 지원 프로필 · 수정하기</Text>
+          <Ionicons name="chevron-forward" size={15} color={colors.ink3} />
+        </PressableScale>
+      </View>
+
+      <Text style={styles.fieldLabel}>한마디</Text>
+      <TextInput
+        value={message}
+        onChangeText={setMessage}
+        style={styles.messageInput}
+        placeholder="발주자에게 전할 한마디"
+        placeholderTextColor={colors.ink4}
+        multiline
+        maxLength={120}
+      />
+      <View style={styles.chipRow}>
+        {MESSAGE_EXAMPLES.map((m) => (
+          <FilterChip key={m} label={m} active={message === m} onPress={() => setMessage(m)} compact />
+        ))}
+      </View>
+
+      <Text style={styles.fieldLabel}>가능 날짜</Text>
+      <View style={styles.chipRow}>
+        {dateOptions.map((d) => (
+          <FilterChip key={d} label={d} active={available === d} onPress={() => setAvailable(d)} compact />
+        ))}
+      </View>
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  content: {},
+  hero: {
+    height: 270,
+    backgroundColor: colors.surface,
+  },
+  heroTop: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  body: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+  },
+  badges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    alignItems: 'center',
+  },
+  title: {
+    ...type.screenTitle,
+    fontSize: 24,
+    lineHeight: 32,
+    marginTop: 10,
+    marginBottom: 14,
+  },
+  infoCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 16,
+    gap: 12,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  infoPay: {
+    ...type.header,
+    color: colors.lime,
+  },
+  infoText: {
+    ...type.body,
+    color: colors.ink,
+    flex: 1,
+    fontSize: 15.5,
+  },
+  ownerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 16,
+    marginBottom: 4,
+  },
+  ownerNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  ownerName: {
+    ...type.cardTitle,
+  },
+  ownerMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 5,
+    marginTop: 4,
+  },
+  ownerMeta: {
+    ...type.sub,
+    color: colors.ink2,
+    fontWeight: '600',
+  },
+  dotSep: {
+    width: 3,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: colors.ink4,
+    marginHorizontal: 2,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.line,
+    marginVertical: 16,
+  },
+  sectionTitle: {
+    ...type.cardTitle,
+    marginBottom: 8,
+  },
+  memoText: {
+    ...type.body,
+    fontSize: 16,
+    lineHeight: 25,
+  },
+  factRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 8,
+  },
+  factKey: {
+    ...type.sub,
+    width: 44,
+    color: colors.ink4,
+  },
+  factVal: {
+    ...type.body,
+    flex: 1,
+    fontSize: 15,
+    lineHeight: 22,
+    color: colors.ink2,
+  },
+  bottomBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    backgroundColor: 'rgba(14,15,16,0.96)',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line2,
+  },
+  heartBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  appliedBtn: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  appliedText: {
+    ...type.bodyBold,
+    fontSize: 16,
+    color: colors.lime,
+  },
+  notFound: {
+    marginTop: 80,
+    alignItems: 'center',
+    gap: 8,
+  },
+
+  // ApplySheet
+  profileCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
+    gap: 10,
+  },
+  profileHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  profileNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  profileName: {
+    ...type.cardTitle,
+    fontSize: 17,
+  },
+  profileSub: {
+    ...type.sub,
+    marginTop: 2,
+  },
+  profileTemp: {
+    alignItems: 'flex-end',
+  },
+  profileTempLabel: {
+    ...type.small,
+    fontSize: 11,
+    color: colors.ink4,
+  },
+  profileTempValue: {
+    ...type.header,
+    fontSize: 19,
+    color: colors.lime,
+  },
+  tagRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  tagPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.28)',
+  },
+  tagText: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: colors.lime,
+  },
+  editProfileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  editProfileText: {
+    ...type.sub,
+    flex: 1,
+    color: colors.ink2,
+  },
+  fieldLabel: {
+    ...type.chip,
+    color: colors.ink,
+    fontSize: 15,
+    marginTop: 4,
+    marginBottom: -4,
+  },
+  messageInput: {
+    minHeight: 84,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    ...type.body,
+    color: colors.ink,
+    textAlignVertical: 'top',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+});

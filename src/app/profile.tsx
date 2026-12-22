@@ -1,0 +1,344 @@
+import React, { useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { LevelBadge } from '@/components/Badges';
+import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
+import { PressableScale } from '@/components/PressableScale';
+import { processIcon } from '@/components/ProcessIcon';
+import { DONG_LIST, PROCESSES } from '@/data/seed';
+import { levelOf } from '@/domain/levels';
+import type { Process } from '@/domain/types';
+import { useApp } from '@/store/AppStore';
+import { colors, radius, type } from '@/theme/tokens';
+
+/** 간편 지원 프로필 편집 — 한 번 저장해 두고 계속 원탭 지원 */
+export default function ProfileEditScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { state, updateProfile, notify } = useApp();
+  const me = state.me;
+
+  const [name, setName] = useState(me.name);
+  const [dong, setDong] = useState(me.dong);
+  const [processes, setProcesses] = useState<Process[]>(me.processes);
+  const [careerYears, setCareerYears] = useState(me.careerYears);
+  const [bio, setBio] = useState(me.bio);
+  const [equipment, setEquipment] = useState(me.equipment);
+
+  const myLevel = levelOf({ ...me, tagsCount: me.tagsReceived.length });
+
+  const toggleProcess = (p: Process) => {
+    setProcesses((prev) => {
+      if (prev.includes(p)) return prev.filter((x) => x !== p);
+      if (prev.length >= 3) {
+        notify('주력 공정은 최대 3개까지 고를 수 있어요');
+        return prev;
+      }
+      return [...prev, p];
+    });
+  };
+
+  const valid = name.trim().length >= 1 && processes.length >= 1;
+
+  const save = () => {
+    if (!valid) return;
+    updateProfile({
+      name: name.trim(),
+      initial: name.trim().charAt(0) || me.initial,
+      dong,
+      processes,
+      careerYears,
+      bio: bio.trim(),
+      equipment: equipment.trim(),
+    });
+    notify('간편 지원 프로필을 저장했어요');
+    router.back();
+  };
+
+  return (
+    <View style={styles.root}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+          <CircleIconButton icon="close" onPress={() => router.back()} accessibilityLabel="프로필 편집 닫기" size={40} />
+          <Text style={styles.headerTitle}>간편 지원 프로필</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 28 }]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled">
+          <Text style={styles.lead}>
+            한 번 저장해 두면 공고에 지원할 때 이 프로필로 원탭 지원돼요. 지원할 때는 한마디와 가능 날짜만 확인해요.
+          </Text>
+
+          <View style={styles.summary}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.summaryLabel}>현재 시공 온도</Text>
+              <Text style={styles.summaryTemp}>{me.temp.toFixed(1)}°</Text>
+            </View>
+            <View style={styles.summaryRight}>
+              <LevelBadge level={myLevel} />
+              <Text style={styles.summarySub}>
+                완료 {me.completedJobs}건 · 재호출 {me.rehires}회
+              </Text>
+            </View>
+          </View>
+
+          <FieldLabel label="닉네임" required />
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            style={styles.input}
+            placeholder="활동 이름"
+            placeholderTextColor={colors.ink4}
+            maxLength={20}
+          />
+
+          <FieldLabel label="내 동네" required />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dongRow}>
+            {DONG_LIST.map((d) => (
+              <FilterChip key={d.id} label={d.name} compact active={dong === d.name} onPress={() => setDong(d.name)} />
+            ))}
+          </ScrollView>
+
+          <FieldLabel label="주력 공정" required hint="최대 3개" />
+          <View style={styles.chipWrap}>
+            {PROCESSES.map((p) => (
+              <FilterChip
+                key={p}
+                label={p}
+                icon={processIcon(p)}
+                active={processes.includes(p)}
+                onPress={() => toggleProcess(p)}
+              />
+            ))}
+          </View>
+
+          <FieldLabel label="경력" required />
+          <View style={styles.stepperRow}>
+            <PressableScale
+              onPress={() => setCareerYears((y) => Math.max(0, y - 1))}
+              style={styles.stepBtn}
+              accessibilityRole="button"
+              accessibilityLabel="경력 1년 줄이기">
+              <Ionicons name="remove" size={22} color={colors.ink} />
+            </PressableScale>
+            <View style={styles.stepValueBox}>
+              <Text style={styles.stepValue}>{careerYears}</Text>
+              <Text style={styles.stepUnit}>년</Text>
+            </View>
+            <PressableScale
+              onPress={() => setCareerYears((y) => Math.min(50, y + 1))}
+              style={styles.stepBtn}
+              accessibilityRole="button"
+              accessibilityLabel="경력 1년 늘리기">
+              <Ionicons name="add" size={22} color={colors.ink} />
+            </PressableScale>
+          </View>
+
+          <FieldLabel label="자기소개" />
+          <TextInput
+            value={bio}
+            onChangeText={setBio}
+            style={[styles.input, styles.multiline]}
+            placeholder="예) 목공·도배 12년차. 현장 소통 빠르고 마감 깔끔하게 합니다."
+            placeholderTextColor={colors.ink4}
+            multiline
+            maxLength={150}
+          />
+
+          <FieldLabel label="보유 장비 · 차량" />
+          <TextInput
+            value={equipment}
+            onChangeText={setEquipment}
+            style={styles.input}
+            placeholder="예) 1톤 차량 · 레이저 레벨기 · 전동공구 보유"
+            placeholderTextColor={colors.ink4}
+            maxLength={80}
+          />
+
+          <View style={styles.saveBox}>
+            <PrimaryButton label="프로필 저장" onPress={save} disabled={!valid} />
+            {!valid ? (
+              <Text style={styles.validHint}>닉네임과 주력 공정 1개 이상은 꼭 필요해요</Text>
+            ) : null}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+function FieldLabel({ label, required, hint }: { label: string; required?: boolean; hint?: string }) {
+  return (
+    <View style={styles.fieldLabelRow}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      {required ? <Text style={styles.required}>필수</Text> : null}
+      {hint ? <Text style={styles.fieldHint}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+  },
+  headerTitle: {
+    ...type.cardTitle,
+    fontSize: 18,
+  },
+  content: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+  },
+  lead: {
+    ...type.sub,
+    lineHeight: 19,
+    marginBottom: 12,
+  },
+  summary: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  summaryLabel: {
+    ...type.small,
+    color: colors.ink3,
+  },
+  summaryTemp: {
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: '700',
+    color: colors.lime,
+    letterSpacing: -0.6,
+    marginTop: 2,
+  },
+  summaryRight: {
+    alignItems: 'flex-end',
+    gap: 6,
+  },
+  summarySub: {
+    ...type.small,
+    color: colors.ink3,
+  },
+  fieldLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 20,
+    marginBottom: 8,
+  },
+  fieldLabel: {
+    ...type.chip,
+    color: colors.ink,
+    fontSize: 15.5,
+  },
+  required: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
+    color: colors.onLime,
+    backgroundColor: colors.lime,
+    borderRadius: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+    overflow: 'hidden',
+  },
+  fieldHint: {
+    ...type.small,
+    color: colors.ink4,
+  },
+  input: {
+    minHeight: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    ...type.body,
+    color: colors.ink,
+    fontSize: 16,
+  },
+  multiline: {
+    minHeight: 90,
+    textAlignVertical: 'top',
+    lineHeight: 23,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  dongRow: {
+    gap: 8,
+    paddingRight: 8,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  stepBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepValueBox: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  stepValue: {
+    ...type.header,
+    fontSize: 20,
+    color: colors.ink,
+  },
+  stepUnit: {
+    ...type.chip,
+    color: colors.ink3,
+    fontSize: 14,
+  },
+  saveBox: {
+    marginTop: 26,
+    gap: 8,
+  },
+  validHint: {
+    ...type.small,
+    color: colors.ink3,
+    textAlign: 'center',
+  },
+});

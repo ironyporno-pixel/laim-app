@@ -1,0 +1,152 @@
+import React from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import * as Haptics from 'expo-haptics';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+
+import { PressableScale } from './PressableScale';
+import { ApplicationStatusChip, MineBadge, ProcessBadge, UrgentBadge } from './Badges';
+import { JOB_IMAGES } from '@/data/images';
+import { formatPay, startInLabel, timeAgo } from '@/domain/format';
+import type { MyApplicationStatus } from '@/domain/types';
+import type { JobItem } from '@/store/AppStore';
+import { colors, radius, type } from '@/theme/tokens';
+
+interface Props {
+  item: JobItem;
+  favorite: boolean;
+  onPress: () => void;
+  onToggleFavorite: () => void;
+  applicationStatus?: MyApplicationStatus;
+}
+
+/** 홈 피드 작업 카드 — 사진 · 배지 · 제목 18 Bold · 일당 18 Bold · 거리/시작일 · 찜 */
+export function JobCard({ item, favorite, onPress, onToggleFavorite, applicationStatus }: Props) {
+  const { job, distanceKm } = item;
+
+  return (
+    <PressableScale onPress={onPress} style={styles.card} accessibilityRole="button" accessibilityLabel={job.title}>
+      <Image source={JOB_IMAGES[job.imageKey]} style={styles.thumb} contentFit="cover" transition={120} />
+      <View style={styles.body}>
+        <View style={styles.badges}>
+          {job.urgent ? <UrgentBadge /> : null}
+          <ProcessBadge process={job.process} />
+          {job.mine ? <MineBadge /> : null}
+          {applicationStatus ? <ApplicationStatusChip status={applicationStatus} /> : null}
+        </View>
+        <Text style={styles.title} numberOfLines={2}>
+          {job.title}
+        </Text>
+        <Text style={styles.pay} numberOfLines={1}>
+          {formatPay(job.payType, job.payAmount)}
+        </Text>
+        <View style={styles.metaRow}>
+          <View style={styles.metaItem}>
+            <Ionicons name="location-outline" size={14} color={colors.ink3} />
+            <Text style={styles.metaText} numberOfLines={1}>
+              {job.dong} · {distanceKm.toFixed(1)}km
+            </Text>
+          </View>
+          <View style={styles.metaItem}>
+            <Ionicons name="calendar-outline" size={13} color={colors.ink3} />
+            <Text style={styles.metaText} numberOfLines={1}>
+              {startInLabel(job.startInDays)}
+            </Text>
+          </View>
+        </View>
+      </View>
+      <View style={styles.side}>
+        <Text style={styles.time}>{timeAgo(job.minsAgo)}</Text>
+        <PressableScale
+          onPress={() => {
+            if (Platform.OS !== 'web') {
+              Haptics.selectionAsync().catch(() => {});
+            }
+            onToggleFavorite();
+          }}
+          hitSlop={10}
+          style={styles.heart}
+          accessibilityRole="button"
+          accessibilityLabel={favorite ? '찜 해제' : '찜하기'}
+          accessibilityState={{ selected: favorite }}>
+          <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={22} color={favorite ? colors.lime : colors.ink4} />
+        </PressableScale>
+      </View>
+    </PressableScale>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 12,
+    gap: 12,
+  },
+  thumb: {
+    width: 86,
+    height: 92,
+    borderRadius: 13,
+    backgroundColor: colors.surface3,
+  },
+  body: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  badges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 5,
+  },
+  title: {
+    ...type.cardTitle,
+    marginTop: 1,
+  },
+  pay: {
+    ...type.cardTitle,
+    color: colors.lime,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 10,
+    rowGap: 2,
+    marginTop: 1,
+  },
+  metaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  metaText: {
+    ...type.sub,
+    color: colors.ink2,
+    fontWeight: '600',
+  },
+  side: {
+    width: 44,
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+  },
+  time: {
+    ...type.small,
+    color: colors.ink4,
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  heart: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -4,
+    marginBottom: -4,
+  },
+});

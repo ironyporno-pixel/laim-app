@@ -1,0 +1,229 @@
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { colors, radius, type } from '@/theme/tokens';
+import { levelSpec } from '@/domain/levels';
+import type { ApplicantStatus, JobStatus, LevelKey, MyApplicationStatus, Process } from '@/domain/types';
+
+/** 급구 — 애시드 라임 배지 */
+export function UrgentBadge() {
+  return (
+    <View style={styles.urgent}>
+      <Text style={styles.urgentText}>급구</Text>
+    </View>
+  );
+}
+
+export function ProcessBadge({ process }: { process: Process }) {
+  return (
+    <View style={styles.proc}>
+      <Text style={styles.procText}>{process}</Text>
+    </View>
+  );
+}
+
+/** 내 공고 배지 */
+export function MineBadge() {
+  return (
+    <View style={styles.mine}>
+      <Text style={styles.mineText}>내 공고</Text>
+    </View>
+  );
+}
+
+/** 사업자 인증 배지 */
+export function BizBadge({ compact }: { compact?: boolean }) {
+  return (
+    <View style={[styles.biz, compact && { height: 20, paddingHorizontal: 6 }]}>
+      <Text style={[styles.bizText, compact && { fontSize: 10.5 }]}>사업자 인증</Text>
+    </View>
+  );
+}
+
+const LEVEL_LOOK: Record<
+  LevelKey,
+  { label: string; bg?: string; border?: string; color: string }
+> = {
+  rookie: { label: '루키', border: colors.line2, color: colors.ink3 },
+  regular: { label: '레귤러', border: 'rgba(196,202,208,0.8)', color: colors.ink },
+  pro: { label: 'PRO', bg: colors.lime, color: colors.onLime },
+  master: { label: '마스터', bg: colors.gold, color: colors.goldInk },
+  artisan: { label: '◆ 장인', bg: colors.bg, border: colors.lime, color: colors.lime },
+};
+
+/** 메이커 등급 배지 — 루키 / 레귤러 / PRO / 마스터 / 장인 */
+export function LevelBadge({ level, size = 'md' }: { level: LevelKey; size?: 'sm' | 'md' }) {
+  const look = LEVEL_LOOK[level];
+  return (
+    <View
+      style={[
+        styles.level,
+        size === 'sm' && styles.levelSm,
+        { backgroundColor: look.bg ?? 'transparent' },
+        look.border ? { borderWidth: 1, borderColor: look.border } : null,
+      ]}>
+      <Text
+        style={[
+          styles.levelText,
+          size === 'sm' && { fontSize: 10.5 },
+          { color: look.color },
+        ]}>
+        {look.label}
+      </Text>
+    </View>
+  );
+}
+
+/** 지원 상태 칩: 지원 완료 · 채팅중 · 작업 확정 · 작업 완료 · 다음에 */
+type StatusTone = 'done' | 'chat' | 'confirmed' | 'completed' | 'passed' | 'open' | 'closed';
+
+const STATUS_TONE: Record<StatusTone, { bg: string; border?: string; color: string }> = {
+  done: { bg: colors.surface3, color: colors.ink2 },
+  chat: { bg: colors.limeDim, border: colors.limeLine, color: colors.lime },
+  confirmed: { bg: colors.lime, color: colors.onLime },
+  completed: { bg: colors.surface2, border: colors.line2, color: colors.ink },
+  passed: { bg: colors.surface2, color: colors.ink4 },
+  open: { bg: 'rgba(200,255,62,0.10)', color: colors.lime },
+  closed: { bg: colors.surface3, color: colors.ink3 },
+};
+
+function toneOfStatus(status: MyApplicationStatus | ApplicantStatus): StatusTone {
+  switch (status) {
+    case '지원완료':
+      return 'done';
+    case '채팅중':
+      return 'chat';
+    case '작업확정':
+      return 'confirmed';
+    case '작업완료':
+      return 'completed';
+    case '다음에':
+      return 'passed';
+  }
+}
+
+function toneOfJobStatus(status: JobStatus): StatusTone {
+  return status === '모집중' ? 'open' : status === '마감' ? 'closed' : 'completed';
+}
+
+function StatusPill({ label, tone }: { label: string; tone: StatusTone }) {
+  const t = STATUS_TONE[tone];
+  return (
+    <View
+      style={[
+        styles.status,
+        { backgroundColor: t.bg },
+        t.border ? { borderWidth: 1, borderColor: t.border } : null,
+      ]}>
+      <Text style={[styles.statusText, { color: t.color }]}>{label}</Text>
+    </View>
+  );
+}
+
+export function ApplicationStatusChip({ status }: { status: MyApplicationStatus | ApplicantStatus }) {
+  const label = status === '지원완료' ? '지원 완료' : status === '작업확정' ? '작업 확정' : status === '작업완료' ? '작업 완료' : status;
+  return <StatusPill label={label} tone={toneOfStatus(status)} />;
+}
+
+export function JobStatusChip({ status }: { status: JobStatus }) {
+  return <StatusPill label={status} tone={toneOfJobStatus(status)} />;
+}
+
+/** 시공 온도 한 줄 표시 (온도계 아이콘 없이 숫자만 쓰는 곳도 있어 분리) */
+export function levelKo(level: LevelKey): string {
+  return levelSpec(level).ko;
+}
+
+const styles = StyleSheet.create({
+  urgent: {
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    backgroundColor: colors.lime,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  urgentText: {
+    ...type.chip,
+    fontSize: 13,
+    color: colors.onLime,
+    fontWeight: '700',
+  },
+  proc: {
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    backgroundColor: colors.surface3,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  procText: {
+    ...type.chip,
+    fontSize: 13,
+    color: colors.ink2,
+    fontWeight: '700',
+  },
+  mine: {
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mineText: {
+    ...type.chip,
+    fontSize: 12.5,
+    color: colors.lime,
+    fontWeight: '700',
+  },
+  biz: {
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bizText: {
+    ...type.chip,
+    fontSize: 12,
+    color: colors.lime,
+    fontWeight: '700',
+  },
+  level: {
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  levelSm: {
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 7,
+  },
+  levelText: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: '700',
+    letterSpacing: -0.1,
+  },
+  status: {
+    height: 26,
+    paddingHorizontal: 9,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statusText: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: '700',
+  },
+});

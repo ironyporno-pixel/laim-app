@@ -1,0 +1,197 @@
+import React, { useMemo, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
+
+import { BottomSheet } from './BottomSheet';
+import { FilterChip, PrimaryButton } from './Buttons';
+import { PressableScale } from './PressableScale';
+import { DATE_FILTERS, DONG_LIST, RADII } from '@/data/seed';
+import { haversineKm } from '@/domain/format';
+import type { DateFilter, Dong } from '@/domain/types';
+import { getDong, useApp } from '@/store/AppStore';
+import { colors, radius, sp, type } from '@/theme/tokens';
+
+interface Props {
+  visible: boolean;
+  onClose: () => void;
+}
+
+/** 내 동네 · 반경 · 날짜 변경 시트 */
+export function LocationSheet({ visible, onClose }: Props) {
+  const { state, setDong, setRadius, setDateFilter, notify } = useApp();
+  const [keyword, setKeyword] = useState('');
+  const dong = getDong(state);
+
+  const dongList = useMemo(() => {
+    const q = keyword.trim();
+    const list = q ? DONG_LIST.filter((d) => d.name.includes(q) || d.fullName.includes(q)) : DONG_LIST;
+    return list;
+  }, [keyword]);
+
+  const gpsPick = () => {
+    const nearest = [...DONG_LIST].sort(
+      (a, b) => haversineKm(37.5133, 127.1, a.lat, a.lng) - haversineKm(37.5133, 127.1, b.lat, b.lng),
+    )[0] as Dong;
+    setDong(nearest.id);
+    setKeyword('');
+    notify(`GPS 기준 ${nearest.fullName}으로 내 동네를 잡았어요`);
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      title="내 동네 · 반경 · 날짜"
+      subtitle="내 동네를 기준으로 반경 안의 현장 공고를 보여 드려요."
+      footer={<PrimaryButton label={`${dong.name} · 반경 ${state.radiusKm}km 로 보기`} onPress={onClose} />}>
+      {/* 반경 */}
+      <Text style={styles.section}>반경</Text>
+      <View style={styles.chipRow}>
+        {RADII.map((km) => (
+          <FilterChip key={km} label={`${km}km`} active={state.radiusKm === km} onPress={() => setRadius(km)} />
+        ))}
+      </View>
+
+      {/* 날짜 */}
+      <Text style={[styles.section, { marginTop: sp.lg }]}>날짜</Text>
+      <View style={styles.chipRow}>
+        {DATE_FILTERS.map((f: DateFilter) => (
+          <FilterChip key={f} label={f} active={state.dateFilter === f} onPress={() => setDateFilter(f)} />
+        ))}
+      </View>
+
+      {/* 동네 */}
+      <Text style={[styles.section, { marginTop: sp.lg }]}>동네</Text>
+      <View style={styles.searchRow}>
+        <Ionicons name="search" size={18} color={colors.ink3} />
+        <TextInput
+          value={keyword}
+          onChangeText={setKeyword}
+          placeholder="동네 이름 검색 (예: 잠실동)"
+          placeholderTextColor={colors.ink4}
+          style={styles.searchInput}
+          returnKeyType="search"
+        />
+        {keyword ? (
+          <PressableScale onPress={() => setKeyword('')} hitSlop={8} accessibilityLabel="검색어 지우기">
+            <Ionicons name="close-circle" size={18} color={colors.ink3} />
+          </PressableScale>
+        ) : null}
+      </View>
+
+      <PressableScale onPress={gpsPick} style={styles.gpsBtn} accessibilityRole="button" accessibilityLabel="현재 위치로 찾기">
+        <Ionicons name="locate-outline" size={18} color={colors.lime} />
+        <Text style={styles.gpsText}>현재 위치로 찾기</Text>
+        <Text style={styles.gpsHint}>시안에서는 잠실 기준</Text>
+      </PressableScale>
+
+      <View style={styles.dongList}>
+        {dongList.map((d) => {
+          const on = d.id === state.dongId;
+          return (
+            <PressableScale
+              key={d.id}
+              onPress={() => setDong(d.id)}
+              style={[styles.dongRow, on && styles.dongRowOn]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.dongName, on && { color: colors.ink }]}>{d.name}</Text>
+                <Text style={styles.dongFull}>{d.fullName}</Text>
+              </View>
+              {on ? <Ionicons name="checkmark-circle" size={22} color={colors.lime} /> : null}
+            </PressableScale>
+          );
+        })}
+        {dongList.length === 0 ? <Text style={styles.emptyText}>검색된 동네가 없어요.</Text> : null}
+      </View>
+    </BottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: {
+    ...type.chip,
+    color: colors.ink,
+    fontSize: 15,
+    marginBottom: -2,
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  searchInput: {
+    flex: 1,
+    ...type.body,
+    color: colors.ink,
+    paddingVertical: 10,
+    fontSize: 15,
+  },
+  gpsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    borderRadius: radius.md,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+  },
+  gpsText: {
+    ...type.chip,
+    color: colors.lime,
+    fontSize: 14.5,
+  },
+  gpsHint: {
+    ...type.small,
+    color: colors.ink3,
+    marginLeft: 'auto',
+  },
+  dongList: {
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    overflow: 'hidden',
+  },
+  dongRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+    gap: 8,
+  },
+  dongRowOn: {
+    backgroundColor: colors.surface2,
+  },
+  dongName: {
+    ...type.bodyBold,
+    fontSize: 16,
+    color: colors.ink2,
+  },
+  dongFull: {
+    ...type.small,
+    color: colors.ink4,
+    marginTop: 1,
+  },
+  emptyText: {
+    ...type.sub,
+    padding: 16,
+    textAlign: 'center',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+});
