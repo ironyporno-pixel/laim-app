@@ -41,8 +41,8 @@ export function LocationSheet({ visible, onClose }: Props) {
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      title="내 동네 · 반경 · 날짜"
-      subtitle="내 동네를 기준으로 반경 안의 현장 공고를 보여 드려요."
+      title="내 위치 · 반경 · 날짜"
+      subtitle="내 위치를 기준으로 반경 안의 현장 공고를 보여 드려요."
       footer={<PrimaryButton label={`${dong.name} · 반경 ${state.radiusKm}km 로 보기`} onPress={onClose} />}>
       {/* 반경 */}
       <Text style={styles.section}>반경</Text>
@@ -61,7 +61,7 @@ export function LocationSheet({ visible, onClose }: Props) {
       </View>
 
       {/* 동네 */}
-      <Text style={[styles.section, { marginTop: sp.lg }]}>동네</Text>
+      <Text style={[styles.section, { marginTop: sp.lg }]}>위치</Text>
       <View style={styles.searchRow}>
         <Ionicons name="search" size={18} color={colors.ink3} />
         <TextInput

@@ -130,7 +130,7 @@ export default function WorkScreen() {
                 icon="add-circle-outline"
                 title="올린 공고가 없어요"
                 text="우하단 ＋ 등록을 눌러 첫 작업을 등록해 보세요."
-                actionLabel="작업 등록하기"
+                actionLabel="구인 등록하기"
                 onAction={() => router.push('/register')}
               />
             ) : (

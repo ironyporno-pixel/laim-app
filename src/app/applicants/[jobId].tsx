@@ -142,6 +142,14 @@ export default function ApplicantsScreen() {
                     </View>
                   ) : null}
 
+                  {/* 제시 급여 */}
+                  {a.proposedPay ? (
+                    <View style={styles.proposedRow}>
+                      <Ionicons name="cash-outline" size={13} color={colors.lime} />
+                      <Text style={styles.proposedText}>제시 급여 · {formatPay('일당', a.proposedPay)}</Text>
+                    </View>
+                  ) : null}
+
                   {/* 한마디 */}
                   <Text style={styles.message}>“{a.message}”</Text>
 
@@ -266,6 +274,13 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
       <View style={{ gap: 6 }}>
         <Text style={styles.detailLabel}>가능 날짜</Text>
         <Text style={styles.detailBody}>{a.available}</Text>
+      </View>
+
+      <View style={{ gap: 6 }}>
+        <Text style={styles.detailLabel}>제시 급여</Text>
+        <Text style={styles.detailBody}>
+          {a.proposedPay ? `지원자 제시 · ${formatPay('일당', a.proposedPay)}` : `공고 급여대로 · ${formatPay(job.payType, job.payAmount)}`}
+        </Text>
       </View>
 
       {roomId ? (
@@ -491,6 +506,21 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: colors.lime,
     flexShrink: 1,
+  },
+  proposedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.limeDim,
+  },
+  proposedText: {
+    ...type.small,
+    color: colors.lime,
+    fontWeight: '700',
   },
   message: {
     ...type.body,

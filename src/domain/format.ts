@@ -13,12 +13,14 @@ export function formatWon(amount: number): string {
 
 /** '일당 320,000원' / '도급 3,800,000원' / '팀 일당 850,000원' */
 export function formatPay(payType: PayType, amount: number): string {
+  if (payType === '협의') return '급여 협의';
   if (payType === '팀') return `팀 일당 ${formatWon(amount)}`;
   return `${payType} ${formatWon(amount)}`;
 }
 
 /** 지급 방식별 기본 정산 안내 */
 export function payNoteFor(payType: PayType): string {
+  if (payType === '협의') return '지원 후 서로 만나서 협의';
   return payType === '도급' ? '작업 완료 후 지급 협의' : '작업일 당일 또는 익일 지급 협의';
 }
 

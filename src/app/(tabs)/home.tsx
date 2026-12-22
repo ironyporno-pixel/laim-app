@@ -10,8 +10,6 @@ import { LocationSheet } from '@/components/LocationSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessBar, ProcessGridSheet } from '@/components/ProcessBar';
 import { RegisterFab } from '@/components/RegisterFab';
-import { RoleFilterSheet } from '@/components/RoleSheet';
-import { roleFilterLabel } from '@/domain/format';
 import { filteredJobItems, getDong, useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
 
@@ -20,7 +18,6 @@ export default function HomeScreen() {
   const {
     state,
     setProcess,
-    setRole,
     setUrgentOnly,
     setSortByDistance,
     setDateFilter,
@@ -30,14 +27,12 @@ export default function HomeScreen() {
   const [locOpen, setLocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [procSheetOpen, setProcSheetOpen] = useState(false);
-  const [roleSheetOpen, setRoleSheetOpen] = useState(false);
 
   const dong = getDong(state);
   const items = useMemo(() => filteredJobItems(state), [state]);
 
   const hasFilter =
     state.process !== '전체' ||
-    state.role !== '전체' ||
     state.urgentOnly ||
     state.dateFilter !== '전체' ||
     state.sortByDistance ||
@@ -45,7 +40,6 @@ export default function HomeScreen() {
 
   const resetFilters = () => {
     setProcess('전체');
-    setRole('전체');
     setUrgentOnly(false);
     setDateFilter('전체');
     setSortByDistance(false);
@@ -83,7 +77,7 @@ export default function HomeScreen() {
               <TextInput
                 value={state.query}
                 onChangeText={setQuery}
-                placeholder="작업 · 공정 · 동네 검색"
+                placeholder="작업 · 공정 · 위치 검색"
                 placeholderTextColor={colors.ink4}
                 style={styles.searchInput}
                 autoFocus
@@ -98,7 +92,7 @@ export default function HomeScreen() {
               onPress={() => setLocOpen(true)}
               style={styles.locBtn}
               accessibilityRole="button"
-              accessibilityLabel={`${dong.name}, 동네 변경`}>
+              accessibilityLabel={`${dong.name}, 위치 변경`}>
               <Text style={styles.locName}>{dong.name}</Text>
               <Ionicons name="chevron-down" size={20} color={colors.lime} />
             </PressableScale>
@@ -136,22 +130,14 @@ export default function HomeScreen() {
               onPress={() => setUrgentOnly(!state.urgentOnly)}
               compact
             />
-            <FilterChip
-              label={state.role === '전체' ? '역할 ▾' : `역할 · ${roleFilterLabel(state.role)} ▾`}
-              icon="people-outline"
-              active={state.role !== '전체'}
-              onPress={() => setRoleSheetOpen(true)}
-              compact
-            />
           </View>
 
           {/* 섹션 헤드 */}
           <View style={styles.secHead}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.secTitle}>지금 진행 중인 작업</Text>
+              <Text style={styles.secTitle}>지금 진행 중인 구인 목록</Text>
               <Text style={styles.secSub}>
-                {dong.name} 반경 {state.radiusKm}km · {state.role !== '전체' ? `${roleFilterLabel(state.role)} · ` : ''}
-                {items.length}건
+                {dong.name} 반경 {state.radiusKm}km · {items.length}건
               </Text>
             </View>
             {hasFilter ? (
@@ -165,10 +151,10 @@ export default function HomeScreen() {
           {items.length === 0 ? (
             <View style={styles.empty}>
               <Ionicons name="search-outline" size={30} color={colors.ink4} />
-              <Text style={styles.emptyTitle}>조건에 맞는 작업이 없어요</Text>
+              <Text style={styles.emptyTitle}>조건에 맞는 구인이 없어요</Text>
               <Text style={styles.emptyText}>반경을 넓히거나 필터를 바꿔서 다시 찾아보세요.</Text>
               <View style={styles.emptyBtns}>
-                <PrimaryButton label="동네 · 반경 바꾸기" onPress={() => setLocOpen(true)} style={{ flexGrow: 1 }} />
+                <PrimaryButton label="위치 · 반경 바꾸기" onPress={() => setLocOpen(true)} style={{ flexGrow: 1 }} />
                 {hasFilter ? (
                   <PressableScale onPress={resetFilters} style={styles.emptyReset} accessibilityRole="button">
                     <Text style={styles.emptyResetText}>필터 초기화</Text>
@@ -203,12 +189,6 @@ export default function HomeScreen() {
         onClose={() => setProcSheetOpen(false)}
         value={state.process}
         onSelect={setProcess}
-      />
-      <RoleFilterSheet
-        visible={roleSheetOpen}
-        onClose={() => setRoleSheetOpen(false)}
-        value={state.role}
-        onSelect={setRole}
       />
     </View>
   );

@@ -49,7 +49,7 @@ import {
   levelSpec,
   reviewDelta,
 } from '@/domain/levels';
-import { clockLabel, formatPay, haversineKm } from '@/domain/format';
+import { clockLabel, formatNumber, formatPay, haversineKm } from '@/domain/format';
 import { colors, radius, shadow, sp, type } from '@/theme/tokens';
 
 /* ────────────────────────────── 상태 ────────────────────────────── */
@@ -184,6 +184,7 @@ export function sortedRooms(state: AppState): ChatRoom[] {
 export interface ApplyInput {
   message: string;
   available: string;
+  proposedPay?: number;
 }
 
 export interface NewJobInput {
@@ -320,6 +321,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const now = Date.now();
       const roomId = uid('room');
       const appId = uid('app');
+      const proposedPay = input.proposedPay && input.proposedPay >= 10000 ? input.proposedPay : undefined;
+      const firstMessageText = proposedPay
+        ? `${input.message}\n\n제시 급여 · ${formatNumber(proposedPay)}원`
+        : input.message;
       const room: ChatRoom = {
         id: roomId,
         jobId,
@@ -338,7 +343,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             id: uid('msg'),
             from: 'me',
             kind: 'text',
-            text: input.message,
+            text: firstMessageText,
             time: clockLabel(new Date(now)),
             createdAt: now,
           },
@@ -351,6 +356,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         status: '지원완료',
         message: input.message,
         available: input.available,
+        proposedPay,
         createdAt: now,
       };
       setState((prev) => ({
@@ -377,7 +383,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       role: input.role,
       title: input.title.trim(),
       shortTitle: input.title.trim(),
-      site: input.site.trim() || `${input.dongName} 현장`,
+      site: input.site.trim(),
       dong: input.dongName,
       lat: dong.lat + jitterLat,
       lng: dong.lng + jitterLng,

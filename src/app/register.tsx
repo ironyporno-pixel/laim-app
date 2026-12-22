@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
+import { LocationSheet } from '@/components/LocationSheet';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { roleIcon } from '@/components/ProcessIcon';
 import { DONG_LIST, PAY_TYPES, ROLES } from '@/data/seed';
@@ -23,10 +24,37 @@ const START_OPTIONS = [
   { label: '1주일 후', days: 7 },
 ];
 
+/** '12/28' · '12-28' · '1228' · '2026-12-28' → 오늘로부터 며칠 뒤 (지났거나 못 읽으면 null) */
+function parseStartInput(text: string): number | null {
+  const digits = text.replace(/[^0-9]/g, '');
+  let month = 0;
+  let day = 0;
+  if (digits.length === 3) {
+    month = Number(digits.slice(0, 1));
+    day = Number(digits.slice(1));
+  } else if (digits.length === 4) {
+    month = Number(digits.slice(0, 2));
+    day = Number(digits.slice(2));
+  } else if (digits.length === 6 || digits.length === 8) {
+    month = Number(digits.slice(digits.length - 4, digits.length - 2));
+    day = Number(digits.slice(digits.length - 2));
+  } else {
+    return null;
+  }
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const today = new Date();
+  const target = new Date(today.getFullYear(), month - 1, day);
+  if (target.getMonth() !== month - 1) return null;
+  const base = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  if (target.getTime() < base.getTime()) target.setFullYear(target.getFullYear() + 1);
+  return Math.round((target.getTime() - base.getTime()) / 86400000);
+}
+
 const QUICK_AMOUNTS: Record<PayType, number[]> = {
-  일당: [250000, 300000, 320000, 350000],
+  일당: [150000, 180000, 250000, 300000, 320000, 350000],
   도급: [1500000, 2000000, 2600000, 3800000],
   팀: [380000, 550000, 700000, 850000],
+  협의: [],
 };
 
 export default function RegisterScreen() {
@@ -41,13 +69,17 @@ export default function RegisterScreen() {
   const [payType, setPayType] = useState<PayType>('일당');
   const [amountDigits, setAmountDigits] = useState('');
   const [dongName, setDongName] = useState(myDong.name);
+  const [locOpen, setLocOpen] = useState(false);
   const [startDays, setStartDays] = useState(1);
+  const [startCustom, setStartCustom] = useState(false);
+  const [startText, setStartText] = useState('');
   const [urgent, setUrgent] = useState(false);
-  const [site, setSite] = useState('');
   const [memo, setMemo] = useState('');
 
   const amount = useMemo(() => Number(amountDigits || '0'), [amountDigits]);
-  const valid = proc !== null && title.trim().length >= 2 && amount >= 10000;
+  const customDays = useMemo(() => parseStartInput(startText), [startText]);
+  const valid = proc !== null && title.trim().length >= 2 && (payType === '협의' || amount >= 10000) && (!startCustom || customDays !== null);
+  const dongFull = useMemo(() => DONG_LIST.find((d) => d.name === dongName)?.fullName ?? dongName, [dongName]);
 
   const submit = () => {
     if (!valid || !proc) return;
@@ -56,11 +88,11 @@ export default function RegisterScreen() {
       role,
       title: title.trim(),
       payType,
-      payAmount: amount,
+      payAmount: payType === '협의' ? 0 : amount,
       dongName,
-      startInDays: startDays,
+      startInDays: startCustom && customDays !== null ? customDays : startDays,
       urgent,
-      site: site.trim(),
+      site: '',
       memo: memo.trim(),
     });
     if (Platform.OS !== 'web') {
@@ -74,7 +106,7 @@ export default function RegisterScreen() {
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <CircleIconButton icon="close" onPress={() => router.back()} accessibilityLabel="등록 닫기" size={40} />
-        <Text style={styles.headerTitle}>작업 등록</Text>
+        <Text style={styles.headerTitle}>구인 등록</Text>
         <View style={{ width: 40 }} />
       </View>
 
@@ -122,7 +154,7 @@ export default function RegisterScreen() {
         />
 
         {/* 금액 */}
-        <FieldLabel label="금액" required hint="일당 / 도급 / 팀 중 고르고 금액을 입력해요" />
+        <FieldLabel label="금액" required hint="일당 / 도급 / 팀 / 협의 중 고르고 금액을 입력해요" />
         <View style={styles.segment}>
           {PAY_TYPES.map((t) => (
             <PressableScale
@@ -135,12 +167,16 @@ export default function RegisterScreen() {
             </PressableScale>
           ))}
         </View>
+        {payType === '협의' ? (
+          <Text style={styles.payPreview}>급여 협의 · 지원 후 서로 만나서 정해요</Text>
+        ) : (
+          <>
         <View style={styles.amountRow}>
           <TextInput
             value={amountDigits ? formatNumber(amount) : ''}
             onChangeText={(v) => setAmountDigits(v.replace(/[^0-9]/g, '').slice(0, 9))}
             style={[styles.input, { flex: 1 }]}
-            placeholder="금액 입력"
+            placeholder="직접 입력"
             placeholderTextColor={colors.ink4}
             keyboardType="number-pad"
             maxLength={11}
@@ -161,20 +197,23 @@ export default function RegisterScreen() {
         {amount >= 10000 ? (
           <Text style={styles.payPreview}>미리 보기 · {formatPay(payType, amount)}</Text>
         ) : null}
+          </>
+        )}
 
-        {/* 동네 */}
-        <FieldLabel label="동네" required hint="현장이 있는 동네를 골라 주세요" />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dongRow}>
-          {DONG_LIST.map((d) => (
-            <FilterChip
-              key={d.id}
-              label={d.name}
-              compact
-              active={dongName === d.name}
-              onPress={() => setDongName(d.name)}
-            />
-          ))}
-        </ScrollView>
+        {/* 위치 */}
+        <FieldLabel label="위치" required hint="누르면 현재 위치로 찾거나 다른 동네를 골라요" />
+        <PressableScale
+          onPress={() => setLocOpen(true)}
+          style={styles.locField}
+          accessibilityRole="button"
+          accessibilityLabel={`위치 ${dongName}, 변경`}>
+          <Ionicons name="location-outline" size={20} color={colors.lime} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.locName}>{dongName}</Text>
+            <Text style={styles.locFull}>{dongFull}</Text>
+          </View>
+          <Ionicons name="chevron-down" size={18} color={colors.ink3} />
+        </PressableScale>
 
         {/* 시작일 */}
         <FieldLabel label="시작일" required hint={`선택한 날짜부터 시작하는 공고로 올라가요`} />
@@ -184,12 +223,40 @@ export default function RegisterScreen() {
               key={o.label}
               label={o.label}
               compact
-              active={startDays === o.days}
-              onPress={() => setStartDays(o.days)}
+              active={!startCustom && startDays === o.days}
+              onPress={() => {
+                setStartCustom(false);
+                setStartDays(o.days);
+              }}
             />
           ))}
+          <FilterChip
+            label="직접 입력"
+            compact
+            active={startCustom}
+            onPress={() => setStartCustom(true)}
+          />
         </View>
-        <Text style={styles.dateHint}>선택한 시작일 · {dateLabelFromToday(startDays)}</Text>
+        {startCustom ? (
+          <>
+            <TextInput
+              value={startText}
+              onChangeText={(v) => setStartText(v.slice(0, 10))}
+              style={[styles.input, { marginTop: 8 }]}
+              placeholder="날짜 입력 (예: 12/28)"
+              placeholderTextColor={colors.ink4}
+              keyboardType="numbers-and-punctuation"
+              maxLength={10}
+            />
+            <Text style={[styles.dateHint, customDays === null && startText.length > 0 && { color: colors.danger }]}>
+              {customDays === null
+                ? '오늘 이후 날짜를 12/28 형식으로 입력해 주세요'
+                : `선택한 시작일 · ${dateLabelFromToday(customDays)}`}
+            </Text>
+          </>
+        ) : (
+          <Text style={styles.dateHint}>선택한 시작일 · {dateLabelFromToday(startDays)}</Text>
+        )}
 
         {/* 급구 */}
         <View style={styles.switchRow}>
@@ -206,19 +273,8 @@ export default function RegisterScreen() {
           />
         </View>
 
-        {/* 현장명 */}
-        <FieldLabel label="현장명" hint="선택 · 비워 두면 '동네 현장'으로 표시돼요" />
-        <TextInput
-          value={site}
-          onChangeText={setSite}
-          style={styles.input}
-          placeholder="예) 잠실 리센츠 34평"
-          placeholderTextColor={colors.ink4}
-          maxLength={40}
-        />
-
         {/* 메모 */}
-        <FieldLabel label="작업 내용 메모" hint="선택 · 자재 지급, 공구, 인원 같은 조건을 적어 주세요" />
+        <FieldLabel label="구인 내용" hint="선택 · 자재 지급, 공구, 인원 같은 조건을 적어 주세요" />
         <TextInput
           value={memo}
           onChangeText={setMemo}
@@ -230,15 +286,22 @@ export default function RegisterScreen() {
         />
 
         <View style={styles.submitBox}>
-          <PrimaryButton label="작업 등록하기" onPress={submit} disabled={!valid} />
+          <PrimaryButton label="구인 등록하기" onPress={submit} disabled={!valid} />
           {!valid ? (
             <View style={styles.validHintRow}>
               <Ionicons name="information-circle-outline" size={15} color={colors.ink3} />
-              <Text style={styles.validHint}>공정 · 제목(2자 이상) · 금액(1만원 이상)을 입력하면 등록할 수 있어요</Text>
+              <Text style={styles.validHint}>공정 · 제목(2자 이상) · 금액(일당은 1만원 이상, 협의도 선택 가능)을 넣으면 등록할 수 있어요</Text>
             </View>
           ) : null}
         </View>
       </ScrollView>
+      <LocationSheet
+        visible={locOpen}
+        onClose={() => {
+          setLocOpen(false);
+          setDongName(getDong(state).name);
+        }}
+      />
     </View>
   );
 }
@@ -307,6 +370,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+  },
+  locField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    minHeight: 58,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+  },
+  locName: {
+    ...type.bodyBold,
+    fontSize: 16,
+    color: colors.ink,
+  },
+  locFull: {
+    ...type.small,
+    color: colors.ink3,
+    marginTop: 1,
   },
   input: {
     minHeight: 48,

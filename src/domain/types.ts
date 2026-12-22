@@ -24,7 +24,7 @@ export type WorkerRole = '반장/팀' | '기공' | '준기공' | '조공' | '양
 export type RoleFilter = '전체' | WorkerRole;
 
 /** 계약 · 지급 방식 3종: 일당 / 도급 / 팀 */
-export type PayType = '일당' | '도급' | '팀';
+export type PayType = '일당' | '도급' | '팀' | '협의';
 
 export type LevelKey = 'rookie' | 'regular' | 'pro' | 'master' | 'artisan';
 
@@ -140,6 +140,8 @@ export interface MyApplication {
   status: MyApplicationStatus;
   message: string;
   available: string;
+  /** 내가 직접 제시한 급여 (없으면 공고 급여대로) */
+  proposedPay?: number;
   createdAt: number;
 }
 
@@ -162,6 +164,8 @@ export interface Applicant extends LevelMetrics {
   tags: string[];
   message: string;
   available: string;
+  /** 지원자가 직접 제시한 급여 (없으면 공고 급여대로) */
+  proposedPay?: number;
   status: ApplicantStatus;
   roomId?: string;
 }

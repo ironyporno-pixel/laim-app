@@ -13,7 +13,7 @@ export function RegisterFab() {
   return (
     <PressableScale
       accessibilityRole="button"
-      accessibilityLabel="작업 등록"
+      accessibilityLabel="구인 등록"
       onPress={() => {
         if (Platform.OS !== 'web') {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});

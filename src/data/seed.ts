@@ -46,7 +46,7 @@ export const ROLES: WorkerRole[] = ['반장/팀', '기공', '준기공', '조공
 export const ROLE_FILTERS: RoleFilter[] = ['전체', ...ROLES];
 
 /** 계약 · 지급 방식 3종 */
-export const PAY_TYPES: PayType[] = ['일당', '도급', '팀'];
+export const PAY_TYPES: PayType[] = ['일당', '도급', '팀', '협의'];
 export const RADII: number[] = [1, 3, 5, 10, 20];
 export const DATE_FILTERS = ['전체', '오늘', '내일', '이번 주'] as const;
 
@@ -753,6 +753,7 @@ export function buildSeedApplicants(): Applicant[] {
       tags: ['시간 약속을 잘 지켜요', '마감이 깔끔해요'],
       message: '간접박스 다수 경험, 공구 완비했습니다.',
       available: '내일부터 가능',
+      proposedPay: 330000,
       status: '지원완료',
     },
     {
@@ -773,6 +774,7 @@ export function buildSeedApplicants(): Applicant[] {
       tags: ['현장 소통이 빨라요'],
       message: '2일 모두 가능하고 가깝습니다.',
       available: '내일부터 가능',
+      proposedPay: 290000,
       status: '지원완료',
     },
     {

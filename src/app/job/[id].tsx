@@ -16,6 +16,7 @@ import { JOB_IMAGES } from '@/data/images';
 import {
   ROLE_META,
   dateLabelFromToday,
+  formatNumber,
   formatPay,
   haversineKm,
   payNoteFor,
@@ -123,7 +124,7 @@ export default function JobDetailScreen() {
             <View style={styles.infoRow}>
               <Ionicons name="location-outline" size={18} color={colors.lime} />
               <Text style={styles.infoText}>
-                {job.dong} · {distanceKm.toFixed(1)}km · {job.site}
+                {job.dong} · {distanceKm.toFixed(1)}km{job.site ? ` · ${job.site}` : ''}
               </Text>
             </View>
             <View style={styles.infoRow}>
@@ -161,10 +162,6 @@ export default function JobDetailScreen() {
           <View style={styles.divider} />
 
           <Text style={styles.sectionTitle}>현장 정보</Text>
-          <View style={styles.factRow}>
-            <Text style={styles.factKey}>현장</Text>
-            <Text style={styles.factVal}>{job.site}</Text>
-          </View>
           <View style={styles.factRow}>
             <Text style={styles.factKey}>동네</Text>
             <Text style={styles.factVal}>
@@ -243,11 +240,17 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
   const [message, setMessage] = useState(defaultMessage);
   const dateOptions = ['오늘부터 가능', '내일부터 가능', `${dateLabelFromToday(job.startInDays)}부터 가능`];
   const [available, setAvailable] = useState(dateOptions[2]);
+  const [proposedDigits, setProposedDigits] = useState('');
   const [sent, setSent] = useState(false);
+  const proposedAmount = Number(proposedDigits || '0');
 
   const submit = () => {
     if (!message.trim() || sent) return;
-    applyToJob(job.id, { message: message.trim(), available });
+    applyToJob(job.id, {
+      message: message.trim(),
+      available,
+      proposedPay: proposedAmount >= 10000 ? proposedAmount : undefined,
+    });
     setSent(true);
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -326,6 +329,31 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
           <FilterChip key={d} label={d} active={available === d} onPress={() => setAvailable(d)} compact />
         ))}
       </View>
+
+      <View style={styles.proposedHead}>
+        <Text style={styles.fieldLabel}>제시 급여</Text>
+        <PressableScale
+          onPress={() => setProposedDigits('')}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="공고 급여대로">
+          <Text style={[styles.proposedReset, proposedDigits === '' && { color: colors.lime }]}>
+            공고 급여대로 ({formatPay(job.payType, job.payAmount)})
+          </Text>
+        </PressableScale>
+      </View>
+      <TextInput
+        value={proposedDigits ? formatNumber(proposedAmount) : ''}
+        onChangeText={(v) => setProposedDigits(v.replace(/[^0-9]/g, '').slice(0, 9))}
+        style={styles.messageInput}
+        placeholder="다르게 원하는 급여가 있으면 직접 입력 (선택)"
+        placeholderTextColor={colors.ink4}
+        keyboardType="number-pad"
+        maxLength={11}
+      />
+      {proposedAmount >= 10000 ? (
+        <Text style={styles.proposedPreview}>제시 급여 · {formatNumber(proposedAmount)}원으로 지원해요</Text>
+      ) : null}
     </BottomSheet>
   );
 }
@@ -579,6 +607,23 @@ const styles = StyleSheet.create({
     fontSize: 15,
     marginTop: 4,
     marginBottom: -4,
+  },
+  proposedHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  proposedReset: {
+    ...type.small,
+    color: colors.ink3,
+    textAlign: 'right',
+    flex: 1,
+  },
+  proposedPreview: {
+    ...type.small,
+    color: colors.lime,
+    marginTop: 6,
   },
   messageInput: {
     minHeight: 84,
