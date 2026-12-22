@@ -7,13 +7,22 @@ import * as Haptics from 'expo-haptics';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, UrgentBadge } from '@/components/Badges';
+import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, RoleBadge, UrgentBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
 import { Avatar } from '@/components/Avatar';
 import { JOB_IMAGES } from '@/data/images';
-import { dateLabelFromToday, formatPay, haversineKm, scheduleLabel, timeAgo } from '@/domain/format';
+import {
+  ROLE_META,
+  dateLabelFromToday,
+  formatPay,
+  haversineKm,
+  payNoteFor,
+  roleFullLabel,
+  scheduleLabel,
+  timeAgo,
+} from '@/domain/format';
 import { levelOf } from '@/domain/levels';
 import type { Job } from '@/domain/types';
 import { getDong, getJob, myApplicationForJob, useApp } from '@/store/AppStore';
@@ -87,6 +96,7 @@ export default function JobDetailScreen() {
           <View style={styles.badges}>
             {job.urgent ? <UrgentBadge /> : null}
             <ProcessBadge process={job.process} />
+            <RoleBadge role={job.role} />
             {applied ? <ApplicationStatusChip status={applied.status} /> : null}
             {job.status !== '모집중' ? <ApplicationStatusChip status={job.status === '마감' ? '작업확정' : '작업완료'} /> : null}
           </View>
@@ -98,6 +108,13 @@ export default function JobDetailScreen() {
             <View style={styles.infoRow}>
               <Ionicons name="cash-outline" size={19} color={colors.lime} />
               <Text style={styles.infoPay}>{formatPay(job.payType, job.payAmount)}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <Ionicons name="person-outline" size={18} color={colors.lime} />
+              <Text style={styles.infoText}>
+                모집 역할 · {job.role}
+                {roleFullLabel(job.role) !== job.role ? ` (${roleFullLabel(job.role)})` : ''}
+              </Text>
             </View>
             <View style={styles.infoRow}>
               <Ionicons name="calendar-outline" size={18} color={colors.lime} />
@@ -161,9 +178,16 @@ export default function JobDetailScreen() {
             </Text>
           </View>
           <View style={styles.factRow}>
+            <Text style={styles.factKey}>역할</Text>
+            <Text style={styles.factVal}>
+              {job.role}
+              {roleFullLabel(job.role) !== job.role ? ` · ${roleFullLabel(job.role)}` : ''} — {ROLE_META[job.role].hint}
+            </Text>
+          </View>
+          <View style={styles.factRow}>
             <Text style={styles.factKey}>지급</Text>
             <Text style={styles.factVal}>
-              {job.payType === '일당' ? '작업일 당일 또는 익일 지급 협의' : '작업 완료 후 지급 협의'}
+              {job.payType} · {payNoteFor(job.payType)}
             </Text>
           </View>
         </View>
@@ -215,7 +239,7 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
   const me = state.me;
   const myLevel = levelOf({ ...me, tagsCount: me.tagsReceived.length });
 
-  const defaultMessage = `안녕하세요! ${me.processes.join('·')} ${me.careerYears}년차 ${me.name}입니다. 바로 출근 가능합니다.`;
+  const defaultMessage = `안녕하세요! ${me.processes.join('·')} ${me.role} ${me.careerYears}년차 ${me.name}입니다. 바로 출근 가능합니다.`;
   const [message, setMessage] = useState(defaultMessage);
   const dateOptions = ['오늘부터 가능', '내일부터 가능', `${dateLabelFromToday(job.startInDays)}부터 가능`];
   const [available, setAvailable] = useState(dateOptions[2]);
@@ -249,7 +273,7 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
               <LevelBadge level={myLevel} size="sm" />
             </View>
             <Text style={styles.profileSub}>
-              {me.processes.join(' · ')} · 경력 {me.careerYears}년 · {me.dong}
+              {me.processes.join(' · ')} · {me.role} · 경력 {me.careerYears}년 · {me.dong}
             </Text>
           </View>
           <View style={styles.profileTemp}>

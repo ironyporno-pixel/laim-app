@@ -7,10 +7,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
-import { processIcon } from '@/components/ProcessIcon';
-import { DONG_LIST, PROCESSES } from '@/data/seed';
-import { dateLabelFromToday, formatNumber, formatPay } from '@/domain/format';
-import type { PayType, Process } from '@/domain/types';
+import { ProcessGrid } from '@/components/ProcessGrid';
+import { roleIcon } from '@/components/ProcessIcon';
+import { DONG_LIST, PAY_TYPES, ROLES } from '@/data/seed';
+import { ROLE_META, dateLabelFromToday, formatNumber, formatPay } from '@/domain/format';
+import type { PayType, Process, WorkerRole } from '@/domain/types';
 import { getDong, useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
 
@@ -25,6 +26,7 @@ const START_OPTIONS = [
 const QUICK_AMOUNTS: Record<PayType, number[]> = {
   일당: [250000, 300000, 320000, 350000],
   도급: [1500000, 2000000, 2600000, 3800000],
+  팀: [380000, 550000, 700000, 850000],
 };
 
 export default function RegisterScreen() {
@@ -34,6 +36,7 @@ export default function RegisterScreen() {
   const myDong = getDong(state);
 
   const [proc, setProc] = useState<Process | null>(null);
+  const [role, setRole] = useState<WorkerRole>('기공');
   const [title, setTitle] = useState('');
   const [payType, setPayType] = useState<PayType>('일당');
   const [amountDigits, setAmountDigits] = useState('');
@@ -50,6 +53,7 @@ export default function RegisterScreen() {
     if (!valid || !proc) return;
     addJob({
       process: proc,
+      role,
       title: title.trim(),
       payType,
       payAmount: amount,
@@ -79,21 +83,32 @@ export default function RegisterScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets>
-        <Text style={styles.lead}>공정 · 제목 · 금액만 넣으면 1분이면 끝나요.</Text>
+        <Text style={styles.lead}>공정 · 역할 · 제목 · 금액만 넣으면 1분이면 끝나요.</Text>
 
-        {/* 공정 */}
-        <FieldLabel label="공정" required />
+        {/* 공정 — 16개 4열 격자 */}
+        <FieldLabel label="공정" required hint="16개 중 골라 주세요" />
+        <ProcessGrid
+          selected={proc ? [proc] : []}
+          onToggle={(p) => {
+            if (p !== '전체') setProc(p);
+          }}
+          height={68}
+        />
+
+        {/* 역할 — 5종 */}
+        <FieldLabel label="모집 역할" required hint={ROLE_META[role].hint} />
         <View style={styles.chipWrap}>
-          {PROCESSES.map((p) => (
+          {ROLES.map((r) => (
             <FilterChip
-              key={p}
-              label={p}
-              icon={processIcon(p)}
-              active={proc === p}
-              onPress={() => setProc(p)}
+              key={r}
+              label={ROLE_META[r].label}
+              icon={roleIcon(r)}
+              active={role === r}
+              onPress={() => setRole(r)}
             />
           ))}
         </View>
+        <Text style={styles.roleHint}>선택한 역할 · {ROLE_META[role].full}</Text>
 
         {/* 제목 */}
         <FieldLabel label="제목" required hint="현장 일을 한 줄로 설명해 주세요" />
@@ -107,9 +122,9 @@ export default function RegisterScreen() {
         />
 
         {/* 금액 */}
-        <FieldLabel label="금액" required hint="일당 / 도급 중 고르고 금액을 입력해요" />
+        <FieldLabel label="금액" required hint="일당 / 도급 / 팀 중 고르고 금액을 입력해요" />
         <View style={styles.segment}>
-          {(['일당', '도급'] as PayType[]).map((t) => (
+          {PAY_TYPES.map((t) => (
             <PressableScale
               key={t}
               onPress={() => setPayType(t)}
@@ -359,6 +374,12 @@ const styles = StyleSheet.create({
   dongRow: {
     gap: 8,
     paddingRight: 8,
+  },
+  roleHint: {
+    ...type.small,
+    color: colors.lime,
+    fontWeight: '600',
+    marginTop: 8,
   },
   dateHint: {
     ...type.small,

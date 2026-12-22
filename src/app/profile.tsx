@@ -15,10 +15,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LevelBadge } from '@/components/Badges';
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
-import { processIcon } from '@/components/ProcessIcon';
-import { DONG_LIST, PROCESSES } from '@/data/seed';
+import { ProcessGrid } from '@/components/ProcessGrid';
+import { roleIcon } from '@/components/ProcessIcon';
+import { DONG_LIST, ROLES } from '@/data/seed';
+import { ROLE_META } from '@/domain/format';
 import { levelOf } from '@/domain/levels';
-import type { Process } from '@/domain/types';
+import type { Process, WorkerRole } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
 
@@ -32,6 +34,7 @@ export default function ProfileEditScreen() {
   const [name, setName] = useState(me.name);
   const [dong, setDong] = useState(me.dong);
   const [processes, setProcesses] = useState<Process[]>(me.processes);
+  const [role, setRole] = useState<WorkerRole>(me.role);
   const [careerYears, setCareerYears] = useState(me.careerYears);
   const [bio, setBio] = useState(me.bio);
   const [equipment, setEquipment] = useState(me.equipment);
@@ -58,6 +61,7 @@ export default function ProfileEditScreen() {
       initial: name.trim().charAt(0) || me.initial,
       dong,
       processes,
+      role,
       careerYears,
       bio: bio.trim(),
       equipment: equipment.trim(),
@@ -113,18 +117,28 @@ export default function ProfileEditScreen() {
             ))}
           </ScrollView>
 
-          <FieldLabel label="주력 공정" required hint="최대 3개" />
+          <FieldLabel label="주력 공정" required hint="16개 중 최대 3개" />
+          <ProcessGrid
+            selected={processes}
+            onToggle={(p) => {
+              if (p !== '전체') toggleProcess(p);
+            }}
+            height={68}
+          />
+
+          <FieldLabel label="내 역할" required hint={ROLE_META[role].hint} />
           <View style={styles.chipWrap}>
-            {PROCESSES.map((p) => (
+            {ROLES.map((r) => (
               <FilterChip
-                key={p}
-                label={p}
-                icon={processIcon(p)}
-                active={processes.includes(p)}
-                onPress={() => toggleProcess(p)}
+                key={r}
+                label={ROLE_META[r].label}
+                icon={roleIcon(r)}
+                active={role === r}
+                onPress={() => setRole(r)}
               />
             ))}
           </View>
+          <Text style={styles.roleHint}>선택한 역할 · {ROLE_META[role].full}</Text>
 
           <FieldLabel label="경력" required />
           <View style={styles.stepperRow}>
@@ -294,6 +308,12 @@ const styles = StyleSheet.create({
   dongRow: {
     gap: 8,
     paddingRight: 8,
+  },
+  roleHint: {
+    ...type.small,
+    color: colors.lime,
+    fontWeight: '600',
+    marginTop: 8,
   },
   stepperRow: {
     flexDirection: 'row',

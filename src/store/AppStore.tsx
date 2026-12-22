@@ -37,7 +37,9 @@ import type {
   Process,
   ProcessFilter,
   Profile,
+  RoleFilter,
   RoomStatus,
+  WorkerRole,
 } from '@/domain/types';
 import {
   COMPLETE_DELTA,
@@ -58,6 +60,7 @@ export interface AppState {
   radiusKm: number;
   dateFilter: DateFilter;
   process: ProcessFilter;
+  role: RoleFilter;
   urgentOnly: boolean;
   sortByDistance: boolean;
   query: string;
@@ -76,6 +79,7 @@ export function createInitialState(): AppState {
     radiusKm: 5,
     dateFilter: '전체',
     process: '전체',
+    role: '전체',
     urgentOnly: false,
     sortByDistance: false,
     query: '',
@@ -129,12 +133,13 @@ export function filteredJobItems(state: AppState): JobItem[] {
     if (job.status !== '모집중') return false;
     if (distanceKm > state.radiusKm) return false;
     if (state.process !== '전체' && job.process !== state.process) return false;
+    if (state.role !== '전체' && job.role !== state.role) return false;
     if (state.urgentOnly && !job.urgent) return false;
     if (state.dateFilter === '오늘' && job.startInDays !== 0) return false;
     if (state.dateFilter === '내일' && job.startInDays !== 1) return false;
     if (state.dateFilter === '이번 주' && job.startInDays > 7) return false;
     if (q) {
-      const hay = `${job.title} ${job.site} ${job.dong} ${job.process} ${job.contractor}`.toLowerCase();
+      const hay = `${job.title} ${job.site} ${job.dong} ${job.process} ${job.role} ${job.contractor}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -183,6 +188,7 @@ export interface ApplyInput {
 
 export interface NewJobInput {
   process: Process;
+  role: WorkerRole;
   title: string;
   payType: PayType;
   payAmount: number;
@@ -201,6 +207,7 @@ interface AppContextValue {
   setRadius: (km: number) => void;
   setDateFilter: (f: DateFilter) => void;
   setProcess: (p: ProcessFilter) => void;
+  setRole: (r: RoleFilter) => void;
   setUrgentOnly: (v: boolean) => void;
   setSortByDistance: (v: boolean) => void;
   setQuery: (q: string) => void;
@@ -240,6 +247,16 @@ const PROCESS_IMAGE: Record<Process, JobImageKey> = {
   도배: 'sub-paper-silk',
   설비: 'sub-plumb-faucet',
   철거: 'sub-demo-full',
+  필름: 'sub-film-kitchen',
+  도장: 'sub-paper-hapji',
+  바닥: 'sub-mok-floor',
+  가구: 'sub-mok-door',
+  창호: 'sub-film-door',
+  금속: 'sub-mok-door',
+  방수: 'sub-plumb-leak',
+  에어컨: 'sub-elec-panel',
+  양중: 'sub-demo-waste',
+  청소: 'sub-demo-full',
 };
 
 function nowClock(): string {
@@ -274,6 +291,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setRadius = useCallback((km: number) => setState((prev) => ({ ...prev, radiusKm: km })), []);
   const setDateFilter = useCallback((f: DateFilter) => setState((prev) => ({ ...prev, dateFilter: f })), []);
   const setProcess = useCallback((p: ProcessFilter) => setState((prev) => ({ ...prev, process: p })), []);
+  const setRole = useCallback((r: RoleFilter) => setState((prev) => ({ ...prev, role: r })), []);
   const setUrgentOnly = useCallback((v: boolean) => setState((prev) => ({ ...prev, urgentOnly: v })), []);
   const setSortByDistance = useCallback(
     (v: boolean) => setState((prev) => ({ ...prev, sortByDistance: v })),
@@ -356,6 +374,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: uid('my'),
       urgent: input.urgent,
       process: input.process,
+      role: input.role,
       title: input.title.trim(),
       shortTitle: input.title.trim(),
       site: input.site.trim() || `${input.dongName} 현장`,
@@ -385,6 +404,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       jobs: [job, ...prev.jobs],
       process: '전체',
+      role: '전체',
       dateFilter: '전체',
       urgentOnly: false,
       sortByDistance: false,
@@ -764,6 +784,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setRadius,
       setDateFilter,
       setProcess,
+      setRole,
       setUrgentOnly,
       setSortByDistance,
       setQuery,
@@ -789,6 +810,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setRadius,
       setDateFilter,
       setProcess,
+      setRole,
       setUrgentOnly,
       setSortByDistance,
       setQuery,

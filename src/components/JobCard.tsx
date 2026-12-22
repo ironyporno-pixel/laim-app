@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from './PressableScale';
-import { ApplicationStatusChip, MineBadge, ProcessBadge, UrgentBadge } from './Badges';
+import { ApplicationStatusChip, MineBadge, ProcessBadge, RoleBadge, UrgentBadge } from './Badges';
 import { JOB_IMAGES } from '@/data/images';
 import { formatPay, startInLabel, timeAgo } from '@/domain/format';
 import type { MyApplicationStatus } from '@/domain/types';
@@ -31,6 +31,7 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
         <View style={styles.badges}>
           {job.urgent ? <UrgentBadge /> : null}
           <ProcessBadge process={job.process} />
+          <RoleBadge role={job.role} />
           {job.mine ? <MineBadge /> : null}
           {applicationStatus ? <ApplicationStatusChip status={applicationStatus} /> : null}
         </View>

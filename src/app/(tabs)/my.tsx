@@ -5,7 +5,7 @@ import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-nativ
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
-import { BizBadge, LevelBadge } from '@/components/Badges';
+import { BizBadge, LevelBadge, RoleBadge } from '@/components/Badges';
 import { PressableScale } from '@/components/PressableScale';
 import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
@@ -81,6 +81,7 @@ export default function MyScreen() {
             </Text>
             <View style={styles.profileBadges}>
               <LevelBadge level={myLevel} size="sm" />
+              <RoleBadge role={me.role} compact />
               {me.verifiedBiz ? <BizBadge compact /> : null}
               <Text style={styles.responseText}>응답률 {me.responseRate}%</Text>
             </View>
@@ -187,7 +188,7 @@ export default function MyScreen() {
           <MenuRow
             icon="create-outline"
             label="간편 지원 프로필 편집"
-            sub="주력 공정 · 경력 · 자기소개 · 장비"
+            sub="주력 공정 · 역할 · 경력 · 자기소개 · 장비"
             onPress={() => router.push('/profile')}
           />
           <MenuRow

@@ -1,9 +1,11 @@
 import React from 'react';
+import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { ROLE_ICON } from './ProcessIcon';
 import { colors, radius, type } from '@/theme/tokens';
 import { levelSpec } from '@/domain/levels';
-import type { ApplicantStatus, JobStatus, LevelKey, MyApplicationStatus, Process } from '@/domain/types';
+import type { ApplicantStatus, JobStatus, LevelKey, MyApplicationStatus, Process, WorkerRole } from '@/domain/types';
 
 /** 급구 — 애시드 라임 배지 */
 export function UrgentBadge() {
@@ -18,6 +20,16 @@ export function ProcessBadge({ process }: { process: Process }) {
   return (
     <View style={styles.proc}>
       <Text style={styles.procText}>{process}</Text>
+    </View>
+  );
+}
+
+/** 모집 역할 배지 — 반장/팀 · 기공 · 준기공 · 조공 · 양중 */
+export function RoleBadge({ role, compact }: { role: WorkerRole; compact?: boolean }) {
+  return (
+    <View style={[styles.role, compact && styles.roleCompact]}>
+      <Ionicons name={ROLE_ICON[role]} size={compact ? 11 : 12} color={colors.lime} />
+      <Text style={[styles.roleText, compact && { fontSize: 11.5 }]}>{role}</Text>
     </View>
   );
 }
@@ -164,6 +176,30 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.ink2,
     fontWeight: '700',
+  },
+  role: {
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    backgroundColor: 'rgba(200,255,62,0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.32)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  roleCompact: {
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    gap: 3,
+  },
+  roleText: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: colors.lime,
+    letterSpacing: -0.1,
   },
   mine: {
     height: 24,

@@ -8,6 +8,7 @@ import {
   ApplicationStatusChip,
   JobStatusChip,
   ProcessBadge,
+  RoleBadge,
   UrgentBadge,
 } from '@/components/Badges';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
@@ -78,6 +79,7 @@ export default function WorkScreen() {
                         <View style={styles.badgeRow}>
                           {job.urgent ? <UrgentBadge /> : null}
                           <ProcessBadge process={job.process} />
+                          <RoleBadge role={job.role} />
                           <View style={{ flex: 1 }} />
                           <ApplicationStatusChip status={app.status} />
                         </View>
@@ -211,6 +213,7 @@ function PostedJobCard({
         <View style={styles.badgeRow}>
           {job.urgent ? <UrgentBadge /> : null}
           <ProcessBadge process={job.process} />
+          <RoleBadge role={job.role} />
           <View style={{ flex: 1 }} />
           <JobStatusChip status={job.status} />
         </View>

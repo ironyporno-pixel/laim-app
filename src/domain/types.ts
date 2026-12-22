@@ -1,8 +1,30 @@
 /** 라임(LAIM) v1 도메인 타입 */
 
-export type Process = '목공' | '전기' | '타일' | '도배' | '설비' | '철거';
+export type Process =
+  | '목공'
+  | '전기'
+  | '타일'
+  | '도배'
+  | '설비'
+  | '철거'
+  | '필름'
+  | '도장'
+  | '바닥'
+  | '가구'
+  | '창호'
+  | '금속'
+  | '방수'
+  | '에어컨'
+  | '양중'
+  | '청소';
 export type ProcessFilter = '전체' | Process;
-export type PayType = '일당' | '도급';
+
+/** 현장 인력 역할 5종 */
+export type WorkerRole = '반장/팀' | '기공' | '준기공' | '조공' | '양중';
+export type RoleFilter = '전체' | WorkerRole;
+
+/** 계약 · 지급 방식 3종: 일당 / 도급 / 팀 */
+export type PayType = '일당' | '도급' | '팀';
 
 export type LevelKey = 'rookie' | 'regular' | 'pro' | 'master' | 'artisan';
 
@@ -35,6 +57,8 @@ export interface Profile extends LevelMetrics {
   initial: string;
   dong: string;
   processes: Process[];
+  /** 내 대표 역할 (반장/팀 · 기공 · 준기공 · 조공 · 양중) */
+  role: WorkerRole;
   careerYears: number;
   bio: string;
   equipment: string;
@@ -49,6 +73,8 @@ export interface Job {
   id: string;
   urgent: boolean;
   process: Process;
+  /** 모집 역할 (반장/팀 · 기공 · 준기공 · 조공 · 양중) */
+  role: WorkerRole;
   title: string;
   /** 지원자 목록 요약 바에 쓰는 짧은 제목 */
   shortTitle: string;
@@ -125,8 +151,10 @@ export interface Applicant extends LevelMetrics {
   jobId: string;
   name: string;
   initial: string;
-  /** 주력 공정 텍스트 예: '목공', '목공 보조' */
+  /** 주력 공정 텍스트 예: '목공', '도배' */
   processLabel: string;
+  /** 지원자 역할 (반장/팀 · 기공 · 준기공 · 조공 · 양중) */
+  role: WorkerRole;
   careerYears: number;
   yearsLabel: string;
   distanceKm: number;

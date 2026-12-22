@@ -6,7 +6,7 @@ import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
-import { ApplicationStatusChip, LevelBadge } from '@/components/Badges';
+import { ApplicationStatusChip, LevelBadge, RoleBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
@@ -116,9 +116,12 @@ export default function ApplicantsScreen() {
                         <LevelBadge level={lv} />
                         {a.status !== '지원완료' && a.status !== '채팅중' ? <ApplicationStatusChip status={a.status} /> : null}
                       </View>
-                      <Text style={styles.meta} numberOfLines={1}>
-                        {a.processLabel} · {a.yearsLabel} · {a.distanceKm.toFixed(1)}km
-                      </Text>
+                      <View style={styles.metaRow}>
+                        <RoleBadge role={a.role} compact />
+                        <Text style={styles.meta} numberOfLines={1}>
+                          {a.processLabel} · {a.yearsLabel} · {a.distanceKm.toFixed(1)}km
+                        </Text>
+                      </View>
                     </View>
                     <View style={styles.tempBox}>
                       <Text style={styles.tempLabel}>시공 온도</Text>
@@ -169,7 +172,7 @@ export default function ApplicantsScreen() {
       </ScrollView>
 
       {/* 지원자 상세 시트 */}
-      <BottomSheet visible={!!detail} onClose={() => setDetailId(null)} title={detail ? `${detail.name} 지원자` : ''} subtitle={detail ? `${detail.processLabel} · ${detail.yearsLabel}` : undefined}>
+      <BottomSheet visible={!!detail} onClose={() => setDetailId(null)} title={detail ? `${detail.name} 지원자` : ''} subtitle={detail ? `${detail.processLabel} · ${detail.role} · ${detail.yearsLabel}` : undefined}>
         {detail ? <ApplicantDetail applicant={detail} job={job} /> : null}
       </BottomSheet>
 
@@ -200,9 +203,10 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
           <View style={styles.nameRow}>
             <Text style={styles.detailName}>{a.name}</Text>
             <LevelBadge level={lv} />
+            <RoleBadge role={a.role} />
           </View>
           <Text style={styles.meta}>
-            {a.processLabel} · {a.yearsLabel} · {a.distanceKm.toFixed(1)}km
+            {a.processLabel} · {a.role} · {a.yearsLabel} · {a.distanceKm.toFixed(1)}km
           </Text>
         </View>
         <View style={styles.tempBox}>
@@ -255,7 +259,7 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
       <View style={{ gap: 6 }}>
         <Text style={styles.detailLabel}>지원 공고</Text>
         <Text style={styles.detailBody}>
-          {job.title} · {formatPay(job.payType, job.payAmount)} · {dateLabelFromToday(job.startInDays)} 시작
+          {job.title} · {formatPay(job.payType, job.payAmount)} · 모집 {job.role} · {dateLabelFromToday(job.startInDays)} 시작
         </Text>
       </View>
 
@@ -304,7 +308,7 @@ function ConfirmSheet({
   const [dateLabel, setDateLabel] = useState(dateOptions[0]);
   const [timeLabel, setTimeLabel] = useState(job.timeRange.split('~')[0] || '08:00');
   const [address, setAddress] = useState(`${job.site} · ${job.dong} (상세 주소는 확정 후 공유)`);
-  const [payNote, setPayNote] = useState(noteOptions[job.payType === '일당' ? 0 : 1]);
+  const [payNote, setPayNote] = useState(noteOptions[job.payType === '도급' ? 1 : 0]);
 
   return (
     <BottomSheet
@@ -436,10 +440,16 @@ const styles = StyleSheet.create({
     color: colors.ink,
     letterSpacing: -0.3,
   },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
   meta: {
     ...type.sub,
     fontSize: 14,
-    marginTop: 3,
+    flexShrink: 1,
   },
   tempBox: {
     alignItems: 'flex-end',

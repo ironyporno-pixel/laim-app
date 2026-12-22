@@ -8,20 +8,19 @@ import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Button
 import { JobCard } from '@/components/JobCard';
 import { LocationSheet } from '@/components/LocationSheet';
 import { PressableScale } from '@/components/PressableScale';
-import { processIcon } from '@/components/ProcessIcon';
+import { ProcessBar, ProcessGridSheet } from '@/components/ProcessBar';
 import { RegisterFab } from '@/components/RegisterFab';
-import { PROCESSES } from '@/data/seed';
-import type { ProcessFilter } from '@/domain/types';
+import { RoleFilterSheet } from '@/components/RoleSheet';
+import { roleFilterLabel } from '@/domain/format';
 import { filteredJobItems, getDong, useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
-
-const PROCESS_FILTERS: ProcessFilter[] = ['전체', ...PROCESSES];
 
 export default function HomeScreen() {
   const router = useRouter();
   const {
     state,
     setProcess,
+    setRole,
     setUrgentOnly,
     setSortByDistance,
     setDateFilter,
@@ -30,12 +29,15 @@ export default function HomeScreen() {
   } = useApp();
   const [locOpen, setLocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [procSheetOpen, setProcSheetOpen] = useState(false);
+  const [roleSheetOpen, setRoleSheetOpen] = useState(false);
 
   const dong = getDong(state);
   const items = useMemo(() => filteredJobItems(state), [state]);
 
   const hasFilter =
     state.process !== '전체' ||
+    state.role !== '전체' ||
     state.urgentOnly ||
     state.dateFilter !== '전체' ||
     state.sortByDistance ||
@@ -43,6 +45,7 @@ export default function HomeScreen() {
 
   const resetFilters = () => {
     setProcess('전체');
+    setRole('전체');
     setUrgentOnly(false);
     setDateFilter('전체');
     setSortByDistance(false);
@@ -103,30 +106,12 @@ export default function HomeScreen() {
             <FilterChip label={`날짜 ${state.dateFilter}`} onPress={() => setLocOpen(true)} compact />
           </View>
 
-          {/* 공정 아이콘 — 전체 · 목궁 · 전기 · 타일 · 도배 · 설비 · 철거 (한 줄 7칸) */}
-          <View style={styles.procRow}>
-            {PROCESS_FILTERS.map((p) => {
-              const on = state.process === p;
-              return (
-                <PressableScale
-                  key={p}
-                  onPress={() => setProcess(p)}
-                  style={[styles.procTile, on && styles.procTileOn]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={`${p} 공정`}>
-                  <Ionicons name={processIcon(p)} size={22} color={on ? colors.onLime : colors.ink2} />
-                  <Text
-                    style={[styles.procLabel, on && { color: colors.onLime }]}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.8}>
-                    {p}
-                  </Text>
-                </PressableScale>
-              );
-            })}
-          </View>
+          {/* 공정 바 — 1줄 가로 스크롤(전체 + 16개 공정) + 오른쪽 고정 '전체보기 ▾' */}
+          <ProcessBar
+            value={state.process}
+            onChange={setProcess}
+            onOpenAll={() => setProcSheetOpen(true)}
+          />
 
           {/* 필터 */}
           <View style={styles.filterRow}>
@@ -151,6 +136,13 @@ export default function HomeScreen() {
               onPress={() => setUrgentOnly(!state.urgentOnly)}
               compact
             />
+            <FilterChip
+              label={state.role === '전체' ? '역할 ▾' : `역할 · ${roleFilterLabel(state.role)} ▾`}
+              icon="people-outline"
+              active={state.role !== '전체'}
+              onPress={() => setRoleSheetOpen(true)}
+              compact
+            />
           </View>
 
           {/* 섹션 헤드 */}
@@ -158,7 +150,8 @@ export default function HomeScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.secTitle}>지금 진행 중인 작업</Text>
               <Text style={styles.secSub}>
-                {dong.name} 반경 {state.radiusKm}km · {items.length}건
+                {dong.name} 반경 {state.radiusKm}km · {state.role !== '전체' ? `${roleFilterLabel(state.role)} · ` : ''}
+                {items.length}건
               </Text>
             </View>
             {hasFilter ? (
@@ -205,6 +198,18 @@ export default function HomeScreen() {
 
       <RegisterFab />
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
+      <ProcessGridSheet
+        visible={procSheetOpen}
+        onClose={() => setProcSheetOpen(false)}
+        value={state.process}
+        onSelect={setProcess}
+      />
+      <RoleFilterSheet
+        visible={roleSheetOpen}
+        onClose={() => setRoleSheetOpen(false)}
+        value={state.role}
+        onSelect={setRole}
+      />
     </View>
   );
 }
@@ -280,34 +285,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.ink,
     letterSpacing: -0.5,
-  },
-  procRow: {
-    flexDirection: 'row',
-    gap: 5,
-    marginTop: 14,
-  },
-  procTile: {
-    flex: 1,
-    minWidth: 0,
-    height: 68,
-    borderRadius: 15,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 1,
-  },
-  procTileOn: {
-    backgroundColor: colors.lime,
-    borderColor: colors.lime,
-  },
-  procLabel: {
-    fontSize: 12.5,
-    lineHeight: 16,
-    fontWeight: '700',
-    color: colors.ink2,
   },
   filterRow: {
     flexDirection: 'row',
