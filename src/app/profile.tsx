@@ -111,10 +111,6 @@ export default function ProfileEditScreen() {
             <Avatar initial={name.trim().charAt(0) || me.initial} size={68} highlight uri={photoUri} />
             <PressableScale
               onPress={async () => {
-                if (Platform.OS !== 'web') {
-                  notify('사진 첨부는 웹 체험판에서 먼저 열었어요');
-                  return;
-                }
                 const urls = await pickImages(1);
                 if (urls[0]) setPhotoUri(urls[0]);
               }}

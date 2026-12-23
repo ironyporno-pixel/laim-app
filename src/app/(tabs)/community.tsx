@@ -239,7 +239,7 @@ export default function CommunityScreen() {
 
           <View style={{ gap: 12, marginTop: 12 }}>
             {posts.map((p) => (
-              <PostCard key={p.id} post={p} onToggleLike={() => toggleCommunityLike(p.id)} />
+              <PostCard key={p.id} post={p} mePhoto={state.me.photoUri ?? null} onToggleLike={() => toggleCommunityLike(p.id)} />
             ))}
           </View>
         </ScrollView>
@@ -296,7 +296,15 @@ export default function CommunityScreen() {
 
 /* ───────────────────────── 게시글 카드 ───────────────────────── */
 
-function PostCard({ post: p, onToggleLike }: { post: CommunityPost; onToggleLike: () => void }) {
+function PostCard({
+  post: p,
+  mePhoto,
+  onToggleLike,
+}: {
+  post: CommunityPost;
+  mePhoto: string | null;
+  onToggleLike: () => void;
+}) {
   const meta =
     p.kind === 'market'
       ? [p.process, p.marketCategory ?? '기타'].filter(Boolean).join(' · ')
@@ -307,7 +315,7 @@ function PostCard({ post: p, onToggleLike }: { post: CommunityPost; onToggleLike
   return (
     <View style={[styles.card, p.kind === 'promo' && styles.promoCard]}>
       <View style={styles.head}>
-        <Avatar initial={p.initial} size={38} />
+        <Avatar initial={p.initial} size={38} uri={p.mine ? mePhoto : null} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.authorRow}>
             <Text style={styles.author} numberOfLines={1}>

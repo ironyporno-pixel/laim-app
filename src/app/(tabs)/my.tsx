@@ -104,9 +104,13 @@ export default function MyScreen() {
           </PressableScale>
         ) : null}
 
-        {/* 통합 계정 프로필 */}
-        <View style={styles.profileCard}>
-          <Avatar initial={me.initial} size={58} highlight uri={me.photoUri} />
+        {/* 통합 계정 프로필 — 누르면 프로필 편집(사진·공정·경력)으로 */}
+        <PressableScale
+          onPress={() => router.push('/profile' as never)}
+          haptic="light"
+          style={styles.profileCard}
+          accessibilityRole="button"
+          accessibilityLabel="프로필 편집, 사진 바꾸기">
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={styles.nameRow}>
               <Text style={styles.name} numberOfLines={1}>
@@ -131,7 +135,8 @@ export default function MyScreen() {
               <Text style={styles.responseText}>응답률 {me.responseRate}%</Text>
             </View>
           </View>
-        </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.ink4} />
+        </PressableScale>
 
         {/* 신뢰도 + 등급 진행바 */}
         <View style={styles.tempCard}>
@@ -284,8 +289,8 @@ export default function MyScreen() {
           />
           <MenuRow
             icon="create-outline"
-            label="간편 지원 프로필 편집"
-            sub="주력 공정 · 역할 · 경력 · 자기소개 · 장비"
+            label="프로필 편집"
+            sub="프로필 사진 · 주력 공정 · 역할 · 경력 · 자기소개"
             onPress={() => router.push('/profile')}
           />
           <MenuRow
@@ -480,6 +485,19 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.line,
+  },
+  avatarCam: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: colors.lime,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.bg,
   },
   nameRow: {
     flexDirection: 'row',
