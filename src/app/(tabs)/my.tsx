@@ -124,7 +124,7 @@ export default function MyScreen() {
                 {me.name}
               </Text>
               <View style={styles.unified}>
-                <Text style={styles.unifiedText}>통합 계정</Text>
+                <Text style={styles.unifiedText}>{me.accountType || '작업자'}</Text>
               </View>
             </View>
             <Text style={styles.profileSub} numberOfLines={1}>
@@ -226,7 +226,7 @@ export default function MyScreen() {
                     ? '가입 완료'
                     : [
                         spec.minJobs > 0 ? `완료 ${spec.minJobs}건+` : null,
-                        spec.minTemp > 0 ? `신뢰도 ${spec.minTemp}°+` : null,
+                        spec.minTemp > 0 ? `신뢰도 ${spec.minTemp}+` : null,
                         spec.minRehires > 0 ? `재호출 ${spec.minRehires}회+` : null,
                         spec.minTags > 0 ? `추천 ${spec.minTags}개+` : null,
                         spec.key === 'master' ? '노쇼 0건' : null,

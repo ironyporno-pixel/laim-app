@@ -74,14 +74,14 @@ export default function ChatsScreen() {
                   style={styles.row}
                   accessibilityRole="button"
                   accessibilityLabel={`${room.peerName}님과의 채팅방`}>
-                  <Avatar initial={room.peerInitial} size={48} highlight={room.unread > 0} />
+                  <Avatar initial={room.peerInitial} size={48} highlight={room.unread > 0} uri={room.peerPhoto} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <View style={styles.nameRow}>
                       <Text style={styles.name} numberOfLines={1}>
                         {room.peerName}
                       </Text>
                       {room.peerLevel ? <LevelBadge level={room.peerLevel} size="sm" /> : null}
-                      <Text style={styles.temp}>{room.peerTemp.toFixed(1)}°</Text>
+                      <Text style={styles.temp}>{room.peerTemp.toFixed(1)}</Text>
                       {room.status !== '채팅중' ? <ApplicationStatusChip status={room.status} /> : null}
                     </View>
                     <Text style={styles.jobTitle} numberOfLines={1}>

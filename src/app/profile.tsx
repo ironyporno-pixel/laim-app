@@ -98,7 +98,7 @@ export default function ProfileEditScreen() {
           <View style={styles.summary}>
             <View style={{ flex: 1 }}>
               <Text style={styles.summaryLabel}>현재 신뢰도</Text>
-              <Text style={styles.summaryTemp}>{me.temp.toFixed(1)}°</Text>
+              <Text style={styles.summaryTemp}>{me.temp.toFixed(1)}</Text>
             </View>
             <View style={styles.summaryRight}>
               <LevelBadge level={myLevel} />

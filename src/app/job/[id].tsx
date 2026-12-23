@@ -161,7 +161,7 @@ export default function JobDetailScreen() {
               </View>
               <View style={styles.ownerMetaRow}>
                 <Ionicons name="thermometer-outline" size={14} color={colors.limeInk} />
-                <Text style={styles.ownerMeta}>신뢰도 {contractorTemp.toFixed(1)}°</Text>
+                <Text style={styles.ownerMeta}>신뢰도 {contractorTemp.toFixed(1)}</Text>
                 <View style={styles.dotSep} />
                 <Text style={styles.ownerMeta}>응답률 {contractorResponse}%</Text>
                 <View style={styles.dotSep} />
@@ -315,7 +315,7 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
           </View>
           <View style={styles.profileTemp}>
             <Text style={styles.profileTempLabel}>신뢰도</Text>
-            <Text style={styles.profileTempValue}>{me.temp.toFixed(1)}°</Text>
+            <Text style={styles.profileTempValue}>{me.temp.toFixed(1)}</Text>
           </View>
         </View>
         <View style={styles.tagRow}>

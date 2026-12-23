@@ -243,6 +243,8 @@ export interface ChatRoom {
   /** 상대 이름 */
   peerName: string;
   peerInitial: string;
+  /** 상대 프로필 사진 */
+  peerPhoto?: string | null;
   peerTemp: number;
   /** 상대가 지원자일 때만 등급 배지를 보여 준다 */
   peerLevel?: LevelKey;

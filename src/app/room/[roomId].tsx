@@ -181,7 +181,7 @@ export default function RoomScreen() {
       doIt();
       return;
     }
-    Alert.alert('작업을 완료할까요?', '완료 처리하면 신뢰도 +1.0° 오르고, 서로 추천 태그를 남길 수 있어요.', [
+    Alert.alert('작업을 완료할까요?', '완료 처리하면 신뢰도 +1.0 오르고, 서로 추천 태그를 남길 수 있어요.', [
       { text: '취소', style: 'cancel' },
       { text: '작업 완료', onPress: doIt },
     ]);
@@ -214,7 +214,7 @@ export default function RoomScreen() {
             </Text>
             {room.peerLevel ? <LevelBadge level={room.peerLevel} size="sm" /> : null}
             <Ionicons name="thermometer-outline" size={15} color={colors.limeInk} />
-            <Text style={styles.peerTemp}>{room.peerTemp.toFixed(1)}°</Text>
+            <Text style={styles.peerTemp}>{room.peerTemp.toFixed(1)}</Text>
             {regularWorker ? (
               <PressableScale
                 onPress={() => removeRegular(regularWorker.id)}
@@ -529,7 +529,7 @@ function ReviewBubble({ review, peerName, time }: { review: ReviewCard; peerName
         <Text style={styles.reviewTitle} numberOfLines={2}>
           {mine ? '내가 남긴 추천 태그' : `${peerName}님이 나에게 남긴 추천 태그`}
         </Text>
-        <Text style={styles.reviewDelta}>+{review.delta.toFixed(1)}°</Text>
+        <Text style={styles.reviewDelta}>+{review.delta.toFixed(1)}</Text>
       </View>
       <View style={styles.reviewTags}>
         {review.tags.map((t) => (
@@ -663,7 +663,7 @@ function ReviewSheet({
       subtitle="탭 한 번으로 추천 태그를 남겨 보세요. 받은 태그는 다음 지원자 카드에 신뢰 자산으로 보여요."
       footer={
         <PrimaryButton
-          label={selected.length ? `후기 보내기 (+${delta.toFixed(1)}°)` : '추천 태그를 골라 주세요'}
+          label={selected.length ? `후기 보내기 (+${delta.toFixed(1)})` : '추천 태그를 골라 주세요'}
           disabled={selected.length === 0}
           onPress={() => onSubmit(selected, note.trim() || undefined)}
         />
@@ -678,11 +678,11 @@ function ReviewSheet({
       <View style={styles.deltaBox}>
         <Text style={styles.deltaLabel}>{room.peerName}님의 신뢰도</Text>
         <Text style={styles.deltaValue}>
-          {room.peerTemp.toFixed(1)}° → {Math.min(99.9, Math.round((room.peerTemp + delta) * 10) / 10).toFixed(1)}°
+          {room.peerTemp.toFixed(1)} → {Math.min(99.9, Math.round((room.peerTemp + delta) * 10) / 10).toFixed(1)}
         </Text>
       </View>
       <Text style={styles.deltaHint}>
-        긍정 태그 0.5°~1.5°{hasRehire ? ' · "다시 부르고 싶어요" 재호출 +2.0° 포함' : ' · "다시 부르고 싶어요"를 고르면 재호출 +2.0°'}
+        긍정 태그 0.5~1.5{hasRehire ? ' · "다시 부르고 싶어요" 재호출 +2.0 포함' : ' · "다시 부르고 싶어요"를 고르면 재호출 +2.0'}
       </Text>
 
       <Text style={styles.fieldLabel}>한 줄 메모 (선택)</Text>

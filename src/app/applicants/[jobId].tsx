@@ -134,7 +134,7 @@ export default function ApplicantsScreen() {
                       <Text style={styles.tempLabel}>신뢰도</Text>
                       <View style={styles.tempValueRow}>
                         <Ionicons name="thermometer-outline" size={16} color={colors.limeInk} />
-                        <Text style={styles.tempValue}>{a.temp.toFixed(1)}°</Text>
+                        <Text style={styles.tempValue}>{a.temp.toFixed(1)}</Text>
                       </View>
                     </View>
                   </View>
@@ -229,7 +229,7 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
           <Text style={styles.tempLabel}>신뢰도</Text>
           <View style={styles.tempValueRow}>
             <Ionicons name="thermometer-outline" size={16} color={colors.limeInk} />
-            <Text style={styles.tempValue}>{a.temp.toFixed(1)}°</Text>
+            <Text style={styles.tempValue}>{a.temp.toFixed(1)}</Text>
           </View>
         </View>
       </View>

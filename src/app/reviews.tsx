@@ -81,7 +81,7 @@ export default function ReviewsScreen() {
             </View>
             <View style={styles.summaryDivider} />
             <View style={styles.summaryItem}>
-              <Text style={styles.summaryValue}>{me.temp.toFixed(1)}°</Text>
+              <Text style={styles.summaryValue}>{me.temp.toFixed(1)}</Text>
               <Text style={styles.summaryLabel}>신뢰도</Text>
             </View>
           </View>
@@ -115,7 +115,7 @@ export default function ReviewsScreen() {
                       {r.jobTitle}
                     </Text>
                   </View>
-                  <Text style={styles.delta}>+{r.delta.toFixed(1)}°</Text>
+                  <Text style={styles.delta}>+{r.delta.toFixed(1)}</Text>
                 </View>
 
                 <View style={styles.tags}>
