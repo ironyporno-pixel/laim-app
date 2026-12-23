@@ -252,7 +252,7 @@ export function apiOtpRequest(input: { phone: string }): Promise<OtpRequestResul
   return request('/auth/otp/request', { method: 'POST', body: input });
 }
 
-export function apiOtpVerify(input: { phone: string; code: string; name?: string }): Promise<OtpVerifyResult> {
+export function apiOtpVerify(input: { phone: string; code: string; name?: string; accountType?: string; role?: WorkerRole }): Promise<OtpVerifyResult> {
   return request('/auth/otp/verify', { method: 'POST', body: input });
 }
 

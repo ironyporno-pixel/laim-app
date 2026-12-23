@@ -64,6 +64,8 @@ export interface Profile extends LevelMetrics {
   processes: Process[];
   /** 내 대표 역할 (반장/팀 · 기공 · 준기공 · 조공 · 인부) */
   role: WorkerRole;
+  /** 회원 유형 — 작업자 / 인테리어 업체 / 건축가·설계자 / 디자이너 */
+  accountType?: string;
   careerYears: number;
   bio: string;
   equipment: string;

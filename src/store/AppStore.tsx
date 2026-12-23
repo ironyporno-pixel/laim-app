@@ -475,7 +475,7 @@ interface AppContextValue {
   /** 휴대폰 번호로 6자리 인증번호 요청 (문자 미연동 동안에는 devCode 도 돌려준다) */
   requestOtp: (phone: string) => Promise<{ smsSent: boolean; devCode?: string }>;
   /** 인증번호 확인 → 기존 번호면 로그인, 새 번호면 needsName:true (그 뒤 이름과 함께 다시 부르면 가입 완료) */
-  verifyOtp: (phone: string, code: string, name?: string) => Promise<{ needsName: boolean; isNew?: boolean }>;
+  verifyOtp: (phone: string, code: string, name?: string, accountType?: string, role?: WorkerRole) => Promise<{ needsName: boolean; isNew?: boolean }>;
   /** 로그아웃 → 체험 모드로 돌아간다 */
   logout: () => Promise<void>;
   /** 실서버 상태를 다시 불러온다 (채팅방·알림 새로고침) */
@@ -715,8 +715,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const verifyOtp = useCallback(
-    async (phone: string, code: string, name?: string) => {
-      const res = await api.apiOtpVerify({ phone, code, name });
+    async (phone: string, code: string, name?: string, accountType?: string, role?: WorkerRole) => {
+      const res = await api.apiOtpVerify({ phone, code, name, accountType, role });
       if (res.needsName) return { needsName: true };
       await enterLive(res.token);
       return { needsName: false, isNew: res.isNew };

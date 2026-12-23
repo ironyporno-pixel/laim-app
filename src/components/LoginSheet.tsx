@@ -6,6 +6,12 @@ import { BottomSheet } from './BottomSheet';
 import { PrimaryButton } from './Buttons';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { ROLES } from '@/data/seed';
+import { ROLE_META } from '@/domain/format';
+import type { WorkerRole } from '@/domain/types';
+
+/** 회원 유형 — 작업자(시공)면 세부 역할을, 아니면 유형 그대로를 역할로 둔다 */
+const ACCOUNT_TYPES = ['작업자', '인테리어 업체', '건축가·설계자', '디자이너', '발주자', '기타'];
 
 /**
  * 휴대폰 번호 + 인증번호 로그인 · 회원가입 시트.
@@ -27,6 +33,8 @@ export function LoginSheet({
   const [name, setName] = useState('');
   const [codeSent, setCodeSent] = useState(false);
   const [needsName, setNeedsName] = useState(false);
+  const [accountType, setAccountType] = useState('작업자');
+  const [role, setRole] = useState<WorkerRole>('기공');
   const [devCode, setDevCode] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -39,6 +47,8 @@ export function LoginSheet({
       setName('');
       setCodeSent(false);
       setNeedsName(false);
+      setAccountType('작업자');
+      setRole('기공');
       setDevCode(null);
     }
   }, [visible]);
@@ -81,7 +91,7 @@ export function LoginSheet({
     setBusy(true);
     setError('');
     try {
-      const res = await verifyOtp(phone, code, needsName ? name.trim() : undefined);
+      const res = await verifyOtp(phone, code, needsName ? name.trim() : undefined, accountType, role);
       if (res.needsName) {
         setNeedsName(true);
         return;
@@ -196,6 +206,38 @@ export function LoginSheet({
             accessibilityLabel="이름"
             onSubmitEditing={submit}
           />
+
+          <Text style={styles.label}>어떤 분이세요?</Text>
+          <View style={styles.chipWrap}>
+            {ACCOUNT_TYPES.map((t) => (
+              <Pressable
+                key={t}
+                onPress={() => setAccountType(t)}
+                style={[styles.chip, accountType === t && styles.chipOn]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: accountType === t }}>
+                <Text style={[styles.chipText, accountType === t && styles.chipTextOn]}>{t}</Text>
+              </Pressable>
+            ))}
+          </View>
+
+          {accountType === '작업자' ? (
+            <>
+              <Text style={styles.label}>현장 역할</Text>
+              <View style={styles.chipWrap}>
+                {ROLES.map((r) => (
+                  <Pressable
+                    key={r}
+                    onPress={() => setRole(r)}
+                    style={[styles.chip, role === r && styles.chipOn]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: role === r }}>
+                    <Text style={[styles.chipText, role === r && styles.chipTextOn]}>{ROLE_META[r].label}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -269,6 +311,33 @@ const styles = themedStyles(() => StyleSheet.create({
     color: colors.danger,
     flex: 1,
     fontSize: 13,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 4,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.line2,
+  },
+  chipOn: {
+    backgroundColor: colors.lime,
+    borderColor: colors.lime,
+  },
+  chipText: {
+    ...type.chip,
+    fontWeight: '600',
+    color: colors.ink,
+    fontSize: 14,
+  },
+  chipTextOn: {
+    color: colors.onLime,
   },
   hint: {
     ...type.small,
