@@ -95,7 +95,7 @@ export default function SeekerScreen() {
             value={title}
             onChangeText={setTitle}
             style={styles.input}
-            placeholder="예: 목공 12년차, 내일부터 일 시작합니다"
+            placeholder="예: 12년차, 내일부터 일 시작 가능합니다"
             placeholderTextColor={colors.ink4}
             maxLength={40}
           />
