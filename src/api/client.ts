@@ -281,3 +281,33 @@ export function apiToggleFavorite(token: string, jobId: string): Promise<{ favor
 export function apiReadNotices(token: string, opts: { id?: string; all?: boolean }): Promise<{ ok: true }> {
   return request('/notices/read', { method: 'POST', token, body: opts });
 }
+
+/* ───────────── 실시간 채팅 (WebSocket) ───────────── */
+
+/** 1회용 WebSocket 연결 티켓(60초) 발급 — 브라우저 WebSocket 은 헤더를 못 넣어서 쿼리로 쓴다 */
+export function apiWsTicket(token: string): Promise<{ ticket: string; expiresAt: number }> {
+  return request('/ws-ticket', { method: 'POST', token, timeoutMs: 8000 });
+}
+
+/**
+ * 실시간 WebSocket 입구 후보(티켓 제외)
+ * 1순위: 같은 주소 `/api/ws` (Cloudflare Pages Function → Durable Object)
+ * 2순위: `laim-ws` Worker 직접 주소 (같은 티켓을 Worker 가 D1 에서 직접 검증)
+ * 로컬 개발(localhost)에서는 같은 주소만 쓴다.
+ */
+export function apiWsEndpointBases(): string[] {
+  const base = apiBaseUrl();
+  const same = `${base.replace(/^http/i, 'ws')}/ws`;
+  const bases = [same];
+  let isLocal = /localhost|127\.0\.0\.1/.test(base);
+  try {
+    if (typeof window !== 'undefined' && window.location) {
+      const host = window.location.hostname;
+      if (host === 'localhost' || host === '127.0.0.1') isLocal = true;
+    }
+  } catch {
+    /* 무시 */
+  }
+  if (!isLocal) bases.push('wss://laim-ws.km9008.workers.dev/api/ws');
+  return bases;
+}

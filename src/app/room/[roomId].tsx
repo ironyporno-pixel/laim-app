@@ -35,6 +35,7 @@ export default function RoomScreen() {
   const {
     state,
     mode,
+    realtime,
     refreshRoom,
     setActiveRoom,
     markRoomRead,
@@ -66,13 +67,15 @@ export default function RoomScreen() {
     if (params.roomId) markRoomRead(params.roomId);
   }, [params.roomId, markRoomRead]);
 
-  // 실서버 모드: 상대가 보낸 새 메시지를 4초마다 받아온다
+  // 실서버 모드: 실시간(WebSocket) 연결 중이면 즉시 푸시로 받고,
+  // 연결이 없을 때만 4초 폴링으로 폴백한다
   useEffect(() => {
     if (mode !== 'live' || !params.roomId) return;
     refreshRoom(params.roomId);
+    if (realtime === 'open') return;
     const timer = setInterval(() => refreshRoom(params.roomId), 4000);
     return () => clearInterval(timer);
-  }, [mode, params.roomId, refreshRoom]);
+  }, [mode, params.roomId, refreshRoom, realtime]);
 
   // 보고 있는 방에 새 메시지가 쌓이면 바로 읽음 처리
   useEffect(() => {

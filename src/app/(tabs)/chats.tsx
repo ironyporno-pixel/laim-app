@@ -35,17 +35,19 @@ function previewOf(room: ChatRoom): string {
 
 export default function ChatsScreen() {
   const router = useRouter();
-  const { state, mode, refresh } = useApp();
+  const { state, mode, realtime, refresh } = useApp();
   const rooms = useMemo(() => sortedRooms(state), [state]);
 
-  // 실서버 모드: 채팅 탭에 있을 때 새 메시지·안읽음 수를 8초마다 갱신
+  // 실서버 모드: 실시간(WebSocket) 연결 중이면 푸시로 즉시 갱신,
+  // 연결이 없을 때만 8초 폴링으로 폴백한다
   useFocusEffect(
     useCallback(() => {
       if (mode !== 'live') return;
       refresh();
+      if (realtime === 'open') return;
       const timer = setInterval(() => refresh(), 8000);
       return () => clearInterval(timer);
-    }, [mode, refresh]),
+    }, [mode, refresh, realtime]),
   );
 
   return (

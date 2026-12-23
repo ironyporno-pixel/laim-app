@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState as RNAppState, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -61,6 +61,36 @@ import type { SyncResponse } from '@/api/client';
 import { colors, radius, shadow, sp, type } from '@/theme/tokens';
 
 export type AppMode = 'demo' | 'live';
+
+/** 실시간(WebSocket) 연결 상태 — 'open' 일 때만 화면이 폴링을 멈춘다 */
+export type RealtimeState = 'offline' | 'connecting' | 'open';
+
+interface RealtimeRoomEvent {
+  type: 'room';
+  event: string;
+  room: ChatRoom;
+  notices?: AppNotice[];
+  messageId?: string;
+}
+
+/** 서버가 준 채팅방 DTO 를 상태에 합친다 — 아직 서버 확인 전인 낙관적(tmp-) 메시지는 지우지 않는다 */
+function mergeServerRoom(prevRoom: ChatRoom | undefined, serverRoom: ChatRoom): ChatRoom {
+  if (!prevRoom) return serverRoom;
+  const pending = prevRoom.messages.filter((m) => m.id.startsWith('tmp-'));
+  if (!pending.length) return serverRoom;
+  const mineTexts = new Set(serverRoom.messages.filter((m) => m.from === 'me').map((m) => m.text));
+  const keep = pending.filter((m) => !mineTexts.has(m.text));
+  if (!keep.length) return serverRoom;
+  return {
+    ...serverRoom,
+    messages: [...serverRoom.messages, ...keep],
+    updatedAt: Math.max(serverRoom.updatedAt, ...keep.map((k) => k.createdAt)),
+  };
+}
+
+function mergeServerRooms(prevRooms: ChatRoom[], serverRooms: ChatRoom[]): ChatRoom[] {
+  return serverRooms.map((r) => mergeServerRoom(prevRooms.find((p) => p.id === r.id), r));
+}
 
 /* ────────────────────────────── 상태 ────────────────────────────── */
 
@@ -244,6 +274,8 @@ interface AppContextValue {
   mode: AppMode;
   /** 앱을 열 때 저장된 로그인 토큰으로 서버 상태를 불러오는 중인지 */
   booting: boolean;
+  /** 실시간 채팅(WebSocket) 연결 상태 — 'open' 이면 폴링 대신 즉시 푸시로 갱신된다 */
+  realtime: RealtimeState;
   toast: { id: number; text: string } | null;
   notify: (text: string) => void;
   /** 휴대폰 번호 + PIN 로그인 → 실서버 모드로 전환 */
@@ -328,6 +360,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<AppMode>('demo');
   const [booting, setBooting] = useState<boolean>(() => !!api.getStoredToken());
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
+  const [realtime, setRealtime] = useState<RealtimeState>('offline');
   const stateRef = useRef(state);
   stateRef.current = state;
   const modeRef = useRef<AppMode>('demo');
@@ -337,10 +370,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const sessionEpochRef = useRef(0);
   const activeRoomRef = useRef<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshSoonRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
       if (toastTimer.current) clearTimeout(toastTimer.current);
+      if (refreshSoonRef.current) clearTimeout(refreshSoonRef.current);
     };
   }, []);
 
@@ -362,7 +397,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       myApplications: data.myApplications,
       seekerPosts: data.seekerPosts,
       favorites: data.favorites,
-      rooms: data.rooms,
+      rooms: mergeServerRooms(prev.rooms, data.rooms),
       notices: data.notices,
     };
   }, []);
@@ -437,13 +472,282 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setState((prev) => ({
         ...prev,
         rooms: prev.rooms.some((r) => r.id === roomId)
-          ? prev.rooms.map((r) => (r.id === roomId ? res.room : r))
+          ? prev.rooms.map((r) => (r.id === roomId ? mergeServerRoom(r, res.room) : r))
           : [res.room, ...prev.rooms],
       }));
     } catch {
       /* 폴링 실패는 조용히 넘긴다 */
     }
   }, []);
+
+  /** 실시간 푸시를 받은 뒤 잠시 뒤 전체 상태를 다시 불러온다 (신뢰도·지원자 목록 등 파생 값 동기화) */
+  const scheduleRefresh = useCallback(() => {
+    if (refreshSoonRef.current) return;
+    refreshSoonRef.current = setTimeout(() => {
+      refreshSoonRef.current = null;
+      refresh().catch(() => {});
+    }, 300);
+  }, [refresh]);
+
+  /** 서버가 WebSocket 으로 밀어 준 채팅방 이벤트를 상태에 즉시 반영 */
+  const applyRealtimeRoom = useCallback(
+    (data: RealtimeRoomEvent) => {
+      const room = data.room;
+      if (!room || typeof room.id !== 'string') return;
+      const isNew = !stateRef.current.rooms.some((r) => r.id === room.id);
+      setState((prev) => {
+        const existing = prev.rooms.find((r) => r.id === room.id);
+        const merged = mergeServerRoom(existing, room);
+        return {
+          ...prev,
+          rooms: existing
+            ? prev.rooms.map((r) => (r.id === room.id ? merged : r))
+            : [merged, ...prev.rooms],
+          notices: Array.isArray(data.notices) ? data.notices : prev.notices,
+        };
+      });
+      if (isNew || data.event === 'confirm' || data.event === 'complete' || data.event === 'review') {
+        scheduleRefresh();
+      }
+    },
+    [scheduleRefresh],
+  );
+
+  // 실시간 채팅·알림 — 로그인(live) 상태면 WebSocket 연결을 유지하고, 끊기면 백오프로 재연결한다.
+  // 연결이 없을 때('open' 이 아니면) 채팅 화면들은 기존 4초/8초 폴링으로 자연스럽게 폴백한다.
+  useEffect(() => {
+    if (mode !== 'live') {
+      setRealtime('offline');
+      return;
+    }
+    if (typeof WebSocket === 'undefined') return;
+
+    let disposed = false;
+    let ws: WebSocket | null = null;
+    let retry = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
+    let awaitingPong = false;
+    let everConnected = false;
+    let attemptId = 0;
+    let preferredEndpoint = 0;
+    const endpointBases = api.apiWsEndpointBases();
+
+    const setStatus = (next: RealtimeState) => {
+      if (!disposed) setRealtime(next);
+    };
+
+    const scheduleReconnect = (immediate = false) => {
+      if (disposed) return;
+      setStatus('offline');
+      if (retryTimer) return;
+      const delay = immediate
+        ? 0
+        : Math.min(30000, 1000 * 2 ** Math.min(retry, 5)) + Math.floor(Math.random() * 400);
+      if (!immediate) retry += 1;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void connect();
+      }, delay);
+    };
+
+    const attach = (socket: WebSocket, reconnected: boolean) => {
+      ws = socket;
+      setStatus('open');
+      awaitingPong = false;
+      if (pingTimer) clearInterval(pingTimer);
+      pingTimer = setInterval(() => {
+        if (socket.readyState !== 1) return;
+        if (awaitingPong) {
+          // pong 이 오지 않으면 죽은 연결로 보고 끊어 재연결
+          try {
+            socket.close();
+          } catch {
+            /* 무시 */
+          }
+          return;
+        }
+        awaitingPong = true;
+        try {
+          socket.send(JSON.stringify({ type: 'ping' }));
+        } catch {
+          /* 무시 */
+        }
+      }, 25000);
+
+      socket.onopen = null;
+      socket.onmessage = (ev) => {
+        if (disposed) return;
+        awaitingPong = false;
+        let data: unknown;
+        try {
+          data = JSON.parse(String(ev.data));
+        } catch {
+          return;
+        }
+        if (!data || typeof data !== 'object') return;
+        const msg = data as { type?: string };
+        if (msg.type === 'room') applyRealtimeRoom(data as RealtimeRoomEvent);
+        else if (msg.type === 'sync') scheduleRefresh();
+      };
+      socket.onclose = () => {
+        if (ws === socket) ws = null;
+        if (pingTimer) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
+        if (!disposed) scheduleReconnect();
+      };
+      socket.onerror = () => {
+        try {
+          socket.close();
+        } catch {
+          /* 무시 */
+        }
+      };
+
+      if (reconnected) scheduleRefresh(); // 끊긴 동안 놓친 메시지 따라잡기
+    };
+
+    const connect = async () => {
+      if (disposed) return;
+      const token = tokenRef.current;
+      if (!token || modeRef.current !== 'live') return;
+      if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+
+      const myAttempt = ++attemptId;
+      setStatus('connecting');
+
+      for (let n = 0; n < endpointBases.length; n += 1) {
+        if (disposed || myAttempt !== attemptId || tokenRef.current !== token) return;
+        const endpointIndex = (preferredEndpoint + n) % endpointBases.length;
+
+        let ticket: string;
+        try {
+          const res = await api.apiWsTicket(token);
+          ticket = res.ticket;
+        } catch (err) {
+          if (err instanceof api.ApiClientError && err.status === 401) {
+            if (!disposed) {
+              leaveLive();
+              notify('로그인이 만료됐어요. 다시 로그인해 주세요.');
+            }
+            return;
+          }
+          break; // 티켓 발급 실패(네트워크 등) → 백오프 재시도
+        }
+        if (disposed || myAttempt !== attemptId || tokenRef.current !== token) return;
+
+        const url = `${endpointBases[endpointIndex]}?ticket=${encodeURIComponent(ticket)}`;
+        try {
+          const socket = await new Promise<WebSocket>((resolve, reject) => {
+            let s: WebSocket;
+            try {
+              s = new WebSocket(url);
+            } catch (err) {
+              reject(err);
+              return;
+            }
+            let settled = false;
+            const finish = (ok: boolean, err?: unknown) => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              if (ok) resolve(s);
+              else reject(err);
+            };
+            const timer = setTimeout(() => finish(false, new Error('ws_ready_timeout')), 4500);
+            s.onopen = () => {
+              /* 서버가 ready 를 보내야 이 입구가 실제로 동작한다고 판단 */
+            };
+            s.onmessage = (ev) => {
+              try {
+                const d = JSON.parse(String(ev.data)) as { type?: string };
+                if (d && d.type === 'ready') finish(true);
+              } catch {
+                /* 무시 */
+              }
+            };
+            s.onerror = () => finish(false, new Error('ws_error'));
+            s.onclose = () => finish(false, new Error('ws_closed'));
+          });
+
+          if (disposed || myAttempt !== attemptId) {
+            try {
+              socket.close();
+            } catch {
+              /* 무시 */
+            }
+            return;
+          }
+          preferredEndpoint = endpointIndex;
+          retry = 0;
+          const reconnected = everConnected;
+          everConnected = true;
+          attach(socket, reconnected);
+          return;
+        } catch {
+          // 이 입구 실패 → 다음 입구를 새 티켓으로 시도
+        }
+      }
+
+      if (!disposed && myAttempt === attemptId) scheduleReconnect();
+    };
+
+    const onAppStateChange = (next: string) => {
+      if (disposed || next !== 'active') return;
+      if (ws && (ws.readyState === 0 || ws.readyState === 1)) {
+        if (ws.readyState === 1) scheduleRefresh();
+        return;
+      }
+      retry = 0;
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      void connect();
+    };
+    const appStateSub = RNAppState.addEventListener('change', onAppStateChange);
+
+    const onOnline = () => {
+      if (disposed) return;
+      if (!ws || ws.readyState >= 2) {
+        retry = 0;
+        if (retryTimer) {
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+        void connect();
+      }
+    };
+    const hasWindow = typeof window !== 'undefined' && typeof window.addEventListener === 'function';
+    if (hasWindow) window.addEventListener('online', onOnline);
+
+    void connect();
+
+    return () => {
+      disposed = true;
+      attemptId += 1;
+      appStateSub.remove();
+      if (hasWindow) window.removeEventListener('online', onOnline);
+      if (retryTimer) clearTimeout(retryTimer);
+      if (pingTimer) clearInterval(pingTimer);
+      if (ws) {
+        const s = ws;
+        ws = null;
+        s.onopen = null;
+        s.onmessage = null;
+        s.onclose = null;
+        s.onerror = null;
+        try {
+          s.close(1000, 'bye');
+        } catch {
+          /* 무시 */
+        }
+      }
+      setRealtime('offline');
+    };
+  }, [mode, leaveLive, notify, scheduleRefresh, applyRealtimeRoom]);
 
   // 앱을 열 때 저장된 로그인 토큰이 있으면 실서버 상태를 불러온다
   useEffect(() => {
@@ -746,7 +1050,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({
           ...prev,
           rooms: prev.rooms.some((r) => r.id === res.roomId)
-            ? prev.rooms.map((r) => (r.id === res.roomId ? res.room : r))
+            ? prev.rooms.map((r) => (r.id === res.roomId ? mergeServerRoom(r, res.room) : r))
             : [res.room, ...prev.rooms],
           applicants: prev.applicants.map((a) =>
             a.id === applicantId
@@ -922,7 +1226,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setState((prev) => ({
             ...prev,
             me: res.me,
-            rooms: prev.rooms.map((r) => (r.id === roomId ? res.room : r)),
+            rooms: prev.rooms.map((r) => (r.id === roomId ? mergeServerRoom(r, res.room) : r)),
             applicants: prev.applicants.map((a) =>
               res.room.applicantId === a.id && a.status === '작업확정'
                 ? { ...a, status: '작업완료' as ApplicantStatus }
@@ -1007,7 +1311,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({
           ...prev,
           me: res.me,
-          rooms: prev.rooms.map((r) => (r.id === roomId ? res.room : r)),
+          rooms: prev.rooms.map((r) => (r.id === roomId ? mergeServerRoom(r, res.room) : r)),
         }));
         refresh().catch(() => {});
         return;
@@ -1184,7 +1488,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .then((res) => {
             setState((prev) => ({
               ...prev,
-              rooms: prev.rooms.map((r) => (r.id === roomId ? res.room : r)),
+              rooms: prev.rooms.map((r) => (r.id === roomId ? mergeServerRoom(r, res.room) : r)),
             }));
           })
           .catch((err) => {
@@ -1247,7 +1551,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         .then((res) => {
           setState((prev) => ({
             ...prev,
-            rooms: prev.rooms.map((r) => (r.id === roomId ? res.room : r)),
+            rooms: prev.rooms.map((r) => (r.id === roomId ? mergeServerRoom(r, res.room) : r)),
           }));
         })
         .catch(() => {});
@@ -1332,6 +1636,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       state,
       mode,
       booting,
+      realtime,
       toast,
       notify,
       login,
@@ -1370,6 +1675,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       state,
       mode,
       booting,
+      realtime,
       toast,
       notify,
       login,
