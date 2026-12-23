@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { Animated, AppState as RNAppState, Platform, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -156,6 +157,7 @@ function defaultBlocked(): BlockedUser[] {
 }
 
 const LS_KEYS = {
+  profile: 'laim.profile.v1',
   regulars: 'laim.regulars.v1',
   ledger: 'laim.ledger.v1',
   blocked: 'laim.blocked.v1',
@@ -181,6 +183,47 @@ function saveLocal(key: string, value: unknown): void {
     if (typeof localStorage !== 'undefined') localStorage.setItem(key, JSON.stringify(value));
   } catch {
     /* 저장할 수 없는 환경(네이티브 메모리 등)에서는 조용히 넘어간다 */
+  }
+}
+
+/** 내 프로필(사진·공정·경력 등) — 체험 모드에서도 앱을 껐다 켜면 남아 있게 저장한다 */
+async function loadProfileLocal(): Promise<Partial<Profile> | null> {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(LS_KEYS.profile);
+      return raw ? (JSON.parse(raw) as Partial<Profile>) : null;
+    }
+    const raw = await AsyncStorage.getItem(LS_KEYS.profile);
+    return raw ? (JSON.parse(raw) as Partial<Profile>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveProfileLocal(patch: Partial<Profile>): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const prev = JSON.parse(localStorage.getItem(LS_KEYS.profile) || '{}') as Record<string, unknown>;
+      localStorage.setItem(LS_KEYS.profile, JSON.stringify({ ...prev, ...patch }));
+      return;
+    }
+    AsyncStorage.getItem(LS_KEYS.profile)
+      .then((raw) => {
+        const prev = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+        return AsyncStorage.setItem(LS_KEYS.profile, JSON.stringify({ ...prev, ...patch }));
+      })
+      .catch(() => {});
+  } catch {
+    /* 무시 */
+  }
+}
+
+function clearProfileLocal(): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(LS_KEYS.profile);
+    else AsyncStorage.removeItem(LS_KEYS.profile).catch(() => {});
+  } catch {
+    /* 무시 */
   }
 }
 
@@ -997,6 +1040,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const epoch = sessionEpochRef.current;
     (async () => {
       await api.hydrateStoredToken();
+      const savedMe = await loadProfileLocal();
+      if (savedMe && !cancelled) {
+        setState((prev) => ({ ...prev, me: { ...prev.me, ...savedMe } }));
+      }
       const token = api.getStoredToken();
       if (!token) {
         if (!cancelled) setBooting(false);
@@ -1812,6 +1859,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateProfile = useCallback(
     (patch: Partial<Profile>) => {
       setState((prev) => ({ ...prev, me: { ...prev.me, ...patch } }));
+      saveProfileLocal(patch);
       const token = tokenRef.current;
       if (modeRef.current === 'live' && token) {
         // 서버가 바꿀 수 있는 항목만 보낸다 (신뢰도·등급·인증 배지는 서버가 계산)
@@ -2158,6 +2206,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const resetDemo = useCallback(() => {
     if (modeRef.current === 'live') return;
     activeRoomRef.current = null;
+    clearProfileLocal();
     setState(createInitialState());
     setRegulars(defaultRegulars());
     setLedger(defaultLedger());
