@@ -897,6 +897,148 @@ export function buildSeedJobs(now: number): Job[] {
     },
   ];
 
+
+  // ── 공정별 샘플 공고 — 어느 공정을 골라도 20건 이상 보이도록 채운다 ──
+  const GEN_META: Record<Process, { titles: string[]; memo: string; imageKey?: JobImageKey }> = {
+    목공: {
+      titles: ['거실·주방 목공 마감', '문틀·걸레받이 목공 시공', '복층 계단 목공 시공', '우물천장 골조 시공'],
+      memo: '석고보드·목재 마감 위주로 진행합니다. 기본 공구 지참 부탁드려요.',
+      imageKey: 'sub-mok-kitchen',
+    },
+    전기: {
+      titles: ['다운라이트 교체 시공', '분전함 증설·배선 정리', '간접등·무드등 배선', '주방 후드 전원 공사'],
+      memo: '기존 배선 확인 후 작업합니다. 전기 자격증 보유자 환영.',
+      imageKey: 'sub-elec-light',
+    },
+    타일: {
+      titles: ['욕실 포세린 타일 시공', '주방 벽면 타일 붙임', '현관 바닥 타일 교체', '베란다 타일 재시공'],
+      memo: '기존 타일 철거 후 재시공입니다. 부자재는 현장 지급.',
+      imageKey: 'sub-tile-bath',
+    },
+    도배: {
+      titles: ['25평 아파트 실크 도배', '상가 합지 도배', '원룸 도배 마감', '천장지 시공 포함 도배'],
+      memo: '가구 보양 포함입니다. 하루 일정으로 마무리 부탁드려요.',
+      imageKey: 'sub-paper-silk',
+    },
+    설비: {
+      titles: ['욕실 수전·배관 교체', '누수 탐지 및 배관 보수', '주방 싱크대 배수 공사', '보일러 분배기 정리'],
+      memo: '상하수도 배관 점검 후 작업합니다. 공구는 현장에 있어요.',
+      imageKey: 'sub-plumb-faucet',
+    },
+    철거: {
+      titles: ['아파트 전체 철거', '상가 내부 철거', '욕실 철거 및 반출', '주방 가구 철거'],
+      memo: '폐기물 분리 반출 포함입니다. 엘리베이터 보양 해 주세요.',
+      imageKey: 'sub-demo-full',
+    },
+    필름: {
+      titles: ['주방·거실 인테리어 필름', '문틀 필름 시공', '냉장고·수납장 필름', '상가 유리 필름 부착'],
+      memo: '필름 자재는 현장 지급이며 재단·시공만 진행합니다.',
+      imageKey: 'sub-film-kitchen',
+    },
+    페인트: {
+      titles: ['거실·침실페인트 시공', '상가 벽면 페인트', '천장 페인트 재도장', '외벽 부분 도장 보수'],
+      memo: '친환경 수성 페인트 사용합니다. 양생 시간 포함 일정이에요.',
+    },
+    마루: {
+      titles: ['거실 강마루 시공', '원룸 마루 교체', '사무실 온돌마루 시공', '계단 마루 마감'],
+      memo: '기존 마루 철거 후 시공합니다. 소음 방지 매트 포함.',
+    },
+    장판: {
+      titles: ['원룸 장판 시공', '상가 장판 교체', '아파트 장판 부분 시공', '사무실 장판 마감'],
+      memo: '기존 장판 위덮기 가능합니다. 본드 냄새 환기 유의.',
+    },
+    가구: {
+      titles: ['붙박이장 프레임 설치', '신발장·수납장 조립', '주방 상부장 설치', '데스크·선반 시공'],
+      memo: '자재는 이미 현장에 도착해 있어요. 2인 작업 환영.',
+    },
+    창호: {
+      titles: ['새시 창호 교체 시공', '창호 실링 보수', '베란다 창 방수 보강', '방충망·문풍지 시공'],
+      memo: '창호 실측 후 진행합니다. 고소 작업 가능자 우대.',
+      imageKey: 'sub-film-door',
+    },
+    금속: {
+      titles: ['철제 난간 제작 설치', '금속 파티션 시공', '상가 철제 프레임 용접', '금속 디테일 마감'],
+      memo: '용접·도장까지 포함입니다. 장비 보유자 우대.',
+    },
+    방수: {
+      titles: ['욕실 방수 시공', '옥상 방수 보수', '베란다 방수 도장', '주방 배수구 방수'],
+      memo: '방수재 시공 후 담수 시험 포함입니다.',
+      imageKey: 'sub-plumb-leak',
+    },
+    에어컨: {
+      titles: ['벽걸이 에어컨 이설', '시스템 에어컨 배관 시공', '천장형 에어컨 설치', '에어컨 전원·배수 정리'],
+      memo: '기존 배관 재활용 여부는 현장 확인 후 결정됩니다.',
+    },
+    양중: {
+      titles: ['자재 양중 4인 팀', '장비 반입 양중', '폐기물 양중 반출', '고층 자재 양중'],
+      memo: '사다리차 없이 인력 양중입니다. 안전 장비 지참 필수.',
+    },
+    청소: {
+      titles: ['입주 청소 34평', '상가 준공 청소', '시공 후 현장 정리', '베란다·창틀 정밀 청소'],
+      memo: '새집 증후군 제거까지 포함입니다. 청소 용품 준비돼 있어요.',
+    },
+    폐기물: {
+      titles: ['페기물 반출 처리', '현장 폐목·석고 반출', '상가 폐기물 수거', '이사 폐기물 정리'],
+      memo: '분리배출 규정에 맞춰 반출합니다. 차량 보유자 우대.',
+      imageKey: 'sub-demo-waste',
+    },
+    설계: {
+      titles: ['상가 인테리어 도면 설계', '34평 주거 평면 설계', '카페 레이아웃 설계', '입면·천장 도면 작성'],
+      memo: '현장 실측 후 CAD 도면으로 전달드려요.',
+      imageKey: 'sub-mok-kitchen',
+    },
+    디자인: {
+      titles: ['카페 인테리어 컨셉 디자인', '주거 거실 스타일링', '상가 사인·그래픽 디자인', '조명·마감재 배색 설계'],
+      memo: '레퍼런스 정리된 자료를 전달드려요. 수정 2회 포함.',
+      imageKey: 'sub-film-kitchen',
+    },
+    기타: {
+      titles: ['현장 자재 정리 도우미', '가구 운반 및 조립 보조', '상가 집기 정리', '현장 잡역 보조'],
+      memo: '간단한 현장 보조 업무입니다. 시간 협의 가능해요.',
+    },
+  };
+  const GEN_COMPANIES = [
+    '대성인테리어', '잠실홈케어', '한빛건설', '라임현장', '성수공방',
+    '우리집수리', '청담리모델링', '송파건축', '강남홈집', '마포인테리어',
+  ];
+  const GEN_NAMES = ['34평 아파트', '25평 아파트', '45평 아파트', '상가 30평', '상가 50평', '원룸 3개호', '단독주택', '사무실 40평'];
+  PROCESSES.forEach((proc, pi) => {
+    const meta = GEN_META[proc];
+    let k = 0;
+    while (specs.filter((s) => s.process === proc).length < 20) {
+      const dong = DONG_LIST[(pi * 3 + k * 5) % DONG_LIST.length];
+      const payType = (['일당', '일당', '도급', '일당', '팀'] as PayType[])[k % 5];
+      const baseDay = 240000 + ((pi * 13 + k * 17) % 9) * 10000;
+      const payAmount =
+        payType === '도급' ? baseDay * (3 + (k % 4)) : payType === '팀' ? baseDay * 2 : baseDay;
+      const mins = 20 + pi * 37 + k * 197;
+      specs.push({
+        id: `g${pi}_${k}`,
+        urgent: k % 7 === 2,
+        process: proc,
+        role: ROLES[(pi + k) % ROLES.length],
+        title: `${meta.titles[k % meta.titles.length]}`,
+        site: `${dong.name} ${GEN_NAMES[(pi + k * 3) % GEN_NAMES.length]}`,
+        dong: dong.name,
+        startInDays: k % 7,
+        periodDays: 1 + (k % 3),
+        timeRange: k % 3 === 0 ? '08:00~17:00' : k % 3 === 1 ? '08:30~17:30' : '09:00~18:00',
+        payType,
+        payAmount,
+        contractor: GEN_COMPANIES[(pi + k * 2) % GEN_COMPANIES.length],
+        manner: 4.2 + ((pi + k) % 8) / 10,
+        trust: 88 + ((pi * 3 + k) % 13),
+        lat: dong.lat + ((k % 5) - 2) * 0.0022,
+        lng: dong.lng + ((k % 4) - 1.5) * 0.0022,
+        applicants: k % 5,
+        minsAgo: mins,
+        imageKey: meta.imageKey ?? null,
+        memo: `${meta.memo} 현장: ${dong.fullName}.`,
+      });
+      k += 1;
+    }
+  });
+
   return specs.map((s) => fromSpec(now, s));
 }
 
