@@ -1,19 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { PrimaryButton } from './Buttons';
-import { SlidingTabs } from './SlidingTabs';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
-type Tab = 'login' | 'register';
-
 /**
- * 휴대폰 번호 + 숫자 PIN 로그인 · 회원가입 시트.
- * 가입하면 바로 로그인되어 실서버(Cloudflare D1) 데이터로 앱이 동작한다.
- * ('둘러보기 / 바로 시작'은 지금처럼 체험 모드로 열린다)
+ * 휴대폰 번호 + 인증번호 로그인 · 회원가입 시트.
+ * 번호를 넣고 인증번호 한 번만 받으면 로그인(새 번호면 이름만 정하고 가입)까지 끝난다 — 비밀번호 없음.
+ * 문자 발송(알리고) 승인 전에는 인증번호가 화면에 표시된다.
  */
 export function LoginSheet({
   visible,
@@ -24,11 +21,13 @@ export function LoginSheet({
   onClose: () => void;
   onDone: () => void;
 }) {
-  const { login, register, notify } = useApp();
-  const [tab, setTab] = useState<Tab>('login');
+  const { requestOtp, verifyOtp, notify } = useApp();
   const [phone, setPhone] = useState('');
+  const [code, setCode] = useState('');
   const [name, setName] = useState('');
-  const [pin, setPin] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
+  const [needsName, setNeedsName] = useState(false);
+  const [devCode, setDevCode] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -36,91 +35,155 @@ export function LoginSheet({
     if (!visible) {
       setError('');
       setBusy(false);
-      setPin('');
+      setCode('');
+      setName('');
+      setCodeSent(false);
+      setNeedsName(false);
+      setDevCode(null);
     }
   }, [visible]);
 
   const phoneDigits = phone.replace(/[^0-9]/g, '');
-  const validPin = /^\d{4,6}$/.test(pin);
+  const validPhone = phoneDigits.length >= 10;
+  const validCode = /^\d{6}$/.test(code);
 
-  const submit = async () => {
+  const sendCode = async () => {
     if (busy) return;
-    if (phoneDigits.length < 10) {
+    if (!validPhone) {
       setError('휴대폰 번호를 정확히 입력해 주세요. (예: 010-1234-5678)');
-      return;
-    }
-    if (tab === 'register' && name.trim().length < 1) {
-      setError('이름(활동명)을 입력해 주세요.');
-      return;
-    }
-    if (!validPin) {
-      setError('비밀번호는 숫자 4~6자리로 입력해 주세요.');
       return;
     }
     setBusy(true);
     setError('');
     try {
-      if (tab === 'login') {
-        await login(phone, pin);
-      } else {
-        await register(phone, name.trim(), pin);
-      }
-      notify(tab === 'login' ? '로그인했어요 · 라임 서버에 연결됐어요' : '가입 완료! 라임을 시작해요');
-      setPhone('');
-      setName('');
-      setPin('');
-      onDone();
+      const res = await requestOtp(phone);
+      setCodeSent(true);
+      setDevCode(res.devCode ?? null);
+      setCode('');
+      setNeedsName(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      setError(err instanceof Error ? err.message : '인증번호를 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const confirm = async () => {
+    if (busy) return;
+    if (!validCode) {
+      setError('인증번호 6자리를 입력해 주세요.');
+      return;
+    }
+    if (needsName && name.trim().length < 1) {
+      setError('이름(활동명)을 입력해 주세요.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const res = await verifyOtp(phone, code, needsName ? name.trim() : undefined);
+      if (res.needsName) {
+        setNeedsName(true);
+        return;
+      }
+      notify(res.isNew ? '가입 완료! 라임을 시작해요' : '로그인했어요 · 라임 서버에 연결됐어요');
+      setPhone('');
+      setCode('');
+      setName('');
+      setCodeSent(false);
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async () => {
+    if (!codeSent) return sendCode();
+    return confirm();
+  };
+
+  const editPhone = () => {
+    setCodeSent(false);
+    setNeedsName(false);
+    setCode('');
+    setDevCode(null);
+    setError('');
   };
 
   return (
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      title={tab === 'login' ? '휴대폰 번호로 로그인' : '라임 회원가입'}
+      title={needsName ? '라임 회원가입' : '휴대폰 번호로 시작하기'}
       subtitle={
-        tab === 'login'
-          ? '가입할 때 정한 휴대폰 번호와 숫자 비밀번호를 넣어 주세요'
-          : '이름과 4~6자리 숫자 비밀번호만 정하면 바로 시작할 수 있어요'
+        needsName
+          ? '거의 다 됐어요. 이름(활동명)만 정하면 가입 끝이에요'
+          : '휴대폰 번호를 넣고 인증번호 한 번만 받으면 돼요. 비밀번호는 없어요'
       }
       footer={
         <PrimaryButton
-          label={busy ? '처리 중…' : tab === 'login' ? '로그인' : '가입하고 시작하기'}
+          label={
+            busy
+              ? '처리 중…'
+              : !codeSent
+                ? '인증번호 받기'
+                : needsName
+                  ? '가입하고 시작하기'
+                  : '확인'
+          }
           onPress={submit}
           disabled={busy}
         />
       }>
-      <SlidingTabs<Tab>
-        options={[
-          { key: 'login', label: '로그인', accessibilityLabel: '로그인 탭' },
-          { key: 'register', label: '회원가입', accessibilityLabel: '회원가입 탭' },
-        ]}
-        value={tab}
-        onChange={(next) => {
-          setTab(next);
-          setError('');
-        }}
-        tabStyle={styles.tab}
-      />
-
       <Text style={styles.label}>휴대폰 번호</Text>
-      <TextInput
-        value={phone}
-        onChangeText={(v) => setPhone(v.replace(/[^0-9]/g, '').slice(0, 11))}
-        style={styles.input}
-        placeholder="010-1234-5678"
-        placeholderTextColor={colors.ink4}
-        keyboardType="number-pad"
-        maxLength={11}
-        accessibilityLabel="휴대폰 번호"
-        autoComplete="tel"
-      />
+      <View style={styles.phoneRow}>
+        <TextInput
+          value={phone}
+          onChangeText={(v) => setPhone(v.replace(/[^0-9]/g, '').slice(0, 11))}
+          style={[styles.input, styles.phoneInput]}
+          placeholder="010-1234-5678"
+          placeholderTextColor={colors.ink4}
+          keyboardType="number-pad"
+          maxLength={11}
+          editable={!codeSent}
+          accessibilityLabel="휴대폰 번호"
+          autoComplete="tel"
+          returnKeyType={codeSent ? 'done' : 'next'}
+        />
+        {codeSent ? (
+          <Pressable onPress={editPhone} style={styles.editBtn} accessibilityLabel="번호 다시 입력">
+            <Text style={styles.editText}>변경</Text>
+          </Pressable>
+        ) : null}
+      </View>
 
-      {tab === 'register' ? (
+      {codeSent ? (
+        <>
+          <Text style={styles.label}>인증번호 6자리</Text>
+          <TextInput
+            value={code}
+            onChangeText={(v) => setCode(v.replace(/[^0-9]/g, '').slice(0, 6))}
+            style={styles.input}
+            placeholder="••••••"
+            placeholderTextColor={colors.ink4}
+            keyboardType="number-pad"
+            maxLength={6}
+            editable={!needsName}
+            accessibilityLabel="인증번호"
+            autoComplete="one-time-code"
+            onSubmitEditing={submit}
+          />
+          {devCode ? (
+            <Text style={styles.devHint}>
+              문자 발송 연결 전이라 인증번호는 {devCode} 입니다
+            </Text>
+          ) : null}
+        </>
+      ) : null}
+
+      {needsName ? (
         <>
           <Text style={styles.label}>이름 (활동명)</Text>
           <TextInput
@@ -131,23 +194,10 @@ export function LoginSheet({
             placeholderTextColor={colors.ink4}
             maxLength={20}
             accessibilityLabel="이름"
+            onSubmitEditing={submit}
           />
         </>
       ) : null}
-
-      <Text style={styles.label}>숫자 비밀번호 (4~6자리)</Text>
-      <TextInput
-        value={pin}
-        onChangeText={(v) => setPin(v.replace(/[^0-9]/g, '').slice(0, 6))}
-        style={styles.input}
-        placeholder="••••"
-        placeholderTextColor={colors.ink4}
-        keyboardType="number-pad"
-        secureTextEntry
-        maxLength={6}
-        accessibilityLabel="비밀번호"
-        onSubmitEditing={submit}
-      />
 
       {error ? (
         <View style={styles.errorRow}>
@@ -157,25 +207,40 @@ export function LoginSheet({
       ) : null}
 
       <Text style={styles.hint}>
-        지금은 문자 인증 없이 번호와 비밀번호만으로 가입해요. 실제 본인 인증(문자)·사업자 인증은 다음 단계에서
-        붙일 예정이에요. 번호는 로그인 아이디로만 쓰고 다른 사람에게 보여 주지 않아요.
+        번호는 로그인에만 쓰고 다른 사람에게 보여 주지 않아요. 본인 인증(문자)과 사업자 인증은 다음 단계에서
+        더 붙일 예정이에요.
       </Text>
     </BottomSheet>
   );
 }
 
 const styles = themedStyles(() => StyleSheet.create({
-  tab: {
-    flex: 1,
-    minHeight: 40,
-    paddingHorizontal: 4,
-  },
   label: {
     ...type.chip,
     color: colors.ink,
     fontSize: 14.5,
     marginTop: 4,
     marginBottom: -6,
+  },
+  phoneRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  phoneInput: {
+    flex: 1,
+  },
+  editBtn: {
+    minHeight: 50,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editText: {
+    ...type.chip,
+    color: colors.ink3,
+    fontSize: 14.5,
+    textDecorationLine: 'underline',
   },
   input: {
     minHeight: 50,
@@ -188,6 +253,11 @@ const styles = themedStyles(() => StyleSheet.create({
     ...type.body,
     color: colors.ink,
     fontSize: 16,
+  },
+  devHint: {
+    ...type.small,
+    color: colors.ink3,
+    fontSize: 13,
   },
   errorRow: {
     flexDirection: 'row',

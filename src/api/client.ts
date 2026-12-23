@@ -225,6 +225,19 @@ export function apiLogin(input: { phone: string; pin: string }): Promise<{ token
   return request('/auth/login', { method: 'POST', body: input });
 }
 
+export type OtpRequestResult = { ok: true; smsSent: boolean; devCode?: string };
+export type OtpVerifyResult =
+  | { ok: true; needsName: true }
+  | { ok: true; needsName?: false; token: string; profile: Profile; isNew: boolean };
+
+export function apiOtpRequest(input: { phone: string }): Promise<OtpRequestResult> {
+  return request('/auth/otp/request', { method: 'POST', body: input });
+}
+
+export function apiOtpVerify(input: { phone: string; code: string; name?: string }): Promise<OtpVerifyResult> {
+  return request('/auth/otp/verify', { method: 'POST', body: input });
+}
+
 export function apiLogout(token: string): Promise<{ ok: true }> {
   return request('/auth/logout', { method: 'POST', token });
 }
