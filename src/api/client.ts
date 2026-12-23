@@ -145,6 +145,28 @@ export interface SyncResponse {
   favorites: string[];
 }
 
+export interface PublicConfigResponse {
+  ok: true;
+  themeSkin: 'black-lime' | 'white-lime';
+}
+
+export interface NewReportPayload {
+  reason: string;
+  detail: string;
+  targetType?: string;
+  targetId?: string;
+}
+
+export interface MyReport {
+  id: string;
+  targetType?: string;
+  targetId?: string;
+  reason: string;
+  detail: string;
+  status: string;
+  createdAt: number;
+}
+
 export interface HealthResponse {
   ok: boolean;
   name?: string;
@@ -187,6 +209,11 @@ export interface NewSeekerPayload {
 
 export function apiHealth(): Promise<HealthResponse> {
   return request<HealthResponse>('/health', { timeoutMs: 5000 });
+}
+
+/** GET /api/config — 공개 설정 (현재 스킨: black-lime | white-lime) */
+export function apiConfig(): Promise<PublicConfigResponse> {
+  return request('/config', { timeoutMs: 6000 });
 }
 
 export function apiRegister(input: { phone: string; name: string; pin: string }): Promise<{ token: string; profile: Profile }> {
@@ -276,6 +303,16 @@ export function apiDeleteSeeker(token: string, id: string): Promise<{ ok: true }
 
 export function apiToggleFavorite(token: string, jobId: string): Promise<{ favorite: boolean }> {
   return request(`/favorites/${encodeURIComponent(jobId)}`, { method: 'POST', token });
+}
+
+/** POST /api/reports — 안전 · 신고 센터에서 신고 접수 (실서버 로그인 필요) */
+export function apiCreateReport(token: string, payload: NewReportPayload): Promise<{ report: MyReport }> {
+  return request('/reports', { method: 'POST', token, body: payload });
+}
+
+/** GET /api/reports — 내가 접수한 신고 내역 */
+export function apiMyReports(token: string): Promise<{ reports: MyReport[] }> {
+  return request('/reports', { token });
 }
 
 export function apiReadNotices(token: string, opts: { id?: string; all?: boolean }): Promise<{ ok: true }> {

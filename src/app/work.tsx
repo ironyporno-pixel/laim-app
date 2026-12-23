@@ -20,7 +20,7 @@ import { SwipeBack } from '@/components/SwipeBack';
 import { formatPay, shortPeriodLabel, startInLabel } from '@/domain/format';
 import type { Job } from '@/domain/types';
 import { getJob, jobsWithDistance, myApplicationForJob, useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 type Segment = 'applied' | 'posted' | 'seeker' | 'saved';
 
@@ -267,7 +267,7 @@ function PostedJobCard({
 
       <View style={styles.applicantBar}>
         <View style={styles.applicantLeft}>
-          <Ionicons name="people-outline" size={17} color={colors.lime} />
+          <Ionicons name="people-outline" size={17} color={colors.limeInk} />
           <Text style={styles.applicantText}>
             {job.status === '마감' && job.confirmedWith
               ? `${job.confirmedWith}님과 작업 확정`
@@ -309,7 +309,7 @@ function EmptyBox({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   headRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -386,7 +386,7 @@ const styles = StyleSheet.create({
   },
   pay: {
     ...type.cardTitle,
-    color: colors.lime,
+    color: colors.limeInk,
   },
   metaRow: {
     flexDirection: 'row',
@@ -459,4 +459,4 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 8,
   },
-});
+}));

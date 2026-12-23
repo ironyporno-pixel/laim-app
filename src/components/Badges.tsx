@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { ROLE_ICON } from './ProcessIcon';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 import { levelSpec } from '@/domain/levels';
 import type { ApplicantStatus, JobStatus, LevelKey, MyApplicationStatus, Process, WorkerRole } from '@/domain/types';
 
@@ -28,7 +28,7 @@ export function ProcessBadge({ process }: { process: Process }) {
 export function RoleBadge({ role, compact }: { role: WorkerRole; compact?: boolean }) {
   return (
     <View style={[styles.role, compact && styles.roleCompact]}>
-      <Ionicons name={ROLE_ICON[role]} size={compact ? 11 : 12} color={colors.lime} />
+      <Ionicons name={ROLE_ICON[role]} size={compact ? 11 : 12} color={colors.limeInk} />
       <Text style={[styles.roleText, compact && { fontSize: 11.5 }]}>{role}</Text>
     </View>
   );
@@ -52,19 +52,23 @@ export function BizBadge({ compact }: { compact?: boolean }) {
   );
 }
 
-const LEVEL_LOOK: Record<
-  LevelKey,
-  { label: string; bg?: string; border?: string; color: string }
-> = {
-  rookie: { label: '베이직', border: colors.line2, color: colors.ink3 },
-  standard: { label: '스탠다드', bg: colors.surface2, border: colors.line2, color: colors.ink },
-  pro: { label: '프로', bg: colors.lime, color: colors.onLime },
-  master: { label: '마스터', bg: colors.gold, color: colors.goldInk },
-};
+/** 등급 배지 색 — 스킨이 바뀌면 다시 읽도록 함수로 계산한다 */
+function levelLookOf(level: LevelKey): { label: string; bg?: string; border?: string; color: string } {
+  switch (level) {
+    case 'standard':
+      return { label: '스탠다드', bg: colors.surface2, border: colors.line2, color: colors.ink };
+    case 'pro':
+      return { label: '프로', bg: colors.lime, color: colors.onLime };
+    case 'master':
+      return { label: '마스터', bg: colors.gold, color: colors.goldInk };
+    default:
+      return { label: '베이직', border: colors.line2, color: colors.ink3 };
+  }
+}
 
 /** 메이커 등급 배지 — 베이직 / 스탠다드 / 프로 / 마스터 */
 export function LevelBadge({ level, size = 'md' }: { level: LevelKey; size?: 'sm' | 'md' }) {
-  const look = LEVEL_LOOK[level] ?? LEVEL_LOOK.rookie;
+  const look = levelLookOf(level);
   return (
     <View
       style={[
@@ -88,15 +92,25 @@ export function LevelBadge({ level, size = 'md' }: { level: LevelKey; size?: 'sm
 /** 지원 상태 칩: 지원 완료 · 채팅중 · 작업 확정 · 작업 완료 · 다음에 */
 type StatusTone = 'done' | 'chat' | 'confirmed' | 'completed' | 'passed' | 'open' | 'closed';
 
-const STATUS_TONE: Record<StatusTone, { bg: string; border?: string; color: string }> = {
-  done: { bg: colors.surface3, color: colors.ink2 },
-  chat: { bg: colors.limeDim, border: colors.limeLine, color: colors.lime },
-  confirmed: { bg: colors.lime, color: colors.onLime },
-  completed: { bg: colors.surface2, border: colors.line2, color: colors.ink },
-  passed: { bg: colors.surface2, color: colors.ink4 },
-  open: { bg: 'rgba(200,255,62,0.10)', color: colors.lime },
-  closed: { bg: colors.surface3, color: colors.ink3 },
-};
+/** 상태 칩 색 — 스킨이 바뀌면 다시 읽도록 함수로 계산한다 */
+function statusToneOf(tone: StatusTone): { bg: string; border?: string; color: string } {
+  switch (tone) {
+    case 'done':
+      return { bg: colors.surface3, color: colors.ink2 };
+    case 'chat':
+      return { bg: colors.limeDim, border: colors.limeLine, color: colors.limeInk };
+    case 'confirmed':
+      return { bg: colors.lime, color: colors.onLime };
+    case 'completed':
+      return { bg: colors.surface2, border: colors.line2, color: colors.ink };
+    case 'passed':
+      return { bg: colors.surface2, color: colors.ink4 };
+    case 'open':
+      return { bg: colors.limeDim, color: colors.limeInk };
+    default:
+      return { bg: colors.surface3, color: colors.ink3 };
+  }
+}
 
 function toneOfStatus(status: MyApplicationStatus | ApplicantStatus): StatusTone {
   switch (status) {
@@ -118,7 +132,7 @@ function toneOfJobStatus(status: JobStatus): StatusTone {
 }
 
 function StatusPill({ label, tone }: { label: string; tone: StatusTone }) {
-  const t = STATUS_TONE[tone];
+  const t = statusToneOf(tone);
   return (
     <View
       style={[
@@ -145,7 +159,7 @@ export function levelKo(level: LevelKey): string {
   return levelSpec(level).ko;
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   urgent: {
     height: 24,
     paddingHorizontal: 8,
@@ -180,9 +194,9 @@ const styles = StyleSheet.create({
     height: 24,
     paddingHorizontal: 8,
     borderRadius: 7,
-    backgroundColor: 'rgba(200,255,62,0.10)',
+    backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.32)',
+    borderColor: colors.limeLine,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -197,7 +211,7 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '700',
-    color: colors.lime,
+    color: colors.limeInk,
     letterSpacing: -0.1,
   },
   mine: {
@@ -213,7 +227,7 @@ const styles = StyleSheet.create({
   mineText: {
     ...type.chip,
     fontSize: 12.5,
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '700',
   },
   biz: {
@@ -228,7 +242,7 @@ const styles = StyleSheet.create({
   bizText: {
     ...type.chip,
     fontSize: 12,
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '700',
   },
   level: {
@@ -261,4 +275,4 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontWeight: '700',
   },
-});
+}));

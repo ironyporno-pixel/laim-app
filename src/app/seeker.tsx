@@ -11,7 +11,7 @@ import { ROLES } from '@/data/seed';
 import { formatNumber } from '@/domain/format';
 import type { PayType, Process, WorkerRole } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 const PAY_OPTIONS: PayType[] = ['일당', '도급', '팀', '협의'];
 const AVAILABLE_OPTIONS = ['오늘부터 가능', '내일부터 가능', '이번 주 안에 가능', '날짜 협의'];
@@ -136,7 +136,7 @@ export default function SeekerScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: { paddingHorizontal: 16, paddingBottom: 24, gap: 8 },
@@ -158,4 +158,4 @@ const styles = StyleSheet.create({
   textarea: { minHeight: 110, textAlignVertical: 'top' },
   hint: { ...type.small, color: colors.ink3 },
   footer: { paddingHorizontal: 16, paddingTop: 10 },
-});
+}));

@@ -25,7 +25,7 @@ import { levelOf } from '@/domain/levels';
 import type { Process, WorkerRole } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { pickImages } from '@/utils/photoPicker';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 /** 간편 지원 프로필 편집 — 한 번 저장해 두고 계속 원탭 지원 */
 export default function ProfileEditScreen() {
@@ -240,7 +240,7 @@ function FieldLabel({ label, required, hint }: { label: string; required?: boole
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   photoRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
     fontSize: 30,
     lineHeight: 36,
     fontWeight: '700',
-    color: colors.lime,
+    color: colors.limeInk,
     letterSpacing: -0.6,
     marginTop: 2,
   },
@@ -376,7 +376,7 @@ const styles = StyleSheet.create({
   },
   roleHint: {
     ...type.small,
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '600',
     marginTop: 8,
   },
@@ -426,4 +426,4 @@ const styles = StyleSheet.create({
     color: colors.ink3,
     textAlign: 'center',
   },
-});
+}));

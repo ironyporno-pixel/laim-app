@@ -10,7 +10,7 @@ import { DATE_FILTERS, DONG_LIST, RADII } from '@/data/seed';
 import { formatRadiusLabel, haversineKm } from '@/domain/format';
 import type { DateFilter, Dong } from '@/domain/types';
 import { getDong, useApp } from '@/store/AppStore';
-import { colors, radius, sp, type } from '@/theme/tokens';
+import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 interface Props {
   visible: boolean;
@@ -111,7 +111,7 @@ export function LocationSheet({ visible, onClose }: Props) {
       </View>
 
       <PressableScale onPress={gpsPick} style={styles.gpsBtn} accessibilityRole="button" accessibilityLabel="현재 위치로 찾기">
-        <Ionicons name="locate-outline" size={18} color={colors.lime} />
+        <Ionicons name="locate-outline" size={18} color={colors.limeInk} />
         <Text style={styles.gpsText}>현재 위치로 찾기</Text>
         <Text style={styles.gpsHint}>내 위치 사용</Text>
       </PressableScale>
@@ -130,7 +130,7 @@ export function LocationSheet({ visible, onClose }: Props) {
                 <Text style={[styles.dongName, on && { color: colors.ink }]}>{d.name}</Text>
                 <Text style={styles.dongFull}>{d.fullName}</Text>
               </View>
-              {on ? <Ionicons name="checkmark-circle" size={22} color={colors.lime} /> : null}
+              {on ? <Ionicons name="checkmark-circle" size={22} color={colors.limeInk} /> : null}
             </PressableScale>
           );
         })}
@@ -140,7 +140,7 @@ export function LocationSheet({ visible, onClose }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   radiusHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
   },
   radiusValue: {
     ...type.bodyBold,
-    color: colors.lime,
+    color: colors.limeInk,
     fontSize: 16,
   },
   radiusHintRow: {
@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
   },
   gpsText: {
     ...type.chip,
-    color: colors.lime,
+    color: colors.limeInk,
     fontSize: 14.5,
   },
   gpsHint: {
@@ -244,4 +244,4 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
   },
-});
+}));

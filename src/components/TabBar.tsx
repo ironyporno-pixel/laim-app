@@ -10,7 +10,7 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
-import { colors, type } from '@/theme/tokens';
+import { colors, type, themedStyles } from '@/theme/tokens';
 import { unreadNoticeCount, unreadTotal, useApp } from '@/store/AppStore';
 
 const TAB_META: Record<string, { label: string; icon: IoniconName; active: IoniconName }> = {
@@ -86,7 +86,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
               <Ionicons
                 name={focused ? meta.active : meta.icon}
                 size={24}
-                color={focused ? colors.lime : colors.ink4}
+                color={focused ? colors.limeInk : colors.ink4}
               />
               {(route.name === 'chats' && unread > 0) || (route.name === 'notices' && unreadNotices > 0) ? (
                 <View style={styles.badge}>
@@ -110,12 +110,12 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   bar: {
     flexDirection: 'row',
     backgroundColor: colors.bg2,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.10)',
+    borderTopColor: colors.line,
     paddingTop: 8,
   },
   indicator: {
@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     color: colors.ink4,
   },
   labelActive: {
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '700',
   },
   badge: {
@@ -160,4 +160,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.onLime,
   },
-});
+}));

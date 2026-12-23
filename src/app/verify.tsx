@@ -9,7 +9,7 @@ import { CircleIconButton, GhostButton, PrimaryButton } from '@/components/Butto
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 type Mode = 'phone' | 'biz';
 
@@ -104,7 +104,7 @@ export default function VerifyScreen() {
 
           {/* 안내 */}
           <View style={styles.intro}>
-            <Ionicons name="shield-checkmark" size={22} color={colors.lime} />
+            <Ionicons name="shield-checkmark" size={22} color={colors.limeInk} />
             <View style={{ flex: 1 }}>
               <Text style={styles.introTitle}>인증하면 일이 더 잘 붙어요</Text>
               <Text style={styles.introText}>
@@ -118,7 +118,7 @@ export default function VerifyScreen() {
           <View style={styles.card}>
             <View style={styles.cardHead}>
               <View style={styles.iconWrap}>
-                <Ionicons name="phone-portrait-outline" size={20} color={colors.lime} />
+                <Ionicons name="phone-portrait-outline" size={20} color={colors.limeInk} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>휴대폰 인증</Text>
@@ -191,7 +191,7 @@ export default function VerifyScreen() {
           <View style={styles.card}>
             <View style={styles.cardHead}>
               <View style={styles.iconWrap}>
-                <Ionicons name="business-outline" size={20} color={colors.lime} />
+                <Ionicons name="business-outline" size={20} color={colors.limeInk} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>사업자 인증</Text>
@@ -248,7 +248,7 @@ export default function VerifyScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: { paddingHorizontal: 16, paddingBottom: 48, gap: 12 },
@@ -323,4 +323,4 @@ const styles = StyleSheet.create({
   },
   demoHint: { ...type.small, color: colors.ink4 },
   error: { ...type.small, color: colors.danger },
-});
+}));

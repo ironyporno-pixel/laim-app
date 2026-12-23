@@ -60,9 +60,126 @@ import {
 import { clockLabel, formatNumber, formatPay, haversineKm } from '@/domain/format';
 import * as api from '@/api/client';
 import type { SyncResponse } from '@/api/client';
-import { colors, radius, shadow, sp, type } from '@/theme/tokens';
+import { applyThemeSkin, colors, getThemeSkin, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
+import type { ThemeSkin } from '@/theme/tokens';
 
 export type AppMode = 'demo' | 'live';
+
+/* ───────────── 단골 작업자 · 수입/미수금 · 차단 목록 · 신고 (로컬 상태) ───────────── */
+
+/** 단골 작업자 · 팀 — 다시 부르고 싶은 사람 */
+export interface RegularWorker {
+  id: string;
+  name: string;
+  role: WorkerRole;
+  process: Process;
+  temp: number;
+  note: string;
+  lastWorkedAt?: number;
+}
+
+export type LedgerStatus = '입금완료' | '미수금';
+
+/** 수입 · 미수금 메모 한 줄 */
+export interface LedgerEntry {
+  id: string;
+  site: string;
+  amount: number;
+  /** 'YYYY-MM-DD' */
+  date: string;
+  status: LedgerStatus;
+  createdAt: number;
+}
+
+/** 차단 목록 */
+export interface BlockedUser {
+  id: string;
+  name: string;
+  reason: string;
+  blockedAt: number;
+}
+
+/** 안전 · 신고 센터에서 접수한 내 신고 내역 */
+export interface MyReportItem {
+  id: string;
+  reason: string;
+  detail: string;
+  status: string;
+  targetType?: string;
+  targetId?: string;
+  createdAt: number;
+}
+
+function todayDateString(offsetDays = 0): string {
+  const d = new Date(Date.now() + offsetDays * 86400000);
+  const p = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function defaultRegulars(): RegularWorker[] {
+  const now = Date.now();
+  return [
+    {
+      id: 'reg-sample-1',
+      name: '김성수 반장',
+      role: '반장/팀',
+      process: '목공',
+      temp: 52.4,
+      note: '잠실·송파 목공 마감 팀 · 3회 함께 작업',
+      lastWorkedAt: now - 6 * 86400000,
+    },
+    {
+      id: 'reg-sample-2',
+      name: '박지훈 기공',
+      role: '기공',
+      process: '전기',
+      temp: 44.8,
+      note: '다운라이트 · 분전함 작업 · 2회 함께 작업',
+      lastWorkedAt: now - 19 * 86400000,
+    },
+  ];
+}
+
+function defaultLedger(): LedgerEntry[] {
+  const now = Date.now();
+  return [
+    { id: 'led-sample-1', site: '잠실 리센츠 34평 목공', amount: 3800000, date: todayDateString(-3), status: '입금완료', createdAt: now - 3 * 86400000 },
+    { id: 'led-sample-2', site: '가락 헬리오시티 전기', amount: 2100000, date: todayDateString(-9), status: '미수금', createdAt: now - 9 * 86400000 },
+  ];
+}
+
+function defaultBlocked(): BlockedUser[] {
+  return [
+    { id: 'blk-sample-1', name: '이OO 기공', reason: '노쇼 — 약속 시간에 연락 없이 미도착', blockedAt: Date.now() - 12 * 86400000 },
+  ];
+}
+
+const LS_KEYS = {
+  regulars: 'laim.regulars.v1',
+  ledger: 'laim.ledger.v1',
+  blocked: 'laim.blocked.v1',
+  reports: 'laim.reports.v1',
+} as const;
+
+function loadLocal<T>(key: string, fallback: T): T {
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as T;
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveLocal(key: string, value: unknown): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* 저장할 수 없는 환경(네이티브 메모리 등)에서는 조용히 넘어간다 */
+  }
+}
 
 /** 실시간(WebSocket) 연결 상태 — 'open' 일 때만 화면이 폴링을 멈춘다 */
 export type RealtimeState = 'offline' | 'connecting' | 'open';
@@ -276,6 +393,27 @@ interface AppContextValue {
   mode: AppMode;
   /** 앱을 열 때 저장된 로그인 토큰으로 서버 상태를 불러오는 중인지 */
   booting: boolean;
+  /** 현재 스킨 — 관리자 콘솔의 스킨 스위치가 /api/config 로 내려 주는 값 */
+  themeSkin: ThemeSkin;
+  /** 단골 작업자 · 팀 (다시 부르기) */
+  regulars: RegularWorker[];
+  /** 수입 · 미수금 메모 */
+  ledger: LedgerEntry[];
+  /** 차단 목록 */
+  blocked: BlockedUser[];
+  /** 내가 접수한 신고 내역 */
+  myReports: MyReportItem[];
+  addRegular: (input: { name: string; role: WorkerRole; process: Process; note?: string; temp?: number }) => void;
+  removeRegular: (id: string) => void;
+  addLedgerEntry: (input: { site: string; amount: number; date: string; status: LedgerStatus }) => void;
+  toggleLedgerStatus: (id: string) => void;
+  removeLedgerEntry: (id: string) => void;
+  blockUser: (input: { name: string; reason: string }) => void;
+  unblockUser: (id: string) => void;
+  submitReport: (input: { reason: string; detail: string; targetType?: string; targetId?: string }) => Promise<{ demo: boolean }>;
+  loadMyReports: () => Promise<void>;
+  /** 단골과의 채팅방을 연다 — 있으면 그 방, 데모 모드면 새로 만든다 (없으면 null) */
+  openRegularChat: (regularId: string) => Promise<string | null>;
   /** 실시간 채팅(WebSocket) 연결 상태 — 'open' 이면 폴링 대신 즉시 푸시로 갱신된다 */
   realtime: RealtimeState;
   toast: { id: number; text: string } | null;
@@ -374,10 +512,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [booting, setBooting] = useState<boolean>(() => !!api.getStoredToken());
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [realtime, setRealtime] = useState<RealtimeState>('offline');
+  const [themeSkin, setThemeSkin] = useState<ThemeSkin>(() => getThemeSkin());
+  const [regulars, setRegulars] = useState<RegularWorker[]>(() => loadLocal(LS_KEYS.regulars, defaultRegulars()));
+  const [ledger, setLedger] = useState<LedgerEntry[]>(() => loadLocal(LS_KEYS.ledger, defaultLedger()));
+  const [blocked, setBlocked] = useState<BlockedUser[]>(() => loadLocal(LS_KEYS.blocked, defaultBlocked()));
+  const [myReports, setMyReports] = useState<MyReportItem[]>(() => loadLocal(LS_KEYS.reports, [] as MyReportItem[]));
   const stateRef = useRef(state);
   stateRef.current = state;
   const modeRef = useRef<AppMode>('demo');
   modeRef.current = mode;
+  const regularsRef = useRef<RegularWorker[]>(regulars);
+  regularsRef.current = regulars;
   const tokenRef = useRef<string | null>(null);
   /** 로그인/로그아웃이 일어날 때마다 올라간다 — 늦게 도착한 토큰 복원 응답이 새 세션을 덮어쓰지 않도록 */
   const sessionEpochRef = useRef(0);
@@ -389,6 +534,54 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return () => {
       if (toastTimer.current) clearTimeout(toastTimer.current);
       if (refreshSoonRef.current) clearTimeout(refreshSoonRef.current);
+    };
+  }, []);
+
+  // 로컬 상태(단골 · 수입/미수금 · 차단 · 신고)를 웹에서는 localStorage 에 보존한다
+  useEffect(() => {
+    saveLocal(LS_KEYS.regulars, regulars);
+  }, [regulars]);
+  useEffect(() => {
+    saveLocal(LS_KEYS.ledger, ledger);
+  }, [ledger]);
+  useEffect(() => {
+    saveLocal(LS_KEYS.blocked, blocked);
+  }, [blocked]);
+  useEffect(() => {
+    saveLocal(LS_KEYS.reports, myReports);
+  }, [myReports]);
+
+  // 스킨(테마) — 앱 진입 시 /api/config 를 읽어 적용하고, 바뀌면 실시간으로 따라간다
+  useEffect(() => {
+    let cancelled = false;
+    const syncTheme = async () => {
+      try {
+        const cfg = await api.apiConfig();
+        if (cancelled) return;
+        const applied = applyThemeSkin(cfg.themeSkin);
+        setThemeSkin(applied);
+      } catch {
+        /* 서버에 닿지 않으면 기본 스킨(black-lime) 유지 */
+      }
+    };
+    syncTheme();
+    const timer = setInterval(syncTheme, 20000);
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') syncTheme();
+    };
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    const appSub = RNAppState.addEventListener('change', (next) => {
+      if (next === 'active') syncTheme();
+    });
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      if (typeof document !== 'undefined' && document.removeEventListener) {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+      appSub.remove();
     };
   }, []);
 
@@ -1664,10 +1857,155 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [notify],
   );
 
+  const addRegular = useCallback(
+    (input: { name: string; role: WorkerRole; process: Process; note?: string; temp?: number }) => {
+      const name = input.name.trim();
+      if (!name) return;
+      const now = Date.now();
+      const item: RegularWorker = {
+        id: uid('reg'),
+        name,
+        role: input.role,
+        process: input.process,
+        temp: input.temp ?? 36.5,
+        note: (input.note ?? '').trim(),
+        lastWorkedAt: now,
+      };
+      setRegulars((prev) => [item, ...prev.filter((r) => !(r.name === item.name && r.process === item.process))]);
+      notify(`${name}님을 단골로 추가했어요`);
+    },
+    [notify],
+  );
+
+  const removeRegular = useCallback((id: string) => {
+    setRegulars((prev) => prev.filter((r) => r.id !== id));
+  }, []);
+
+  const addLedgerEntry = useCallback(
+    (input: { site: string; amount: number; date: string; status: LedgerStatus }) => {
+      const site = input.site.trim();
+      if (!site) return;
+      const entry: LedgerEntry = {
+        id: uid('led'),
+        site,
+        amount: Math.max(0, Math.round(input.amount)),
+        date: input.date || todayDateString(),
+        status: input.status,
+        createdAt: Date.now(),
+      };
+      setLedger((prev) => [entry, ...prev]);
+      notify(input.status === '입금완료' ? '입금 내역을 추가했어요' : '미수금 내역을 추가했어요');
+    },
+    [notify],
+  );
+
+  const toggleLedgerStatus = useCallback((id: string) => {
+    setLedger((prev) =>
+      prev.map((e) => (e.id === id ? { ...e, status: e.status === '입금완료' ? '미수금' : '입금완료' } : e)),
+    );
+  }, []);
+
+  const removeLedgerEntry = useCallback((id: string) => {
+    setLedger((prev) => prev.filter((e) => e.id !== id));
+  }, []);
+
+  const blockUser = useCallback(
+    (input: { name: string; reason: string }) => {
+      const name = input.name.trim();
+      if (!name) return;
+      const item: BlockedUser = { id: uid('blk'), name, reason: (input.reason ?? '').trim() || '직접 차단', blockedAt: Date.now() };
+      setBlocked((prev) => [item, ...prev.filter((b) => b.name !== name)]);
+      notify(`${name}님을 차단 목록에 넣었어요`);
+    },
+    [notify],
+  );
+
+  const unblockUser = useCallback((id: string) => {
+    setBlocked((prev) => prev.filter((b) => b.id !== id));
+  }, []);
+
+  const submitReport = useCallback(
+    async (input: { reason: string; detail: string; targetType?: string; targetId?: string }): Promise<{ demo: boolean }> => {
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        const res = await api.apiCreateReport(token, {
+          reason: input.reason,
+          detail: input.detail,
+          targetType: input.targetType,
+          targetId: input.targetId,
+        });
+        setMyReports((prev) => [res.report, ...prev]);
+        return { demo: false };
+      }
+      const item: MyReportItem = {
+        id: uid('rep'),
+        reason: input.reason,
+        detail: input.detail,
+        status: '접수',
+        targetType: input.targetType ?? 'etc',
+        targetId: input.targetId,
+        createdAt: Date.now(),
+      };
+      setMyReports((prev) => [item, ...prev]);
+      return { demo: true };
+    },
+    [],
+  );
+
+  const loadMyReports = useCallback(async () => {
+    const token = tokenRef.current;
+    if (modeRef.current !== 'live' || !token) return;
+    try {
+      const res = await api.apiMyReports(token);
+      setMyReports(res.reports ?? []);
+    } catch {
+      /* 내 신고 내역은 실패해도 조용히 넘긴다 */
+    }
+  }, []);
+
+  const openRegularChat = useCallback(async (regularId: string): Promise<string | null> => {
+    const regular = regularsRef.current.find((r) => r.id === regularId);
+    if (!regular) return null;
+    const existing = stateRef.current.rooms.find((r) => r.peerName === regular.name);
+    if (existing) return existing.id;
+    if (modeRef.current === 'live' && tokenRef.current) return null;
+    const now = Date.now();
+    const roomId = uid('room');
+    const room: ChatRoom = {
+      id: roomId,
+      jobId: '',
+      peerName: regular.name,
+      peerInitial: regular.name.charAt(0) || '단',
+      peerTemp: regular.temp,
+      peerRole: 'applicant',
+      jobTitle: `${regular.process} · ${regular.role} 단골 작업자`,
+      payLabel: '지급 방식 · 협의',
+      status: '채팅중',
+      unread: 0,
+      updatedAt: now,
+      messages: [
+        {
+          id: uid('msg'),
+          from: 'system',
+          kind: 'system',
+          text: `${regular.name}님은 단골 작업자예요. 다시 부를 작업을 이야기해 보세요.`,
+          time: clockLabel(new Date(now)),
+          createdAt: now,
+        },
+      ],
+    };
+    setState((prev) => ({ ...prev, rooms: [room, ...prev.rooms] }));
+    return roomId;
+  }, []);
+
   const resetDemo = useCallback(() => {
     if (modeRef.current === 'live') return;
     activeRoomRef.current = null;
     setState(createInitialState());
+    setRegulars(defaultRegulars());
+    setLedger(defaultLedger());
+    setBlocked(defaultBlocked());
+    setMyReports([]);
     notify('체험 데이터를 처음 상태로 되돌렸어요');
   }, [notify]);
 
@@ -1676,8 +2014,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       state,
       mode,
       booting,
+      themeSkin,
       realtime,
       toast,
+      regulars,
+      ledger,
+      blocked,
+      myReports,
+      addRegular,
+      removeRegular,
+      addLedgerEntry,
+      toggleLedgerStatus,
+      removeLedgerEntry,
+      blockUser,
+      unblockUser,
+      submitReport,
+      loadMyReports,
+      openRegularChat,
       notify,
       login,
       register,
@@ -1716,8 +2069,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       state,
       mode,
       booting,
+      themeSkin,
       realtime,
       toast,
+      regulars,
+      ledger,
+      blocked,
+      myReports,
+      addRegular,
+      removeRegular,
+      addLedgerEntry,
+      toggleLedgerStatus,
+      removeLedgerEntry,
+      blockUser,
+      unblockUser,
+      submitReport,
+      loadMyReports,
+      openRegularChat,
       notify,
       login,
       register,
@@ -1855,7 +2223,7 @@ function ToastHost() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   toastWrap: {
     position: 'absolute',
     left: sp.lg,
@@ -1888,4 +2256,4 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontWeight: '700',
   },
-});
+}));

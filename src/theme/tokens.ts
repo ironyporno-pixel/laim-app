@@ -1,12 +1,53 @@
 /**
- * 라임 (LAIM) 디자인 토큰 — projects/laim-web/index.html 기준
- * · 배경 #0E0F10 · 카드 #181A1C · 애시드 라임 #C8FF3E
- * · 당근 SEED 타이포그래피 스케일 (t10 ~ t1)
- * · OS 글씨 크기 설정(Dynamic Type)을 그대로 존중한다 (Text 의 allowFontScaling 기본값 true 유지)
+ * 라임 (LAIM) 디자인 토큰
+ *
+ * 스킨 2종을 지원한다 — 관리자 콘솔(/ops-k9m2)의 스킨 스위치가 /api/config 로 내려 주는
+ * themeSkin 값에 따라 앱 전체가 실시간으로 바뀐다.
+ *  · black-lime : 딥 차콜(#0E0F10) + 애시드 라임(#C8FF3E) — 기본 스킨
+ *  · white-lime : 오프화이트(#F6F7F8) + 순백 카드 + 차콜 글씨(#111315) + 라임 포인트(#B6EE14)
+ *
+ * `colors` 와 `type` 은 현재 스킨을 읽는 동적 프록시다.
+ * 모듈 범위의 StyleSheet 는 `themedStyles(() => StyleSheet.create({...}))` 로 감싸 두면
+ * 스킨이 바뀐 뒤 다음 렌더에서 새 팔레트로 다시 만들어진다.
  */
+import { useMemo, useSyncExternalStore } from 'react';
 import { Platform, TextStyle } from 'react-native';
 
-export const colors = {
+export type ThemeSkin = 'black-lime' | 'white-lime';
+
+export interface Palette {
+  bg: string;
+  bg2: string;
+  surface: string;
+  surface2: string;
+  surface3: string;
+  line: string;
+  line2: string;
+  ink: string;
+  ink2: string;
+  ink3: string;
+  ink4: string;
+  lime: string;
+  lime2: string;
+  /** 글씨·아이콘용 라임 — black-lime 에서는 lime 과 같고, white-lime 에서는 고대비 진한 라임(#3F6900) */
+  limeInk: string;
+  limeDim: string;
+  limeLine: string;
+  onLime: string;
+  danger: string;
+  dangerDim: string;
+  gold: string;
+  goldInk: string;
+  scrim: string;
+  kakao: string;
+  kakaoInk: string;
+  naver: string;
+  naverInk: string;
+  appleBg: string;
+  appleInk: string;
+}
+
+const BLACK_LIME: Palette = {
   bg: '#0E0F10',
   bg2: '#121416',
   surface: '#181A1C',
@@ -20,6 +61,7 @@ export const colors = {
   ink4: '#B8BEC5',
   lime: '#C8FF3E',
   lime2: '#D8FF6A',
+  limeInk: '#C8FF3E',
   limeDim: 'rgba(200,255,62,0.14)',
   limeLine: 'rgba(200,255,62,0.55)',
   onLime: '#0E0F10',
@@ -34,7 +76,113 @@ export const colors = {
   naverInk: '#FFFFFF',
   appleBg: '#FFFFFF',
   appleInk: '#0E0F10',
-} as const;
+};
+
+const WHITE_LIME: Palette = {
+  bg: '#F6F7F8',
+  bg2: '#EEF0F2',
+  surface: '#FFFFFF',
+  surface2: '#F1F3F5',
+  surface3: '#E3E7EB',
+  line: 'rgba(17,19,21,0.10)',
+  line2: 'rgba(17,19,21,0.20)',
+  ink: '#111315',
+  ink2: '#2B3036',
+  ink3: '#434B53',
+  ink4: '#5A636C',
+  lime: '#B6EE14',
+  lime2: '#A4DB0C',
+  limeInk: '#3F6900',
+  limeDim: 'rgba(160,215,10,0.22)',
+  limeLine: 'rgba(63,105,0,0.45)',
+  onLime: '#111315',
+  danger: '#C0342A',
+  dangerDim: 'rgba(192,52,42,0.10)',
+  gold: '#7A5A00',
+  goldInk: '#FFFFFF',
+  scrim: 'rgba(0,0,0,0.45)',
+  kakao: '#FEE500',
+  kakaoInk: '#191600',
+  naver: '#03C75A',
+  naverInk: '#FFFFFF',
+  appleBg: '#FFFFFF',
+  appleInk: '#111315',
+};
+
+/* ───────────── 테마 상태 (구독 가능한 작은 스토어) ───────────── */
+
+let activeSkin: ThemeSkin = 'black-lime';
+let activePalette: Palette = BLACK_LIME;
+let themeVersion = 0;
+const themeListeners = new Set<() => void>();
+
+export function getThemeSkin(): ThemeSkin {
+  return activeSkin;
+}
+
+export function getActivePalette(): Palette {
+  return activePalette;
+}
+
+export function getThemeVersion(): number {
+  return themeVersion;
+}
+
+export function subscribeTheme(listener: () => void): () => void {
+  themeListeners.add(listener);
+  return () => {
+    themeListeners.delete(listener);
+  };
+}
+
+/** 서버(/api/config)의 themeSkin 값을 적용한다. 값이 없거나 이상하면 기본 black-lime */
+export function applyThemeSkin(skin: string | null | undefined): ThemeSkin {
+  const next: ThemeSkin = skin === 'white-lime' ? 'white-lime' : 'black-lime';
+  if (next === activeSkin) return activeSkin;
+  activeSkin = next;
+  activePalette = next === 'white-lime' ? WHITE_LIME : BLACK_LIME;
+  themeVersion += 1;
+  // 웹 빌드에서는 html[data-theme] 도 함께 맞춰 둔다 (바탕색·상태바 메타 등 CSS 연동)
+  try {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.setAttribute('data-theme', next);
+    }
+  } catch {
+    /* 웹이 아니면 무시 */
+  }
+  themeListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      /* 리스너 오류가 테마 전환을 막지 않도록 무시 */
+    }
+  });
+  return activeSkin;
+}
+
+/** 현재 스킨 버전을 구독한다 — 스킨이 바뀌면 컴포넌트가 다시 렌더된다 */
+export function useThemeVersion(): number {
+  return useSyncExternalStore(subscribeTheme, getThemeVersion, getThemeVersion);
+}
+
+/* ───────────── 동적 팔레트 · 타이포 ───────────── */
+
+/** 현재 스킨의 색을 읽는 동적 프록시 — 렌더 중에 읽으면 항상 최신 스킨 값이다 */
+export const colors: Palette = new Proxy({} as Palette, {
+  get(_target, prop: PropertyKey) {
+    return (activePalette as unknown as Record<PropertyKey, string>)[prop];
+  },
+  ownKeys() {
+    return Reflect.ownKeys(activePalette);
+  },
+  getOwnPropertyDescriptor(_target, prop: PropertyKey) {
+    return {
+      configurable: true,
+      enumerable: true,
+      value: (activePalette as unknown as Record<PropertyKey, string>)[prop],
+    };
+  },
+});
 
 export const sp = {
   xs: 4,
@@ -55,80 +203,102 @@ export const radius = {
   pill: 999,
 } as const;
 
+type TypeSpec = {
+  fontSize: number;
+  lineHeight: number;
+  fontWeight: TextStyle['fontWeight'];
+  letterSpacing?: number;
+  colorKey?: keyof Palette;
+};
+
 /** SEED 타이포그래피 스케일 (plan §8) */
-export const type = {
+const TYPE_SPECS = {
   /** t10 · 화면 큰 제목 26/35 Bold */
-  screenTitle: {
-    fontSize: 26,
-    lineHeight: 35,
-    fontWeight: '700',
-    color: colors.ink,
-    letterSpacing: -0.6,
-  } satisfies TextStyle,
+  screenTitle: { fontSize: 26, lineHeight: 35, fontWeight: '700', letterSpacing: -0.6, colorKey: 'ink' },
   /** t7 · 상단 헤더·핵심 일당 20/27 Bold */
-  header: {
-    fontSize: 20,
-    lineHeight: 27,
-    fontWeight: '700',
-    color: colors.ink,
-    letterSpacing: -0.4,
-  } satisfies TextStyle,
+  header: { fontSize: 20, lineHeight: 27, fontWeight: '700', letterSpacing: -0.4, colorKey: 'ink' },
   /** t6 · 카드 제목·섹션 제목 18/24 Bold */
-  cardTitle: {
-    fontSize: 18,
-    lineHeight: 24,
-    fontWeight: '700',
-    color: colors.ink,
-    letterSpacing: -0.3,
-  } satisfies TextStyle,
+  cardTitle: { fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.3, colorKey: 'ink' },
   /** t5 · 본문 16/24 */
-  body: {
-    fontSize: 16,
-    lineHeight: 24,
-    fontWeight: '400',
-    color: colors.ink2,
-  } satisfies TextStyle,
-  bodyBold: {
-    fontSize: 16,
-    lineHeight: 24,
-    fontWeight: '700',
-    color: colors.ink,
-  } satisfies TextStyle,
+  body: { fontSize: 16, lineHeight: 24, fontWeight: '400', colorKey: 'ink2' },
+  bodyBold: { fontSize: 16, lineHeight: 24, fontWeight: '700', colorKey: 'ink' },
   /** t4 · 메뉴·칩·보조 버튼 14/19 Medium~Bold */
-  chip: {
-    fontSize: 14,
-    lineHeight: 19,
-    fontWeight: '700',
-    color: colors.ink2,
-  } satisfies TextStyle,
+  chip: { fontSize: 14, lineHeight: 19, fontWeight: '700', colorKey: 'ink2' },
   /** t3 · 동네·거리·날짜·경력 13/18 */
-  sub: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-    color: colors.ink3,
-  } satisfies TextStyle,
+  sub: { fontSize: 13, lineHeight: 18, fontWeight: '500', colorKey: 'ink3' },
   /** t2 · 시간·작은 태그 12/16 Medium */
-  small: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '500',
-    color: colors.ink3,
-  } satisfies TextStyle,
+  small: { fontSize: 12, lineHeight: 16, fontWeight: '500', colorKey: 'ink3' },
   /** t1 · 최소 배지 11/15 Medium */
-  badge: {
-    fontSize: 11,
-    lineHeight: 15,
-    fontWeight: '700',
-    color: colors.ink2,
-  } satisfies TextStyle,
+  badge: { fontSize: 11, lineHeight: 15, fontWeight: '700', colorKey: 'ink2' },
   /** 하단 탭 라벨 12.5px Medium (plan: 12~13px 이상 유지) */
-  tab: {
-    fontSize: 12.5,
-    lineHeight: 16,
-    fontWeight: '600',
-  } satisfies TextStyle,
-} as const;
+  tab: { fontSize: 12.5, lineHeight: 16, fontWeight: '600' },
+} as const satisfies Record<string, TypeSpec>;
+
+export type TypeKey = keyof typeof TYPE_SPECS;
+
+/** 현재 스킨의 글씨 색을 입혀 돌려주는 타이포그래피 — 스프레드(`...type.body`)해서 쓴다 */
+export const type: Record<TypeKey, TextStyle> = new Proxy({} as Record<TypeKey, TextStyle>, {
+  get(_target, prop: PropertyKey) {
+    const spec = (TYPE_SPECS as Record<PropertyKey, TypeSpec>)[prop];
+    if (!spec) return undefined;
+    const { colorKey, ...rest } = spec;
+    return colorKey ? { ...rest, color: activePalette[colorKey] } : { ...rest };
+  },
+  ownKeys() {
+    return Reflect.ownKeys(TYPE_SPECS);
+  },
+  getOwnPropertyDescriptor(_target, prop: PropertyKey) {
+    const spec = (TYPE_SPECS as Record<PropertyKey, TypeSpec>)[prop];
+    if (!spec) return undefined;
+    const { colorKey, ...rest } = spec;
+    return {
+      configurable: true,
+      enumerable: true,
+      value: colorKey ? { ...rest, color: activePalette[colorKey] } : { ...rest },
+    };
+  },
+});
+
+/**
+ * 모듈 범위 스타일시트를 스킨에 반응하게 만든다.
+ *
+ *   const styles = themedStyles(() => StyleSheet.create({ root: { backgroundColor: colors.bg } }));
+ *
+ * 스킨 버전이 바뀌면 다음에 `styles.xxx` 를 읽는 순간 팩토리를 다시 실행해 새 팔레트로 만든다.
+ */
+export function themedStyles<T extends object>(factory: () => T): T {
+  let builtVersion = -1;
+  let built!: T;
+  const ensure = (): T => {
+    if (builtVersion !== themeVersion) {
+      built = factory();
+      builtVersion = themeVersion;
+    }
+    return built;
+  };
+  return new Proxy({} as T, {
+    get(_target, prop: PropertyKey) {
+      return (ensure() as unknown as Record<PropertyKey, unknown>)[prop];
+    },
+    ownKeys() {
+      return Reflect.ownKeys(ensure());
+    },
+    getOwnPropertyDescriptor(_target, prop: PropertyKey) {
+      return {
+        configurable: true,
+        enumerable: true,
+        value: (ensure() as unknown as Record<PropertyKey, unknown>)[prop],
+      };
+    },
+  });
+}
+
+/** 스킨 변경을 구독하면서 팩토리로 스타일을 만든다 (컴포넌트 안에서 쓰는 선택지) */
+export function useThemedStyles<T>(factory: () => T): T {
+  const version = useThemeVersion();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => factory(), [version, factory]);
+}
 
 export const shadow = Platform.select({
   ios: {

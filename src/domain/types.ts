@@ -69,6 +69,8 @@ export interface Profile extends LevelMetrics {
   responseRate: number;
   /** 프로필 사진 (없으면 첫 글자 아바타) */
   photoUri?: string | null;
+  /** 실서버가 알려 주는 관리자 권한 — 체험 모드(시드)에는 없고 항상 false 로 본다 */
+  isAdmin?: boolean;
 }
 
 export type JobStatus = '모집중' | '마감' | '완료';

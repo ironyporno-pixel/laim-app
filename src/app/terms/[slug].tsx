@@ -7,10 +7,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CircleIconButton } from '@/components/Buttons';
 import { SwipeBack } from '@/components/SwipeBack';
 import { TERMS } from '@/data/seed';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles, useThemeVersion } from '@/theme/tokens';
 
 /** 이용약관 / 위치기반서비스 이용약관 / 개인정보처리방침 화면 (정식 출시 전 전문 교체) */
 export default function TermsScreen() {
+  useThemeVersion();
   const router = useRouter();
   const params = useLocalSearchParams<{ slug: string }>();
   const doc =
@@ -36,7 +37,7 @@ export default function TermsScreen() {
         <Text style={styles.updated}>최종 업데이트 {doc.updated}</Text>
 
         <View style={styles.notice}>
-          <Ionicons name="information-circle-outline" size={18} color={colors.lime} />
+          <Ionicons name="information-circle-outline" size={18} color={colors.limeInk} />
           <Text style={styles.noticeText}>{doc.notice}</Text>
         </View>
 
@@ -59,7 +60,7 @@ export default function TermsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',
@@ -128,7 +129,7 @@ const styles = StyleSheet.create({
   },
   footerBrand: {
     ...type.chip,
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '800',
     letterSpacing: 0.4,
   },
@@ -138,4 +139,4 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: colors.ink4,
   },
-});
+}));

@@ -13,7 +13,7 @@ import { SlidingTabs } from '@/components/SlidingTabs';
 import type { CommunityKind, CommunityPost, MarketCategory, Process } from '@/domain/types';
 import { formatNumber } from '@/domain/format';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
-import { colors, radius, sp, type } from '@/theme/tokens';
+import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 type ProcFilter = Process | '전체';
 type MarketFilter = MarketCategory | '전체';
@@ -215,11 +215,11 @@ export default function CommunityScreen() {
                 style={[styles.procBtn, curProc !== '전체' && styles.procBtnOn]}
                 accessibilityRole="button"
                 accessibilityLabel={`${curProc} · 공정 선택`}>
-                <Ionicons name="funnel-outline" size={15} color={curProc !== '전체' ? colors.lime : colors.ink3} />
-                <Text style={[styles.procBtnText, curProc !== '전체' && { color: colors.lime }]}>
+                <Ionicons name="funnel-outline" size={15} color={curProc !== '전체' ? colors.limeInk : colors.ink3} />
+                <Text style={[styles.procBtnText, curProc !== '전체' && { color: colors.limeInk }]}>
                   {curProc} · 공정 선택
                 </Text>
-                <Ionicons name="chevron-down" size={16} color={curProc !== '전체' ? colors.lime : colors.ink3} />
+                <Ionicons name="chevron-down" size={16} color={curProc !== '전체' ? colors.limeInk : colors.ink3} />
               </PressableScale>
               <Text style={styles.countText}>{posts.length}개</Text>
             </View>
@@ -331,8 +331,8 @@ function PostCard({ post: p, onToggleLike }: { post: CommunityPost; onToggleLike
           style={styles.action}
           accessibilityRole="button"
           accessibilityLabel="좋아요">
-          <Ionicons name={p.liked ? 'heart' : 'heart-outline'} size={18} color={p.liked ? colors.lime : colors.ink4} />
-          <Text style={[styles.actionText, p.liked && { color: colors.lime }]}>{p.likes}</Text>
+          <Ionicons name={p.liked ? 'heart' : 'heart-outline'} size={18} color={p.liked ? colors.limeInk : colors.ink4} />
+          <Text style={[styles.actionText, p.liked && { color: colors.limeInk }]}>{p.likes}</Text>
         </PressableScale>
         <View style={styles.action}>
           <Ionicons name="chatbubble-outline" size={17} color={colors.ink4} />
@@ -469,7 +469,7 @@ function WriteSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
@@ -574,7 +574,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.limeLine,
   },
-  mineTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.lime },
+  mineTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.limeInk },
   marketTag: {
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -592,9 +592,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.limeLine,
   },
-  promoTagText: { ...type.small, color: colors.lime, fontWeight: '700' },
+  promoTagText: { ...type.small, color: colors.limeInk, fontWeight: '700' },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  price: { ...type.cardTitle, fontSize: 17, color: colors.lime, fontWeight: '700' },
+  price: { ...type.cardTitle, fontSize: 17, color: colors.limeInk, fontWeight: '700' },
   postTitle: { ...type.body, color: colors.ink, fontWeight: '700' },
   postBody: { ...type.sub, color: colors.ink2, lineHeight: 20 },
   actions: { flexDirection: 'row', gap: 16, marginTop: 2 },
@@ -630,4 +630,4 @@ const styles = StyleSheet.create({
     minHeight: 96,
     textAlignVertical: 'top',
   },
-});
+}));

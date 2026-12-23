@@ -17,7 +17,7 @@ import { ROLE_META, dateLabelFromToday, formatNumber, formatPay } from '@/domain
 import type { PayType, Process, WorkerRole } from '@/domain/types';
 import { getDong, useApp } from '@/store/AppStore';
 import { pickImages } from '@/utils/photoPicker';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 const START_OPTIONS = [
   { label: '오늘', days: 0 },
@@ -265,7 +265,7 @@ export default function RegisterScreen() {
           style={styles.locField}
           accessibilityRole="button"
           accessibilityLabel={`위치 ${dongName}, 변경`}>
-          <Ionicons name="location-outline" size={20} color={colors.lime} />
+          <Ionicons name="location-outline" size={20} color={colors.limeInk} />
           <View style={{ flex: 1 }}>
             <Text style={styles.locName}>{dongName}</Text>
             <Text style={styles.locFull}>{dongFull}</Text>
@@ -375,7 +375,7 @@ function FieldLabel({ label, required, hint }: { label: string; required?: boole
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   photoRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -570,7 +570,7 @@ const styles = StyleSheet.create({
   },
   payPreview: {
     ...type.sub,
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '600',
     marginTop: 8,
   },
@@ -580,7 +580,7 @@ const styles = StyleSheet.create({
   },
   roleHint: {
     ...type.small,
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '600',
     marginTop: 8,
   },
@@ -625,4 +625,4 @@ const styles = StyleSheet.create({
     color: colors.ink3,
     flexShrink: 1,
   },
-});
+}));

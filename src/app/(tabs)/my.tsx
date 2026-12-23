@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
@@ -13,13 +13,13 @@ import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
 import type { LevelMetrics } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
 export default function MyScreen() {
   const router = useRouter();
-  const { state, mode, resetDemo, logout } = useApp();
+  const { state, mode, regulars, notify, resetDemo, logout } = useApp();
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const me = state.me;
   const reviewsCount = React.useMemo(
@@ -62,6 +62,18 @@ export default function MyScreen() {
       { text: '취소', style: 'cancel' },
       { text: '초기화', style: 'destructive', onPress: run },
     ]);
+  };
+
+  const openAdminConsole = () => {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.location) {
+        window.location.assign('/ops-k9m2/');
+      }
+      return;
+    }
+    Linking.openURL('https://laim.co.kr/ops-k9m2/').catch(() => {
+      notify('관리자 콘솔을 열 수 없어요.');
+    });
   };
 
   const handleLogout = async () => {
@@ -160,7 +172,7 @@ export default function MyScreen() {
           <View style={styles.tagWrap}>
             {tagCounts.map(({ tag, count }) => (
               <View key={tag} style={styles.tagPill}>
-                <Ionicons name="thumbs-up" size={12} color={colors.lime} />
+                <Ionicons name="thumbs-up" size={12} color={colors.limeInk} />
                 <Text style={styles.tagText}>{tag}</Text>
                 {count > 1 ? <Text style={styles.tagCount}>×{count}</Text> : null}
               </View>
@@ -200,6 +212,14 @@ export default function MyScreen() {
 
         {/* 메뉴 */}
         <View style={styles.menuCard}>
+          {mode === 'live' && me.isAdmin === true ? (
+            <MenuRow
+              icon="construct-outline"
+              label="관리자 콘솔"
+              sub="운영 현황 · 회원 · 공고 · 신고 · 스킨 설정"
+              onPress={openAdminConsole}
+            />
+          ) : null}
           <MenuRow
             icon="chatbubble-ellipses-outline"
             label="받은 후기"
@@ -211,6 +231,24 @@ export default function MyScreen() {
             label="내 활동"
             sub="지원한 구인 · 올린 구인 · 구직글 · 찜"
             onPress={() => router.push('/work')}
+          />
+          <MenuRow
+            icon="people-outline"
+            label="단골 작업자 · 팀"
+            sub={`저장한 단골 ${regulars.length}명 · 채팅으로 바로 다시 부르기`}
+            onPress={() => router.push('/regulars' as never)}
+          />
+          <MenuRow
+            icon="wallet-outline"
+            label="수입 · 미수금"
+            sub="이번 달 입금 완료와 미수금 합계 메모"
+            onPress={() => router.push('/ledger' as never)}
+          />
+          <MenuRow
+            icon="shield-half-outline"
+            label="안전 · 신고 센터"
+            sub="신고 접수 · 차단 목록 · 인증 배지 안내"
+            onPress={() => router.push('/safety' as never)}
           />
           <MenuRow
             icon="shield-checkmark-outline"
@@ -310,7 +348,7 @@ export default function MyScreen() {
               삭제해 드려요.
             </Text>
             <View style={styles.withdrawNote}>
-              <Ionicons name="information-circle-outline" size={18} color={colors.lime} />
+              <Ionicons name="information-circle-outline" size={18} color={colors.limeInk} />
               <Text style={styles.withdrawNoteText}>
                 지금 바로 할 수 있는 건 로그아웃이에요. 내 정보는 서버에 그대로 보관돼요.
               </Text>
@@ -323,7 +361,7 @@ export default function MyScreen() {
               있어요.
             </Text>
             <View style={styles.withdrawNote}>
-              <Ionicons name="information-circle-outline" size={18} color={colors.lime} />
+              <Ionicons name="information-circle-outline" size={18} color={colors.limeInk} />
               <Text style={styles.withdrawNoteText}>초기화하면 샘플 데이터 상태로 돌아가고, 되돌릴 수 없어요.</Text>
             </View>
           </>
@@ -371,7 +409,7 @@ function MenuRow({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: {
     paddingHorizontal: 16,
@@ -478,7 +516,7 @@ const styles = StyleSheet.create({
     fontSize: 38,
     lineHeight: 44,
     fontWeight: '700',
-    color: colors.lime,
+    color: colors.limeInk,
     letterSpacing: -1,
   },
   levelPath: {
@@ -521,7 +559,7 @@ const styles = StyleSheet.create({
   progressPct: {
     ...type.chip,
     fontSize: 13.5,
-    color: colors.lime,
+    color: colors.limeInk,
   },
   progressTrack: {
     height: 8,
@@ -601,19 +639,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.28)',
+    borderColor: colors.limeLine,
   },
   tagText: {
     fontSize: 13.5,
     lineHeight: 18,
     fontWeight: '600',
-    color: colors.lime,
+    color: colors.limeInk,
   },
   tagCount: {
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '700',
-    color: colors.lime,
+    color: colors.limeInk,
     opacity: 0.85,
   },
   levelList: {
@@ -632,7 +670,7 @@ const styles = StyleSheet.create({
   },
   levelRowCur: {
     borderColor: colors.limeLine,
-    backgroundColor: 'rgba(200,255,62,0.06)',
+    backgroundColor: colors.limeDim,
   },
   levelCond: {
     ...type.sub,
@@ -644,7 +682,7 @@ const styles = StyleSheet.create({
   levelCurrent: {
     ...type.small,
     fontSize: 11.5,
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '700',
   },
   menuCard: {
@@ -712,4 +750,4 @@ const styles = StyleSheet.create({
     color: colors.ink,
     lineHeight: 19,
   },
-});
+}));

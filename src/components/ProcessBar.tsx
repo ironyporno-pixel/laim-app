@@ -13,7 +13,7 @@ import { PressableScale } from './PressableScale';
 import { processIcon } from './ProcessIcon';
 import { PROCESS_FILTERS } from '@/data/seed';
 import type { ProcessFilter } from '@/domain/types';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 const TILE_W = 66;
 const TILE_H = 68;
@@ -112,17 +112,17 @@ export function ProcessBar({ value, onChange, onOpenAll }: ProcessBarProps) {
         <Ionicons
           name={allMode ? 'grid-outline' : processIcon(value)}
           size={18}
-          color={allMode ? colors.ink2 : colors.lime}
+          color={allMode ? colors.ink2 : colors.limeInk}
         />
         <View style={styles.allLabelRow}>
           <Text
-            style={[styles.allText, !allMode && { color: colors.lime }]}
+            style={[styles.allText, !allMode && { color: colors.limeInk }]}
             numberOfLines={1}
             adjustsFontSizeToFit
             minimumFontScale={0.8}>
             {allMode ? '전체보기' : value}
           </Text>
-          <Ionicons name="chevron-down" size={12} color={allMode ? colors.ink3 : colors.lime} />
+          <Ionicons name="chevron-down" size={12} color={allMode ? colors.ink3 : colors.limeInk} />
         </View>
       </PressableScale>
     </View>
@@ -157,7 +157,7 @@ export function ProcessGridSheet({ visible, onClose, value, onSelect }: ProcessG
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -239,4 +239,4 @@ const styles = StyleSheet.create({
     color: colors.ink4,
     marginTop: 2,
   },
-});
+}));

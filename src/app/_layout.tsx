@@ -6,7 +6,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 
 import { AppProvider } from '@/store/AppStore';
-import { colors } from '@/theme/tokens';
+import { colors, getThemeSkin, useThemeVersion } from '@/theme/tokens';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -23,7 +23,19 @@ export default function RootLayout() {
 
   return (
     <AppProvider>
-      <StatusBar style="light" />
+      <RootNavigator />
+    </AppProvider>
+  );
+}
+
+/** 스킨이 바뀌면 상태바 · 배경까지 함께 바뀐다 */
+function RootNavigator() {
+  useThemeVersion();
+  const skin = getThemeSkin();
+
+  return (
+    <>
+      <StatusBar style={skin === 'white-lime' ? 'dark' : 'light'} />
       <Stack
         screenOptions={{
           headerShown: false,
@@ -43,7 +55,10 @@ export default function RootLayout() {
         <Stack.Screen name="seeker" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="profile" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="terms/[slug]" />
+        <Stack.Screen name="regulars" />
+        <Stack.Screen name="ledger" />
+        <Stack.Screen name="safety" />
       </Stack>
-    </AppProvider>
+    </>
   );
 }

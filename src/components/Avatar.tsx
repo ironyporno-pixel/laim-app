@@ -2,7 +2,7 @@ import React from 'react';
 import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors } from '@/theme/tokens';
+import { colors, themedStyles } from '@/theme/tokens';
 
 /** 이름 첫 글자 아바타 */
 export function Avatar({
@@ -31,7 +31,7 @@ export function Avatar({
       {uri ? (
         <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" />
       ) : (
-        <Text style={[styles.text, { fontSize: Math.round(size * 0.42), color: highlight ? colors.lime : colors.ink }]}>
+        <Text style={[styles.text, { fontSize: Math.round(size * 0.42), color: highlight ? colors.limeInk : colors.ink }]}>
           {initial}
         </Text>
       )}
@@ -39,7 +39,7 @@ export function Avatar({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   wrap: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -49,4 +49,4 @@ const styles = StyleSheet.create({
   text: {
     fontWeight: '700',
   },
-});
+}));

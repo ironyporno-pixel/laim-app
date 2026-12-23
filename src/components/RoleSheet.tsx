@@ -8,7 +8,7 @@ import { roleIcon } from './ProcessIcon';
 import { ROLE_FILTERS } from '@/data/seed';
 import { ROLE_META } from '@/domain/format';
 import type { RoleFilter } from '@/domain/types';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 interface Props {
   visible: boolean;
@@ -50,14 +50,14 @@ export function RoleFilterSheet({ visible, onClose, value, onSelect }: Props) {
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={styles.titleRow}>
-                  <Text style={[styles.title, on && { color: colors.lime }]}>{isAll ? '전체' : meta?.label}</Text>
+                  <Text style={[styles.title, on && { color: colors.limeInk }]}>{isAll ? '전체' : meta?.label}</Text>
                   {meta && meta.full !== meta.label ? <Text style={styles.full}>{meta.full}</Text> : null}
                 </View>
                 <Text style={styles.hint} numberOfLines={1}>
                   {isAll ? '모든 역할의 공고를 봐요' : meta?.hint}
                 </Text>
               </View>
-              {on ? <Ionicons name="checkmark-circle" size={22} color={colors.lime} /> : null}
+              {on ? <Ionicons name="checkmark-circle" size={22} color={colors.limeInk} /> : null}
             </PressableScale>
           );
         })}
@@ -66,7 +66,7 @@ export function RoleFilterSheet({ visible, onClose, value, onSelect }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   list: {
     gap: 8,
   },
@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   rowOn: {
-    backgroundColor: 'rgba(200,255,62,0.07)',
+    backgroundColor: colors.limeDim,
     borderColor: colors.limeLine,
   },
   iconBox: {
@@ -116,4 +116,4 @@ const styles = StyleSheet.create({
     color: colors.ink3,
     marginTop: 2,
   },
-});
+}));

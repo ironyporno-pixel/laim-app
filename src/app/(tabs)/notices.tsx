@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PressableScale } from '@/components/PressableScale';
 import type { NoticeKind } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 import type { IoniconName } from '@/components/Buttons';
 
 const KIND_ICON: Record<NoticeKind, IoniconName> = {
@@ -66,7 +66,7 @@ export default function NoticesScreen() {
                     <Ionicons
                       name={KIND_ICON[n.kind]}
                       size={19}
-                      color={!n.read ? colors.lime : colors.ink3}
+                      color={!n.read ? colors.limeInk : colors.ink3}
                     />
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
@@ -87,13 +87,13 @@ export default function NoticesScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
   headRow: { flexDirection: 'row', alignItems: 'center' },
   title: { ...type.screenTitle },
-  readAll: { ...type.small, color: colors.lime, fontWeight: '700' },
+  readAll: { ...type.small, color: colors.limeInk, fontWeight: '700' },
   subtitle: { ...type.sub, color: colors.ink3, marginTop: 4, marginBottom: 14 },
   card: {
     flexDirection: 'row',
@@ -127,4 +127,4 @@ const styles = StyleSheet.create({
   },
   empty: { alignItems: 'center', paddingVertical: 50, gap: 8 },
   emptyTitle: { ...type.sub, color: colors.ink3 },
-});
+}));

@@ -8,7 +8,7 @@ import { Avatar } from '@/components/Avatar';
 import { CircleIconButton } from '@/components/Buttons';
 import { SwipeBack } from '@/components/SwipeBack';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 interface ReceivedReview {
   id: string;
@@ -90,7 +90,7 @@ export default function ReviewsScreen() {
             <View style={styles.tagWrap}>
               {tagCounts.map(({ tag, count }) => (
                 <View key={tag} style={styles.tagPill}>
-                  <Ionicons name="thumbs-up" size={12} color={colors.lime} />
+                  <Ionicons name="thumbs-up" size={12} color={colors.limeInk} />
                   <Text style={styles.tagText}>{tag}</Text>
                   {count > 1 ? <Text style={styles.tagCount}>×{count}</Text> : null}
                 </View>
@@ -121,7 +121,7 @@ export default function ReviewsScreen() {
                 <View style={styles.tags}>
                   {r.tags.map((t) => (
                     <View key={t} style={styles.tagPill}>
-                      <Ionicons name="thumbs-up" size={11} color={colors.lime} />
+                      <Ionicons name="thumbs-up" size={11} color={colors.limeInk} />
                       <Text style={styles.tagText}>{t}</Text>
                     </View>
                   ))}
@@ -139,7 +139,7 @@ export default function ReviewsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: {
@@ -257,7 +257,7 @@ const styles = StyleSheet.create({
   },
   delta: {
     ...type.small,
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '800',
     fontSize: 13,
   },
@@ -276,4 +276,4 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: colors.ink4,
   },
-});
+}));

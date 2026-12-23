@@ -6,7 +6,7 @@ import { BottomSheet } from './BottomSheet';
 import { PrimaryButton } from './Buttons';
 import { SlidingTabs } from './SlidingTabs';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 type Tab = 'login' | 'register';
 
@@ -164,7 +164,7 @@ export function LoginSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   tab: {
     flex: 1,
     minHeight: 40,
@@ -205,4 +205,4 @@ const styles = StyleSheet.create({
     color: colors.ink4,
     lineHeight: 18,
   },
-});
+}));

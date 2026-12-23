@@ -6,7 +6,7 @@ import { PressableScale } from './PressableScale';
 import { processIcon } from './ProcessIcon';
 import { PROCESS_FILTERS } from '@/data/seed';
 import type { ProcessFilter } from '@/domain/types';
-import { colors, type } from '@/theme/tokens';
+import { colors, type, themedStyles } from '@/theme/tokens';
 
 interface Props {
   /** 선택된 공정 목록 (단일 선택이면 1개, 다중 선택이면 여러 개) */
@@ -58,7 +58,7 @@ export function ProcessGrid({ selected, onToggle, includeAll = false, height = 7
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -76,7 +76,7 @@ const styles = StyleSheet.create({
   },
   cellOn: {
     backgroundColor: colors.lime,
-    borderColor: colors.lime,
+    borderColor: colors.limeInk,
   },
   label: {
     ...type.badge,
@@ -85,4 +85,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.ink2,
   },
-});
+}));

@@ -10,7 +10,7 @@ import { JOB_IMAGES } from '@/data/images';
 import { formatPay, startInLabel, timeAgo } from '@/domain/format';
 import type { MyApplicationStatus } from '@/domain/types';
 import type { JobItem } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 interface Props {
   item: JobItem;
@@ -78,14 +78,14 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
           accessibilityRole="button"
           accessibilityLabel={favorite ? '찜 해제' : '찜하기'}
           accessibilityState={{ selected: favorite }}>
-          <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={22} color={favorite ? colors.lime : colors.ink4} />
+          <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={22} color={favorite ? colors.limeInk : colors.ink4} />
         </PressableScale>
       </View>
     </PressableScale>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   card: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
@@ -130,7 +130,7 @@ const styles = StyleSheet.create({
   },
   pay: {
     ...type.cardTitle,
-    color: colors.lime,
+    color: colors.limeInk,
   },
   metaRow: {
     flexDirection: 'row',
@@ -170,4 +170,4 @@ const styles = StyleSheet.create({
     marginRight: -4,
     marginBottom: -4,
   },
-});
+}));

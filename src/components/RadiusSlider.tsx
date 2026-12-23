@@ -1,7 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import { PanResponder, StyleSheet, View } from 'react-native';
 
-import { colors } from '@/theme/tokens';
+import { colors, themedStyles } from '@/theme/tokens';
 
 interface Props {
   value: number;
@@ -65,7 +65,7 @@ export function RadiusSlider({ value, min = 1, max = 300, onChange }: Props) {
 
 const THUMB = 24;
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   hit: {
     height: 40,
     justifyContent: 'center',
@@ -91,4 +91,4 @@ const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: colors.bg,
   },
-});
+}));

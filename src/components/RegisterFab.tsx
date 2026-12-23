@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { PressableScale } from './PressableScale';
-import { colors, radius, shadow, type } from '@/theme/tokens';
+import { colors, radius, shadow, type, themedStyles } from '@/theme/tokens';
 import type { IoniconName } from './Buttons';
 
 /** 우하단 ＋ 등록 플로팅 버튼 — 누르면 구인 등록 / 구직글 쓰기를 고른다 */
@@ -72,7 +72,7 @@ function Option({
       accessibilityRole="button"
       accessibilityLabel={title}>
       <View style={styles.optionIcon}>
-        <Ionicons name={icon} size={22} color={colors.lime} />
+        <Ionicons name={icon} size={22} color={colors.limeInk} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.optionTitle}>{title}</Text>
@@ -83,7 +83,7 @@ function Option({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   fab: {
     position: 'absolute',
     right: 16,
@@ -129,4 +129,4 @@ const styles = StyleSheet.create({
   },
   optionTitle: { ...type.cardTitle },
   optionSub: { ...type.small, color: colors.ink3, marginTop: 2, lineHeight: 18 },
-});
+}));

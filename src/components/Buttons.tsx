@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 import { PressableScale } from './PressableScale';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 export type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -88,7 +88,7 @@ export function FilterChip({
       style={[
         styles.chip,
         compact && { minHeight: 36, paddingHorizontal: 12 },
-        active && { backgroundColor: colors.lime, borderColor: colors.lime },
+        active && { backgroundColor: colors.lime, borderColor: colors.limeInk },
       ]}>
       {icon ? <Ionicons name={icon} size={15} color={active ? colors.onLime : colors.ink3} /> : null}
       <Text style={[styles.chipText, compact && { fontSize: 13.5 }, { color }]} numberOfLines={1}>
@@ -136,7 +136,7 @@ export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.divider, style]} />;
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   primary: {
     minHeight: 52,
     borderRadius: radius.pill,
@@ -198,4 +198,4 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.line,
   },
-});
+}));

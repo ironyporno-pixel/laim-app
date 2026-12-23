@@ -10,7 +10,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { clockLabel } from '@/domain/format';
 import type { ChatRoom } from '@/domain/types';
 import { sortedRooms, useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 function roomTimeLabel(ts: number): string {
   const d = new Date(ts);
@@ -111,7 +111,7 @@ export default function ChatsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: {
@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '700',
-    color: colors.lime,
+    color: colors.limeInk,
   },
   jobTitle: {
     ...type.small,
@@ -211,4 +211,4 @@ const styles = StyleSheet.create({
     ...type.sub,
     textAlign: 'center',
   },
-});
+}));

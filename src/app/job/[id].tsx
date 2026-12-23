@@ -28,7 +28,7 @@ import {
 import { levelOf } from '@/domain/levels';
 import type { Job } from '@/domain/types';
 import { getDong, getJob, myApplicationForJob, useApp } from '@/store/AppStore';
-import { colors, radius, sp, type } from '@/theme/tokens';
+import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 const MESSAGE_EXAMPLES = ['내일 오전부터 바로 가능합니다', '팀 2인으로 출근 가능해요', '비슷한 현장 경험 많습니다'];
 
@@ -101,7 +101,7 @@ export default function JobDetailScreen() {
               accessibilityLabel={favorite ? '찜 해제' : '찜하기'}
               variant="overlay"
               size={42}
-              iconColor={favorite ? colors.lime : colors.ink}
+              iconColor={favorite ? colors.limeInk : colors.ink}
             />
           </View>
         </View>
@@ -120,28 +120,28 @@ export default function JobDetailScreen() {
           {/* 핵심 정보 카드 */}
           <View style={styles.infoCard}>
             <View style={styles.infoRow}>
-              <Ionicons name="cash-outline" size={19} color={colors.lime} />
+              <Ionicons name="cash-outline" size={19} color={colors.limeInk} />
               <Text style={styles.infoPay}>{formatPay(job.payType, job.payAmount)}</Text>
             </View>
             <View style={styles.infoRow}>
-              <Ionicons name="person-outline" size={18} color={colors.lime} />
+              <Ionicons name="person-outline" size={18} color={colors.limeInk} />
               <Text style={styles.infoText}>
                 모집 역할 · {job.role}
                 {roleFullLabel(job.role) !== job.role ? ` (${roleFullLabel(job.role)})` : ''}
               </Text>
             </View>
             <View style={styles.infoRow}>
-              <Ionicons name="calendar-outline" size={18} color={colors.lime} />
+              <Ionicons name="calendar-outline" size={18} color={colors.limeInk} />
               <Text style={styles.infoText}>{scheduleLabel(job)}</Text>
             </View>
             <View style={styles.infoRow}>
-              <Ionicons name="location-outline" size={18} color={colors.lime} />
+              <Ionicons name="location-outline" size={18} color={colors.limeInk} />
               <Text style={styles.infoText}>
                 {job.dong} · {distanceKm.toFixed(1)}km{job.site ? ` · ${job.site}` : ''}
               </Text>
             </View>
             <View style={styles.infoRow}>
-              <Ionicons name="hourglass-outline" size={18} color={colors.lime} />
+              <Ionicons name="hourglass-outline" size={18} color={colors.limeInk} />
               <Text style={styles.infoText}>
                 {isMine ? `지원자 ${applicantsCount}명` : `지원자 ${job.applicants}명`} · {timeAgo(job.minsAgo)} 등록
               </Text>
@@ -157,7 +157,7 @@ export default function JobDetailScreen() {
                 {contractorBiz ? <BizBadge compact /> : null}
               </View>
               <View style={styles.ownerMetaRow}>
-                <Ionicons name="thermometer-outline" size={14} color={colors.lime} />
+                <Ionicons name="thermometer-outline" size={14} color={colors.limeInk} />
                 <Text style={styles.ownerMeta}>신뢰도 {contractorTemp.toFixed(1)}°</Text>
                 <View style={styles.dotSep} />
                 <Text style={styles.ownerMeta}>응답률 {contractorResponse}%</Text>
@@ -210,7 +210,7 @@ export default function JobDetailScreen() {
           style={styles.heartBtn}
           accessibilityRole="button"
           accessibilityLabel={favorite ? '찜 해제' : '찜하기'}>
-          <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={24} color={favorite ? colors.lime : colors.ink} />
+          <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={24} color={favorite ? colors.limeInk : colors.ink} />
         </PressableScale>
 
         {isMine ? (
@@ -225,7 +225,7 @@ export default function JobDetailScreen() {
             style={styles.appliedBtn}
             accessibilityRole="button"
             accessibilityLabel="지원 완료, 채팅 보기">
-            <Ionicons name="checkmark-circle" size={20} color={colors.lime} />
+            <Ionicons name="checkmark-circle" size={20} color={colors.limeInk} />
             <Text style={styles.appliedText}>
               {applied.status === '지원완료' ? '지원 완료 · 채팅 보기' : `${applied.status === '채팅중' ? '채팅중' : applied.status === '작업확정' ? '작업 확정' : '작업 완료'} · 채팅 보기`}
             </Text>
@@ -307,7 +307,7 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
         <View style={styles.tagRow}>
           {me.tagsReceived.slice(0, 2).map((t) => (
             <View key={t} style={styles.tagPill}>
-              <Ionicons name="thumbs-up" size={12} color={colors.lime} />
+              <Ionicons name="thumbs-up" size={12} color={colors.limeInk} />
               <Text style={styles.tagText}>{t}</Text>
             </View>
           ))}
@@ -357,7 +357,7 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
           hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="공고 급여대로">
-          <Text style={[styles.proposedReset, proposedDigits === '' && { color: colors.lime }]}>
+          <Text style={[styles.proposedReset, proposedDigits === '' && { color: colors.limeInk }]}>
             공고 급여대로 ({formatPay(job.payType, job.payAmount)})
           </Text>
         </PressableScale>
@@ -378,7 +378,7 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   heroEmpty: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -434,7 +434,7 @@ const styles = StyleSheet.create({
   },
   infoPay: {
     ...type.header,
-    color: colors.lime,
+    color: colors.limeInk,
   },
   infoText: {
     ...type.body,
@@ -517,7 +517,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 16,
     paddingTop: 12,
-    backgroundColor: 'rgba(14,15,16,0.96)',
+    backgroundColor: colors.bg2,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line2,
   },
@@ -547,7 +547,7 @@ const styles = StyleSheet.create({
   appliedText: {
     ...type.bodyBold,
     fontSize: 16,
-    color: colors.lime,
+    color: colors.limeInk,
   },
   notFound: {
     marginTop: 80,
@@ -593,7 +593,7 @@ const styles = StyleSheet.create({
   profileTempValue: {
     ...type.header,
     fontSize: 19,
-    color: colors.lime,
+    color: colors.limeInk,
   },
   tagRow: {
     flexDirection: 'row',
@@ -610,13 +610,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.28)',
+    borderColor: colors.limeLine,
   },
   tagText: {
     fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '600',
-    color: colors.lime,
+    color: colors.limeInk,
   },
   editProfileRow: {
     flexDirection: 'row',
@@ -652,7 +652,7 @@ const styles = StyleSheet.create({
   },
   proposedPreview: {
     ...type.small,
-    color: colors.lime,
+    color: colors.limeInk,
     marginTop: 6,
   },
   messageInput: {
@@ -672,4 +672,4 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 7,
   },
-});
+}));

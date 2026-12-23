@@ -15,7 +15,7 @@ import { Avatar } from '@/components/Avatar';
 import { ProcessBadge, RoleBadge } from '@/components/Badges';
 import { formatPay, formatRadiusLabel } from '@/domain/format';
 import { filteredJobItems, getDong, useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -142,7 +142,7 @@ export default function HomeScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={`${dong.name}, 위치 변경`}>
                 <Text style={styles.locName}>{dong.name}</Text>
-                <Ionicons name="chevron-down" size={20} color={colors.lime} />
+                <Ionicons name="chevron-down" size={20} color={colors.limeInk} />
               </PressableScale>
               <FilterChip label={formatRadiusLabel(state.radiusKm)} onPress={() => setLocOpen(true)} compact />
               <FilterChip label={`날짜 ${state.dateFilter}`} onPress={() => setLocOpen(true)} compact />
@@ -296,7 +296,7 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: {
@@ -350,7 +350,7 @@ const styles = StyleSheet.create({
     fontSize: 24,
     lineHeight: 30,
     fontWeight: '900',
-    color: colors.lime,
+    color: colors.limeInk,
     letterSpacing: -0.8,
   },
   brandEn: {
@@ -423,7 +423,7 @@ const styles = StyleSheet.create({
   reset: {
     ...type.chip,
     fontSize: 13.5,
-    color: colors.lime,
+    color: colors.limeInk,
     paddingBottom: 2,
   },
   list: {
@@ -478,4 +478,4 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     color: colors.ink,
   },
-});
+}));

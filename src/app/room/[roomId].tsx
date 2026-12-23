@@ -33,7 +33,7 @@ import { REHIRE_TAG, REVIEW_TAGS, reviewDelta } from '@/domain/levels';
 import { suggestReplies } from '@/domain/replies';
 import type { ChatMessage, ChatRoom, ConfirmCard, Job, ReviewCard } from '@/domain/types';
 import { getJob, getRoom, useApp } from '@/store/AppStore';
-import { colors, radius, sp, type } from '@/theme/tokens';
+import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 const EMPTY_MESSAGES: ChatMessage[] = [];
 type FreshKind = 'pop' | 'confirm' | 'none';
@@ -41,6 +41,9 @@ type DeliveryState = '전송 중' | '전송됨' | '읽음';
 /** 새 말풍선이 아래에서 톡 올라오며 자리 잡는 스프링 */
 const ENTER_SPRING = { damping: 14, stiffness: 240, mass: 0.72 };
 const DELIVERY_POP = { damping: 11, stiffness: 380, mass: 0.5 };
+/** 채팅 입력창 위 퀵 액션 — [현장 도착] · [완료 보고]가 보내는 체크 메시지 */
+const ARRIVAL_MESSAGE = '✅ 현장 도착했어요. 지금 작업 시작합니다.';
+const COMPLETION_MESSAGE = '✅ 작업 완료했어요. 확인 부탁드려요.';
 
 export default function RoomScreen() {
   const router = useRouter();
@@ -58,6 +61,9 @@ export default function RoomScreen() {
     completeJob,
     submitReview,
     notify,
+    regulars,
+    addRegular,
+    removeRegular,
   } = useApp();
 
   const room = getRoom(state, params.roomId);
@@ -193,6 +199,7 @@ export default function RoomScreen() {
   }
 
   const canReview = room.status === '작업완료' && !room.reviewedByMe;
+  const regularWorker = regulars.find((r) => r.name === room.peerName);
 
   return (
     <SwipeBack>
@@ -206,8 +213,33 @@ export default function RoomScreen() {
               {room.peerName}
             </Text>
             {room.peerLevel ? <LevelBadge level={room.peerLevel} size="sm" /> : null}
-            <Ionicons name="thermometer-outline" size={15} color={colors.lime} />
+            <Ionicons name="thermometer-outline" size={15} color={colors.limeInk} />
             <Text style={styles.peerTemp}>{room.peerTemp.toFixed(1)}°</Text>
+            {regularWorker ? (
+              <PressableScale
+                onPress={() => removeRegular(regularWorker.id)}
+                style={styles.regularBtn}
+                accessibilityRole="button"
+                accessibilityLabel={`${room.peerName} 단골 해제`}>
+                <Ionicons name="star" size={18} color={colors.limeInk} />
+              </PressableScale>
+            ) : (
+              <PressableScale
+                onPress={() =>
+                  addRegular({
+                    name: room.peerName,
+                    role: job?.role ?? '기공',
+                    process: job?.process ?? '목공',
+                    temp: room.peerTemp,
+                    note: room.jobTitle,
+                  })
+                }
+                style={styles.regularBtn}
+                accessibilityRole="button"
+                accessibilityLabel={`${room.peerName} 단골로 찜하기`}>
+                <Ionicons name="star-outline" size={18} color={colors.ink3} />
+              </PressableScale>
+            )}
           </View>
         </View>
 
@@ -255,8 +287,28 @@ export default function RoomScreen() {
           ))}
         </ScrollView>
 
-        {/* 빠른 문구 */}
+        {/* 빠른 문구 · 현장 도착 / 완료 보고 체크 버튼 */}
         <View style={styles.quickWrap}>
+          {room.status !== '작업완료' ? (
+            <View style={styles.checkRow}>
+              <PressableScale
+                onPress={() => send(ARRIVAL_MESSAGE)}
+                style={styles.checkChip}
+                accessibilityRole="button"
+                accessibilityLabel="현장 도착">
+                <Ionicons name="location" size={14} color={colors.onLime} />
+                <Text style={styles.checkChipText}>현장 도착</Text>
+              </PressableScale>
+              <PressableScale
+                onPress={() => send(COMPLETION_MESSAGE)}
+                style={styles.checkChip}
+                accessibilityRole="button"
+                accessibilityLabel="완료 보고">
+                <Ionicons name="checkmark-circle" size={14} color={colors.onLime} />
+                <Text style={styles.checkChipText}>완료 보고</Text>
+              </PressableScale>
+            </View>
+          ) : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickRow} keyboardShouldPersistTaps="handled">
             {quickReplies.map((q) => (
               <PressableScale key={q} onPress={() => send(q)} style={styles.quickChip} accessibilityRole="button">
@@ -377,7 +429,7 @@ function MessageRow({
     return (
       <Animated.View style={[styles.confirmCard, popStyle]}>
         <View style={styles.confirmHead}>
-          <Ionicons name="checkmark" size={20} color={colors.lime} />
+          <Ionicons name="checkmark" size={20} color={colors.limeInk} />
           <Text style={styles.confirmTitle}>작업 확정</Text>
           <Text style={styles.confirmTime}>{m.time}</Text>
         </View>
@@ -461,7 +513,7 @@ function DeliveryStatus({ status, popOnMount }: { status: DeliveryState; popOnMo
       {sending ? (
         <View style={styles.sendingDot} />
       ) : (
-        <Ionicons name={read ? 'checkmark-done' : 'checkmark'} size={12} color={read ? colors.lime : colors.ink3} />
+        <Ionicons name={read ? 'checkmark-done' : 'checkmark'} size={12} color={read ? colors.limeInk : colors.ink3} />
       )}
       <Text style={[styles.deliveryText, read && styles.deliveryTextRead]}>{status}</Text>
     </Animated.View>
@@ -473,7 +525,7 @@ function ReviewBubble({ review, peerName, time }: { review: ReviewCard; peerName
   return (
     <View style={[styles.reviewCard, !mine && styles.reviewCardIn]}>
       <View style={styles.reviewHead}>
-        <Ionicons name="thumbs-up" size={16} color={colors.lime} />
+        <Ionicons name="thumbs-up" size={16} color={colors.limeInk} />
         <Text style={styles.reviewTitle} numberOfLines={2}>
           {mine ? '내가 남긴 추천 태그' : `${peerName}님이 나에게 남긴 추천 태그`}
         </Text>
@@ -646,7 +698,7 @@ function ReviewSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',
@@ -707,7 +759,7 @@ const styles = StyleSheet.create({
   },
   bannerPay: {
     ...type.cardTitle,
-    color: colors.lime,
+    color: colors.limeInk,
     marginLeft: 8,
     marginTop: 1,
   },
@@ -719,7 +771,7 @@ const styles = StyleSheet.create({
   reviewDone: {
     ...type.chip,
     fontSize: 13.5,
-    color: colors.lime,
+    color: colors.limeInk,
     paddingHorizontal: 6,
   },
   messages: {
@@ -786,7 +838,7 @@ const styles = StyleSheet.create({
     color: colors.ink4,
   },
   deliveryTextRead: {
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '700',
   },
   sendingDot: {
@@ -816,8 +868,8 @@ const styles = StyleSheet.create({
   confirmCard: {
     borderRadius: 20,
     borderWidth: 1.5,
-    borderColor: colors.lime,
-    backgroundColor: '#0A0B0C',
+    borderColor: colors.limeInk,
+    backgroundColor: colors.bg2,
     padding: 16,
     gap: 8,
   },
@@ -829,7 +881,7 @@ const styles = StyleSheet.create({
   },
   confirmTitle: {
     ...type.cardTitle,
-    color: colors.lime,
+    color: colors.limeInk,
     flex: 1,
   },
   confirmTime: {
@@ -880,7 +932,7 @@ const styles = StyleSheet.create({
   },
   reviewDelta: {
     ...type.cardTitle,
-    color: colors.lime,
+    color: colors.limeInk,
     fontSize: 16.5,
   },
   reviewTags: {
@@ -894,13 +946,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.28)',
+    borderColor: colors.limeLine,
   },
   reviewTagText: {
     fontSize: 13,
     lineHeight: 17,
     fontWeight: '600',
-    color: colors.lime,
+    color: colors.limeInk,
   },
   reviewNote: {
     ...type.body,
@@ -913,10 +965,40 @@ const styles = StyleSheet.create({
     color: colors.ink4,
     alignSelf: 'flex-end',
   },
+  regularBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 2,
+  },
   quickWrap: {
     paddingVertical: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
+    gap: 7,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    gap: 7,
+    paddingHorizontal: 16,
+  },
+  checkChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.lime,
+    justifyContent: 'center',
+  },
+  checkChipText: {
+    ...type.chip,
+    fontSize: 13.5,
+    color: colors.onLime,
+    fontWeight: '800',
   },
   quickRow: {
     paddingHorizontal: 16,
@@ -1005,7 +1087,7 @@ const styles = StyleSheet.create({
   },
   condPay: {
     ...type.cardTitle,
-    color: colors.lime,
+    color: colors.limeInk,
   },
   reviewChipWrap: {
     flexDirection: 'row',
@@ -1029,7 +1111,7 @@ const styles = StyleSheet.create({
   },
   deltaValue: {
     ...type.cardTitle,
-    color: colors.lime,
+    color: colors.limeInk,
     fontSize: 17,
   },
   deltaHint: {
@@ -1037,4 +1119,4 @@ const styles = StyleSheet.create({
     color: colors.ink3,
     marginTop: -6,
   },
-});
+}));

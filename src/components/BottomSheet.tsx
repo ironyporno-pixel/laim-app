@@ -24,7 +24,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from './PressableScale';
-import { colors, radius, sp, type } from '@/theme/tokens';
+import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 interface BottomSheetProps {
   visible: boolean;
@@ -224,7 +224,7 @@ export function BottomSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   flex: { flex: 1 },
   root: {
     flex: 1,
@@ -291,4 +291,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: sp.xl,
     paddingTop: sp.sm,
   },
-});
+}));

@@ -10,7 +10,7 @@ import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { HERO_IMAGE } from '@/data/images';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 type SocialKind = 'kakao' | 'naver' | 'apple';
 
@@ -43,7 +43,7 @@ function SocialButton({ kind, onPress }: { kind: SocialKind; onPress: () => void
 /** 온보딩 · 로그인 화면 — 라임 LAIM · Link. Architecture. Interior. Makers. */
 export default function WelcomeScreen() {
   const router = useRouter();
-  const { notify, mode } = useApp();
+  const { notify, mode, themeSkin } = useApp();
   const [loginOpen, setLoginOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
@@ -68,7 +68,11 @@ export default function WelcomeScreen() {
       <View style={[styles.hero, { height: heroHeight }]}>
         <Image source={HERO_IMAGE} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
         <LinearGradient
-          colors={['rgba(14,15,16,0.10)', 'rgba(14,15,16,0.55)', colors.bg]}
+          colors={
+            themeSkin === 'white-lime'
+              ? ['rgba(246,247,248,0.12)', 'rgba(246,247,248,0.62)', colors.bg]
+              : ['rgba(14,15,16,0.10)', 'rgba(14,15,16,0.55)', colors.bg]
+          }
           locations={[0, 0.58, 1]}
           style={StyleSheet.absoluteFill}
         />
@@ -163,7 +167,7 @@ export default function WelcomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   hero: {
     position: 'absolute',
@@ -176,13 +180,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 0,
     width: 1,
-    backgroundColor: 'rgba(200,255,62,0.45)',
+    backgroundColor: colors.limeLine,
   },
   guideH: {
     position: 'absolute',
     left: 0,
     height: 1,
-    backgroundColor: 'rgba(200,255,62,0.45)',
+    backgroundColor: colors.limeLine,
   },
   guideDot: {
     position: 'absolute',
@@ -207,7 +211,7 @@ const styles = StyleSheet.create({
     fontSize: 36,
     lineHeight: 42,
     fontWeight: '900',
-    color: colors.lime,
+    color: colors.limeInk,
     letterSpacing: -1.4,
   },
   brandEn: {
@@ -251,7 +255,7 @@ const styles = StyleSheet.create({
     bottom: 3,
     height: 11,
     borderRadius: 5,
-    backgroundColor: 'rgba(200,255,62,0.30)',
+    backgroundColor: colors.limeLine,
   },
   desc: {
     ...type.body,
@@ -350,4 +354,4 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textDecorationLine: 'underline',
   },
-});
+}));

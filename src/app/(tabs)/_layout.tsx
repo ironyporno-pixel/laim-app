@@ -2,10 +2,11 @@ import React from 'react';
 import { Tabs } from 'expo-router/js-tabs';
 
 import { LaimTabBar } from '@/components/TabBar';
-import { colors } from '@/theme/tokens';
+import { colors, useThemeVersion } from '@/theme/tokens';
 
 /** 하단 5탭 — 홈(구인·구직) · 커뮤니티 · 채팅 · 알림 · 마이 (내 활동은 마이 페이지 메뉴) */
 export default function TabsLayout() {
+  useThemeVersion();
   return (
     <Tabs
       screenOptions={{

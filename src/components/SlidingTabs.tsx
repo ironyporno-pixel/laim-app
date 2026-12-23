@@ -18,7 +18,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { PressableScale } from './PressableScale';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 export interface SlidingTabOption<K extends string> {
   key: K;
@@ -174,7 +174,7 @@ export function SlidingTabs<K extends string>({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   track: {
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
@@ -219,4 +219,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.ink2,
   },
-});
+}));

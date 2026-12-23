@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { colors, type } from '@/theme/tokens';
+import { colors, type, themedStyles } from '@/theme/tokens';
 
 const TICKS = [40, 55, 70, 85] as const;
 
@@ -29,7 +29,7 @@ export function TempGauge({ temp, showScale = true }: { temp: number; showScale?
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   wrap: { alignSelf: 'stretch' },
   track: {
     height: 12,
@@ -63,4 +63,4 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.ink4,
   },
-});
+}));

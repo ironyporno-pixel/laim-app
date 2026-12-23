@@ -15,7 +15,7 @@ import { dateLabelFromToday, formatPay, shortPeriodLabel } from '@/domain/format
 import { levelOf } from '@/domain/levels';
 import type { Applicant, ConfirmCard, Job } from '@/domain/types';
 import { applicantsForJob, getJob, useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 export default function ApplicantsScreen() {
   const router = useRouter();
@@ -133,7 +133,7 @@ export default function ApplicantsScreen() {
                     <View style={styles.tempBox}>
                       <Text style={styles.tempLabel}>신뢰도</Text>
                       <View style={styles.tempValueRow}>
-                        <Ionicons name="thermometer-outline" size={16} color={colors.lime} />
+                        <Ionicons name="thermometer-outline" size={16} color={colors.limeInk} />
                         <Text style={styles.tempValue}>{a.temp.toFixed(1)}°</Text>
                       </View>
                     </View>
@@ -142,7 +142,7 @@ export default function ApplicantsScreen() {
                   {/* 받은 추천 태그 */}
                   {a.tags.length > 0 ? (
                     <View style={styles.tagPill}>
-                      <Ionicons name="thumbs-up" size={13} color={colors.lime} />
+                      <Ionicons name="thumbs-up" size={13} color={colors.limeInk} />
                       <Text style={styles.tagText} numberOfLines={1}>
                         {a.tags.join(' · ')}
                       </Text>
@@ -152,7 +152,7 @@ export default function ApplicantsScreen() {
                   {/* 제시 급여 */}
                   {a.proposedPay ? (
                     <View style={styles.proposedRow}>
-                      <Ionicons name="cash-outline" size={13} color={colors.lime} />
+                      <Ionicons name="cash-outline" size={13} color={colors.limeInk} />
                       <Text style={styles.proposedText}>제시 급여 · {formatPay('일당', a.proposedPay)}</Text>
                     </View>
                   ) : null}
@@ -228,7 +228,7 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
         <View style={styles.tempBox}>
           <Text style={styles.tempLabel}>신뢰도</Text>
           <View style={styles.tempValueRow}>
-            <Ionicons name="thermometer-outline" size={16} color={colors.lime} />
+            <Ionicons name="thermometer-outline" size={16} color={colors.limeInk} />
             <Text style={styles.tempValue}>{a.temp.toFixed(1)}°</Text>
           </View>
         </View>
@@ -259,7 +259,7 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
           <View style={styles.chipWrap}>
             {a.tags.map((t) => (
               <View key={t} style={styles.tagPill}>
-                <Ionicons name="thumbs-up" size={12} color={colors.lime} />
+                <Ionicons name="thumbs-up" size={12} color={colors.limeInk} />
                 <Text style={styles.tagText}>{t}</Text>
               </View>
             ))}
@@ -388,7 +388,7 @@ function ConfirmSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   headerRow: {
     flexDirection: 'row',
@@ -433,7 +433,7 @@ const styles = StyleSheet.create({
   },
   summaryStatus: {
     ...type.chip,
-    color: colors.lime,
+    color: colors.limeInk,
     fontSize: 13.5,
   },
   list: { gap: 12 },
@@ -492,7 +492,7 @@ const styles = StyleSheet.create({
     fontSize: 20,
     lineHeight: 26,
     fontWeight: '700',
-    color: colors.lime,
+    color: colors.limeInk,
     letterSpacing: -0.3,
   },
   tagPill: {
@@ -505,14 +505,14 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.28)',
+    borderColor: colors.limeLine,
     maxWidth: '100%',
   },
   tagText: {
     fontSize: 13,
     lineHeight: 17,
     fontWeight: '600',
-    color: colors.lime,
+    color: colors.limeInk,
     flexShrink: 1,
   },
   proposedRow: {
@@ -527,7 +527,7 @@ const styles = StyleSheet.create({
   },
   proposedText: {
     ...type.small,
-    color: colors.lime,
+    color: colors.limeInk,
     fontWeight: '700',
   },
   message: {
@@ -665,6 +665,6 @@ const styles = StyleSheet.create({
   },
   condPay: {
     ...type.cardTitle,
-    color: colors.lime,
+    color: colors.limeInk,
   },
-});
+}));
