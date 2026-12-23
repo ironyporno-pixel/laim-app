@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -21,6 +21,12 @@ export default function SeekerScreen() {
   const router = useRouter();
   const { state, notify, addSeekerPost } = useApp();
   const me = state.me;
+  const scrollRef = useRef<ScrollView>(null);
+
+  // 희망 급여 칸을 누르면 키보드가 올라오면서 칸이 가려지므로, 올라온 뒤 아래로 스크롤해 숫자를 보며 입력하게 한다
+  const keepAmountVisible = () => {
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 280);
+  };
 
   const [process, setProcess] = useState<Process>(me.processes[0] ?? '목공');
   const [role, setRole] = useState<WorkerRole>(me.role);
@@ -63,7 +69,12 @@ export default function SeekerScreen() {
     <SwipeBack>
     <View style={styles.root}>
       <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets>
           <View style={styles.headRow}>
             <CircleIconButton icon="close" onPress={() => router.back()} accessibilityLabel="구직글 쓰기 닫기" size={40} />
             <Text style={styles.title}>구직글 쓰기</Text>
@@ -114,6 +125,7 @@ export default function SeekerScreen() {
               placeholder="직접 입력 (원)"
               placeholderTextColor={colors.ink4}
               keyboardType="number-pad"
+              onFocus={keepAmountVisible}
             />
           ) : (
             <Text style={styles.hint}>협의로 올리면 구인하는 분과 이야기해서 정해요.</Text>
