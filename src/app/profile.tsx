@@ -49,7 +49,7 @@ export default function ProfileEditScreen() {
     setProcesses((prev) => {
       if (prev.includes(p)) return prev.filter((x) => x !== p);
       if (prev.length >= 5) {
-        notify('주력 공정은 최대 5개까지 고를 수 있어요');
+        notify('최대 5개까지 선택 가능합니다.');
         return prev;
       }
       return [...prev, p];
@@ -147,7 +147,7 @@ export default function ProfileEditScreen() {
             ))}
           </ScrollView>
 
-          <FieldLabel label="주력 공정" required hint="최대 5개까지" />
+          <FieldLabel label="주력 공정" required />
           <ProcessGrid
             selected={processes}
             onToggle={(p) => {
