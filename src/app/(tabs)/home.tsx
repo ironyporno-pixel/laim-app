@@ -8,7 +8,7 @@ import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Button
 import { JobCard } from '@/components/JobCard';
 import { LocationSheet } from '@/components/LocationSheet';
 import { PressableScale } from '@/components/PressableScale';
-import { ProcessBar, ProcessGridSheet } from '@/components/ProcessBar';
+import { ProcessBar } from '@/components/ProcessBar';
 import { RegisterFab } from '@/components/RegisterFab';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { Avatar } from '@/components/Avatar';
@@ -33,7 +33,6 @@ export default function HomeScreen() {
   const [board, setBoard] = useState<'jobs' | 'seekers'>('jobs');
   const [locOpen, setLocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [procSheetOpen, setProcSheetOpen] = useState(false);
 
   // 실서버 모드: 홈에 돌아올 때 다른 사람이 올린 공고·구직글을 다시 불러온다
   useFocusEffect(
@@ -148,12 +147,8 @@ export default function HomeScreen() {
               <FilterChip label={`날짜 ${state.dateFilter}`} onPress={() => setLocOpen(true)} compact />
             </View>
 
-            {/* 공정 바 — 1줄 가로 스크롤(전체 + 16개 공정) + 오른쪽 고정 '전체보기 ▾' */}
-            <ProcessBar
-              value={state.process}
-              onChange={setProcess}
-              onOpenAll={() => setProcSheetOpen(true)}
-            />
+            {/* 공정 바 — 1줄 가로 스크롤 + 오른쪽 ▾ 누르면 전체 공정 펼침 */}
+            <ProcessBar value={state.process} onChange={setProcess} />
 
             {/* 필터 */}
             <View style={styles.filterRow}>
@@ -237,11 +232,7 @@ export default function HomeScreen() {
             </>
           ) : (
             <>
-            <ProcessBar
-              value={state.process}
-              onChange={setProcess}
-              onOpenAll={() => setProcSheetOpen(true)}
-            />
+            <ProcessBar value={state.process} onChange={setProcess} />
             <View style={{ gap: 12 }}>
               <View style={styles.secHead}>
                 <View style={{ flex: 1 }}>
@@ -286,12 +277,6 @@ export default function HomeScreen() {
 
       <RegisterFab />
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
-      <ProcessGridSheet
-        visible={procSheetOpen}
-        onClose={() => setProcSheetOpen(false)}
-        value={state.process}
-        onSelect={setProcess}
-      />
     </View>
   );
 }
