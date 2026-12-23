@@ -72,37 +72,37 @@ export default function HomeScreen() {
   return (
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
+        {/* 상단 바 — 라임 로고 옆에 동네·반경 */}
+        <View style={styles.topBar}>
+          <View style={styles.brandRow}>
+            <Text style={styles.brandKo}>라임</Text>
+            <Text style={styles.brandEn}>LAIM</Text>
+          </View>
+          <PressableScale
+            onPress={() => setLocOpen(true)}
+            style={styles.locBtn}
+            accessibilityRole="button"
+            accessibilityLabel={`${dong.name}, 위치 변경`}>
+            <Text style={styles.locName}>{dong.name}</Text>
+            <Ionicons name="chevron-down" size={13} color={colors.limeInk} />
+          </PressableScale>
+          <View style={{ flex: 1 }} />
+          <CircleIconButton
+            icon={searchOpen ? 'close' : 'search'}
+            onPress={() => {
+              setSearchOpen((v) => !v);
+              if (searchOpen) setQuery('');
+            }}
+            accessibilityLabel={searchOpen ? '검색 닫기' : '검색'}
+            variant="plain"
+            size={42}
+          />
+        </View>
+
         <ScrollView
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled">
-          {/* 상단 바 — 라임 로고 옆에 동네·반경 */}
-          <View style={styles.topBar}>
-            <View style={styles.brandRow}>
-              <Text style={styles.brandKo}>라임</Text>
-              <Text style={styles.brandEn}>LAIM</Text>
-            </View>
-            <PressableScale
-              onPress={() => setLocOpen(true)}
-              style={styles.locBtn}
-              accessibilityRole="button"
-              accessibilityLabel={`${dong.name}, 위치 변경`}>
-              <Text style={styles.locName}>{dong.name}</Text>
-              <Ionicons name="chevron-down" size={16} color={colors.limeInk} />
-            </PressableScale>
-            <View style={{ flex: 1 }} />
-            <CircleIconButton
-              icon={searchOpen ? 'close' : 'search'}
-              onPress={() => {
-                setSearchOpen((v) => !v);
-                if (searchOpen) setQuery('');
-              }}
-              accessibilityLabel={searchOpen ? '검색 닫기' : '검색'}
-              variant="plain"
-              size={42}
-            />
-          </View>
-
           <SlidingTabs
             options={[
               { key: 'jobs', label: '구인', accessibilityLabel: '구인 탭' },
@@ -289,6 +289,9 @@ const styles = themedStyles(() => StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     minHeight: 48,
+    paddingHorizontal: 16,
+    paddingBottom: 4,
+    backgroundColor: colors.bg,
   },
   boardTabs: {
     alignSelf: 'flex-start',
@@ -373,11 +376,11 @@ const styles = themedStyles(() => StyleSheet.create({
     gap: 1,
   },
   locName: {
-    fontSize: 17,
-    lineHeight: 22,
+    fontSize: 14,
+    lineHeight: 18,
     fontWeight: '700',
-    color: colors.ink,
-    letterSpacing: -0.4,
+    color: colors.ink2,
+    letterSpacing: -0.3,
   },
   filterRow: {
     flexDirection: 'row',
