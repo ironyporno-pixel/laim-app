@@ -224,9 +224,7 @@ export default function HomeScreen() {
                     onToggleFavorite={() => toggleFavorite(item.job.id)}
                   />
                 ))}
-                <Text style={styles.listFoot}>
-                  {'내 위치 반경 안의 현장과 기술자를\n가장 빠르게 이어 드려요.'}
-                </Text>
+                <Text style={styles.listFoot}>가장 빠르게 이어 드려요.</Text>
               </View>
             )}
             </>
