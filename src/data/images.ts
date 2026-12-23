@@ -23,4 +23,4 @@ export const JOB_IMAGES: Record<JobImageKey, ExpoImageSource> = {
   'sub-film-kitchen': require('@/assets/jobs/sub-film-kitchen.jpg'),
 };
 
-export const HERO_IMAGE: ExpoImageSource = require('@/assets/hero/hero-arch.jpg');
+export const HERO_IMAGE: ExpoImageSource = require('@/assets/hero/hero-laim.jpg');
