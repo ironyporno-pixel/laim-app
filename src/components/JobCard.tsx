@@ -69,7 +69,7 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
         </View>
       </View>
       <View style={styles.side}>
-        <Text style={styles.time}>{timeAgo(job.minsAgo)}</Text>
+        <Text style={styles.time} numberOfLines={1}>{timeAgo(job.minsAgo)}</Text>
         <PressableScale
           onPress={onToggleFavorite}
           haptic="selection"
@@ -152,7 +152,7 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '600',
   },
   side: {
-    width: 46,
+    width: 54,
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     paddingVertical: 10,
@@ -161,7 +161,8 @@ const styles = themedStyles(() => StyleSheet.create({
   time: {
     ...type.small,
     color: colors.ink4,
-    fontSize: 11.5,
+    fontSize: 10.5,
+    lineHeight: 14,
     marginTop: 2,
   },
   heart: {
