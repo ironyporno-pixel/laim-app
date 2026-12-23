@@ -76,12 +76,22 @@ export default function HomeScreen() {
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled">
-          {/* 상단 바 */}
+          {/* 상단 바 — 라임 로고 옆에 동네·반경 */}
           <View style={styles.topBar}>
             <View style={styles.brandRow}>
               <Text style={styles.brandKo}>라임</Text>
               <Text style={styles.brandEn}>LAIM</Text>
             </View>
+            <PressableScale
+              onPress={() => setLocOpen(true)}
+              style={styles.locBtn}
+              accessibilityRole="button"
+              accessibilityLabel={`${dong.name}, 위치 변경`}>
+              <Text style={styles.locName}>{dong.name}</Text>
+              <Ionicons name="chevron-down" size={16} color={colors.limeInk} />
+            </PressableScale>
+            <FilterChip label={formatRadiusLabel(state.radiusKm)} onPress={() => setLocOpen(true)} compact />
+            <View style={{ flex: 1 }} />
             <CircleIconButton
               icon={searchOpen ? 'close' : 'search'}
               onPress={() => {
@@ -133,20 +143,6 @@ export default function HomeScreen() {
 
           {board === 'jobs' ? (
             <>
-            {/* 동네 · 반경 · 날짜 */}
-            <View style={styles.locRow}>
-              <PressableScale
-                onPress={() => setLocOpen(true)}
-                style={styles.locBtn}
-                accessibilityRole="button"
-                accessibilityLabel={`${dong.name}, 위치 변경`}>
-                <Text style={styles.locName}>{dong.name}</Text>
-                <Ionicons name="chevron-down" size={20} color={colors.limeInk} />
-              </PressableScale>
-              <FilterChip label={formatRadiusLabel(state.radiusKm)} onPress={() => setLocOpen(true)} compact />
-              <FilterChip label={`날짜 ${state.dateFilter}`} onPress={() => setLocOpen(true)} compact />
-            </View>
-
             {/* 공정 바 — 1줄 가로 스크롤 + 오른쪽 ▾ 누르면 전체 공정 펼침 */}
             <ProcessBar value={state.process} onChange={setProcess} />
 
@@ -290,6 +286,7 @@ const styles = themedStyles(() => StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 8,
     minHeight: 48,
   },
   boardTabs: {
@@ -327,7 +324,6 @@ const styles = themedStyles(() => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     gap: 6,
-    flex: 1,
   },
   brandKo: {
     fontSize: 24,
@@ -372,15 +368,14 @@ const styles = themedStyles(() => StyleSheet.create({
   locBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    marginRight: 2,
+    gap: 1,
   },
   locName: {
-    fontSize: 22,
-    lineHeight: 28,
+    fontSize: 17,
+    lineHeight: 22,
     fontWeight: '700',
     color: colors.ink,
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
   },
   filterRow: {
     flexDirection: 'row',
