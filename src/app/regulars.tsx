@@ -109,7 +109,7 @@ export default function RegularsScreen() {
                       </View>
                     </View>
                     <View style={styles.tempBox}>
-                      <Ionicons name="thermometer-outline" size={14} color={colors.limeInk} />
+                      <Ionicons name="speedometer-outline" size={14} color={colors.limeInk} />
                       <Text style={styles.tempText}>{r.temp.toFixed(1)}</Text>
                     </View>
                   </View>

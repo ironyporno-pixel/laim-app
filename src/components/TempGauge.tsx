@@ -20,9 +20,7 @@ export function TempGauge({ temp, showScale = true }: { temp: number; showScale?
           <View key={t} style={[styles.tick, { left: `${t}%` }]} />
         ))}
         <View style={styles.vial}>
-          <View style={styles.bubbleLine}>
-            <View style={styles.bubbleTick} />
-          </View>
+          <View style={styles.bubbleLine} />
           <View style={[styles.bubble, { left: `${bubbleLeft}%` }]} />
         </View>
       </View>
@@ -75,15 +73,6 @@ const styles = themedStyles(() => StyleSheet.create({
   bubbleLine: {
     height: 1,
     backgroundColor: 'rgba(14,15,16,0.25)',
-  },
-  bubbleTick: {
-    position: 'absolute',
-    left: '50%',
-    top: -4,
-    width: 2,
-    height: 9,
-    marginLeft: -1,
-    backgroundColor: 'rgba(14,15,16,0.45)',
   },
   bubble: {
     position: 'absolute',

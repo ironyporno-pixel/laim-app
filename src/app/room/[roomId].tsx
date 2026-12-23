@@ -213,7 +213,7 @@ export default function RoomScreen() {
               {room.peerName}
             </Text>
             {room.peerLevel ? <LevelBadge level={room.peerLevel} size="sm" /> : null}
-            <Ionicons name="thermometer-outline" size={15} color={colors.limeInk} />
+            <Ionicons name="speedometer-outline" size={15} color={colors.limeInk} />
             <Text style={styles.peerTemp}>{room.peerTemp.toFixed(1)}</Text>
             {regularWorker ? (
               <PressableScale
