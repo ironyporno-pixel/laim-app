@@ -7,7 +7,7 @@ import * as Haptics from 'expo-haptics';
 import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, RoleBadge, UrgentBadge } from '@/components/Badges';
+import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, RoleBadges, UrgentBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
@@ -22,7 +22,9 @@ import {
   haversineKm,
   payNoteFor,
   roleFullLabel,
+  rolesLabel,
   scheduleLabel,
+  splitRoles,
   timeAgo,
 } from '@/domain/format';
 import { levelOf } from '@/domain/levels';
@@ -110,7 +112,7 @@ export default function JobDetailScreen() {
           <View style={styles.badges}>
             {job.urgent ? <UrgentBadge /> : null}
             <ProcessBadge process={job.process} />
-            <RoleBadge role={job.role} />
+            <RoleBadges role={job.role} />
             {applied ? <ApplicationStatusChip status={applied.status} /> : null}
             {job.status !== '모집중' ? <ApplicationStatusChip status={job.status === '마감' ? '작업확정' : '작업완료'} /> : null}
           </View>
@@ -126,8 +128,7 @@ export default function JobDetailScreen() {
             <View style={styles.infoRow}>
               <Ionicons name="person-outline" size={18} color={colors.limeInk} />
               <Text style={styles.infoText}>
-                모집 역할 · {job.role}
-                {roleFullLabel(job.role) !== job.role ? ` (${roleFullLabel(job.role)})` : ''}
+                모집 역할 · {rolesLabel(job.role)}
               </Text>
             </View>
             <View style={styles.infoRow}>
@@ -190,8 +191,7 @@ export default function JobDetailScreen() {
           <View style={styles.factRow}>
             <Text style={styles.factKey}>역할</Text>
             <Text style={styles.factVal}>
-              {job.role}
-              {roleFullLabel(job.role) !== job.role ? ` · ${roleFullLabel(job.role)}` : ''} — {ROLE_META[job.role].hint}
+              {splitRoles(job.role).map((r) => `${ROLE_META[r].full} — ${ROLE_META[r].hint}`).join(' / ') || job.role}
             </Text>
           </View>
           <View style={styles.factRow}>

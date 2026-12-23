@@ -79,8 +79,8 @@ export interface Job {
   id: string;
   urgent: boolean;
   process: Process;
-  /** 모집 역할 (반장/팀 · 기공 · 준기공 · 조공 · 양중) */
-  role: WorkerRole;
+  /** 모집 역할 (반장/팀 · 기공 · 준기공 · 조공 · 양중) — 여러 개면 쉼표로 이어 저장 */
+  role: string;
   title: string;
   /** 지원자 목록 요약 바에 쓰는 짧은 제목 */
   shortTitle: string;

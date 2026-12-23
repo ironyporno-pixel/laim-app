@@ -177,7 +177,8 @@ export interface HealthResponse {
 
 export interface NewJobPayload {
   process: Process;
-  role: WorkerRole;
+  /** 여러 개면 쉼표로 이은 문자열 */
+  role: string;
   title: string;
   payType: PayType;
   payAmount: number;

@@ -21,7 +21,7 @@ export default function SeekerScreen() {
   const router = useRouter();
   const { state, notify, addSeekerPost } = useApp();
   const me = state.me;
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // 희망 급여 칸을 누르면 키보드가 올라오면서 칸이 가려지므로, 올라온 뒤 아래로 스크롤해 숫자를 보며 입력하게 한다
   const keepAmountVisible = () => {

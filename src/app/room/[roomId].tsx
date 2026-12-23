@@ -28,7 +28,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import {
 } from '@/data/seed';
-import { dateLabelFromToday, formatPay } from '@/domain/format';
+import { dateLabelFromToday, formatPay, splitRoles } from '@/domain/format';
 import { REHIRE_TAG, REVIEW_TAGS, reviewDelta } from '@/domain/levels';
 import { suggestReplies } from '@/domain/replies';
 import type { ChatMessage, ChatRoom, ConfirmCard, Job, ReviewCard } from '@/domain/types';
@@ -228,7 +228,7 @@ export default function RoomScreen() {
                 onPress={() =>
                   addRegular({
                     name: room.peerName,
-                    role: job?.role ?? '기공',
+                    role: splitRoles(job?.role ?? '기공')[0] ?? '기공',
                     process: job?.process ?? '목공',
                     temp: room.peerTemp,
                     note: room.jobTitle,

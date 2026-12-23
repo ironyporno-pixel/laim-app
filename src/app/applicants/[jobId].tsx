@@ -11,7 +11,7 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
-import { dateLabelFromToday, formatPay, shortPeriodLabel } from '@/domain/format';
+import { dateLabelFromToday, formatPay, rolesLabel, shortPeriodLabel } from '@/domain/format';
 import { levelOf } from '@/domain/levels';
 import type { Applicant, ConfirmCard, Job } from '@/domain/types';
 import { applicantsForJob, getJob, useApp } from '@/store/AppStore';
@@ -275,7 +275,7 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
       <View style={{ gap: 6 }}>
         <Text style={styles.detailLabel}>지원 공고</Text>
         <Text style={styles.detailBody}>
-          {job.title} · {formatPay(job.payType, job.payAmount)} · 모집 {job.role} · {dateLabelFromToday(job.startInDays)} 시작
+          {job.title} · {formatPay(job.payType, job.payAmount)} · 모집 {rolesLabel(job.role)} · {dateLabelFromToday(job.startInDays)} 시작
         </Text>
       </View>
 

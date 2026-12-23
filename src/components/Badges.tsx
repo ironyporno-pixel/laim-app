@@ -5,6 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { ROLE_ICON } from './ProcessIcon';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 import { levelSpec } from '@/domain/levels';
+import { splitRoles } from '@/domain/format';
 import type { ApplicantStatus, JobStatus, LevelKey, MyApplicationStatus, Process, WorkerRole } from '@/domain/types';
 
 /** 급구 — 애시드 라임 배지 */
@@ -31,6 +32,19 @@ export function RoleBadge({ role, compact }: { role: WorkerRole; compact?: boole
       <Ionicons name={ROLE_ICON[role]} size={compact ? 11 : 12} color={colors.limeInk} />
       <Text style={[styles.roleText, compact && { fontSize: 11.5 }]}>{role}</Text>
     </View>
+  );
+}
+
+/** 모집 역할이 여러 개일 때 배지를 나란히 — '기공, 조공' */
+export function RoleBadges({ role, compact }: { role: string; compact?: boolean }) {
+  const list = splitRoles(role);
+  if (list.length <= 1) return <RoleBadge role={list[0] ?? '기공'} compact={compact} />;
+  return (
+    <>
+      {list.map((r) => (
+        <RoleBadge key={r} role={r} compact={compact} />
+      ))}
+    </>
   );
 }
 

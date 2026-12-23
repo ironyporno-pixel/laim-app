@@ -38,6 +38,19 @@ export function roleFullLabel(role: WorkerRole): string {
   return ROLE_META[role].full;
 }
 
+/** 모집 역할은 여러 개일 수 있다 — 쉼표로 이어 저장한 값을 역할 배열로 나눈다 */
+export function splitRoles(role: string): WorkerRole[] {
+  return role
+    .split(',')
+    .map((r) => r.trim())
+    .filter((r): r is WorkerRole => r in ROLE_META);
+}
+
+/** 역할 여러 개를 한 줄 표시용으로: '기공, 조공' */
+export function rolesLabel(role: string): string {
+  return splitRoles(role).join(', ') || role;
+}
+
 /** 필터 칩용 라벨: 반장/팀 → '반장·팀' */
 export function roleFilterLabel(role: RoleFilter): string {
   return role === '반장/팀' ? '반장·팀' : role;

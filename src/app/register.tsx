@@ -67,7 +67,13 @@ export default function RegisterScreen() {
   const myDong = getDong(state);
 
   const [proc, setProc] = useState<Process | null>(null);
-  const [role, setRole] = useState<WorkerRole>('기공');
+  const [roles, setRoles] = useState<WorkerRole[]>(['기공']);
+  // 역할은 여러 개 고를 수 있다 — 마지막 하나는 해제하지 않는다
+  const toggleRole = (r: WorkerRole) => {
+    setRoles((prev) =>
+      prev.includes(r) ? (prev.length > 1 ? prev.filter((x) => x !== r) : prev) : [...prev, r],
+    );
+  };
   const [title, setTitle] = useState('');
   const [payType, setPayType] = useState<PayType>('일당');
   const [amountDigits, setAmountDigits] = useState('');
@@ -92,7 +98,7 @@ export default function RegisterScreen() {
     try {
       await addJob({
         process: proc,
-        role,
+        role: roles.join(','),
         title: title.trim(),
         payType,
         payAmount: payType === '협의' ? 0 : amount,
@@ -145,20 +151,22 @@ export default function RegisterScreen() {
           height={68}
         />
 
-        {/* 역할 — 5종 */}
-        <FieldLabel label="모집 역할" required hint={ROLE_META[role].hint} />
+        {/* 역할 — 5종, 여러 개 선택 가능 */}
+        <FieldLabel label="모집 역할" required hint="여러 개 고를 수 있어요" />
         <View style={styles.chipWrap}>
           {ROLES.map((r) => (
             <FilterChip
               key={r}
               label={ROLE_META[r].label}
               icon={roleIcon(r)}
-              active={role === r}
-              onPress={() => setRole(r)}
+              active={roles.includes(r)}
+              onPress={() => toggleRole(r)}
             />
           ))}
         </View>
-        <Text style={styles.roleHint}>선택한 역할 · {ROLE_META[role].full}</Text>
+        <Text style={styles.roleHint}>
+          선택한 역할 · {roles.map((r) => ROLE_META[r].full).join(' / ')}
+        </Text>
 
         {/* 제목 */}
         <FieldLabel label="제목" required hint="현장 일을 한 줄로 설명해 주세요" />
@@ -195,10 +203,6 @@ export default function RegisterScreen() {
           {photos.length < 5 ? (
             <PressableScale
               onPress={async () => {
-                if (Platform.OS !== 'web') {
-                  notify('사진 첨부는 웹 체험판에서 먼저 열었어요');
-                  return;
-                }
                 const urls = await pickImages(5 - photos.length);
                 if (urls.length) setPhotos((prev) => [...prev, ...urls].slice(0, 5));
               }}

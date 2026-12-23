@@ -57,7 +57,7 @@ import {
   levelSpec,
   reviewDelta,
 } from '@/domain/levels';
-import { clockLabel, formatNumber, formatPay, haversineKm } from '@/domain/format';
+import { clockLabel, formatNumber, formatPay, haversineKm, splitRoles } from '@/domain/format';
 import * as api from '@/api/client';
 import type { SyncResponse } from '@/api/client';
 import { applyThemeSkin, colors, getThemeSkin, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
@@ -301,7 +301,7 @@ export function filteredJobItems(state: AppState): JobItem[] {
     if (job.status !== '모집중') return false;
     if (distanceKm > state.radiusKm) return false;
     if (state.process !== '전체' && job.process !== state.process) return false;
-    if (state.role !== '전체' && job.role !== state.role) return false;
+    if (state.role !== '전체' && !splitRoles(job.role).includes(state.role)) return false;
     if (state.urgentOnly && !job.urgent) return false;
     if (state.dateFilter === '오늘' && job.startInDays !== 0) return false;
     if (state.dateFilter === '내일' && job.startInDays !== 1) return false;
@@ -375,7 +375,8 @@ export interface NewSeekerInput {
 
 export interface NewJobInput {
   process: Process;
-  role: WorkerRole;
+  /** 여러 개면 쉼표로 이은 문자열 */
+  role: string;
   title: string;
   payType: PayType;
   payAmount: number;

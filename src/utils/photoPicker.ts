@@ -1,4 +1,6 @@
 import { Platform } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 
 /** 고른 이미지 파일을 줄여서 데이터 URL로 바꾠다 (체험용 저장) */
 function fileToDataUrl(file: File, maxSide = 1080): Promise<string> {
@@ -29,12 +31,37 @@ function fileToDataUrl(file: File, maxSide = 1080): Promise<string> {
   });
 }
 
+/** 앱(아이폰)에서 사진 고르기 — 고른 사진을 1280px 이하 JPEG 데이터 URL로 줄여 돌려준다 */
+async function pickNative(max: number): Promise<string[]> {
+  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!perm.granted) return [];
+  const res = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsMultipleSelection: max > 1,
+    selectionLimit: max,
+    quality: 1,
+  });
+  if (res.canceled) return [];
+  const out: string[] = [];
+  for (const a of res.assets.slice(0, max)) {
+    try {
+      const width = a.width ?? 0;
+      const actions = width > 1280 ? [{ resize: { width: 1280 } }] : [];
+      const m = await manipulateAsync(a.uri, actions, { compress: 0.6, format: SaveFormat.JPEG, base64: true });
+      if (m.base64) out.push(`data:image/jpeg;base64,${m.base64}`);
+    } catch {
+      // 건너뛴다
+    }
+  }
+  return out;
+}
+
 /**
- * 사진 고르기 — 웹에서는 파일 선택 창, 최대 `max`장.
- * (앱 네이티브 빌드에서는 아직 지원하지 않아 빈 배열을 돌려준다)
+ * 사진 고르기 — 웹에서는 파일 선택 창, 앱에서는 사진 보관함, 최대 `max`장.
  */
 export async function pickImages(max: number): Promise<string[]> {
-  if (Platform.OS !== 'web' || typeof document === 'undefined') return [];
+  if (Platform.OS !== 'web') return pickNative(max);
+  if (typeof document === 'undefined') return [];
 
   return new Promise((resolve) => {
     const input = document.createElement('input');
