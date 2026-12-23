@@ -23,7 +23,7 @@ export const PROCESS_ICON: Record<ProcessFilter, IoniconName> = {
   장판: 'albums-outline',
   가구: 'cube-outline',
   창호: 'browsers-outline',
-  금속: 'magnet-outline',
+  금속: 'cog-outline',
   방수: 'umbrella-outline',
   에어컨: 'snow-outline',
   양중: 'arrow-up-circle-outline',
