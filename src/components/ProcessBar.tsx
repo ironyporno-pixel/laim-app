@@ -35,6 +35,7 @@ interface ProcessBarProps {
 export function ProcessBar({ value, onChange }: ProcessBarProps) {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [expanded, setExpanded] = useState(false);
+  const [allPicked, setAllPicked] = useState(false);
   const [layoutW, setLayoutW] = useState(0);
   const [contentW, setContentW] = useState(0);
   const [scrollX, setScrollX] = useState(0);
@@ -52,8 +53,17 @@ export function ProcessBar({ value, onChange }: ProcessBarProps) {
     }
   }, [indicatorX, selectedIdx]);
 
+  // 처음에는 '전체'를 눌러 고르기 전까지 어떤 타일도 체크되지 않는다
+  const allOn = value === '전체' && allPicked;
+  const anyOn = value !== '전체';
+
+  useEffect(() => {
+    if (value !== '전체') setAllPicked(false);
+  }, [value]);
+
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: indicatorX.value }],
+    opacity: anyOn || allOn ? 1 : 0,
   }));
 
   useEffect(() => {
@@ -90,13 +100,14 @@ export function ProcessBar({ value, onChange }: ProcessBarProps) {
             style={[styles.indicator, indicatorStyle]}
           />
           {PROCESS_FILTERS.map((p) => {
-            const on = value === p;
             const isAll = p === '전체';
+            const on = isAll ? allOn : value === p;
             return (
               <PressableScale
                 key={p}
                 onPress={() => {
                   if (isAll) {
+                    setAllPicked(true);
                     onChange('전체');
                     setExpanded((e) => !e);
                   } else {
