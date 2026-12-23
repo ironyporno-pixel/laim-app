@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AlertSheet } from '@/components/AlertSheet';
@@ -74,43 +74,43 @@ export default function HomeScreen() {
   return (
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
-        {/* 상단 바 — 라임 로고 옆에 동네·반경 */}
-        <View style={styles.topBar}>
-          <View style={styles.brandRow}>
-            <Text style={styles.brandKo}>라임</Text>
-          </View>
-          <PressableScale
-            onPress={() => setLocOpen(true)}
-            style={styles.locBtn}
-            accessibilityRole="button"
-            accessibilityLabel={`${dong.name}, 위치 변경`}>
-            <Text style={styles.locName}>{dong.name}</Text>
-            <Ionicons name="chevron-down" size={13} color={colors.limeInk} />
-          </PressableScale>
-          <View style={{ flex: 1 }} />
-          <CircleIconButton
-            icon="notifications-outline"
-            onPress={() => setAlertOpen(true)}
-            accessibilityLabel="알림 받기 설정"
-            variant="plain"
-            size={42}
-          />
-          <CircleIconButton
-            icon={searchOpen ? 'close' : 'search'}
-            onPress={() => {
-              setSearchOpen((v) => !v);
-              if (searchOpen) setQuery('');
-            }}
-            accessibilityLabel={searchOpen ? '검색 닫기' : '검색'}
-            variant="plain"
-            size={42}
-          />
-        </View>
 
         <ScrollView
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled">
+          {/* 상단 바 — 라임 로고 옆에 동네·반경 */}
+          <View style={styles.topBar}>
+            <View style={styles.brandRow}>
+              <Text style={styles.brandKo}>라임</Text>
+            </View>
+            <PressableScale
+              onPress={() => setLocOpen(true)}
+              style={styles.locBtn}
+              accessibilityRole="button"
+              accessibilityLabel={`${dong.name}, 위치 변경`}>
+              <Text style={styles.locName}>{dong.name}</Text>
+              <Ionicons name="chevron-down" size={13} color={colors.limeInk} />
+            </PressableScale>
+            <View style={{ flex: 1 }} />
+            <CircleIconButton
+              icon="notifications-outline"
+              onPress={() => setAlertOpen(true)}
+              accessibilityLabel="알림 받기 설정"
+              variant="plain"
+              size={42}
+            />
+            <CircleIconButton
+              icon={searchOpen ? 'close' : 'search'}
+              onPress={() => {
+                setSearchOpen((v) => !v);
+                if (searchOpen) setQuery('');
+              }}
+              accessibilityLabel={searchOpen ? '검색 닫기' : '검색'}
+              variant="plain"
+              size={42}
+            />
+          </View>
           <SlidingTabs
             options={[
               { key: 'jobs', label: '구인', accessibilityLabel: '구인 탭' },
@@ -229,7 +229,7 @@ export default function HomeScreen() {
                     onToggleFavorite={() => toggleFavorite(item.job.id)}
                   />
                 ))}
-                <Text style={styles.listFoot}>라임은 현장과 기술자를 가장 빠르게 이어 드려요.</Text>
+                <BrandFoot />
               </View>
             )}
             </>
@@ -272,6 +272,7 @@ export default function HomeScreen() {
                   </Text>
                 </View>
               ))}
+              <BrandFoot />
             </View>
             </>
           )}
@@ -281,6 +282,25 @@ export default function HomeScreen() {
       <RegisterFab />
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
       <AlertSheet visible={alertOpen} onClose={() => setAlertOpen(false)} />
+    </View>
+  );
+}
+
+/** 홈 맨 아래 브랜드 푸터 — 슬로건 · LAIM 약자 · 링크 */
+function BrandFoot() {
+  return (
+    <View style={styles.foot}>
+      <Text style={styles.listFoot}>라임은 현장과 기술자를 가장 빠르게 이어 드려요.</Text>
+      <PressableScale
+        onPress={() => {
+          Linking.openURL('https://laim.co.kr').catch(() => {});
+        }}
+        accessibilityRole="link"
+        accessibilityLabel="라임 홈페이지 laim.co.kr 열기"
+        style={styles.footBrand}>
+        <Text style={styles.footLaim}>LAIM</Text>
+        <Text style={styles.footAcronym}>Link · Architecture · Interior · Makers</Text>
+      </PressableScale>
     </View>
   );
 }
@@ -298,7 +318,6 @@ const styles = themedStyles(() => StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     minHeight: 48,
-    paddingHorizontal: 16,
     paddingBottom: 4,
     backgroundColor: colors.bg,
   },
@@ -414,15 +433,17 @@ const styles = themedStyles(() => StyleSheet.create({
   list: {
     gap: 10,
   },
+  foot: { alignItems: 'center', marginTop: 12, marginBottom: 8 },
   listFoot: {
     ...type.small,
     lineHeight: 19,
     textAlign: 'center',
     color: colors.ink4,
-    marginTop: 10,
-    marginBottom: 6,
     paddingHorizontal: 12,
   },
+  footBrand: { alignItems: 'center', marginTop: 8, paddingHorizontal: 16, paddingVertical: 6 },
+  footLaim: { fontSize: 22, lineHeight: 28, fontWeight: '900', color: colors.limeInk, letterSpacing: 2.5 },
+  footAcronym: { ...type.small, color: colors.ink4, letterSpacing: 0.2, marginTop: 2 },
   empty: {
     alignItems: 'center',
     paddingVertical: 34,
