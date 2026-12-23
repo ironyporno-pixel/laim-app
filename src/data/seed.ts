@@ -19,7 +19,7 @@ import type {
 import { round1 } from '@/domain/levels';
 import { shortPeriodLabel } from '@/domain/format';
 
-/** 공정 16개 — 기존 6개 + 새로 추가한 10개(인테리어 필름 · 도장 · 바닥 · 가구 · 창호 · 금속 · 방수 · 에어컨 · 양중 · 청소) */
+/** 공정 18개 — 기존 6개 + 새로 추가한 10개(인테리어 필름 · 도장 · 바닥 · 가구 · 창호 · 금속 · 방수 · 에어컨 · 양중 · 청소) */
 export const PROCESSES: Process[] = [
   '목공',
   '전기',
@@ -28,8 +28,9 @@ export const PROCESSES: Process[] = [
   '설비',
   '철거',
   '필름',
-  '도장',
-  '바닥',
+  '페인트',
+  '마루',
+  '장판',
   '가구',
   '창호',
   '금속',
@@ -37,9 +38,10 @@ export const PROCESSES: Process[] = [
   '에어컨',
   '양중',
   '청소',
+  '기타',
 ];
 
-/** 홈 공정 필터 목록 — 전체 + 16개 */
+/** 홈 공정 필터 목록 — 전체 + 18개 */
 export const PROCESS_FILTERS: ProcessFilter[] = ['전체', ...PROCESSES];
 
 /** 현장 인력 역할 5종 */
@@ -594,7 +596,7 @@ export function buildSeedJobs(now: number): Job[] {
     {
       id: 'j16',
       urgent: false,
-      process: '도장',
+      process: '페인트',
       role: '기공',
       title: '거실·주방 도장(페인트) 마감 30평',
       site: '가락 헬리오시티 30평',
@@ -617,7 +619,7 @@ export function buildSeedJobs(now: number): Job[] {
     {
       id: 'j17',
       urgent: false,
-      process: '바닥',
+      process: '마루',
       role: '반장/팀',
       title: '거실·방 3개 강마루 시공 32평',
       site: '성내동 32평',

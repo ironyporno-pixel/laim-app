@@ -490,8 +490,9 @@ const PROCESS_IMAGE: Record<Process, JobImageKey> = {
   설비: 'sub-plumb-faucet',
   철거: 'sub-demo-full',
   필름: 'sub-film-kitchen',
-  도장: 'sub-paper-hapji',
-  바닥: 'sub-mok-floor',
+  페인트: 'sub-paper-hapji',
+  마루: 'sub-mok-floor',
+  장판: 'sub-mok-floor',
   가구: 'sub-mok-door',
   창호: 'sub-film-door',
   금속: 'sub-mok-door',
@@ -499,6 +500,7 @@ const PROCESS_IMAGE: Record<Process, JobImageKey> = {
   에어컨: 'sub-elec-panel',
   양중: 'sub-demo-waste',
   청소: 'sub-demo-full',
+  기타: 'sub-demo-full',
 };
 
 function nowClock(): string {

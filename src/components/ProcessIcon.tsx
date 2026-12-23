@@ -5,9 +5,9 @@ import type { Process, ProcessFilter, WorkerRole } from '@/domain/types';
 export type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
 /**
- * 공정별 아이콘 — 16개 공정 + 전체
+ * 공정별 아이콘 — 18개 공정 + 전체
  * 모든 이름은 설치된 @expo/vector-icons Ionicons 글리프 메타데이터에서 실존 확인함
- * (목공·전기·타일·도배·설비·철거 + 필름·도장·바닥·가구·창호·금속·방수·에어컨·양중·청소)
+ * (목공·전기·타일·도배·설비·철거 + 필름·페인트·마루·장판·기타·가구·창호·금속·방수·에어컨·양중·청소)
  */
 export const PROCESS_ICON: Record<ProcessFilter, IoniconName> = {
   전체: 'grid-outline',
@@ -18,8 +18,9 @@ export const PROCESS_ICON: Record<ProcessFilter, IoniconName> = {
   설비: 'water-outline',
   철거: 'hammer-outline',
   필름: 'film-outline',
-  도장: 'color-fill-outline',
-  바닥: 'reorder-four-outline',
+  페인트: 'color-fill-outline',
+  마루: 'reorder-four-outline',
+  장판: 'albums-outline',
   가구: 'cube-outline',
   창호: 'browsers-outline',
   금속: 'magnet-outline',
@@ -27,6 +28,7 @@ export const PROCESS_ICON: Record<ProcessFilter, IoniconName> = {
   에어컨: 'snow-outline',
   양중: 'arrow-up-circle-outline',
   청소: 'sparkles-outline',
+  기타: 'ellipsis-horizontal-circle-outline',
 };
 
 /** 역할 5종 아이콘 */
