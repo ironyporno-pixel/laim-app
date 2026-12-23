@@ -4,17 +4,26 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
+import { LoginSheet } from './LoginSheet';
 import { PressableScale } from './PressableScale';
+import { useApp } from '@/store/AppStore';
 import { colors, radius, shadow, type, themedStyles } from '@/theme/tokens';
 import type { IoniconName } from './Buttons';
 
 /** 우하단 ＋ 등록 플로팅 버튼 — 누르면 구인 등록 / 구직글 쓰기를 고른다 */
 export function RegisterFab() {
   const router = useRouter();
+  const { mode } = useApp();
   const [open, setOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
 
+  // 체험 모드에서는 등록 대신 회원가입부터 이어지게 한다
   const go = (path: '/register' | '/seeker') => {
     setOpen(false);
+    if (mode !== 'live') {
+      setLoginOpen(true);
+      return;
+    }
     router.push(path as never);
   };
 
@@ -23,7 +32,7 @@ export function RegisterFab() {
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel="등록"
-        onPress={() => setOpen(true)}
+        onPress={() => (mode === 'live' ? setOpen(true) : setLoginOpen(true))}
         haptic="medium"
         style={styles.fab}>
         <Ionicons name="add" size={22} color={colors.onLime} />
@@ -50,6 +59,15 @@ export function RegisterFab() {
           />
         </View>
       </BottomSheet>
+
+      <LoginSheet
+        visible={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home');
+        }}
+      />
     </>
   );
 }

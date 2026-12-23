@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,6 +10,7 @@ import { Avatar } from '@/components/Avatar';
 import { ProcessBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { FilterChip, PrimaryButton } from '@/components/Buttons';
+import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { SlidingTabs } from '@/components/SlidingTabs';
@@ -97,8 +99,10 @@ function ago(ts: number): string {
 
 /** 커뮤니티 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 4개 탭 */
 export default function CommunityScreen() {
-  const { state, toggleCommunityLike, addCommunityPost } = useApp();
+  const router = useRouter();
+  const { state, mode, toggleCommunityLike, addCommunityPost } = useApp();
   const [tab, setTab] = useState<CommunityKind>('review');
+  const [loginOpen, setLoginOpen] = useState(false);
   const [procFilter, setProcFilter] = useState<Record<'review' | 'tip' | 'promo', ProcFilter>>({
     review: '전체',
     tip: '전체',
@@ -243,7 +247,7 @@ export default function CommunityScreen() {
 
       {/* 우하단 글쓰기 플로팅 버튼 — 홈의 등록 버튼과 같은 자리 */}
       <PressableScale
-        onPress={() => setWriteOpen(true)}
+        onPress={() => (mode === 'live' ? setWriteOpen(true) : setLoginOpen(true))}
         haptic="medium"
         style={styles.writeBtn}
         accessibilityRole="button"
@@ -278,6 +282,14 @@ export default function CommunityScreen() {
         onSubmit={handleWrite}
       />
       <AlertSheet visible={alertOpen} onClose={() => setAlertOpen(false)} />
+      <LoginSheet
+        visible={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home');
+        }}
+      />
     </View>
   );
 }

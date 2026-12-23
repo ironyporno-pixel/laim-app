@@ -5,6 +5,7 @@ import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
+import { LoginSheet } from '@/components/LoginSheet';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { SwipeBack } from '@/components/SwipeBack';
 import { ROLES } from '@/data/seed';
@@ -19,7 +20,8 @@ const AVAILABLE_OPTIONS = ['오늘부터 가능', '내일부터 가능', '이번
 /** 구직글 쓰기 — 구직자가 자기 소개와 희망 조건을 올려 구인하는 분들이 보게 한다 */
 export default function SeekerScreen() {
   const router = useRouter();
-  const { state, notify, addSeekerPost } = useApp();
+  const { state, mode, notify, addSeekerPost } = useApp();
+  const [loginOpen, setLoginOpen] = useState(false);
   const me = state.me;
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -42,6 +44,10 @@ export default function SeekerScreen() {
 
   const submit = async () => {
     if (!valid || submitting) return;
+    if (mode !== 'live') {
+      setLoginOpen(true);
+      return;
+    }
     setSubmitting(true);
     try {
       await addSeekerPost({
@@ -143,6 +149,14 @@ export default function SeekerScreen() {
           <PrimaryButton label={submitting ? '올리는 중…' : '구직글 올리기'} onPress={submit} disabled={!valid || submitting} />
         </View>
       </SafeAreaView>
+      <LoginSheet
+        visible={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home');
+        }}
+      />
     </View>
     </SwipeBack>
   );

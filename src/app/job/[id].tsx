@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, RoleBadges, UrgentBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
+import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import { Avatar } from '@/components/Avatar';
@@ -38,8 +39,9 @@ export default function JobDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string }>();
-  const { state, notify, toggleFavorite, applyToJob } = useApp();
+  const { state, mode, notify, toggleFavorite, applyToJob } = useApp();
   const [applyOpen, setApplyOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
 
   const job = getJob(state, params.id);
   const dong = getDong(state);
@@ -231,13 +233,25 @@ export default function JobDetailScreen() {
             </Text>
           </PressableScale>
         ) : (
-          <PrimaryButton label="지원하기" onPress={() => setApplyOpen(true)} style={{ flex: 1 }} />
+          <PrimaryButton
+            label="지원하기"
+            onPress={() => (mode === 'live' ? setApplyOpen(true) : setLoginOpen(true))}
+            style={{ flex: 1 }}
+          />
         )}
       </View>
 
       {!isMine && !applied ? (
         <ApplySheet job={job} visible={applyOpen} onClose={() => setApplyOpen(false)} />
       ) : null}
+      <LoginSheet
+        visible={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home');
+        }}
+      />
     </View>
     </SwipeBack>
   );

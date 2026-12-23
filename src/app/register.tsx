@@ -11,6 +11,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { LocationSheet } from '@/components/LocationSheet';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { roleIcon } from '@/components/ProcessIcon';
+import { LoginSheet } from '@/components/LoginSheet';
 import { SwipeBack } from '@/components/SwipeBack';
 import { URGENT_FEE, UrgentSheet, type UrgentPayMethod } from '@/components/UrgentSheet';
 import { DONG_LIST, PAY_TYPES, ROLES } from '@/data/seed';
@@ -65,6 +66,7 @@ export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { state, addJob, notify, mode } = useApp();
+  const [loginOpen, setLoginOpen] = useState(false);
   const myDong = getDong(state);
 
   const [proc, setProc] = useState<Process | null>(null);
@@ -98,6 +100,10 @@ export default function RegisterScreen() {
 
   const submit = async () => {
     if (!valid || !proc || submitting) return;
+    if (mode !== 'live') {
+      setLoginOpen(true);
+      return;
+    }
     setSubmitting(true);
     try {
       await addJob({
@@ -389,6 +395,14 @@ export default function RegisterScreen() {
         onClose={() => {
           setLocOpen(false);
           setDongName(getDong(state).name);
+        }}
+      />
+      <LoginSheet
+        visible={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home');
         }}
       />
     </View>
