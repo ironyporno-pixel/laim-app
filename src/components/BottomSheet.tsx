@@ -34,6 +34,8 @@ interface BottomSheetProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   scrollable?: boolean;
+  /** 값이 바뀌면 시트 본문을 맨 아래로 스크롤한다 (키보드에 가린 입력칸 보여 주기) */
+  scrollToEndKey?: number;
 }
 
 /** 올라올 때 살짝 튀며 자리 잡는 스프링 */
@@ -55,9 +57,35 @@ export function BottomSheet({
   children,
   footer,
   scrollable = true,
+  scrollToEndKey,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  /** 웹(iPhone 홈 화면 앱)에서는 키보드가 올라와도 창 높이가 그대로라 visualViewport 로 직접 올린다 */
+  const [kbInset, setKbInset] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.visualViewport) return;
+    const vv = window.visualViewport;
+    const measure = () => {
+      const inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      setKbInset(inset > 80 ? inset : 0);
+    };
+    measure();
+    vv.addEventListener('resize', measure);
+    vv.addEventListener('scroll', measure);
+    return () => {
+      vv.removeEventListener('resize', measure);
+      vv.removeEventListener('scroll', measure);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!scrollToEndKey) return;
+    const id = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 220);
+    return () => clearTimeout(id);
+  }, [scrollToEndKey]);
 
   const [mounted, setMounted] = useState(visible);
   const closingRef = useRef(false);
@@ -163,8 +191,8 @@ export function BottomSheet({
       onRequestClose={() => closeSheet(true)}
       onShow={playEnter}
       statusBarTranslucent>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.root}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
+        <View style={[styles.root, kbInset > 0 && { paddingBottom: kbInset }]}>
           <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
             <Pressable
               style={StyleSheet.absoluteFill}
@@ -206,9 +234,11 @@ export function BottomSheet({
 
             {scrollable ? (
               <ScrollView
+                ref={scrollRef}
                 style={styles.scroll}
                 contentContainerStyle={styles.body}
                 keyboardShouldPersistTaps="handled"
+                automaticallyAdjustKeyboardInsets
                 showsVerticalScrollIndicator={false}>
                 {children}
               </ScrollView>

@@ -466,6 +466,7 @@ export interface NewCommunityInput {
   title: string;
   body: string;
   price?: number;
+  photos?: string[];
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -1851,6 +1852,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         mine: true,
         sponsor: input.kind === 'promo' ? stateRef.current.me.name : undefined,
         price: input.kind === 'market' ? input.price : undefined,
+        photos: input.photos && input.photos.length ? input.photos : undefined,
         createdAt: now,
       };
       setState((prev) => ({ ...prev, community: [post, ...prev.community] }));

@@ -298,6 +298,8 @@ export interface CommunityPost {
   sponsor?: string;
   /** 중고장터 가격 (원) */
   price?: number;
+  /** 올린 사진 (최대 5장, 데이터 URL) */
+  photos?: string[];
   /** 내가 직접 올린 글 */
   mine?: boolean;
 }

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -14,6 +15,7 @@ import type { CommunityKind, CommunityPost, MarketCategory, Process } from '@/do
 import { formatNumber } from '@/domain/format';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
 import { colors, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
+import { pickImages } from '@/utils/photoPicker';
 
 type ProcFilter = Process | '전체';
 type MarketFilter = MarketCategory | '전체';
@@ -320,6 +322,13 @@ function PostCard({ post: p, onToggleLike }: { post: CommunityPost; onToggleLike
 
       <Text style={styles.postTitle}>{p.title}</Text>
       <Text style={styles.postBody}>{p.body}</Text>
+      {p.photos && p.photos.length ? (
+        <View style={styles.postPhotos}>
+          {p.photos.map((uri, i) => (
+            <Image key={`${i}-${uri.slice(-12)}`} source={{ uri }} style={styles.postPhoto} contentFit="cover" transition={120} />
+          ))}
+        </View>
+      ) : null}
 
       {p.kind === 'market' && p.price != null ? (
         <Text style={styles.price}>{p.price === 0 ? '무료 나눔' : `${formatNumber(p.price)}원`}</Text>
@@ -366,6 +375,9 @@ function WriteSheet({
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [price, setPrice] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
+  /** 글쓰다 키보드에 가리지 않게 시트를 아래로 스크롤시키는 트리거 */
+  const [focusTick, setFocusTick] = useState(0);
 
   // 시트를 열 때마다 새 폼으로 시작한다
   useEffect(() => {
@@ -375,6 +387,8 @@ function WriteSheet({
       setTitle('');
       setBody('');
       setPrice('');
+      setPhotos([]);
+      setFocusTick(0);
     }
     // initialProcess 는 열 때의 값만 쓰면 된다
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -395,6 +409,7 @@ function WriteSheet({
       title: title.trim(),
       body: body.trim(),
       price: kind === 'market' ? priceNum : undefined,
+      photos,
     });
   };
 
@@ -408,6 +423,7 @@ function WriteSheet({
           ? '분류·제목·가격·설명을 적어 올리면 중고장터에 바로 보여요'
           : '공정을 고르고 제목과 내용을 적어 올리면 바로 보여요'
       }
+      scrollToEndKey={focusTick}
       footer={<PrimaryButton label={copy.writeBtn} icon="paper-plane-outline" onPress={submit} disabled={!valid} />}>
       {kind === 'market' ? (
         <>
@@ -456,10 +472,44 @@ function WriteSheet({
         </>
       ) : null}
 
+      <Text style={styles.fieldLabel}>사진 (선택 · 최대 5장)</Text>
+      <View style={styles.photoRow}>
+        {photos.map((uri, i) => (
+          <View key={`${i}-${uri.slice(-12)}`} style={styles.photoWrap}>
+            <Image source={{ uri }} style={styles.photoThumb} contentFit="cover" transition={100} />
+            <PressableScale
+              onPress={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))}
+              style={styles.photoRemove}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="사진 삭제">
+              <Ionicons name="close" size={14} color={colors.ink} />
+            </PressableScale>
+          </View>
+        ))}
+        {photos.length < 5 ? (
+          <PressableScale
+            onPress={async () => {
+              const urls = await pickImages(5 - photos.length);
+              if (urls.length) setPhotos((prev) => [...prev, ...urls].slice(0, 5));
+            }}
+            style={styles.photoAdd}
+            accessibilityRole="button"
+            accessibilityLabel="사진 추가">
+            <Ionicons name="camera-outline" size={22} color={colors.ink3} />
+            <Text style={styles.photoAddText}>{photos.length}/5</Text>
+          </PressableScale>
+        ) : null}
+      </View>
+
       <Text style={styles.fieldLabel}>{copy.bodyLabel}</Text>
       <TextInput
         value={body}
-        onChangeText={setBody}
+        onChangeText={(t) => {
+          setBody(t);
+          setFocusTick((n) => n + 1);
+        }}
+        onFocus={() => setFocusTick((n) => n + 1)}
         style={[styles.input, styles.textarea]}
         placeholder={copy.bodyPh}
         placeholderTextColor={colors.ink4}
@@ -626,6 +676,37 @@ const styles = themedStyles(() => StyleSheet.create({
     marginTop: 4,
     marginBottom: -4,
   },
+  photoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  photoWrap: { width: 78, height: 78 },
+  photoThumb: { width: 78, height: 78, borderRadius: radius.md, backgroundColor: colors.surface3 },
+  photoRemove: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.ink2,
+    borderWidth: 2,
+    borderColor: colors.bg,
+  },
+  photoAdd: {
+    width: 78,
+    height: 78,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    borderStyle: 'dashed',
+  },
+  photoAddText: { ...type.small, color: colors.ink4, fontWeight: '700' },
+  postPhotos: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  postPhoto: { width: 92, height: 92, borderRadius: radius.md, backgroundColor: colors.surface3 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: {
     minHeight: 48,
