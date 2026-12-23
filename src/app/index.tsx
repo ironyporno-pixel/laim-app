@@ -59,7 +59,7 @@ export default function WelcomeScreen() {
   };
 
   const notReady = (label: string) => {
-    notify(`${label} 로그인은 출시 때 연결돼요. 지금은 '둘러보기 / 바로 시작'으로 입장해 주세요.`);
+    notify(`${label} 로그인은 출시 때 연결돼요. 지금은 '둘러보기'로 입장해 주세요.`);
   };
 
   return (
@@ -113,8 +113,8 @@ export default function WelcomeScreen() {
         <View style={styles.spacer} />
 
         {/* 체험 모드 진입 */}
-        <PressableScale onPress={enter} haptic="medium" style={styles.cta} accessibilityRole="button" accessibilityLabel="둘러보기, 바로 시작">
-          <Text style={styles.ctaText}>둘러보기 / 바로 시작</Text>
+        <PressableScale onPress={enter} haptic="medium" style={styles.cta} accessibilityRole="button" accessibilityLabel="둘러보기">
+          <Text style={styles.ctaText}>둘러보기</Text>
           <Ionicons name="arrow-forward" size={20} color={colors.onLime} />
         </PressableScale>
         <View style={styles.socialStack}>
