@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AlertSheet } from '@/components/AlertSheet';
@@ -35,6 +35,17 @@ export default function HomeScreen() {
   const [locOpen, setLocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // 당겨서 새로고침 — 실서버 모드면 서버에서 다시 받아 온다
+  const onPullRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refresh();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refresh]);
 
   // 실서버 모드: 홈에 돌아올 때 다른 사람이 올린 공고·구직글을 다시 불러온다
   useFocusEffect(
@@ -78,7 +89,14 @@ export default function HomeScreen() {
         <ScrollView
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled">
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onPullRefresh}
+              tintColor={colors.limeInk}
+            />
+          }>
           {/* 상단 바 — 라임 로고 옆에 동네·반경 */}
           <View style={styles.topBar}>
             <View style={styles.brandRow}>
