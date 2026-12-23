@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
+import { BottomSheet } from '@/components/BottomSheet';
 import { LevelBadge } from '@/components/Badges';
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
@@ -42,6 +43,7 @@ export default function ProfileEditScreen() {
   const [bio, setBio] = useState(me.bio);
   const [equipment, setEquipment] = useState(me.equipment);
   const [photoUri, setPhotoUri] = useState<string | null>(me.photoUri ?? null);
+  const [careerOpen, setCareerOpen] = useState(false);
 
   const myLevel = levelOf({ ...me, tagsCount: me.tagsReceived.length });
 
@@ -179,10 +181,15 @@ export default function ProfileEditScreen() {
               accessibilityLabel="경력 1년 줄이기">
               <Ionicons name="remove" size={22} color={colors.ink} />
             </PressableScale>
-            <View style={styles.stepValueBox}>
+            <PressableScale
+              onPress={() => setCareerOpen(true)}
+              style={styles.stepValueBox}
+              accessibilityRole="button"
+              accessibilityLabel={`경력 ${careerYears}년, 눌러서 선택`}>
               <Text style={styles.stepValue}>{careerYears}</Text>
               <Text style={styles.stepUnit}>년</Text>
-            </View>
+              <Ionicons name="chevron-down" size={16} color={colors.ink3} style={{ marginLeft: 4 }} />
+            </PressableScale>
             <PressableScale
               onPress={() => setCareerYears((y) => Math.min(50, y + 1))}
               style={styles.stepBtn}
@@ -212,6 +219,27 @@ export default function ProfileEditScreen() {
             placeholderTextColor={colors.ink4}
             maxLength={80}
           />
+
+          <BottomSheet
+            visible={careerOpen}
+            onClose={() => setCareerOpen(false)}
+            title="경력"
+            subtitle="몇 년 차이신가요?"
+            scrollable>
+            <View style={styles.yearGrid}>
+              {Array.from({ length: 41 }, (_, y) => y).map((y) => (
+                <PressableScale
+                  key={y}
+                  onPress={() => {
+                    setCareerYears(y);
+                    setCareerOpen(false);
+                  }}
+                  style={[styles.yearCell, y === careerYears && styles.yearCellActive]}>
+                  <Text style={[styles.yearText, y === careerYears && styles.yearTextActive]}>{y}</Text>
+                </PressableScale>
+              ))}
+            </View>
+          </BottomSheet>
 
           <View style={styles.saveBox}>
             <PrimaryButton label="프로필 저장" onPress={save} disabled={!valid} />
@@ -412,7 +440,35 @@ const styles = themedStyles(() => StyleSheet.create({
     ...type.chip,
     color: colors.ink3,
     fontSize: 14,
+  },  yearGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingBottom: 12,
   },
+  yearCell: {
+    width: 56,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  yearCellActive: {
+    backgroundColor: colors.lime,
+    borderColor: colors.lime,
+  },
+  yearText: {
+    ...type.body,
+    fontWeight: '700',
+    color: colors.ink,
+  },
+  yearTextActive: {
+    color: colors.onLime,
+  },
+
   saveBox: {
     marginTop: 26,
     gap: 8,

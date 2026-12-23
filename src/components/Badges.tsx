@@ -25,7 +25,7 @@ export function ProcessBadge({ process }: { process: Process }) {
   );
 }
 
-/** 모집 역할 배지 — 반장/팀 · 기공 · 준기공 · 조공 · 양중 */
+/** 모집 역할 배지 — 반장/팀 · 기공 · 준기공 · 조공 · 인부 */
 export function RoleBadge({ role, compact }: { role: WorkerRole; compact?: boolean }) {
   return (
     <View style={[styles.role, compact && styles.roleCompact]}>

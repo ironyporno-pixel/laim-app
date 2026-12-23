@@ -17,7 +17,7 @@ interface Props {
   onSelect: (r: RoleFilter) => void;
 }
 
-/** 홈 '역할 ▾' 필터 시트 — 전체 / 반장·팀 / 기공 / 준기공 / 조공 / 양중 */
+/** 홈 '역할 ▾' 필터 시트 — 전체 / 반장·팀 / 기공 / 준기공 / 조공 / 인부 */
 export function RoleFilterSheet({ visible, onClose, value, onSelect }: Props) {
   return (
     <BottomSheet

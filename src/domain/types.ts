@@ -25,7 +25,7 @@ export type Process =
 export type ProcessFilter = '전체' | Process;
 
 /** 현장 인력 역할 5종 */
-export type WorkerRole = '반장/팀' | '기공' | '준기공' | '조공' | '양중';
+export type WorkerRole = '반장/팀' | '기공' | '준기공' | '조공' | '인부';
 export type RoleFilter = '전체' | WorkerRole;
 
 /** 계약 · 지급 방식 3종: 일당 / 도급 / 팀 */
@@ -62,7 +62,7 @@ export interface Profile extends LevelMetrics {
   initial: string;
   dong: string;
   processes: Process[];
-  /** 내 대표 역할 (반장/팀 · 기공 · 준기공 · 조공 · 양중) */
+  /** 내 대표 역할 (반장/팀 · 기공 · 준기공 · 조공 · 인부) */
   role: WorkerRole;
   careerYears: number;
   bio: string;
@@ -84,7 +84,7 @@ export interface Job {
   id: string;
   urgent: boolean;
   process: Process;
-  /** 모집 역할 (반장/팀 · 기공 · 준기공 · 조공 · 양중) — 여러 개면 쉼표로 이어 저장 */
+  /** 모집 역할 (반장/팀 · 기공 · 준기공 · 조공 · 인부) — 여러 개면 쉼표로 이어 저장 */
   role: string;
   title: string;
   /** 지원자 목록 요약 바에 쓰는 짧은 제목 */
@@ -168,7 +168,7 @@ export interface Applicant extends LevelMetrics {
   initial: string;
   /** 주력 공정 텍스트 예: '목공', '도배' */
   processLabel: string;
-  /** 지원자 역할 (반장/팀 · 기공 · 준기공 · 조공 · 양중) */
+  /** 지원자 역할 (반장/팀 · 기공 · 준기공 · 조공 · 인부) */
   role: WorkerRole;
   careerYears: number;
   yearsLabel: string;

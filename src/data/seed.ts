@@ -48,7 +48,7 @@ export const PROCESSES: Process[] = [
 export const PROCESS_FILTERS: ProcessFilter[] = ['전체', ...PROCESSES];
 
 /** 현장 인력 역할 5종 */
-export const ROLES: WorkerRole[] = ['반장/팀', '기공', '준기공', '조공', '양중'];
+export const ROLES: WorkerRole[] = ['반장/팀', '기공', '준기공', '조공', '인부'];
 
 /** 홈 역할 필터 목록 — 전체 + 5종 */
 export const ROLE_FILTERS: RoleFilter[] = ['전체', ...ROLES];
@@ -415,7 +415,7 @@ export function buildSeedJobs(now: number): Job[] {
       id: 'j5',
       urgent: true,
       process: '철거',
-      role: '양중',
+      role: '인부',
       title: '전체 철거 및 폐기물 반출 (3인 팀)',
       site: '역삼 아크로 33평',
       dong: '역삼동',
@@ -646,7 +646,7 @@ export function buildSeedJobs(now: number): Job[] {
       id: 'j18',
       urgent: true,
       process: '양중',
-      role: '양중',
+      role: '인부',
       title: '현장 자재 양중·폐기물 반출 (3인 팀)',
       site: '잠실 엘스 45평',
       dong: '잠실동',
@@ -1216,7 +1216,7 @@ export function buildSeedApplicants(): Applicant[] {
       name: '배수빈',
       initial: '배',
       processLabel: '철거',
-      role: '양중',
+      role: '인부',
       careerYears: 4,
       yearsLabel: '경력 4년',
       distanceKm: 2.9,

@@ -40,7 +40,7 @@ export const ROLE_ICON: Record<WorkerRole, IoniconName> = {
   기공: 'construct-outline',
   준기공: 'build-outline',
   조공: 'hand-left-outline',
-  양중: 'arrow-up-circle-outline',
+  인부: 'arrow-up-circle-outline',
 };
 
 export function processIcon(process: Process | ProcessFilter): IoniconName {
