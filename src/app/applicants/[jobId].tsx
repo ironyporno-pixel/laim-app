@@ -13,14 +13,14 @@ import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import { dateLabelFromToday, formatPay, rolesLabel, shortPeriodLabel } from '@/domain/format';
 import { levelOf } from '@/domain/levels';
-import type { Applicant, ConfirmCard, Job } from '@/domain/types';
+import type { Applicant, ConfirmCard, Job, Process } from '@/domain/types';
 import { applicantsForJob, getJob, useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 export default function ApplicantsScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ jobId: string }>();
-  const { state, notify, chatWithApplicant, passApplicant, confirmJob } = useApp();
+  const { state, notify, chatWithApplicant, passApplicant, confirmJob, regulars, addRegular, removeRegular } = useApp();
   const job = getJob(state, params.jobId);
 
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -31,6 +31,17 @@ export default function ApplicantsScreen() {
     [state, job],
   );
   const detail = detailId ? state.applicants.find((a) => a.id === detailId) ?? null : null;
+
+  const regularOf = (a: Applicant) => regulars.find((r) => r.name === a.name && r.process === a.processLabel);
+  const toggleRegular = (a: Applicant) => {
+    const existing = regularOf(a);
+    if (existing) {
+      removeRegular(existing.id);
+      notify(`${a.name}님을 단골에서 해제했어요`);
+      return;
+    }
+    addRegular({ name: a.name, role: a.role, process: a.processLabel as Process, temp: a.temp });
+  };
 
   if (!job) {
     return (
@@ -136,6 +147,18 @@ export default function ApplicantsScreen() {
                         <Ionicons name="thermometer-outline" size={16} color={colors.limeInk} />
                         <Text style={styles.tempValue}>{a.temp.toFixed(1)}</Text>
                       </View>
+                      <PressableScale
+                        onPress={() => toggleRegular(a)}
+                        style={styles.starBtn}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={regularOf(a) ? `${a.name} 단골 해제` : `${a.name} 단골로 찜하기`}>
+                        <Ionicons
+                          name={regularOf(a) ? 'star' : 'star-outline'}
+                          size={20}
+                          color={regularOf(a) ? colors.limeInk : colors.ink3}
+                        />
+                      </PressableScale>
                     </View>
                   </View>
 
@@ -208,7 +231,16 @@ export default function ApplicantsScreen() {
 
 function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job }) {
   const lv = levelOf(a);
-  const { state } = useApp();
+  const { state, regulars, addRegular, removeRegular, notify } = useApp();
+  const existing = regulars.find((r) => r.name === a.name && r.process === a.processLabel);
+  const toggleRegular = () => {
+    if (existing) {
+      removeRegular(existing.id);
+      notify(`${a.name}님을 단골에서 해제했어요`);
+      return;
+    }
+    addRegular({ name: a.name, role: a.role, process: a.processLabel as Process, temp: a.temp });
+  };
   const roomId = state.rooms.find((r) => r.applicantId === a.id)?.id;
   const router = useRouter();
   return (
@@ -233,6 +265,15 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
           </View>
         </View>
       </View>
+
+      <PressableScale
+        onPress={toggleRegular}
+        style={styles.detailStar}
+        accessibilityRole="button"
+        accessibilityLabel={existing ? '단골 해제' : '단골로 찜하기'}>
+        <Ionicons name={existing ? 'star' : 'star-outline'} size={18} color={existing ? colors.limeInk : colors.ink3} />
+        <Text style={styles.detailStarText}>{existing ? '단골' : '단골로 찜하기'}</Text>
+      </PressableScale>
 
       <View style={styles.statRow}>
         <View style={styles.statBox}>
@@ -476,6 +517,28 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   tempBox: {
     alignItems: 'flex-end',
+  },
+  starBtn: {
+    marginTop: 6,
+    padding: 2,
+  },
+  detailStar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.line2,
+  },
+  detailStarText: {
+    ...type.small,
+    fontWeight: '600',
+    color: colors.ink,
   },
   tempLabel: {
     ...type.small,
