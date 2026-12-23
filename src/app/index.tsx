@@ -110,10 +110,6 @@ export default function WelcomeScreen() {
           </View>
         </View>
 
-        <Text style={styles.desc}>
-          목공, 전기, 타일, 도배, 설비, 철거 — 내 위치 반경 안의 현장과 기술자를 가장 빠르게 이어 드려요.
-        </Text>
-
         <View style={styles.spacer} />
 
         {/* 체험 모드 진입 */}
@@ -121,14 +117,6 @@ export default function WelcomeScreen() {
           <Text style={styles.ctaText}>둘러보기 / 바로 시작</Text>
           <Ionicons name="arrow-forward" size={20} color={colors.onLime} />
         </PressableScale>
-        <Text style={styles.ctaHint}>가입 없이 체험 모드로 바로 눌러볼 수 있어요</Text>
-
-        <View style={styles.orRow}>
-          <View style={styles.orLine} />
-          <Text style={styles.orText}>또는 간편 로그인</Text>
-          <View style={styles.orLine} />
-        </View>
-
         <View style={styles.socialStack}>
           <SocialButton kind="kakao" onPress={() => notReady('카카오')} />
           <SocialButton kind="naver" onPress={() => notReady('네이버')} />
@@ -308,6 +296,7 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   socialStack: {
     gap: 9,
+    marginTop: 22,
   },
   social: {
     minHeight: 52,
