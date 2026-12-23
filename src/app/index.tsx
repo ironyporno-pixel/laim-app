@@ -142,7 +142,7 @@ export default function WelcomeScreen() {
           </PressableScale>
         </View>
 
-        <Text style={styles.terms}>
+        <Text style={styles.terms} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
           가입 시{' '}
           <Text style={styles.termsLink} onPress={() => router.push('/terms/terms')} suppressHighlighting>
             이용약관
@@ -343,11 +343,11 @@ const styles = themedStyles(() => StyleSheet.create({
     color: colors.ink,
   },
   terms: {
-    ...type.small,
+    fontSize: 10.5,
     color: colors.ink4,
     textAlign: 'center',
     marginTop: 14,
-    lineHeight: 18,
+    lineHeight: 15,
   },
   termsLink: {
     color: colors.ink2,
