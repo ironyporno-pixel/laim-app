@@ -92,13 +92,11 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.line,
-    padding: 12,
-    gap: 12,
+    overflow: 'hidden',
   },
   thumb: {
-    width: 86,
-    height: 92,
-    borderRadius: 13,
+    width: 94,
+    alignSelf: 'stretch',
     backgroundColor: colors.surface3,
   },
   thumbEmpty: {
@@ -117,6 +115,9 @@ const styles = themedStyles(() => StyleSheet.create({
     flex: 1,
     minWidth: 0,
     gap: 4,
+    paddingVertical: 12,
+    paddingLeft: 12,
+    paddingRight: 4,
   },
   badges: {
     flexDirection: 'row',
@@ -151,9 +152,11 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '600',
   },
   side: {
-    width: 44,
+    width: 46,
     alignItems: 'flex-end',
     justifyContent: 'space-between',
+    paddingVertical: 10,
+    paddingRight: 8,
   },
   time: {
     ...type.small,
@@ -167,7 +170,5 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: -4,
-    marginBottom: -4,
   },
 }));
