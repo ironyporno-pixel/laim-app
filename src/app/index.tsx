@@ -223,16 +223,16 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   brandSub: {
     ...type.sub,
-    fontSize: 13.5,
-    color: colors.ink2,
+    fontSize: 12.5,
+    color: colors.ink3,
   },
   slogan: {
     ...type.chip,
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.ink,
+    fontSize: 14.5,
+    fontWeight: '500',
+    color: colors.ink2,
     marginTop: 18,
-    letterSpacing: 0.1,
+    letterSpacing: 0.4,
   },
   headlineWrap: {
     marginTop: 8,
