@@ -78,7 +78,6 @@ export default function HomeScreen() {
         <View style={styles.topBar}>
           <View style={styles.brandRow}>
             <Text style={styles.brandKo}>라임</Text>
-            <Text style={styles.brandEn}>LAIM</Text>
           </View>
           <PressableScale
             onPress={() => setLocOpen(true)}
@@ -346,13 +345,6 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '900',
     color: colors.limeInk,
     letterSpacing: -0.8,
-  },
-  brandEn: {
-    fontSize: 19,
-    lineHeight: 24,
-    fontWeight: '800',
-    color: colors.ink,
-    letterSpacing: 0.5,
   },
   searchRow: {
     flexDirection: 'row',
