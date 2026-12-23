@@ -90,7 +90,6 @@ export default function HomeScreen() {
               <Text style={styles.locName}>{dong.name}</Text>
               <Ionicons name="chevron-down" size={16} color={colors.limeInk} />
             </PressableScale>
-            <FilterChip label={formatRadiusLabel(state.radiusKm)} onPress={() => setLocOpen(true)} compact />
             <View style={{ flex: 1 }} />
             <CircleIconButton
               icon={searchOpen ? 'close' : 'search'}
