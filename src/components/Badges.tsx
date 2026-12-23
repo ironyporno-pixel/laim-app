@@ -75,12 +75,14 @@ function levelLookOf(level: LevelKey): { label: string; bg?: string; border?: st
       return { label: '프로', bg: colors.lime, color: colors.onLime };
     case 'master':
       return { label: '마스터', bg: colors.gold, color: colors.goldInk };
+    case 'grandmaster':
+      return { label: '그랜드마스터', border: colors.gold, color: colors.gold };
     default:
       return { label: '베이직', border: colors.line2, color: colors.ink3 };
   }
 }
 
-/** 메이커 등급 배지 — 베이직 / 스탠다드 / 프로 / 마스터 */
+/** 메이커 등급 배지 — 베이직 / 스탠다드 / 프로 / 마스터 / 그랜드마스터 */
 export function LevelBadge({ level, size = 'md' }: { level: LevelKey; size?: 'sm' | 'md' }) {
   const look = levelLookOf(level);
   return (

@@ -1,17 +1,19 @@
 import type { LevelKey, LevelMetrics, LevelSpec } from './types';
 
 /**
- * 메이커 등급 4단계 — 시공자·발주자 공통
- * · Lv.1 베이직   : 가입 완료
- * · Lv.2 스탠다드 : 완료 2건+ · 신뢰도 38°+
- * · Lv.3 프로     : 완료 8건+ · 신뢰도 55°+
- * · Lv.4 마스터   : 완료 25건+ · 신뢰도 70°+ · 노쇼 0건
+ * 메이커 등급 5단계 — 시공자·발주자 공통
+ * · Lv.1 베이직       : 가입 완료
+ * · Lv.2 스탠다드     : 완료 2건+ · 신뢰도 38+
+ * · Lv.3 프로         : 완료 8건+ · 신뢰도 55+
+ * · Lv.4 마스터       : 완료 15건+ · 신뢰도 68+ · 노쇼 0건
+ * · Lv.5 그랜드마스터 : 완료 35건+ · 신뢰도 80+ · 재호출 3회+ · 노쇼 0건
  */
 export const LEVELS: readonly LevelSpec[] = [
   { key: 'rookie', lv: 1, ko: '베이직', en: 'Basic', minTemp: 0, minJobs: 0, minRehires: 0, minTags: 0 },
   { key: 'standard', lv: 2, ko: '스탠다드', en: 'Standard', minTemp: 38, minJobs: 2, minRehires: 0, minTags: 0 },
   { key: 'pro', lv: 3, ko: '프로', en: 'PRO', minTemp: 55, minJobs: 8, minRehires: 0, minTags: 0 },
-  { key: 'master', lv: 4, ko: '마스터', en: 'Master', minTemp: 70, minJobs: 25, minRehires: 0, minTags: 0 },
+  { key: 'master', lv: 4, ko: '마스터', en: 'Master', minTemp: 68, minJobs: 15, minRehires: 0, minTags: 0 },
+  { key: 'grandmaster', lv: 5, ko: '그랜드마스터', en: 'Grand Master', minTemp: 80, minJobs: 35, minRehires: 3, minTags: 0 },
 ] as const;
 
 export const TEMP_START = 36.5;
@@ -30,7 +32,7 @@ export function levelSpec(key: LevelKey): LevelSpec {
 }
 
 function strictNoShow(spec: LevelSpec): boolean {
-  return spec.key === 'master';
+  return spec.key === 'master' || spec.key === 'grandmaster';
 }
 
 export function meetsLevel(spec: LevelSpec, m: LevelMetrics): boolean {
@@ -70,7 +72,7 @@ export function nextLevelInfo(m: LevelMetrics): NextLevelInfo {
       next: null,
       progress: 1,
       remaining: { jobs: 0, rehires: 0, temp: 0, tags: 0 },
-      summary: '최고 등급 마스터(Master)예요. 라임의 시그니처 배지가 붙어요.',
+      summary: '최고 등급 그랜드마스터(Grand Master)예요. 라임의 시그니처 배지가 붙어요.',
     };
   }
 
@@ -94,8 +96,15 @@ export function nextLevelInfo(m: LevelMetrics): NextLevelInfo {
   if (remaining.jobs > 0) parts.push(`작업 ${remaining.jobs}건`);
   if (remaining.rehires > 0) parts.push(`재요청 ${remaining.rehires}회`);
   if (remaining.tags > 0) parts.push(`추천 태그 ${remaining.tags}개`);
-  if (remaining.temp > 0) parts.push(`신뢰도 ${remaining.temp.toFixed(1)}°`);
-  const name = next.key === 'standard' ? '스탠다드(Standard)' : next.key === 'pro' ? '프로(PRO)' : '마스터(Master)';
+  if (remaining.temp > 0) parts.push(`신뢰도 ${remaining.temp.toFixed(1)}`);
+  const name =
+    next.key === 'standard'
+      ? '스탠다드(Standard)'
+      : next.key === 'pro'
+        ? '프로(PRO)'
+        : next.key === 'master'
+          ? '마스터(Master)'
+          : '그랜드마스터(Grand Master)';
   const summary = parts.length
     ? `${name}까지 ${parts.join(' · ')} 남았어요`
     : `${name} 조건을 모두 채웠어요!`;

@@ -31,7 +31,7 @@ export type RoleFilter = '전체' | WorkerRole;
 /** 계약 · 지급 방식 3종: 일당 / 도급 / 팀 */
 export type PayType = '일당' | '도급' | '팀' | '협의';
 
-export type LevelKey = 'rookie' | 'standard' | 'pro' | 'master';
+export type LevelKey = 'rookie' | 'standard' | 'pro' | 'master' | 'grandmaster';
 
 export interface LevelSpec {
   key: LevelKey;

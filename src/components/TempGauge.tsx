@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { colors, type, themedStyles } from '@/theme/tokens';
 
-const TICKS = [40, 55, 70, 85] as const;
+const TICKS = [38, 55, 68, 80] as const;
 
 /**
  * 신뢰도 게이지 — 당근 온도 같은 동그란 온도계 대신 '수평계(수준기)' 모양의 바.
