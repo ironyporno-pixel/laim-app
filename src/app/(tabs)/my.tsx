@@ -14,13 +14,14 @@ import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
 import type { LevelMetrics } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
+import { pickImages } from '@/utils/photoPicker';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
 export default function MyScreen() {
   const router = useRouter();
-  const { state, mode, regulars, notify, resetDemo, logout } = useApp();
+  const { state, mode, regulars, notify, resetDemo, logout, updateProfile } = useApp();
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const me = state.me;
@@ -111,6 +112,12 @@ export default function MyScreen() {
           style={styles.profileCard}
           accessibilityRole="button"
           accessibilityLabel="프로필 편집, 사진 바꾸기">
+          <View>
+            <Avatar initial={me.initial} size={58} highlight uri={me.photoUri} />
+            <View style={styles.avatarCam}>
+              <Ionicons name="camera" size={12} color={colors.onLime} />
+            </View>
+          </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={styles.nameRow}>
               <Text style={styles.name} numberOfLines={1}>
