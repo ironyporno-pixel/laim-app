@@ -113,7 +113,7 @@ export interface Job {
   minsAgo: number;
   /** assets/jobs 파일 키 (현장 사진을 안 올린 공고는 없음) */
   imageKey?: JobImageKey | null;
-  /** 사용자가 올린 현장 사진 (최대 5장, 데이터 URL) */
+  /** 사용자가 올린 현장 사진 (최대 10장, 데이터 URL) */
   photos?: string[];
   memo: string;
   mine?: boolean;
@@ -301,7 +301,7 @@ export interface CommunityPost {
   sponsor?: string;
   /** 중고장터 가격 (원) */
   price?: number;
-  /** 올린 사진 (최대 5장, 데이터 URL) */
+  /** 올린 사진 (최대 10장, 데이터 URL) */
   photos?: string[];
   /** 내가 직접 올린 글 */
   mine?: boolean;

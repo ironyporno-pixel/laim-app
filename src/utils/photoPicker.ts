@@ -3,7 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 
 /** 고른 이미지 파일을 줄여서 데이터 URL로 바꾠다 (체험용 저장) */
-function fileToDataUrl(file: File, maxSide = 1080): Promise<string> {
+function fileToDataUrl(file: File, maxSide = 1280): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('read failed'));
@@ -11,19 +11,23 @@ function fileToDataUrl(file: File, maxSide = 1080): Promise<string> {
       const img = new window.Image();
       img.onerror = () => reject(new Error('image failed'));
       img.onload = () => {
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const w = Math.round(img.width * scale);
-        const h = Math.round(img.height * scale);
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(String(reader.result));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.82));
+        const draw = (side: number, quality: number): string => {
+          const scale = Math.min(1, side / Math.max(img.width, img.height));
+          const w = Math.round(img.width * scale);
+          const h = Math.round(img.height * scale);
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return String(reader.result);
+          ctx.drawImage(img, 0, 0, w, h);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+        // 앱에서 보여 주기만 하면 되니 용량이 크면 화질을 조금 더 낮춰 다시 줄인다 (대략 500KB 이하 목표)
+        let out = draw(maxSide, 0.72);
+        if (out.length > 700_000) out = draw(maxSide, 0.58);
+        if (out.length > 700_000) out = draw(900, 0.55);
+        resolve(out);
       };
       img.src = String(reader.result);
     };
@@ -46,8 +50,17 @@ async function pickNative(max: number): Promise<string[]> {
   for (const a of res.assets.slice(0, max)) {
     try {
       const width = a.width ?? 0;
-      const actions = width > 1280 ? [{ resize: { width: 1280 } }] : [];
-      const m = await manipulateAsync(a.uri, actions, { compress: 0.6, format: SaveFormat.JPEG, base64: true });
+      const height = a.height ?? 0;
+      const longest = Math.max(width, height);
+      // 긴 쪽을 1280px 이하로 — 가로 사진 폭을, 세로 사진 높이를 줄인다
+      const actions = longest > 1280
+        ? (width >= height ? [{ resize: { width: 1280 } }] : [{ resize: { height: 1280 } }])
+        : [];
+      let m = await manipulateAsync(a.uri, actions, { compress: 0.65, format: SaveFormat.JPEG, base64: true });
+      // 여전히 크면 더 낮춰 다시 압축 (앱 화면용이라 화질을 크게 손해 보지 않는 선)
+      if (m.base64 && m.base64.length > 900_000) {
+        m = await manipulateAsync(a.uri, actions, { compress: 0.45, format: SaveFormat.JPEG, base64: true });
+      }
       if (m.base64) out.push(`data:image/jpeg;base64,${m.base64}`);
     } catch {
       // 건너뛴다

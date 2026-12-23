@@ -6,6 +6,9 @@
  * · 서버가 없거나(로컬 Expo 개발 서버 등) 실패하면 호출한 쪽(AppStore)이 체험 모드로 남는다.
  */
 
+import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import type {
   AppNotice,
   Applicant,
@@ -38,6 +41,17 @@ const TOKEN_KEY = 'laim.auth.token.v1';
 
 let memoryToken: string | null = null;
 
+/** 앱(아이폰)에서 앱을 껐다 켜도 로그인이 유지되도록 저장된 토큰을 메모리로 불러온다 */
+export async function hydrateStoredToken(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const saved = await AsyncStorage.getItem(TOKEN_KEY);
+    if (saved && !memoryToken) memoryToken = saved;
+  } catch {
+    /* 무시 */
+  }
+}
+
 export function getStoredToken(): string | null {
   try {
     if (typeof localStorage !== 'undefined') return localStorage.getItem(TOKEN_KEY);
@@ -56,6 +70,10 @@ export function setStoredToken(token: string | null): void {
     }
   } catch {
     /* 무시 */
+  }
+  if (Platform.OS !== 'web') {
+    if (token) AsyncStorage.setItem(TOKEN_KEY, token).catch(() => {});
+    else AsyncStorage.removeItem(TOKEN_KEY).catch(() => {});
   }
 }
 

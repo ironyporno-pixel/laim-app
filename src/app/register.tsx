@@ -190,7 +190,7 @@ export default function RegisterScreen() {
         />
 
         {/* 현장 사진 */}
-        <FieldLabel label="현장 사진" hint="선택 · 최대 5장 · 첫 장이 홈 썸네일" />
+        <FieldLabel label="현장 사진" hint="선택 · 최대 10장 · 첫 장이 홈 썸네일" />
         <View style={styles.photoRow}>
           {photos.map((uri, i) => (
             <View key={`${i}-${uri.slice(-12)}`} style={styles.photoWrap}>
@@ -210,17 +210,17 @@ export default function RegisterScreen() {
               </PressableScale>
             </View>
           ))}
-          {photos.length < 5 ? (
+          {photos.length < 10 ? (
             <PressableScale
               onPress={async () => {
-                const urls = await pickImages(5 - photos.length);
-                if (urls.length) setPhotos((prev) => [...prev, ...urls].slice(0, 5));
+                const urls = await pickImages(10 - photos.length);
+                if (urls.length) setPhotos((prev) => [...prev, ...urls].slice(0, 10));
               }}
               style={styles.photoAdd}
               accessibilityRole="button"
               accessibilityLabel="현장 사진 추가">
               <Ionicons name="camera-outline" size={22} color={colors.ink3} />
-              <Text style={styles.photoAddText}>{photos.length}/5</Text>
+              <Text style={styles.photoAddText}>{photos.length}/10</Text>
             </PressableScale>
           ) : null}
         </View>

@@ -993,14 +993,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // 앱을 열 때 저장된 로그인 토큰이 있으면 실서버 상태를 불러온다
   useEffect(() => {
-    const token = api.getStoredToken();
-    if (!token) {
-      setBooting(false);
-      return;
-    }
     let cancelled = false;
     const epoch = sessionEpochRef.current;
     (async () => {
+      await api.hydrateStoredToken();
+      const token = api.getStoredToken();
+      if (!token) {
+        if (!cancelled) setBooting(false);
+        return;
+      }
       try {
         const data = await api.apiSync(token);
         // 기다리는 사이 로그아웃/로그인이 일어났다면 이 응답은 버린다
