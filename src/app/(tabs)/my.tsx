@@ -151,7 +151,7 @@ export default function MyScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.tempLabel}>신뢰도</Text>
               <View style={styles.tempValueRow}>
-                <Text style={styles.tempValue}>{me.temp.toFixed(1)}°</Text>
+                <Text style={styles.tempValue}>{me.temp.toFixed(1)}</Text>
                 <LevelBadge level={myLevel} />
               </View>
             </View>
