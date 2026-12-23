@@ -20,7 +20,7 @@ interface Props {
   applicationStatus?: MyApplicationStatus;
 }
 
-/** 홈 피드 작업 카드 — 사진 · 배지 · 제목 18 Bold · 일당 18 Bold · 거리/시작일 · 찜 */
+/** 홈 피드 작업 카드 — 사진 · 배지 · 제목 15.5 Bold · 일당 15.5 Bold · 거리/시작일 · 찜 */
 export function JobCard({ item, favorite, onPress, onToggleFavorite, applicationStatus }: Props) {
   const { job, distanceKm } = item;
 
@@ -127,10 +127,14 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   title: {
     ...type.cardTitle,
+    fontSize: 15.5,
+    lineHeight: 21,
     marginTop: 1,
   },
   pay: {
     ...type.cardTitle,
+    fontSize: 15.5,
+    lineHeight: 21,
     color: colors.limeInk,
   },
   metaRow: {
@@ -148,6 +152,8 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   metaText: {
     ...type.sub,
+    fontSize: 12,
+    lineHeight: 17,
     color: colors.ink2,
     fontWeight: '600',
   },
