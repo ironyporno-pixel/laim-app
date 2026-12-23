@@ -110,6 +110,8 @@ export default function HomeScreen() {
             ]}
             value={board}
             onChange={(k) => setBoard(k)}
+            variant="underline"
+            gap={22}
             style={styles.boardTabs}
             tabStyle={styles.boardTab}
             textStyle={styles.boardTabText}
@@ -289,15 +291,16 @@ const styles = themedStyles(() => StyleSheet.create({
     minHeight: 48,
   },
   boardTabs: {
-    marginBottom: 12,
+    alignSelf: 'flex-start',
+    marginBottom: 8,
   },
   boardTab: {
-    flex: 1,
-    minHeight: 40,
-    paddingHorizontal: 4,
+    minHeight: 38,
+    paddingHorizontal: 0,
   },
   boardTabText: {
-    ...type.chip,
+    fontSize: 16,
+    lineHeight: 21,
     color: colors.ink2,
     fontWeight: '700',
   },
