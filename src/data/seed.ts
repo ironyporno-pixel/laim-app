@@ -1651,6 +1651,7 @@ export const TERMS: Record<'terms' | 'location' | 'privacy', TermDoc> = {
 /** 커뮤니티 샘플 게시글 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 (탭마다 3~4개씩) */
 export function buildSeedCommunity(now: number): CommunityPost[] {
   const m = 60 * 1000;
+  const img = (k: string) => `https://laim.co.kr/img/${k}.jpg`;
   return [
     /* ───────── 작업후기 ───────── */
     {
@@ -1663,6 +1664,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '문틀·걸레받이까지 깔끔하게 정리하고 나왔습니다. 발주처도 만족하셨어요.',
       likes: 24,
       comments: 6,
+      photos: [img('sub-mok-kitchen'), img('sub-mok-door')],
       createdAt: now - 18 * m,
     },
     {
@@ -1675,6 +1677,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '실크 4일 걸렸어요. 다음에 같이 일하실 분은 댓글 남겨 주세요.',
       likes: 18,
       comments: 4,
+      photos: [img('sub-paper-silk')],
       createdAt: now - 6 * 60 * m,
     },
     {
@@ -1687,6 +1690,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '노후 배관을 PEX로 교체했어요. 압력 테스트까지 마치고 나왔습니다.',
       likes: 12,
       comments: 3,
+      photos: [img('sub-plumb-faucet'), img('sub-plumb-leak')],
       createdAt: now - 26 * 60 * m,
     },
     {
@@ -1699,6 +1703,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '간접등 박스 매립부터 마감까지 이틀 현장이었어요. 단차 없이 정리했습니다.',
       likes: 9,
       comments: 2,
+      photos: [img('sub-elec-light')],
       createdAt: now - 52 * 60 * m,
     },
 
@@ -1713,6 +1718,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '문틀 실리콘 전에 수평계 한 번 더 보는 게 진짜 중요합니다. 급하게 하면 나중에 문이 쏠려요.',
       likes: 31,
       comments: 8,
+      photos: [img('sub-mok-door')],
       createdAt: now - 40 * m,
     },
     {
@@ -1725,6 +1731,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '주방 매립등 전원에서 분기할 때 스위치를 따로 두면 현장에서 훨씬 편해요.',
       likes: 17,
       comments: 5,
+      photos: [img('sub-elec-panel')],
       createdAt: now - 75 * m,
     },
     {
@@ -1737,6 +1744,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '누수 클레임 대부분은 여기서 잡힙니다. 30분은 버텨야 해요.',
       likes: 28,
       comments: 7,
+      photos: [img('sub-plumb-leak')],
       createdAt: now - 4 * 60 * m,
     },
     {
@@ -1749,6 +1757,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '회색 대리석 타일엔 밝은 회색 줄눈이 무난해요. 조명 색온도도 같이 보세요.',
       likes: 11,
       comments: 3,
+      photos: [img('sub-tile-bath')],
       createdAt: now - 9 * 60 * m,
     },
 
@@ -1765,6 +1774,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       likes: 3,
       comments: 2,
       price: 30000,
+      photos: [img('sub-mok-floor')],
       createdAt: now - 25 * m,
     },
     {
@@ -1779,6 +1789,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       likes: 6,
       comments: 3,
       price: 85000,
+      photos: [img('sub-elec-panel')],
       createdAt: now - 90 * m,
     },
     {
@@ -1793,6 +1804,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       likes: 2,
       comments: 0,
       price: 12000,
+      photos: [img('sub-paper-hapji')],
       createdAt: now - 3 * 60 * m,
     },
     {
@@ -1807,6 +1819,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       likes: 7,
       comments: 4,
       price: 120000,
+      photos: [img('sub-mok-door')],
       createdAt: now - 5 * 60 * m,
     },
     {
@@ -1821,6 +1834,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       likes: 4,
       comments: 1,
       price: 45000,
+      photos: [img('sub-tile-kitchen')],
       createdAt: now - 6 * 60 * m,
     },
     {
@@ -1835,6 +1849,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       likes: 1,
       comments: 0,
       price: 15000,
+      photos: [img('sub-plumb-faucet')],
       createdAt: now - 7 * 60 * m,
     },
 
@@ -1850,6 +1865,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '송파·강동 반경 무료 배송. 12월 말까지 방부목 전 품목 행사 중입니다.',
       likes: 8,
       comments: 2,
+      photos: [img('sub-mok-kitchen')],
       createdAt: now - 52 * m,
     },
     {
@@ -1863,6 +1879,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '잠실·가락 지역 당일 배달. 보증금 없이 신분증만 맡기시면 됩니다.',
       likes: 11,
       comments: 1,
+      photos: [img('sub-elec-light')],
       createdAt: now - 4 * 60 * m,
     },
     {
@@ -1876,6 +1893,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '실크·합지 모두 가능하고 30평 기준 2~3일 작업합니다. 견적 문의 환영해요.',
       likes: 5,
       comments: 2,
+      photos: [img('sub-paper-silk')],
       createdAt: now - 8 * 60 * m,
     },
     {
@@ -1889,6 +1907,7 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       body: '오래된 줄눈 교체와 부분 보수 해 드립니다. 송파·강동 출장 가능.',
       likes: 7,
       comments: 1,
+      photos: [img('sub-tile-bath')],
       createdAt: now - 12 * 60 * m,
     },
   ];

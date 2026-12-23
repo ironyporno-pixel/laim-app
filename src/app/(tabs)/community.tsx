@@ -346,9 +346,20 @@ function PostCard({ post: p, onToggleLike }: { post: CommunityPost; onToggleLike
       <Text style={styles.postBody}>{p.body}</Text>
       {p.photos && p.photos.length ? (
         <View style={styles.postPhotos}>
-          {p.photos.map((uri, i) => (
-            <Image key={`${i}-${uri.slice(-12)}`} source={{ uri }} style={styles.postPhoto} contentFit="cover" transition={120} />
-          ))}
+          <Image source={{ uri: p.photos[0] }} style={styles.postPhotoMain} contentFit="cover" transition={120} />
+          {p.photos.length > 1 ? (
+            <View style={styles.postPhotoRow}>
+              {p.photos.slice(1).map((uri, i) => (
+                <Image
+                  key={`${i}-${uri.slice(-12)}`}
+                  source={{ uri }}
+                  style={styles.postPhoto}
+                  contentFit="cover"
+                  transition={120}
+                />
+              ))}
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -727,7 +738,9 @@ const styles = themedStyles(() => StyleSheet.create({
     borderStyle: 'dashed',
   },
   photoAddText: { ...type.small, color: colors.ink4, fontWeight: '700' },
-  postPhotos: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  postPhotos: { gap: 6, marginTop: 8 },
+  postPhotoMain: { width: '100%', aspectRatio: 16 / 10, borderRadius: radius.md, backgroundColor: colors.surface3 },
+  postPhotoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   postPhoto: { width: 92, height: 92, borderRadius: radius.md, backgroundColor: colors.surface3 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: {
