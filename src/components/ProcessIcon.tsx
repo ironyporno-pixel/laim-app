@@ -14,7 +14,7 @@ export const PROCESS_ICON: Record<ProcessFilter, IoniconName> = {
   목공: 'layers-outline',
   전기: 'flash-outline',
   타일: 'apps-outline',
-  도배: 'brush-outline',
+  도배: 'copy-outline',
   설비: 'water-outline',
   철거: 'hammer-outline',
   필름: 'film-outline',
