@@ -7,7 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Animated, AppState as RNAppState, StyleSheet, Text, View } from 'react-native';
+import { Animated, AppState as RNAppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -28,6 +28,7 @@ import type {
   AppNotice,
   Applicant,
   ApplicantStatus,
+  CommunityKind,
   CommunityPost,
   ChatMessage,
   ChatRoom,
@@ -36,6 +37,7 @@ import type {
   Dong,
   Job,
   JobImageKey,
+  MarketCategory,
   MyApplication,
   MyApplicationStatus,
   SeekerPost,
@@ -313,7 +315,18 @@ interface AppContextValue {
   markAllNoticesRead: () => void;
   markNoticeRead: (id: string) => void;
   toggleCommunityLike: (id: string) => void;
+  /** 커뮤니티 글쓰기 — 로컬 체험 상태(커뮤니티 목록 최상단)에 바로 반영 */
+  addCommunityPost: (input: NewCommunityInput) => CommunityPost;
   resetDemo: () => void;
+}
+
+export interface NewCommunityInput {
+  kind: CommunityKind;
+  process?: Process;
+  marketCategory?: MarketCategory;
+  title: string;
+  body: string;
+  price?: number;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -1624,6 +1637,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const addCommunityPost = useCallback(
+    (input: NewCommunityInput): CommunityPost => {
+      const now = Date.now();
+      const post: CommunityPost = {
+        id: uid('c'),
+        kind: input.kind,
+        process: input.process,
+        marketCategory: input.kind === 'market' ? input.marketCategory : undefined,
+        author: stateRef.current.me.name,
+        initial: stateRef.current.me.initial || stateRef.current.me.name.charAt(0) || '나',
+        title: input.title.trim(),
+        body: input.body.trim(),
+        likes: 0,
+        comments: 0,
+        liked: false,
+        mine: true,
+        sponsor: input.kind === 'promo' ? stateRef.current.me.name : undefined,
+        price: input.kind === 'market' ? input.price : undefined,
+        createdAt: now,
+      };
+      setState((prev) => ({ ...prev, community: [post, ...prev.community] }));
+      notify('커뮤니티에 글을 올렸어요');
+      return post;
+    },
+    [notify],
+  );
+
   const resetDemo = useCallback(() => {
     if (modeRef.current === 'live') return;
     activeRoomRef.current = null;
@@ -1669,6 +1709,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markAllNoticesRead,
       markNoticeRead,
       toggleCommunityLike,
+      addCommunityPost,
       resetDemo,
     }),
     [
@@ -1708,6 +1749,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markAllNoticesRead,
       markNoticeRead,
       toggleCommunityLike,
+      addCommunityPost,
       resetDemo,
     ],
   );
@@ -1786,7 +1828,7 @@ function ToastHost() {
   useEffect(() => {
     if (toast) {
       anim.setValue(0);
-      Animated.timing(anim, { toValue: 1, duration: 180, useNativeDriver: true }).start();
+      Animated.timing(anim, { toValue: 1, duration: 180, useNativeDriver: Platform.OS !== 'web' }).start();
     }
   }, [toast, anim]);
 

@@ -1,26 +1,85 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
-import { FilterChip } from '@/components/Buttons';
+import { ProcessBadge } from '@/components/Badges';
+import { BottomSheet } from '@/components/BottomSheet';
+import { FilterChip, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
-import { PROCESSES } from '@/data/seed';
-import type { Process } from '@/domain/types';
+import { ProcessGrid } from '@/components/ProcessGrid';
+import { SlidingTabs } from '@/components/SlidingTabs';
+import type { CommunityKind, CommunityPost, MarketCategory, Process } from '@/domain/types';
 import { formatNumber } from '@/domain/format';
-import { useApp } from '@/store/AppStore';
-import { colors, radius, type } from '@/theme/tokens';
+import { useApp, type NewCommunityInput } from '@/store/AppStore';
+import { colors, radius, sp, type } from '@/theme/tokens';
 
-type Seg = '전체' | '커뮤니티' | '장터' | '광고';
-type ProcFilter = '전체' | Process;
+type ProcFilter = Process | '전체';
+type MarketFilter = MarketCategory | '전체';
 
-const PROC_BLURB: Partial<Record<Process, string>> = {
-  전기: '전기 안전 물품 · 배선 팁 이야기',
-  목공: '목공 공구 · 마감 팁 이야기',
-  도배: '도배 자재 · 현장 후기 이야기',
-  타일: '타일 줄눈 · 시공 팁 이야기',
-  설비: '배관 · 누수 점검 이야기',
+const TABS: { key: CommunityKind; label: string }[] = [
+  { key: 'review', label: '작업후기' },
+  { key: 'tip', label: '기술공유' },
+  { key: 'market', label: '중고장터' },
+  { key: 'promo', label: '셀프홍보' },
+];
+
+const MARKET_CATS: MarketCategory[] = ['남은 자재', '중고 공구', '기타'];
+
+const TAB_COPY: Record<
+  CommunityKind,
+  {
+    sub: string;
+    writeA11y: string;
+    writeTitle: string;
+    writeBtn: string;
+    bodyLabel: string;
+    bodyPh: string;
+    titlePh: string;
+    empty: string;
+  }
+> = {
+  review: {
+    sub: '현장을 마친 작업자들의 솔직한 후기',
+    writeA11y: '작업후기 글쓰기',
+    writeTitle: '작업후기 쓰기',
+    writeBtn: '후기 올리기',
+    bodyLabel: '후기 내용',
+    bodyPh: '어떤 현장이었는지, 어떻게 진행됐는지 적어 주세요',
+    titlePh: '예) 잠실 아파트 목공 마감 후기',
+    empty: '아직 이 공정의 작업후기가 없어요.',
+  },
+  tip: {
+    sub: '현장에서 통하는 기술과 노하우를 나눠요',
+    writeA11y: '기술공유 글쓰기',
+    writeTitle: '기술공유 쓰기',
+    writeBtn: '공유 올리기',
+    bodyLabel: '공유할 내용',
+    bodyPh: '현장에서 통한 팁이나 노하우를 적어 주세요',
+    titlePh: '예) 문틀 수평 잡는 순서',
+    empty: '아직 이 공정의 기술공유가 없어요.',
+  },
+  market: {
+    sub: '남은 자재와 중고 공구를 서로 나눠요',
+    writeA11y: '중고장터 글쓰기',
+    writeTitle: '중고장터에 올리기',
+    writeBtn: '판매글 올리기',
+    bodyLabel: '설명',
+    bodyPh: '상태, 거래 방식, 거래 지역 등을 적어 주세요',
+    titlePh: '예) 레이저 레벨기 중고 팝니다',
+    empty: '아직 이 분류의 판매글이 없어요.',
+  },
+  promo: {
+    sub: '업체·자재상의 작업과 서비스를 알려 주세요',
+    writeA11y: '셀프홍보 글쓰기',
+    writeTitle: '셀프홍보 올리기',
+    writeBtn: '홍보 올리기',
+    bodyLabel: '소개 문구',
+    bodyPh: '제공하는 작업이나 서비스, 혜택을 소개해 주세요',
+    titlePh: '예) 방부목 · 합판 현장 직배송',
+    empty: '아직 이 공정의 셀프홍보가 없어요.',
+  },
 };
 
 function ago(ts: number): string {
@@ -33,105 +92,380 @@ function ago(ts: number): string {
   return `${Math.floor(h / 24)}일 전`;
 }
 
-/** 커뮤니티 — 현장 작업자들의 게시글과 업체·자재 광고 */
+/** 커뮤니티 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 4개 탭 */
 export default function CommunityScreen() {
-  const { state, toggleCommunityLike } = useApp();
-  const [seg, setSeg] = useState<Seg>('전체');
-  const [proc, setProc] = useState<ProcFilter>('전체');
+  const { state, toggleCommunityLike, addCommunityPost } = useApp();
+  const [tab, setTab] = useState<CommunityKind>('review');
+  const [procFilter, setProcFilter] = useState<Record<'review' | 'tip' | 'promo', ProcFilter>>({
+    review: '전체',
+    tip: '전체',
+    promo: '전체',
+  });
+  const [marketCat, setMarketCat] = useState<MarketFilter>('전체');
+  const [query, setQuery] = useState('');
+  const [procSheetOpen, setProcSheetOpen] = useState(false);
+  const [writeOpen, setWriteOpen] = useState(false);
+
+  const copy = TAB_COPY[tab];
+  const curProc: ProcFilter = tab === 'market' ? '전체' : procFilter[tab];
 
   const posts = useMemo(() => {
-    let list = [...state.community].sort((a, b) => b.createdAt - a.createdAt);
-    if (proc !== '전체') list = list.filter((p) => p.process === proc);
-    if (seg === '커뮤니티') return list.filter((p) => p.kind === 'post');
-    if (seg === '장터') return list.filter((p) => p.kind === 'market');
-    if (seg === '광고') return list.filter((p) => p.kind === 'ad');
-    return list;
-  }, [state.community, seg, proc]);
+    let list = state.community.filter((p) => p.kind === tab);
+    if (tab === 'market') {
+      if (marketCat !== '전체') list = list.filter((p) => p.marketCategory === marketCat);
+    } else if (curProc !== '전체') {
+      list = list.filter((p) => p.process === curProc);
+    }
+    const q = query.trim().toLowerCase();
+    if (q) {
+      list = list.filter((p) =>
+        [p.title, p.body, p.author, p.process, p.sponsor, p.marketCategory].some((v) =>
+          (v ?? '').toLowerCase().includes(q),
+        ),
+      );
+    }
+    return [...list].sort((a, b) => b.createdAt - a.createdAt);
+  }, [state.community, tab, marketCat, curProc, query]);
+
+  const selectProc = (p: ProcFilter) => {
+    if (tab === 'market') return;
+    setProcFilter((prev) => ({ ...prev, [tab]: p }));
+  };
+
+  const handleWrite = (input: NewCommunityInput) => {
+    addCommunityPost(input);
+    // 방금 올린 글이 보고 있는 필터에 가려지지 않게 — 필터가 다르면 '전체'로 풀어 준다
+    if (input.kind === 'market') {
+      if (marketCat !== '전체' && input.marketCategory && marketCat !== input.marketCategory) setMarketCat('전체');
+    } else if (procFilter[input.kind] !== '전체' && procFilter[input.kind] !== input.process) {
+      setProcFilter((prev) => ({ ...prev, [input.kind]: '전체' }));
+    }
+    setWriteOpen(false);
+  };
 
   return (
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <Text style={styles.title}>커뮤니티</Text>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.procRow}>
-            {(['전체', ...PROCESSES] as ProcFilter[]).map((p) => (
-              <FilterChip key={p} label={p} active={proc === p} onPress={() => setProc(p)} compact />
-            ))}
-          </ScrollView>
-          {proc !== '전체' ? (
-            <Text style={styles.blurb}>
-              {PROC_BLURB[proc as Process] ?? `${proc} 현장 작업자들의 이야기와 꿀팁`}
-            </Text>
-          ) : null}
-
-          <View style={styles.segRow}>
-            {(['전체', '커뮤니티', '장터', '광고'] as Seg[]).map((s) => (
-              <FilterChip key={s} label={s} active={seg === s} onPress={() => setSeg(s)} />
-            ))}
+          <View style={styles.headRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title}>커뮤니티</Text>
+              <Text style={styles.subtitle}>{copy.sub}</Text>
+            </View>
+            <PressableScale
+              onPress={() => setWriteOpen(true)}
+              style={styles.writeBtn}
+              accessibilityRole="button"
+              accessibilityLabel={copy.writeA11y}>
+              <Ionicons name="create-outline" size={17} color={colors.onLime} />
+              <Text style={styles.writeText}>글쓰기</Text>
+            </PressableScale>
           </View>
+
+          {/* 상단 슬라이딩 탭 4개 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 */}
+          <SlidingTabs<CommunityKind>
+            options={TABS}
+            value={tab}
+            onChange={(k) => setTab(k)}
+            style={styles.tabBar}
+            tabStyle={styles.tabItem}
+            textStyle={styles.tabText}
+          />
+
+          {/* 커뮤니티 검색 — 제목 · 내용 · 작성자 · 공정 */}
+          <View style={styles.searchRow}>
+            <Ionicons name="search" size={18} color={colors.ink3} />
+            <TextInput
+              value={query}
+              onChangeText={setQuery}
+              placeholder="제목 · 내용 · 작성자 · 공정 검색"
+              placeholderTextColor={colors.ink4}
+              style={styles.searchInput}
+              returnKeyType="search"
+              accessibilityLabel="커뮤니티 검색"
+            />
+            {query.length > 0 ? (
+              <PressableScale
+                onPress={() => setQuery('')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="커뮤니티 검색어 지우기">
+                <Ionicons name="close-circle" size={18} color={colors.ink3} />
+              </PressableScale>
+            ) : null}
+          </View>
+
+          {/* 탭 안쪽 필터 */}
+          {tab === 'market' ? (
+            <SlidingTabs<MarketFilter>
+              options={[
+                { key: '전체', label: '전체' },
+                ...MARKET_CATS.map((c) => ({ key: c as MarketFilter, label: c })),
+              ]}
+              value={marketCat}
+              onChange={(k) => setMarketCat(k)}
+              style={styles.subFilter}
+              tabStyle={styles.subTab}
+              textStyle={styles.subTabText}
+            />
+          ) : (
+            <View style={styles.filterRow}>
+              <PressableScale
+                onPress={() => setProcSheetOpen(true)}
+                style={[styles.procBtn, curProc !== '전체' && styles.procBtnOn]}
+                accessibilityRole="button"
+                accessibilityLabel={`${curProc} · 공정 선택`}>
+                <Ionicons name="funnel-outline" size={15} color={curProc !== '전체' ? colors.lime : colors.ink3} />
+                <Text style={[styles.procBtnText, curProc !== '전체' && { color: colors.lime }]}>
+                  {curProc} · 공정 선택
+                </Text>
+                <Ionicons name="chevron-down" size={16} color={curProc !== '전체' ? colors.lime : colors.ink3} />
+              </PressableScale>
+              <Text style={styles.countText}>{posts.length}개</Text>
+            </View>
+          )}
 
           {posts.length === 0 ? (
             <View style={styles.empty}>
-              <Text style={styles.emptyText}>아직 이 공정에 올라온 글이 없어요.</Text>
+              <Text style={styles.emptyText}>{query.trim() ? '검색 결과가 없어요.' : copy.empty}</Text>
             </View>
           ) : null}
 
-          <View style={{ gap: 12 }}>
+          <View style={{ gap: 12, marginTop: 12 }}>
             {posts.map((p) => (
-              <View key={p.id} style={[styles.card, p.kind === 'ad' && styles.adCard]}>
-                <View style={styles.head}>
-                  <Avatar initial={p.initial} size={38} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.author}>{p.author}</Text>
-                    <Text style={styles.meta}>
-                      {p.category} · {ago(p.createdAt)}
-                    </Text>
-                  </View>
-                  {p.kind === 'ad' ? (
-                    <View style={styles.adTag}>
-                      <Text style={styles.adTagText}>광고</Text>
-                    </View>
-                  ) : null}
-                  {p.kind === 'market' ? (
-                    <View style={styles.marketTag}>
-                      <Text style={styles.marketTagText}>장터</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={styles.postTitle}>{p.title}</Text>
-                <Text style={styles.postBody}>{p.body}</Text>
-                {p.kind === 'market' && p.price ? (
-                  <Text style={styles.price}>인하 · {formatNumber(p.price)}원</Text>
-                ) : null}
-                <View style={styles.actions}>
-                  <PressableScale
-                    onPress={() => toggleCommunityLike(p.id)}
-                    hitSlop={8}
-                    style={styles.action}
-                    accessibilityRole="button"
-                    accessibilityLabel="좋아요">
-                    <Ionicons
-                      name={p.liked ? 'heart' : 'heart-outline'}
-                      size={18}
-                      color={p.liked ? colors.lime : colors.ink4}
-                    />
-                    <Text style={[styles.actionText, p.liked && { color: colors.lime }]}>{p.likes}</Text>
-                  </PressableScale>
-                  <View style={styles.action}>
-                    <Ionicons name="chatbubble-outline" size={17} color={colors.ink4} />
-                    <Text style={styles.actionText}>{p.comments}</Text>
-                  </View>
-                </View>
-              </View>
+              <PostCard key={p.id} post={p} onToggleLike={() => toggleCommunityLike(p.id)} />
             ))}
           </View>
         </ScrollView>
       </SafeAreaView>
+
+      {/* 공정 선택 바텀시트 (작업후기 · 기술공유 · 셀프홍보) */}
+      <BottomSheet
+        visible={procSheetOpen}
+        onClose={() => setProcSheetOpen(false)}
+        title="공정 선택"
+        subtitle="공정을 고르면 그 공정의 글만 모아 보여요">
+        <ProcessGrid
+          selected={[curProc]}
+          includeAll
+          onToggle={(p) => {
+            selectProc(p as ProcFilter);
+            setProcSheetOpen(false);
+          }}
+        />
+        <Text style={styles.sheetFoot}>선택한 공정의 글만 보여요 · 언제든 다시 바꿀 수 있어요</Text>
+      </BottomSheet>
+
+      {/* 글쓰기 바텀시트 — 현재 탭에 맞는 폼 */}
+      <WriteSheet
+        visible={writeOpen}
+        kind={tab}
+        initialProcess={curProc !== '전체' ? curProc : undefined}
+        onClose={() => setWriteOpen(false)}
+        onSubmit={handleWrite}
+      />
     </View>
+  );
+}
+
+/* ───────────────────────── 게시글 카드 ───────────────────────── */
+
+function PostCard({ post: p, onToggleLike }: { post: CommunityPost; onToggleLike: () => void }) {
+  const meta =
+    p.kind === 'market'
+      ? [p.process, p.marketCategory ?? '기타'].filter(Boolean).join(' · ')
+      : p.kind === 'promo'
+        ? [p.sponsor, p.process].filter(Boolean).join(' · ')
+        : p.process ?? '';
+
+  return (
+    <View style={[styles.card, p.kind === 'promo' && styles.promoCard]}>
+      <View style={styles.head}>
+        <Avatar initial={p.initial} size={38} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={styles.authorRow}>
+            <Text style={styles.author} numberOfLines={1}>
+              {p.author}
+            </Text>
+            {p.mine ? (
+              <View style={styles.mineTag}>
+                <Text style={styles.mineTagText}>내 글</Text>
+              </View>
+            ) : null}
+          </View>
+          <Text style={styles.meta}>
+            {meta ? `${meta} · ` : ''}
+            {ago(p.createdAt)}
+          </Text>
+        </View>
+        {p.kind === 'market' && p.marketCategory ? (
+          <View style={styles.marketTag}>
+            <Text style={styles.marketTagText}>{p.marketCategory}</Text>
+          </View>
+        ) : null}
+        {p.kind === 'promo' ? (
+          <View style={styles.promoTag}>
+            <Text style={styles.promoTagText}>홍보</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {p.kind !== 'market' && p.process ? (
+        <View style={styles.badgeRow}>
+          <ProcessBadge process={p.process} />
+        </View>
+      ) : null}
+
+      <Text style={styles.postTitle}>{p.title}</Text>
+      <Text style={styles.postBody}>{p.body}</Text>
+
+      {p.kind === 'market' && p.price != null ? (
+        <Text style={styles.price}>{p.price === 0 ? '무료 나눔' : `${formatNumber(p.price)}원`}</Text>
+      ) : null}
+
+      <View style={styles.actions}>
+        <PressableScale
+          onPress={onToggleLike}
+          haptic="selection"
+          hitSlop={8}
+          style={styles.action}
+          accessibilityRole="button"
+          accessibilityLabel="좋아요">
+          <Ionicons name={p.liked ? 'heart' : 'heart-outline'} size={18} color={p.liked ? colors.lime : colors.ink4} />
+          <Text style={[styles.actionText, p.liked && { color: colors.lime }]}>{p.likes}</Text>
+        </PressableScale>
+        <View style={styles.action}>
+          <Ionicons name="chatbubble-outline" size={17} color={colors.ink4} />
+          <Text style={styles.actionText}>{p.comments}</Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/* ───────────────────────── 글쓰기 시트 ───────────────────────── */
+
+function WriteSheet({
+  visible,
+  kind,
+  initialProcess,
+  onClose,
+  onSubmit,
+}: {
+  visible: boolean;
+  kind: CommunityKind;
+  initialProcess?: Process;
+  onClose: () => void;
+  onSubmit: (input: NewCommunityInput) => void;
+}) {
+  const copy = TAB_COPY[kind];
+  const [process, setProcess] = useState<Process | undefined>(initialProcess);
+  const [marketCat, setMarketCat] = useState<MarketCategory>('남은 자재');
+  const [title, setTitle] = useState('');
+  const [body, setBody] = useState('');
+  const [price, setPrice] = useState('');
+
+  // 시트를 열 때마다 새 폼으로 시작한다
+  useEffect(() => {
+    if (visible) {
+      setProcess(initialProcess);
+      setMarketCat('남은 자재');
+      setTitle('');
+      setBody('');
+      setPrice('');
+    }
+    // initialProcess 는 열 때의 값만 쓰면 된다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, kind]);
+
+  const priceNum = price.length > 0 ? Number(price) : NaN;
+  const valid =
+    title.trim().length > 0 &&
+    body.trim().length > 0 &&
+    (kind === 'market' ? Number.isFinite(priceNum) && priceNum >= 0 : !!process);
+
+  const submit = () => {
+    if (!valid) return;
+    onSubmit({
+      kind,
+      process: kind === 'market' ? undefined : process,
+      marketCategory: kind === 'market' ? marketCat : undefined,
+      title: title.trim(),
+      body: body.trim(),
+      price: kind === 'market' ? priceNum : undefined,
+    });
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      title={copy.writeTitle}
+      subtitle={
+        kind === 'market'
+          ? '분류·제목·가격·설명을 적어 올리면 중고장터에 바로 보여요'
+          : '공정을 고르고 제목과 내용을 적어 올리면 바로 보여요'
+      }
+      footer={<PrimaryButton label={copy.writeBtn} icon="paper-plane-outline" onPress={submit} disabled={!valid} />}>
+      {kind === 'market' ? (
+        <>
+          <Text style={styles.fieldLabel}>분류 선택 (필수)</Text>
+          <View style={styles.chipRow}>
+            {MARKET_CATS.map((c) => (
+              <FilterChip key={c} label={c} active={marketCat === c} onPress={() => setMarketCat(c)} />
+            ))}
+          </View>
+        </>
+      ) : (
+        <>
+          <Text style={styles.fieldLabel}>공정 선택 (필수)</Text>
+          <ProcessGrid
+            selected={process ? [process] : []}
+            onToggle={(p) => setProcess(p as Process)}
+            height={66}
+          />
+        </>
+      )}
+
+      <Text style={styles.fieldLabel}>제목</Text>
+      <TextInput
+        value={title}
+        onChangeText={setTitle}
+        style={styles.input}
+        placeholder={copy.titlePh}
+        placeholderTextColor={colors.ink4}
+        maxLength={50}
+        accessibilityLabel="제목"
+      />
+
+      {kind === 'market' ? (
+        <>
+          <Text style={styles.fieldLabel}>가격 (원)</Text>
+          <TextInput
+            value={price}
+            onChangeText={(v) => setPrice(v.replace(/[^0-9]/g, '').slice(0, 9))}
+            style={styles.input}
+            placeholder="예) 30000 (0원이면 무료 나눔)"
+            placeholderTextColor={colors.ink4}
+            keyboardType="number-pad"
+            maxLength={9}
+            accessibilityLabel="가격"
+          />
+        </>
+      ) : null}
+
+      <Text style={styles.fieldLabel}>{copy.bodyLabel}</Text>
+      <TextInput
+        value={body}
+        onChangeText={setBody}
+        style={[styles.input, styles.textarea]}
+        placeholder={copy.bodyPh}
+        placeholderTextColor={colors.ink4}
+        multiline
+        maxLength={400}
+        accessibilityLabel="내용"
+      />
+    </BottomSheet>
   );
 }
 
@@ -139,11 +473,84 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
+  headRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 12,
+  },
   title: { ...type.screenTitle },
-  subtitle: { ...type.sub, color: colors.ink3, marginTop: 4, marginBottom: 14 },
-  procRow: { gap: 8, paddingBottom: 2, paddingRight: 8 },
-  blurb: { ...type.sub, color: colors.lime, marginTop: 10, fontWeight: '700' },
-  segRow: { flexDirection: 'row', gap: 8, marginTop: 12, marginBottom: 14 },
+  subtitle: { ...type.sub, color: colors.ink3, marginTop: 4 },
+  writeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.lime,
+  },
+  writeText: {
+    ...type.chip,
+    color: colors.onLime,
+    fontWeight: '700',
+    fontSize: 14.5,
+  },
+  tabBar: { marginBottom: 10 },
+  tabItem: { minHeight: 40, paddingHorizontal: 4 },
+  tabText: { fontSize: 14 },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+    marginBottom: 10,
+  },
+  searchInput: {
+    flex: 1,
+    ...type.body,
+    color: colors.ink,
+    paddingVertical: 9,
+    fontSize: 14.5,
+  },
+  filterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  procBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 38,
+    paddingHorizontal: 13,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  procBtnOn: {
+    backgroundColor: colors.limeDim,
+    borderColor: colors.limeLine,
+  },
+  procBtnText: {
+    ...type.chip,
+    fontSize: 13.5,
+    color: colors.ink2,
+  },
+  countText: {
+    ...type.small,
+    color: colors.ink3,
+    marginLeft: 'auto',
+  },
+  subFilter: { padding: 3 },
+  subTab: { flex: 1, minHeight: 36, paddingHorizontal: 2 },
+  subTabText: { fontSize: 13 },
   empty: { paddingVertical: 40, alignItems: 'center' },
   emptyText: { ...type.sub, color: colors.ink3 },
   card: {
@@ -154,19 +561,20 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
     gap: 8,
   },
-  adCard: { borderColor: colors.limeLine, backgroundColor: colors.surface2 },
+  promoCard: { borderColor: colors.limeLine, backgroundColor: colors.surface2 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  author: { ...type.cardTitle },
+  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  author: { ...type.cardTitle, fontSize: 16, flexShrink: 1 },
   meta: { ...type.small, color: colors.ink3, marginTop: 2 },
-  adTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
+  mineTag: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
     borderColor: colors.limeLine,
   },
-  adTagText: { ...type.small, color: colors.lime, fontWeight: '700' },
+  mineTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.lime },
   marketTag: {
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -176,10 +584,50 @@ const styles = StyleSheet.create({
     borderColor: colors.line2,
   },
   marketTagText: { ...type.small, color: colors.ink2, fontWeight: '700' },
-  price: { ...type.body, color: colors.lime, fontWeight: '700' },
+  promoTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+  },
+  promoTagText: { ...type.small, color: colors.lime, fontWeight: '700' },
+  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  price: { ...type.cardTitle, fontSize: 17, color: colors.lime, fontWeight: '700' },
   postTitle: { ...type.body, color: colors.ink, fontWeight: '700' },
   postBody: { ...type.sub, color: colors.ink2, lineHeight: 20 },
   actions: { flexDirection: 'row', gap: 16, marginTop: 2 },
   action: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   actionText: { ...type.small, color: colors.ink4 },
+  sheetFoot: {
+    ...type.small,
+    textAlign: 'center',
+    color: colors.ink4,
+    marginTop: 2,
+  },
+  fieldLabel: {
+    ...type.chip,
+    color: colors.ink,
+    fontSize: 15,
+    marginTop: 4,
+    marginBottom: -4,
+  },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  input: {
+    minHeight: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    ...type.body,
+    color: colors.ink,
+    fontSize: 15.5,
+  },
+  textarea: {
+    minHeight: 96,
+    textAlignVertical: 'top',
+  },
 });

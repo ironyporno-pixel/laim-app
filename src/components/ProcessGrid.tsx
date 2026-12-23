@@ -37,6 +37,8 @@ export function ProcessGrid({ selected, onToggle, includeAll = false, height = 7
           <PressableScale
             key={p}
             onPress={() => onToggle(p)}
+            haptic="selection"
+            pressedScale={0.95}
             style={[styles.cell, { width: cellW, height }, on && styles.cellOn]}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}

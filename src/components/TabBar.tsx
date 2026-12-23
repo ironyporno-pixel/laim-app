@@ -1,7 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 
 import { PressableScale } from './PressableScale';
@@ -17,15 +21,40 @@ const TAB_META: Record<string, { label: string; icon: IoniconName; active: Ionic
   my: { label: '마이', icon: 'person-outline', active: 'person' },
 };
 
-/** 라임 하단 5탭 바 — 홈 · 커뮤니티 · 채팅 · 알림 · 마이 */
+const INDICATOR_SPRING = { damping: 18, stiffness: 210, mass: 0.75 };
+
+/** 라임 하단 5탭 바 — 홈 · 커뮤니티 · 채팅 · 알림 · 마이 (선택 표시가 스르륵 미끄러진다) */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { state: appState } = useApp();
   const unread = unreadTotal(appState);
   const unreadNotices = unreadNoticeCount(appState);
   const { routes } = state;
 
+  const [barW, setBarW] = useState(0);
+  const tabW = routes.length > 0 && barW > 0 ? barW / routes.length : 0;
+  const pillW = Math.max(18, Math.min(42, tabW * 0.34));
+
+  const slot = useSharedValue(state.index);
+
+  useEffect(() => {
+    slot.value = withSpring(state.index, INDICATOR_SPRING);
+  }, [state.index, slot]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: slot.value * tabW + (tabW - pillW) / 2 }],
+  }));
+
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View
+      style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 8) }]}
+      onLayout={(e) => setBarW(e.nativeEvent.layout.width)}>
+      {tabW > 0 ? (
+        <Animated.View
+          pointerEvents="none"
+          testID="tabbar-indicator"
+          style={[styles.indicator, { width: pillW }, indicatorStyle]}
+        />
+      ) : null}
       {routes.map((route, index) => {
         const focused = index === state.index;
         const meta = TAB_META[route.name] ?? {
@@ -42,14 +71,12 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
           if (!focused && !event.defaultPrevented) {
             navigateToTab(route.key);
           }
-          if (Platform.OS !== 'web') {
-            Haptics.selectionAsync().catch(() => {});
-          }
         };
         return (
           <PressableScale
             key={route.key}
             onPress={onPress}
+            haptic="selection"
             pressedScale={0.94}
             style={styles.tab}
             accessibilityRole="tab"
@@ -90,6 +117,14 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: 'rgba(255,255,255,0.10)',
     paddingTop: 8,
+  },
+  indicator: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: colors.lime,
   },
   tab: {
     flex: 1,

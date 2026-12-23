@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -6,6 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
 import { BizBadge, LevelBadge, RoleBadge } from '@/components/Badges';
+import { BottomSheet } from '@/components/BottomSheet';
+import { GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
 import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
@@ -18,6 +20,7 @@ type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 export default function MyScreen() {
   const router = useRouter();
   const { state, mode, resetDemo, logout } = useApp();
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
   const me = state.me;
   const reviewsCount = React.useMemo(
     () => state.rooms.reduce(
@@ -239,9 +242,20 @@ export default function MyScreen() {
             label="위치기반서비스 이용약관"
             onPress={() => router.push('/terms/location')}
           />
+          <MenuRow
+            icon="lock-closed-outline"
+            label="개인정보처리방침"
+            onPress={() => router.push('/terms/privacy')}
+          />
           {mode === 'demo' ? (
             <MenuRow icon="refresh-outline" label="체험 데이터 초기화" sub="처음 상태로 되돌리기" onPress={confirmReset} />
           ) : null}
+          <MenuRow
+            icon="person-remove-outline"
+            label="회원 탈퇴"
+            sub={mode === 'live' ? '탈퇴 요청 방법 안내 · 로그아웃' : '체험 데이터를 처음 상태로'}
+            onPress={() => setWithdrawOpen(true)}
+          />
           <MenuRow icon="log-out-outline" label="로그아웃" onPress={handleLogout} last />
         </View>
 
@@ -252,6 +266,69 @@ export default function MyScreen() {
             : 'v1.0.0 체험 빌드 · 샘플 데이터로 동작해요'}
         </Text>
       </ScrollView>
+
+      {/* 회원 탈퇴 확인 — 체험 모드는 초기화, 실서버는 안내 + 로그아웃 */}
+      <BottomSheet
+        visible={withdrawOpen}
+        onClose={() => setWithdrawOpen(false)}
+        title="회원 탈퇴"
+        subtitle={mode === 'live' ? `${me.name}님의 라임 계정을 탈퇴해요` : '체험 모드에서는 실제 계정이 없어요'}
+        footer={
+          mode === 'live' ? (
+            <View style={styles.withdrawBtns}>
+              <GhostButton label="닫기" onPress={() => setWithdrawOpen(false)} style={{ flex: 1 }} />
+              <PrimaryButton
+                label="로그아웃"
+                onPress={() => {
+                  setWithdrawOpen(false);
+                  void handleLogout();
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
+          ) : (
+            <View style={styles.withdrawBtns}>
+              <GhostButton label="취소" onPress={() => setWithdrawOpen(false)} style={{ flex: 1 }} />
+              <PrimaryButton
+                label="초기화하기"
+                onPress={() => {
+                  setWithdrawOpen(false);
+                  resetDemo();
+                }}
+                style={{ flex: 1 }}
+              />
+            </View>
+          )
+        }>
+        {mode === 'live' ? (
+          <>
+            <Text style={styles.withdrawText}>
+              앱에서 바로 계정을 삭제하는 기능은 아직 준비 중이에요.
+            </Text>
+            <Text style={styles.withdrawText}>
+              탈퇴를 원하시면 laim.co.kr 문의로 요청해 주세요. 본인 확인 후 계정과 등록한 공고·채팅·후기 데이터를 함께
+              삭제해 드려요.
+            </Text>
+            <View style={styles.withdrawNote}>
+              <Ionicons name="information-circle-outline" size={18} color={colors.lime} />
+              <Text style={styles.withdrawNoteText}>
+                지금 바로 할 수 있는 건 로그아웃이에요. 내 정보는 서버에 그대로 보관돼요.
+              </Text>
+            </View>
+          </>
+        ) : (
+          <>
+            <Text style={styles.withdrawText}>
+              체험 모드에는 실제 계정이 없어요. 대신 그동안 만든 지원·채팅·신뢰도·커뮤니티 글을 처음 상태로 되돌릴 수
+              있어요.
+            </Text>
+            <View style={styles.withdrawNote}>
+              <Ionicons name="information-circle-outline" size={18} color={colors.lime} />
+              <Text style={styles.withdrawNoteText}>초기화하면 샘플 데이터 상태로 돌아가고, 되돌릴 수 없어요.</Text>
+            </View>
+          </>
+        )}
+      </BottomSheet>
     </SafeAreaView>
   );
 }
@@ -609,5 +686,30 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     color: colors.ink4,
     marginTop: 4,
+  },
+  withdrawBtns: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  withdrawText: {
+    ...type.body,
+    fontSize: 15.5,
+    lineHeight: 23,
+    color: colors.ink2,
+  },
+  withdrawNote: {
+    flexDirection: 'row',
+    gap: 8,
+    padding: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+  },
+  withdrawNoteText: {
+    ...type.sub,
+    flex: 1,
+    color: colors.ink,
+    lineHeight: 19,
   },
 });

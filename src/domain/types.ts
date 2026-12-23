@@ -250,6 +250,8 @@ export interface ChatRoom {
   applicantId?: string;
   reviewedByMe?: boolean;
   reviewedByThem?: boolean;
+  /** 상대가 이 채팅방을 마지막으로 읽은 시각 (ms) — 내 메시지 '읽음' 표시에 쓴다 */
+  peerLastReadAt?: number;
 }
 
 export interface Dong {
@@ -265,13 +267,20 @@ export interface Dong {
 export type DateFilter = '전체' | '오늘' | '내일' | '이번 주';
 
 
-/** 커뮤니티 게시글 · 업체/자재 광고 */
+/** 커뮤니티 4개 탭 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 */
+export type CommunityKind = 'review' | 'tip' | 'market' | 'promo';
+
+/** 중고장터 분류 */
+export type MarketCategory = '남은 자재' | '중고 공구' | '기타';
+
+/** 커뮤니티 게시글 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 */
 export interface CommunityPost {
   id: string;
-  kind: 'post' | 'ad' | 'market';
-  category: string;
-  /** 공정별 게시판 분류 */
-  process: Process;
+  kind: CommunityKind;
+  /** 공정 (작업후기·기술공유·셀프홍보 카드의 공정 태그 / 필터, 중고장터는 없을 수 있음) */
+  process?: Process;
+  /** 중고장터 분류 (kind === 'market' 일 때) */
+  marketCategory?: MarketCategory;
   author: string;
   initial: string;
   title: string;
@@ -281,10 +290,12 @@ export interface CommunityPost {
   /** 내가 좋아요를 눌렀는지 */
   liked?: boolean;
   createdAt: number;
-  /** 광고일 때 업체명 */
+  /** 셀프홍보(또는 업체 글)의 업체명 */
   sponsor?: string;
-  /** 장터(중고·남은 자재) 가격 */
+  /** 중고장터 가격 (원) */
   price?: number;
+  /** 내가 직접 올린 글 */
+  mine?: boolean;
 }
 
 /** 종합 알림 (종 아이콘) */

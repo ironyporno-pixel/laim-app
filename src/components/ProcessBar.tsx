@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
 import { BottomSheet } from './BottomSheet';
 import { ProcessGrid } from './ProcessGrid';
@@ -11,7 +16,9 @@ import type { ProcessFilter } from '@/domain/types';
 import { colors, radius, type } from '@/theme/tokens';
 
 const TILE_W = 66;
+const TILE_H = 68;
 const TILE_GAP = 7;
+const INDICATOR_SPRING = { damping: 18, stiffness: 240, mass: 0.72 };
 
 interface ProcessBarProps {
   value: ProcessFilter;
@@ -25,6 +32,23 @@ interface ProcessBarProps {
  */
 export function ProcessBar({ value, onChange, onOpenAll }: ProcessBarProps) {
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const selectedIdx = Math.max(0, PROCESS_FILTERS.indexOf(value));
+  const indicatorX = useSharedValue(selectedIdx * (TILE_W + TILE_GAP));
+  const placedRef = useRef(false);
+
+  useEffect(() => {
+    const x = selectedIdx * (TILE_W + TILE_GAP);
+    if (placedRef.current) {
+      indicatorX.value = withSpring(x, INDICATOR_SPRING);
+    } else {
+      placedRef.current = true;
+      indicatorX.value = x;
+    }
+  }, [indicatorX, selectedIdx]);
+
+  const indicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: indicatorX.value }],
+  }));
 
   useEffect(() => {
     const idx = PROCESS_FILTERS.indexOf(value);
@@ -48,12 +72,19 @@ export function ProcessBar({ value, onChange, onOpenAll }: ProcessBarProps) {
         showsHorizontalScrollIndicator={false}
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}>
+        {/* 선택 표시 — 고른 공정 타일 뒤에서 라임 블록이 스르륵 미끄러진다 */}
+        <Animated.View
+          pointerEvents="none"
+          testID="process-indicator"
+          style={[styles.indicator, indicatorStyle]}
+        />
         {PROCESS_FILTERS.map((p) => {
           const on = value === p;
           return (
             <PressableScale
               key={p}
               onPress={() => onChange(p)}
+              haptic="selection"
               style={[styles.tile, on && styles.tileOn]}
               accessibilityRole="button"
               accessibilityState={{ selected: on }}
@@ -73,6 +104,7 @@ export function ProcessBar({ value, onChange, onOpenAll }: ProcessBarProps) {
 
       <PressableScale
         onPress={onOpenAll}
+        haptic="selection"
         style={[styles.allBtn, !allMode && styles.allBtnOn]}
         accessibilityRole="button"
         accessibilityLabel="공정 전체보기"
@@ -138,10 +170,20 @@ const styles = StyleSheet.create({
   scrollContent: {
     gap: TILE_GAP,
     paddingRight: 2,
+    position: 'relative',
+  },
+  indicator: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: TILE_W,
+    height: TILE_H,
+    borderRadius: 15,
+    backgroundColor: colors.lime,
   },
   tile: {
     width: TILE_W,
-    height: 68,
+    height: TILE_H,
     borderRadius: 15,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -152,8 +194,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   tileOn: {
-    backgroundColor: colors.lime,
-    borderColor: colors.lime,
+    // 선택 타일에 미끄러진 라임 인디케이터가 뒤에 깔리므로 타일 자체 배경은 비운다
+    backgroundColor: 'transparent',
+    borderColor: 'transparent',
   },
   tileLabel: {
     fontSize: 12.5,

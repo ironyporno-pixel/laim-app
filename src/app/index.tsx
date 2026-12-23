@@ -3,8 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import * as Haptics from 'expo-haptics';
-import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LoginSheet } from '@/components/LoginSheet';
@@ -56,9 +55,6 @@ export default function WelcomeScreen() {
   }, [mode, router]);
 
   const enter = () => {
-    if (Platform.OS !== 'web') {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    }
     router.replace('/home');
   };
 
@@ -117,7 +113,7 @@ export default function WelcomeScreen() {
         <View style={styles.spacer} />
 
         {/* 체험 모드 진입 */}
-        <PressableScale onPress={enter} style={styles.cta} accessibilityRole="button" accessibilityLabel="둘러보기, 바로 시작">
+        <PressableScale onPress={enter} haptic="medium" style={styles.cta} accessibilityRole="button" accessibilityLabel="둘러보기, 바로 시작">
           <Text style={styles.ctaText}>둘러보기 / 바로 시작</Text>
           <Ionicons name="arrow-forward" size={20} color={colors.onLime} />
         </PressableScale>

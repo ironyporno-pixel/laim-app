@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
 import { CircleIconButton } from '@/components/Buttons';
+import { SwipeBack } from '@/components/SwipeBack';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
 
@@ -56,6 +57,7 @@ export default function ReviewsScreen() {
   }, [reviews]);
 
   return (
+    <SwipeBack>
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -133,6 +135,7 @@ export default function ReviewsScreen() {
         </ScrollView>
       </SafeAreaView>
     </View>
+    </SwipeBack>
   );
 }
 

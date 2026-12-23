@@ -1,8 +1,7 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import * as Haptics from 'expo-haptics';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from './PressableScale';
 import { processIcon } from './ProcessIcon';
@@ -72,12 +71,8 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
       <View style={styles.side}>
         <Text style={styles.time}>{timeAgo(job.minsAgo)}</Text>
         <PressableScale
-          onPress={() => {
-            if (Platform.OS !== 'web') {
-              Haptics.selectionAsync().catch(() => {});
-            }
-            onToggleFavorite();
-          }}
+          onPress={onToggleFavorite}
+          haptic="selection"
           hitSlop={10}
           style={styles.heart}
           accessibilityRole="button"

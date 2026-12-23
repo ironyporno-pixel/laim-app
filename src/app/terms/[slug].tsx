@@ -5,16 +5,23 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CircleIconButton } from '@/components/Buttons';
+import { SwipeBack } from '@/components/SwipeBack';
 import { TERMS } from '@/data/seed';
 import { colors, radius, type } from '@/theme/tokens';
 
-/** 이용약관 / 위치기반서비스 이용약관 자리 표시 화면 (정식 출시 전 전문 교체) */
+/** 이용약관 / 위치기반서비스 이용약관 / 개인정보처리방침 화면 (정식 출시 전 전문 교체) */
 export default function TermsScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ slug: string }>();
-  const doc = params.slug === 'location' ? TERMS.location : TERMS.terms;
+  const doc =
+    params.slug === 'location'
+      ? TERMS.location
+      : params.slug === 'privacy'
+        ? TERMS.privacy
+        : TERMS.terms;
 
   return (
+    <SwipeBack>
     <SafeAreaView edges={['top']} style={styles.root}>
       <View style={styles.header}>
         <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" variant="plain" size={40} />
@@ -48,6 +55,7 @@ export default function TermsScreen() {
         </View>
       </ScrollView>
     </SafeAreaView>
+    </SwipeBack>
   );
 }
 

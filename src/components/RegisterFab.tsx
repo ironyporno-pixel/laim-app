@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { PressableScale } from './PressableScale';
@@ -24,12 +23,8 @@ export function RegisterFab() {
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel="등록"
-        onPress={() => {
-          if (Platform.OS !== 'web') {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-          }
-          setOpen(true);
-        }}
+        onPress={() => setOpen(true)}
+        haptic="medium"
         style={styles.fab}>
         <Ionicons name="add" size={22} color={colors.onLime} />
         <Text style={styles.fabText}>등록</Text>

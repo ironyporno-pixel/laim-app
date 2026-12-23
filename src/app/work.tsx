@@ -15,6 +15,8 @@ import { CircleIconButton, GhostButton, PrimaryButton } from '@/components/Butto
 import { JobCard } from '@/components/JobCard';
 import { PressableScale } from '@/components/PressableScale';
 import { RegisterFab } from '@/components/RegisterFab';
+import { SlidingTabs } from '@/components/SlidingTabs';
+import { SwipeBack } from '@/components/SwipeBack';
 import { formatPay, shortPeriodLabel, startInLabel } from '@/domain/format';
 import type { Job } from '@/domain/types';
 import { getJob, jobsWithDistance, myApplicationForJob, useApp } from '@/store/AppStore';
@@ -44,6 +46,7 @@ export default function WorkScreen() {
     state.applicants.filter((a) => a.jobId === jobId && a.status !== '다음에').length;
 
   return (
+    <SwipeBack>
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -53,13 +56,21 @@ export default function WorkScreen() {
           </View>
           <Text style={styles.subtitle}>지원 현황과 내가 올린 공고를 한 곳에서 관리해요.</Text>
 
-          {/* 세그먼트 탭 */}
-          <View style={styles.segment}>
-            <SegmentButton label={`지원한 구인 ${applied.length}`} active={seg === 'applied'} onPress={() => setSeg('applied')} />
-            <SegmentButton label={`올린 구인 ${posted.length}`} active={seg === 'posted'} onPress={() => setSeg('posted')} />
-            <SegmentButton label={`구직글 ${state.seekerPosts.filter((p) => p.mine).length}`} active={seg === 'seeker'} onPress={() => setSeg('seeker')} />
-            <SegmentButton label={`찜 ${savedItems.length}`} active={seg === 'saved'} onPress={() => setSeg('saved')} />
-          </View>
+          {/* 세그먼트 탭 — 선택 표시가 스르륵 미끄러진다 */}
+          <SlidingTabs<Segment>
+            options={[
+              { key: 'applied', label: `지원한 구인 ${applied.length}` },
+              { key: 'posted', label: `올린 구인 ${posted.length}` },
+              { key: 'seeker', label: `구직글 ${state.seekerPosts.filter((p) => p.mine).length}` },
+              { key: 'saved', label: `찜 ${savedItems.length}` },
+            ]}
+            value={seg}
+            onChange={(k) => setSeg(k)}
+            style={styles.segment}
+            tabStyle={styles.segmentBtn}
+            textStyle={styles.segmentText}
+            activeTextStyle={styles.segmentTextOn}
+          />
 
           {/* 지원한 작업 */}
           {seg === 'applied' ? (
@@ -217,21 +228,7 @@ export default function WorkScreen() {
 
       <RegisterFab />
     </View>
-  );
-}
-
-function SegmentButton({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return (
-    <PressableScale
-      onPress={onPress}
-      style={[styles.segmentBtn, active && styles.segmentBtnOn]}
-      accessibilityRole="tab"
-      accessibilityState={{ selected: active }}
-      pressedScale={0.97}>
-      <Text style={[styles.segmentText, active && styles.segmentTextOn]} numberOfLines={1}>
-        {label}
-      </Text>
-    </PressableScale>
+    </SwipeBack>
   );
 }
 
@@ -351,29 +348,16 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   segment: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    borderColor: colors.line,
-    padding: 4,
-    gap: 4,
     marginBottom: 14,
   },
   segmentBtn: {
     flex: 1,
     minHeight: 40,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  segmentBtnOn: {
-    backgroundColor: colors.lime,
+    paddingHorizontal: 2,
   },
   segmentText: {
     ...type.chip,
-    fontSize: 13.5,
+    fontSize: 12.5,
     color: colors.ink2,
   },
   segmentTextOn: {

@@ -1,15 +1,26 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import {
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from './PressableScale';
@@ -25,7 +36,17 @@ interface BottomSheetProps {
   scrollable?: boolean;
 }
 
-/** 아래에서 올라오는 공통 바텀시트 (동네 변경 · 지원하기 · 작업 확정 · 후기 등) */
+/** 올라올 때 살짝 튀며 자리 잡는 스프링 */
+const SPRING_IN = { damping: 24, stiffness: 240, mass: 0.9 };
+const SPRING_BACK = { damping: 20, stiffness: 300, mass: 0.7 };
+const CLOSE_MS = 220;
+const DISMISS_DISTANCE = 110;
+
+/**
+ * 아래에서 올라오는 공통 바텀시트 (동네 변경 · 지원하기 · 작업 확정 · 후기 등)
+ * · 스프링으로 부드럽게 올라오고 내려간다 (배경 딤드 페이드 연동)
+ * · 손잡이·헤더를 위아래로 끌어당기면 손가락을 따라 움직이고, 아래로 튕기면 닫힌다
+ */
 export function BottomSheet({
   visible,
   onClose,
@@ -36,25 +57,152 @@ export function BottomSheet({
   scrollable = true,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
+  const { height: winH } = useWindowDimensions();
+
+  const [mounted, setMounted] = useState(visible);
+  const closingRef = useRef(false);
+  const startYRef = useRef(0);
+
+  const translateY = useSharedValue(Math.max(winH, 480));
+  const backdrop = useSharedValue(0);
+  const panelH = useSharedValue(Math.max(winH * 0.5, 360));
+
+  const closeSheet = useCallback(
+    (notifyParent: boolean) => {
+      if (closingRef.current) return;
+      closingRef.current = true;
+      const target = (panelH.value > 0 ? panelH.value : winH) + 40;
+      const finish = () => {
+        // 닫는 도중 다시 열렸으면 무시한다
+        if (!closingRef.current) return;
+        setMounted(false);
+        if (notifyParent) onClose();
+      };
+      translateY.value = withTiming(target, { duration: CLOSE_MS, easing: Easing.out(Easing.cubic) });
+      backdrop.value = withTiming(0, { duration: CLOSE_MS - 30 }, (finished) => {
+        if (finished) runOnJS(finish)();
+      });
+    },
+    [backdrop, onClose, panelH, translateY, winH],
+  );
+
+  const playEnter = useCallback(() => {
+    if (closingRef.current) return;
+    translateY.value = withSpring(0, SPRING_IN);
+    backdrop.value = withTiming(1, { duration: 200 });
+  }, [backdrop, translateY]);
+
+  // 열림: 모달을 먼저 띄운 뒤 다음 프레임에 올라오는 스프링을 시작한다
+  useEffect(() => {
+    if (visible) {
+      closingRef.current = false;
+      setMounted(true);
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    if (!mounted || !visible) return;
+    const id = setTimeout(playEnter, 16);
+    return () => clearTimeout(id);
+  }, [mounted, visible, playEnter]);
+
+  // 바깥(부모)에서 visible=false 로 닫으면 퇴장 애니메이션 뒤에 내린다
+  useEffect(() => {
+    if (visible || !mounted || closingRef.current) return;
+    closeSheet(false);
+  }, [visible, mounted, closeSheet]);
+
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 3,
+        onPanResponderGrant: () => {
+          cancelAnimation(translateY);
+          cancelAnimation(backdrop);
+          startYRef.current = translateY.value;
+        },
+        onPanResponderMove: (_e, g) => {
+          const raw = startYRef.current + g.dy;
+          // 위로는 저항을 주며 살짝만 따라오고, 아래로는 손가락에 그대로 붙는다
+          const next = raw < 0 ? raw * 0.22 : raw;
+          translateY.value = next;
+          const h = panelH.value > 0 ? panelH.value : 420;
+          backdrop.value = Math.max(0.1, Math.min(1, 1 - Math.max(0, next) / h));
+        },
+        onPanResponderRelease: (_e, g) => {
+          const travelled = Math.max(0, translateY.value);
+          const h = panelH.value > 0 ? panelH.value : 420;
+          const dismiss = travelled > DISMISS_DISTANCE || g.vy > 1.15 || travelled / h > 0.3;
+          if (dismiss) {
+            closeSheet(true);
+          } else {
+            translateY.value = withSpring(0, SPRING_BACK);
+            backdrop.value = withTiming(1, { duration: 140 });
+          }
+        },
+        onPanResponderTerminate: () => {
+          translateY.value = withSpring(0, SPRING_BACK);
+          backdrop.value = withTiming(1, { duration: 140 });
+        },
+        onPanResponderTerminationRequest: () => false,
+      }),
+    [backdrop, closeSheet, panelH, translateY],
+  );
+
+  const panelStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }],
+  }));
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal
+      visible={mounted}
+      transparent
+      animationType="none"
+      onRequestClose={() => closeSheet(true)}
+      onShow={playEnter}
+      statusBarTranslucent>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.root}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="바텀시트 닫기" />
-          <View style={[styles.panel, { paddingBottom: Math.max(insets.bottom, 12) + 6 }]}>
-            <View style={styles.handle} />
-            {title ? (
-              <View style={styles.header}>
-                <View style={styles.headerText}>
-                  <Text style={styles.title}>{title}</Text>
-                  {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-                </View>
-                <PressableScale onPress={onClose} style={styles.close} accessibilityRole="button" accessibilityLabel="닫기" hitSlop={8}>
-                  <Ionicons name="close" size={22} color={colors.ink2} />
-                </PressableScale>
+          <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => closeSheet(true)}
+              accessibilityLabel="바텀시트 닫기"
+            />
+          </Animated.View>
+
+          <Animated.View
+            testID="bottom-sheet-panel"
+            style={[styles.panel, { paddingBottom: Math.max(insets.bottom, 12) + 6 }, panelStyle]}
+            onLayout={(e) => {
+              const h = e.nativeEvent.layout.height;
+              if (h > 0) panelH.value = h;
+            }}>
+            {/* 손잡이 + 헤더: 잡고 위아래로 끌어당기는 영역 */}
+            <View {...pan.panHandlers}>
+              <View style={styles.handleZone}>
+                <View style={styles.handle} />
               </View>
-            ) : null}
+              {title ? (
+                <View style={styles.header}>
+                  <View style={styles.headerText}>
+                    <Text style={styles.title}>{title}</Text>
+                    {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+                  </View>
+                  <PressableScale
+                    onPress={() => closeSheet(true)}
+                    haptic="light"
+                    style={styles.close}
+                    accessibilityRole="button"
+                    accessibilityLabel="닫기"
+                    hitSlop={8}>
+                    <Ionicons name="close" size={22} color={colors.ink2} />
+                  </PressableScale>
+                </View>
+              ) : null}
+            </View>
 
             {scrollable ? (
               <ScrollView
@@ -69,7 +217,7 @@ export function BottomSheet({
             )}
 
             {footer ? <View style={styles.footer}>{footer}</View> : null}
-          </View>
+          </Animated.View>
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -81,6 +229,8 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: 'flex-end',
+  },
+  backdrop: {
     backgroundColor: colors.scrim,
   },
   panel: {
@@ -91,20 +241,25 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderColor: colors.line,
   },
+  handleZone: {
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 26,
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
   handle: {
-    alignSelf: 'center',
     width: 40,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.surface3,
-    marginTop: 10,
-    marginBottom: 4,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     paddingHorizontal: sp.xl,
-    paddingTop: sp.md,
+    paddingTop: sp.xs,
     paddingBottom: sp.sm,
     gap: sp.md,
   },

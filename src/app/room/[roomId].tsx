@@ -13,12 +13,19 @@ import {
   View,
 } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LevelBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
+import { SwipeBack } from '@/components/SwipeBack';
 import {
 } from '@/data/seed';
 import { dateLabelFromToday, formatPay } from '@/domain/format';
@@ -27,6 +34,13 @@ import { suggestReplies } from '@/domain/replies';
 import type { ChatMessage, ChatRoom, ConfirmCard, Job, ReviewCard } from '@/domain/types';
 import { getJob, getRoom, useApp } from '@/store/AppStore';
 import { colors, radius, sp, type } from '@/theme/tokens';
+
+const EMPTY_MESSAGES: ChatMessage[] = [];
+type FreshKind = 'pop' | 'confirm' | 'none';
+type DeliveryState = '전송 중' | '전송됨' | '읽음';
+/** 새 말풍선이 아래에서 톡 올라오며 자리 잡는 스프링 */
+const ENTER_SPRING = { damping: 14, stiffness: 240, mass: 0.72 };
+const DELIVERY_POP = { damping: 11, stiffness: 380, mass: 0.5 };
 
 export default function RoomScreen() {
   const router = useRouter();
@@ -52,7 +66,63 @@ export default function RoomScreen() {
   const [text, setText] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [demoReadAt, setDemoReadAt] = useState(0);
   const scrollRef = useRef<ScrollViewInstance>(null);
+
+  const messages = room?.messages ?? EMPTY_MESSAGES;
+  const prevMessagesRef = useRef<ChatMessage[] | null>(null);
+
+  // 새로 생긴 메시지 id → 등장 모션 종류 (첫 진입 때 기존 메시지는 조용히 표시)
+  const freshMap = useMemo(() => {
+    const map = new Map<string, FreshKind>();
+    const prev = prevMessagesRef.current;
+    if (prev) {
+      const prevIds = new Set(prev.map((m) => m.id));
+      const prevTmpTexts = new Set(prev.filter((m) => m.id.startsWith('tmp-')).map((m) => m.text));
+      for (const m of messages) {
+        if (prevIds.has(m.id)) continue;
+        // 낙관적으로 보낸 메시지(tmp-)가 서버 확인본으로 바꿔 달릴 때는 말풍선을 다시 팝하지 않고 상태 표시만 톡 띄운다
+        if (m.from === 'me' && !m.id.startsWith('tmp-') && prevTmpTexts.has(m.text)) {
+          map.set(m.id, 'confirm');
+        } else {
+          map.set(m.id, 'pop');
+        }
+      }
+    }
+    return map;
+  }, [messages]);
+
+  useEffect(() => {
+    prevMessagesRef.current = messages;
+  }, [messages]);
+
+  // 내가 보낸 마지막 텍스트 메시지 — 이 메시지 옆에만 전송·읽음 상태를 띄운다
+  const lastMineText = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const m = messages[i];
+      if (m.from === 'me' && m.kind === 'text') return m;
+    }
+    return undefined;
+  }, [messages]);
+
+  // 체험(데모) 모드: 보낸 메시지가 잠시 뒤 상대에게 읽힌 것처럼 보여 준다
+  useEffect(() => {
+    if (mode !== 'demo' || !room) return;
+    const mine = [...room.messages].reverse().find((m) => m.from === 'me' && m.kind === 'text');
+    if (!mine || mine.id.startsWith('tmp-')) return;
+    const timer = setTimeout(() => setDemoReadAt(mine.createdAt), 1100);
+    return () => clearTimeout(timer);
+  }, [mode, room]);
+
+  const scrollToLatest = useCallback((animated = true) => {
+    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated }));
+  }, []);
+
+  // 새 메시지가 들어오면 부드럽게 맨 아래로 따라간다
+  useEffect(() => {
+    if (messages.length > 0) scrollToLatest(true);
+  }, [messages.length, scrollToLatest]);
+
 
   useFocusEffect(
     useCallback(() => {
@@ -83,6 +153,11 @@ export default function RoomScreen() {
   }, [room, markRoomRead]);
 
   const quickReplies = useMemo(() => (room ? suggestReplies(room) : []), [room]);
+  const peerReadAt = mode === 'live' ? (room?.peerLastReadAt ?? 0) : demoReadAt;
+  const deliveryOf = (m: ChatMessage): DeliveryState => {
+    if (m.id.startsWith('tmp-')) return '전송 중';
+    return peerReadAt >= m.createdAt ? '읽음' : '전송됨';
+  };
 
   const send = (body?: string) => {
     const value = (body ?? text).trim();
@@ -120,6 +195,7 @@ export default function RoomScreen() {
   const canReview = room.status === '작업완료' && !room.reviewedByMe;
 
   return (
+    <SwipeBack>
     <View style={styles.root}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {/* 헤더 */}
@@ -164,11 +240,18 @@ export default function RoomScreen() {
           ref={scrollRef}
           style={{ flex: 1 }}
           contentContainerStyle={styles.messages}
-          onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+          onContentSizeChange={() => scrollToLatest(true)}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
           {room.messages.map((m) => (
-            <MessageRow key={m.id} message={m} room={room} />
+            <MessageRow
+              key={m.id}
+              message={m}
+              room={room}
+              fresh={freshMap.get(m.id) ?? 'none'}
+              showStatus={m.id === lastMineText?.id}
+              delivery={deliveryOf(m)}
+            />
           ))}
         </ScrollView>
 
@@ -247,24 +330,52 @@ export default function RoomScreen() {
         }}
       />
     </View>
+    </SwipeBack>
   );
 }
 
 /* ───────────────────────── 메시지 렌더링 ───────────────────────── */
 
-function MessageRow({ message: m, room }: { message: ChatMessage; room: ChatRoom }) {
+function MessageRow({
+  message: m,
+  room,
+  fresh = 'none',
+  showStatus = false,
+  delivery = '전송됨',
+}: {
+  message: ChatMessage;
+  room: ChatRoom;
+  fresh?: FreshKind;
+  showStatus?: boolean;
+  delivery?: DeliveryState;
+}) {
+  // 새 말풍선 등장 모션 — 아래에서 톡 올라오며 0.92 → 1로 팝
+  const enter = useSharedValue(fresh === 'none' ? 1 : 0);
+  useEffect(() => {
+    if (fresh !== 'none') {
+      enter.value = withSpring(1, ENTER_SPRING);
+    }
+  }, [enter, fresh]);
+  const popStyle = useAnimatedStyle(() => ({
+    opacity: fresh === 'none' ? 1 : Math.min(1, enter.value * 1.6),
+    transform: [
+      { translateY: interpolate(enter.value, [0, 1], [14, 0]) },
+      { scale: interpolate(enter.value, [0, 1], [0.92, 1]) },
+    ],
+  }));
+
   if (m.kind === 'system') {
     return (
-      <View style={styles.systemWrap}>
+      <Animated.View style={[styles.systemWrap, popStyle]}>
         <Text style={styles.systemText}>{m.text}</Text>
-      </View>
+      </Animated.View>
     );
   }
 
   if (m.kind === 'confirm' && m.confirm) {
     const c = m.confirm;
     return (
-      <View style={styles.confirmCard}>
+      <Animated.View style={[styles.confirmCard, popStyle]}>
         <View style={styles.confirmHead}>
           <Ionicons name="checkmark" size={20} color={colors.lime} />
           <Text style={styles.confirmTitle}>작업 확정</Text>
@@ -286,23 +397,74 @@ function MessageRow({ message: m, room }: { message: ChatMessage; room: ChatRoom
             {c.payLabel} ({c.payNote})
           </Text>
         </View>
-      </View>
+      </Animated.View>
     );
   }
 
   if (m.kind === 'review' && m.review) {
-    return <ReviewBubble review={m.review} peerName={room.peerName} time={m.time} />;
+    return (
+      <Animated.View style={popStyle}>
+        <ReviewBubble review={m.review} peerName={room.peerName} time={m.time} />
+      </Animated.View>
+    );
   }
 
   const mine = m.from === 'me';
   return (
-    <View style={[styles.msgRow, mine ? styles.msgRowMe : styles.msgRowThem]}>
-      {mine ? <Text style={styles.msgTime}>{m.time}</Text> : null}
+    <Animated.View
+      testID="msg-row"
+      style={[styles.msgRow, mine ? styles.msgRowMe : styles.msgRowThem, popStyle]}>
+      {mine ? (
+        <View style={styles.metaCol}>
+          <Text style={styles.msgTime}>{m.time}</Text>
+          {showStatus ? <DeliveryStatus status={delivery} popOnMount={fresh !== 'none'} /> : null}
+        </View>
+      ) : null}
       <View style={[styles.bubble, mine ? styles.bubbleMe : styles.bubbleThem]}>
         <Text style={[styles.bubbleText, mine ? styles.bubbleTextMe : styles.bubbleTextThem]}>{m.text}</Text>
       </View>
       {!mine ? <Text style={styles.msgTime}>{m.time}</Text> : null}
-    </View>
+    </Animated.View>
+  );
+}
+
+/** 내 메시지 옆의 전송·읽음 표시 — 상태가 바뀔 때 톡 튀며 바뀐다 */
+function DeliveryStatus({ status, popOnMount }: { status: DeliveryState; popOnMount?: boolean }) {
+  const pop = useSharedValue(popOnMount ? 0.45 : 1);
+  const prevRef = useRef<DeliveryState>(status);
+
+  useEffect(() => {
+    if (popOnMount) {
+      pop.value = withSpring(1, DELIVERY_POP);
+    }
+    // 첫 마운트에만 — 이후 변화는 아래 effect 가 처리한다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (prevRef.current !== status) {
+      prevRef.current = status;
+      pop.value = 0.45;
+      pop.value = withSpring(1, DELIVERY_POP);
+    }
+  }, [pop, status]);
+
+  const animStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, pop.value),
+    transform: [{ scale: pop.value }],
+  }));
+
+  const read = status === '읽음';
+  const sending = status === '전송 중';
+  return (
+    <Animated.View style={[styles.deliveryRow, animStyle]} accessibilityLabel={`메시지 ${status}`}>
+      {sending ? (
+        <View style={styles.sendingDot} />
+      ) : (
+        <Ionicons name={read ? 'checkmark-done' : 'checkmark'} size={12} color={read ? colors.lime : colors.ink3} />
+      )}
+      <Text style={[styles.deliveryText, read && styles.deliveryTextRead]}>{status}</Text>
+    </Animated.View>
   );
 }
 
@@ -607,6 +769,31 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: colors.ink4,
     marginBottom: 2,
+  },
+  metaCol: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  deliveryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  deliveryText: {
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: '600',
+    color: colors.ink4,
+  },
+  deliveryTextRead: {
+    color: colors.lime,
+    fontWeight: '700',
+  },
+  sendingDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: colors.ink3,
   },
   systemWrap: {
     alignItems: 'center',

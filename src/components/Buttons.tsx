@@ -83,6 +83,8 @@ export function FilterChip({
       accessibilityRole="button"
       accessibilityState={{ selected: !!active }}
       onPress={onPress}
+      haptic="selection"
+      pressedScale={0.95}
       style={[
         styles.chip,
         compact && { minHeight: 36, paddingHorizontal: 12 },

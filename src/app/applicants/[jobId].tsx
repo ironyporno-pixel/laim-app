@@ -10,6 +10,7 @@ import { ApplicationStatusChip, LevelBadge, RoleBadge } from '@/components/Badge
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
+import { SwipeBack } from '@/components/SwipeBack';
 import { dateLabelFromToday, formatPay, shortPeriodLabel } from '@/domain/format';
 import { levelOf } from '@/domain/levels';
 import type { Applicant, ConfirmCard, Job } from '@/domain/types';
@@ -75,6 +76,7 @@ export default function ApplicantsScreen() {
   };
 
   return (
+    <SwipeBack>
     <SafeAreaView edges={['top']} style={styles.root}>
       <View style={styles.headerRow}>
         <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" variant="plain" size={40} />
@@ -200,6 +202,7 @@ export default function ApplicantsScreen() {
         />
       ) : null}
     </SafeAreaView>
+    </SwipeBack>
   );
 }
 

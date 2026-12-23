@@ -11,6 +11,7 @@ import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, RoleBadge, U
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
+import { SwipeBack } from '@/components/SwipeBack';
 import { Avatar } from '@/components/Avatar';
 import { JOB_IMAGES } from '@/data/images';
 import {
@@ -68,6 +69,7 @@ export default function JobDetailScreen() {
   const contractorLevel = levelOf({ temp: contractorTemp, completedJobs: 6, rehires: 0, tagsCount: 0 });
 
   return (
+    <SwipeBack>
     <View style={styles.root}>
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: 110 + insets.bottom }]}
@@ -237,6 +239,7 @@ export default function JobDetailScreen() {
         <ApplySheet job={job} visible={applyOpen} onClose={() => setApplyOpen(false)} />
       ) : null}
     </View>
+    </SwipeBack>
   );
 }
 

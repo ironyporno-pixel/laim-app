@@ -4,7 +4,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { PrimaryButton } from './Buttons';
-import { PressableScale } from './PressableScale';
+import { SlidingTabs } from './SlidingTabs';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
 
@@ -94,30 +94,18 @@ export function LoginSheet({
           disabled={busy}
         />
       }>
-      <View style={styles.tabs}>
-        <PressableScale
-          onPress={() => {
-            setTab('login');
-            setError('');
-          }}
-          style={[styles.tab, tab === 'login' && styles.tabOn]}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: tab === 'login' }}
-          accessibilityLabel="로그인 탭">
-          <Text style={[styles.tabText, tab === 'login' && styles.tabTextOn]}>로그인</Text>
-        </PressableScale>
-        <PressableScale
-          onPress={() => {
-            setTab('register');
-            setError('');
-          }}
-          style={[styles.tab, tab === 'register' && styles.tabOn]}
-          accessibilityRole="tab"
-          accessibilityState={{ selected: tab === 'register' }}
-          accessibilityLabel="회원가입 탭">
-          <Text style={[styles.tabText, tab === 'register' && styles.tabTextOn]}>회원가입</Text>
-        </PressableScale>
-      </View>
+      <SlidingTabs<Tab>
+        options={[
+          { key: 'login', label: '로그인', accessibilityLabel: '로그인 탭' },
+          { key: 'register', label: '회원가입', accessibilityLabel: '회원가입 탭' },
+        ]}
+        value={tab}
+        onChange={(next) => {
+          setTab(next);
+          setError('');
+        }}
+        tabStyle={styles.tab}
+      />
 
       <Text style={styles.label}>휴대폰 번호</Text>
       <TextInput
@@ -177,31 +165,10 @@ export function LoginSheet({
 }
 
 const styles = StyleSheet.create({
-  tabs: {
-    flexDirection: 'row',
-    gap: 8,
-  },
   tab: {
     flex: 1,
-    minHeight: 42,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  tabOn: {
-    backgroundColor: colors.lime,
-    borderColor: colors.lime,
-  },
-  tabText: {
-    ...type.chip,
-    color: colors.ink2,
-    fontWeight: '700',
-  },
-  tabTextOn: {
-    color: colors.onLime,
+    minHeight: 40,
+    paddingHorizontal: 4,
   },
   label: {
     ...type.chip,

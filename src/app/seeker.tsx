@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { ProcessGrid } from '@/components/ProcessGrid';
+import { SwipeBack } from '@/components/SwipeBack';
 import { ROLES } from '@/data/seed';
 import { formatNumber } from '@/domain/format';
 import type { PayType, Process, WorkerRole } from '@/domain/types';
@@ -59,6 +60,7 @@ export default function SeekerScreen() {
   };
 
   return (
+    <SwipeBack>
     <View style={styles.root}>
       <SafeAreaView edges={['top', 'bottom']} style={styles.safe}>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -130,6 +132,7 @@ export default function SeekerScreen() {
         </View>
       </SafeAreaView>
     </View>
+    </SwipeBack>
   );
 }
 

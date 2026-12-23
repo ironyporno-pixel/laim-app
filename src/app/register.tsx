@@ -11,6 +11,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { LocationSheet } from '@/components/LocationSheet';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { roleIcon } from '@/components/ProcessIcon';
+import { SwipeBack } from '@/components/SwipeBack';
 import { DONG_LIST, PAY_TYPES, ROLES } from '@/data/seed';
 import { ROLE_META, dateLabelFromToday, formatNumber, formatPay } from '@/domain/format';
 import type { PayType, Process, WorkerRole } from '@/domain/types';
@@ -119,6 +120,7 @@ export default function RegisterScreen() {
   };
 
   return (
+    <SwipeBack>
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <CircleIconButton icon="close" onPress={() => router.back()} accessibilityLabel="등록 닫기" size={40} />
@@ -359,6 +361,7 @@ export default function RegisterScreen() {
         }}
       />
     </View>
+    </SwipeBack>
   );
 }
 

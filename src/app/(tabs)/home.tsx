@@ -10,6 +10,7 @@ import { LocationSheet } from '@/components/LocationSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessBar, ProcessGridSheet } from '@/components/ProcessBar';
 import { RegisterFab } from '@/components/RegisterFab';
+import { SlidingTabs } from '@/components/SlidingTabs';
 import { Avatar } from '@/components/Avatar';
 import { ProcessBadge, RoleBadge } from '@/components/Badges';
 import { formatPay, formatRadiusLabel } from '@/domain/format';
@@ -43,10 +44,16 @@ export default function HomeScreen() {
 
   const dong = getDong(state);
   const items = useMemo(() => filteredJobItems(state), [state]);
-  const seekerItems = useMemo(
-    () => (state.process === '전체' ? state.seekerPosts : state.seekerPosts.filter((p) => p.process === state.process)),
-    [state.seekerPosts, state.process],
-  );
+  const seekerItems = useMemo(() => {
+    const q = state.query.trim().toLowerCase();
+    let list = state.process === '전체' ? state.seekerPosts : state.seekerPosts.filter((p) => p.process === state.process);
+    if (q) {
+      list = list.filter((p) =>
+        [p.name, p.title, p.body, p.process, p.role, p.dong].some((v) => (v ?? '').toLowerCase().includes(q)),
+      );
+    }
+    return list;
+  }, [state.seekerPosts, state.process, state.query]);
 
   const hasFilter =
     state.process !== '전체' ||
@@ -88,22 +95,17 @@ export default function HomeScreen() {
             />
           </View>
 
-          <View style={styles.boardTabs}>
-            <PressableScale
-              onPress={() => setBoard('jobs')}
-              style={[styles.boardTab, board === 'jobs' && styles.boardTabOn]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: board === 'jobs' }}>
-              <Text style={[styles.boardTabText, board === 'jobs' && styles.boardTabTextOn]}>구인</Text>
-            </PressableScale>
-            <PressableScale
-              onPress={() => setBoard('seekers')}
-              style={[styles.boardTab, board === 'seekers' && styles.boardTabOn]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: board === 'seekers' }}>
-              <Text style={[styles.boardTabText, board === 'seekers' && styles.boardTabTextOn]}>구직</Text>
-            </PressableScale>
-          </View>
+          <SlidingTabs
+            options={[
+              { key: 'jobs', label: '구인', accessibilityLabel: '구인 탭' },
+              { key: 'seekers', label: '구직', accessibilityLabel: '구직 탭' },
+            ]}
+            value={board}
+            onChange={(k) => setBoard(k)}
+            style={styles.boardTabs}
+            tabStyle={styles.boardTab}
+            textStyle={styles.boardTabText}
+          />
 
           {searchOpen ? (
             <View style={styles.searchRow}>
@@ -111,12 +113,22 @@ export default function HomeScreen() {
               <TextInput
                 value={state.query}
                 onChangeText={setQuery}
-                placeholder="작업 · 공정 · 위치 검색"
+                placeholder="공정 · 제목 · 위치 · 이름 검색"
                 placeholderTextColor={colors.ink4}
                 style={styles.searchInput}
                 autoFocus
                 returnKeyType="search"
+                accessibilityLabel="검색"
               />
+              {state.query.length > 0 ? (
+                <PressableScale
+                  onPress={() => setQuery('')}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="검색어 지우기">
+                  <Ionicons name="close-circle" size={18} color={colors.ink3} />
+                </PressableScale>
+              ) : null}
             </View>
           ) : null}
 
@@ -298,23 +310,12 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   boardTabs: {
-    flexDirection: 'row',
-    gap: 8,
     marginBottom: 12,
   },
   boardTab: {
     flex: 1,
-    minHeight: 42,
-    borderRadius: radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
-  boardTabOn: {
-    backgroundColor: colors.lime,
-    borderColor: colors.lime,
+    minHeight: 40,
+    paddingHorizontal: 4,
   },
   boardTabText: {
     ...type.chip,

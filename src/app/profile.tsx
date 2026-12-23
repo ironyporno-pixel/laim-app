@@ -18,6 +18,7 @@ import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Button
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { roleIcon } from '@/components/ProcessIcon';
+import { SwipeBack } from '@/components/SwipeBack';
 import { DONG_LIST, ROLES } from '@/data/seed';
 import { ROLE_META } from '@/domain/format';
 import { levelOf } from '@/domain/levels';
@@ -75,6 +76,7 @@ export default function ProfileEditScreen() {
   };
 
   return (
+    <SwipeBack>
     <View style={styles.root}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
@@ -224,6 +226,7 @@ export default function ProfileEditScreen() {
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
+    </SwipeBack>
   );
 }
 

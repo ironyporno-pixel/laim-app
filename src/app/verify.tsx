@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CircleIconButton, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
+import { SwipeBack } from '@/components/SwipeBack';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type } from '@/theme/tokens';
 
@@ -92,6 +93,7 @@ export default function VerifyScreen() {
   };
 
   return (
+    <SwipeBack>
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -242,6 +244,7 @@ export default function VerifyScreen() {
         </ScrollView>
       </SafeAreaView>
     </View>
+    </SwipeBack>
   );
 }
 
