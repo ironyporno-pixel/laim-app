@@ -18,6 +18,9 @@ export type Process =
   | '에어컨'
   | '양중'
   | '청소'
+  | '폐기물'
+  | '설계'
+  | '디자인'
   | '기타';
 export type ProcessFilter = '전체' | Process;
 
@@ -302,6 +305,24 @@ export interface CommunityPost {
   photos?: string[];
   /** 내가 직접 올린 글 */
   mine?: boolean;
+}
+
+/** 키워드 알림 기준 — 이 기준에 맞는 글이 새로 올라오면 알림이 온다 */
+export type AlertScope = 'jobs' | 'community';
+
+export interface AlertRule {
+  id: string;
+  scope: AlertScope;
+  /** 빈 문자열이면 키워드 조건 없음 */
+  keyword: string;
+  /** '전체'면 공정 조건 없음 */
+  process: ProcessFilter;
+  /** 구인글: 내 동네 기준 반경 km (0이면 반경 조건 없음) */
+  radiusKm: number;
+  /** 구인글: 시작일이 N일 안 (0이면 날짜 조건 없음) */
+  withinDays: number;
+  enabled: boolean;
+  createdAt: number;
 }
 
 /** 종합 알림 (종 아이콘) */

@@ -25,6 +25,7 @@ import {
   buildSeedSeekerPosts,
 } from '@/data/seed';
 import type {
+  AlertRule,
   AppNotice,
   Applicant,
   ApplicantStatus,
@@ -159,6 +160,8 @@ const LS_KEYS = {
   ledger: 'laim.ledger.v1',
   blocked: 'laim.blocked.v1',
   reports: 'laim.reports.v1',
+  alerts: 'laim.alerts.v1',
+  seenAlerts: 'laim.alerts.seen.v1',
 } as const;
 
 function loadLocal<T>(key: string, fallback: T): T {
@@ -234,6 +237,8 @@ export interface AppState {
   community: CommunityPost[];
   /** 종합 알림 */
   notices: AppNotice[];
+  /** 키워드 알림 기준 */
+  alerts: AlertRule[];
 }
 
 export function createInitialState(): AppState {
@@ -256,6 +261,7 @@ export function createInitialState(): AppState {
     rooms: buildSeedRooms(now),
     community: buildSeedCommunity(now),
     notices: buildSeedNotices(now),
+    alerts: loadLocal<AlertRule[]>(LS_KEYS.alerts, []),
   };
 }
 
@@ -456,6 +462,10 @@ interface AppContextValue {
   toggleCommunityLike: (id: string) => void;
   /** 커뮤니티 글쓰기 — 로컬 체험 상태(커뮤니티 목록 최상단)에 바로 반영 */
   addCommunityPost: (input: NewCommunityInput) => CommunityPost;
+  /** 키워드 알림 기준 저장 · 삭제 · 켜기/끄기 */
+  addAlert: (input: Omit<AlertRule, 'id' | 'createdAt' | 'enabled'>) => AlertRule;
+  removeAlert: (id: string) => void;
+  toggleAlert: (id: string) => void;
   resetDemo: () => void;
 }
 
@@ -501,6 +511,9 @@ const PROCESS_IMAGE: Record<Process, JobImageKey> = {
   에어컨: 'sub-elec-panel',
   양중: 'sub-demo-waste',
   청소: 'sub-demo-full',
+  폐기물: 'sub-demo-waste',
+  설계: 'sub-mok-kitchen',
+  디자인: 'sub-film-kitchen',
   기타: 'sub-demo-full',
 };
 
@@ -1862,6 +1875,125 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [notify],
   );
 
+  /* ── 키워드 알림 기준 ─────────────────────────────────────── */
+
+  const seenAlertsRef = useRef<Set<string> | null>(null);
+
+  // 기준을 저장할 때마다 localStorage 에 남긴다
+  useEffect(() => {
+    saveLocal(LS_KEYS.alerts, state.alerts);
+  }, [state.alerts]);
+
+  // 새로 올라온 구인글·커뮤니티 글 중 알림 기준에 맞는 게 있으면 알림을 띄운다
+  useEffect(() => {
+    const ids = [
+      ...state.jobs.map((j) => `job:${j.id}`),
+      ...state.community.map((c) => `community:${c.id}`),
+    ];
+    if (seenAlertsRef.current === null) {
+      const stored = loadLocal<string[]>(LS_KEYS.seenAlerts, []);
+      const set = new Set<string>(stored);
+      // 처음 켤 때는 이미 있던 글로 알림이 울리지 않게 전부 '본 것'으로 표시한다
+      if (!stored.length) ids.forEach((id) => set.add(id));
+      seenAlertsRef.current = set;
+    }
+    const seen = seenAlertsRef.current;
+    const fresh = ids.filter((id) => !seen.has(id));
+    if (!fresh.length) return;
+    fresh.forEach((id) => seen.add(id));
+    saveLocal(LS_KEYS.seenAlerts, [...seen]);
+
+    const rules = state.alerts.filter((a) => a.enabled);
+    if (!rules.length) return;
+
+    const center = getDong(state);
+    const hits: AppNotice[] = [];
+    const now = Date.now();
+
+    for (const rule of rules) {
+      const kw = rule.keyword.trim().toLowerCase();
+      if (rule.scope === 'jobs') {
+        for (const job of state.jobs) {
+          if (!fresh.includes(`job:${job.id}`)) continue;
+          if (rule.process !== '전체' && job.process !== rule.process) continue;
+          if (kw) {
+            const hay = [job.title, job.memo, job.process, job.contractor, job.dong].join(' ').toLowerCase();
+            if (!hay.includes(kw)) continue;
+          }
+          if (rule.radiusKm > 0) {
+            const d = haversineKm(center.lat, center.lng, job.lat, job.lng);
+            if (d > rule.radiusKm) continue;
+          }
+          if (rule.withinDays > 0 && job.startInDays > rule.withinDays) continue;
+          hits.push({
+            id: `notice_alert_${now}_${job.id}_${rule.id}`,
+            kind: 'job',
+            title: `알림 기준에 맞는 구인글이 올라왔어요`,
+            body: `${job.title} · ${job.dong}`,
+            createdAt: now,
+            read: false,
+          });
+        }
+      } else {
+        for (const post of state.community) {
+          if (!fresh.includes(`community:${post.id}`)) continue;
+          if (rule.process !== '전체' && post.process !== rule.process) continue;
+          if (kw) {
+            const hay = [post.title, post.body, post.author, post.process ?? '', post.marketCategory ?? ''].join(' ').toLowerCase();
+            if (!hay.includes(kw)) continue;
+          }
+          hits.push({
+            id: `notice_alert_${now}_${post.id}_${rule.id}`,
+            kind: 'community',
+            title: `알림 기준에 맞는 글이 올라왔어요`,
+            body: post.title,
+            createdAt: now,
+            read: false,
+          });
+        }
+      }
+    }
+
+    if (hits.length) {
+      setState((prev) => ({ ...prev, notices: [...hits, ...prev.notices] }));
+      notify('알림 기준에 맞는 새 글이 올라왔어요');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.jobs, state.community, state.alerts, state.dongId]);
+
+  const addAlert = useCallback(
+    (input: Omit<AlertRule, 'id' | 'createdAt' | 'enabled'>): AlertRule => {
+      const rule: AlertRule = {
+        ...input,
+        keyword: input.keyword.trim(),
+        id: uid('alert'),
+        enabled: true,
+        createdAt: Date.now(),
+      };
+      // 지금 있는 글은 이미 본 것으로 표시 — 앞으로 올라오는 글만 알림
+      const cur = seenAlertsRef.current ?? new Set<string>();
+      stateRef.current.jobs.forEach((j) => cur.add(`job:${j.id}`));
+      stateRef.current.community.forEach((c) => cur.add(`community:${c.id}`));
+      seenAlertsRef.current = cur;
+      saveLocal(LS_KEYS.seenAlerts, [...cur]);
+      setState((prev) => ({ ...prev, alerts: [rule, ...prev.alerts] }));
+      notify('알림 기준을 저장했어요');
+      return rule;
+    },
+    [notify],
+  );
+
+  const removeAlert = useCallback((id: string) => {
+    setState((prev) => ({ ...prev, alerts: prev.alerts.filter((a) => a.id !== id) }));
+  }, []);
+
+  const toggleAlert = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      alerts: prev.alerts.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)),
+    }));
+  }, []);
+
   const addRegular = useCallback(
     (input: { name: string; role: WorkerRole; process: Process; note?: string; temp?: number }) => {
       const name = input.name.trim();
@@ -2068,6 +2200,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markNoticeRead,
       toggleCommunityLike,
       addCommunityPost,
+      addAlert,
+      removeAlert,
+      toggleAlert,
       resetDemo,
     }),
     [
@@ -2123,6 +2258,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markNoticeRead,
       toggleCommunityLike,
       addCommunityPost,
+      addAlert,
+      removeAlert,
+      toggleAlert,
       resetDemo,
     ],
   );

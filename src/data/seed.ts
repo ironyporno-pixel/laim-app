@@ -19,7 +19,7 @@ import type {
 import { round1 } from '@/domain/levels';
 import { shortPeriodLabel } from '@/domain/format';
 
-/** 공정 18개 — 기존 6개 + 새로 추가한 10개(인테리어 필름 · 도장 · 바닥 · 가구 · 창호 · 금속 · 방수 · 에어컨 · 양중 · 청소) */
+/** 공정 21개 — 목공·전기·타일·도배·설비·철거 + 필름·페인트·마루·장판·가구·창호·금속·방수·에어컨·양중·청소·폐기물·설계·디자인·기타 */
 export const PROCESSES: Process[] = [
   '목공',
   '전기',
@@ -38,10 +38,13 @@ export const PROCESSES: Process[] = [
   '에어컨',
   '양중',
   '청소',
+  '폐기물',
+  '설계',
+  '디자인',
   '기타',
 ];
 
-/** 홈 공정 필터 목록 — 전체 + 18개 */
+/** 홈 공정 필터 목록 — 전체 + 21개 */
 export const PROCESS_FILTERS: ProcessFilter[] = ['전체', ...PROCESSES];
 
 /** 현장 인력 역할 5종 */

@@ -4,6 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AlertSheet } from '@/components/AlertSheet';
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
 import { LocationSheet } from '@/components/LocationSheet';
@@ -33,6 +34,7 @@ export default function HomeScreen() {
   const [board, setBoard] = useState<'jobs' | 'seekers'>('jobs');
   const [locOpen, setLocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [alertOpen, setAlertOpen] = useState(false);
 
   // 실서버 모드: 홈에 돌아올 때 다른 사람이 올린 공고·구직글을 다시 불러온다
   useFocusEffect(
@@ -87,6 +89,13 @@ export default function HomeScreen() {
             <Ionicons name="chevron-down" size={13} color={colors.limeInk} />
           </PressableScale>
           <View style={{ flex: 1 }} />
+          <CircleIconButton
+            icon="notifications-outline"
+            onPress={() => setAlertOpen(true)}
+            accessibilityLabel="알림 받기 설정"
+            variant="plain"
+            size={42}
+          />
           <CircleIconButton
             icon={searchOpen ? 'close' : 'search'}
             onPress={() => {
@@ -272,6 +281,7 @@ export default function HomeScreen() {
 
       <RegisterFab />
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
+      <AlertSheet visible={alertOpen} onClose={() => setAlertOpen(false)} />
     </View>
   );
 }

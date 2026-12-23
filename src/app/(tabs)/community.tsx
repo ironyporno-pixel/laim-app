@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AlertSheet } from '@/components/AlertSheet';
 import { Avatar } from '@/components/Avatar';
 import { ProcessBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -105,6 +106,7 @@ export default function CommunityScreen() {
   });
   const [marketCat, setMarketCat] = useState<MarketFilter>('전체');
   const [query, setQuery] = useState('');
+  const [alertOpen, setAlertOpen] = useState(false);
   const [procSheetOpen, setProcSheetOpen] = useState(false);
   const [writeOpen, setWriteOpen] = useState(false);
 
@@ -187,6 +189,13 @@ export default function CommunityScreen() {
                 <Ionicons name="close-circle" size={18} color={colors.ink3} />
               </PressableScale>
             ) : null}
+            <PressableScale
+              onPress={() => setAlertOpen(true)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="알림 받기 설정">
+              <Ionicons name="notifications-outline" size={20} color={colors.ink2} />
+            </PressableScale>
           </View>
 
           {/* 탭 안쪽 필터 */}
@@ -268,6 +277,7 @@ export default function CommunityScreen() {
         onClose={() => setWriteOpen(false)}
         onSubmit={handleWrite}
       />
+      <AlertSheet visible={alertOpen} onClose={() => setAlertOpen(false)} />
     </View>
   );
 }
