@@ -12,6 +12,7 @@ import { LocationSheet } from '@/components/LocationSheet';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { roleIcon } from '@/components/ProcessIcon';
 import { SwipeBack } from '@/components/SwipeBack';
+import { URGENT_FEE, UrgentSheet, type UrgentPayMethod } from '@/components/UrgentSheet';
 import { DONG_LIST, PAY_TYPES, ROLES } from '@/data/seed';
 import { ROLE_META, dateLabelFromToday, formatNumber, formatPay } from '@/domain/format';
 import type { PayType, Process, WorkerRole } from '@/domain/types';
@@ -83,6 +84,9 @@ export default function RegisterScreen() {
   const [startCustom, setStartCustom] = useState(false);
   const [startText, setStartText] = useState('');
   const [urgent, setUrgent] = useState(false);
+  const [urgentOpen, setUrgentOpen] = useState(false);
+  const [urgentRadius, setUrgentRadius] = useState(20);
+  const [protectArea, setProtectArea] = useState(true);
   const [memo, setMemo] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -328,12 +332,35 @@ export default function RegisterScreen() {
           </View>
           <Switch
             value={urgent}
-            onValueChange={setUrgent}
+            onValueChange={(on) => {
+              if (on) setUrgentOpen(true);
+              else setUrgent(false);
+            }}
             trackColor={{ false: colors.surface3, true: colors.lime }}
             thumbColor={urgent ? colors.onLime : colors.ink2}
             ios_backgroundColor={colors.surface3}
           />
         </View>
+        {urgent ? (
+          <Text style={styles.urgentOn}>
+            급구 결제 완료 · {urgentRadius}km 안 기술자에게 알림이 가요{protectArea ? ' · 지역 보호 켜짐' : ''}
+          </Text>
+        ) : null}
+        <UrgentSheet
+          visible={urgentOpen}
+          onClose={() => setUrgentOpen(false)}
+          dongName={dongName}
+          seekers={state.seekerPosts}
+          radiusKm={urgentRadius}
+          onChangeRadius={setUrgentRadius}
+          protectArea={protectArea}
+          onChangeProtectArea={setProtectArea}
+          onPay={(m: UrgentPayMethod) => {
+            setUrgent(true);
+            setUrgentOpen(false);
+            notify(`급구 결제 완료 · ${m} ${formatNumber(URGENT_FEE)}원 · ${urgentRadius}km 안에 알림이 가요`);
+          }}
+        />
 
         {/* 메모 */}
         <FieldLabel label="구인 내용" hint="선택 · 자재 지급, 공구, 인원 같은 조건을 적어 주세요" />
@@ -380,6 +407,7 @@ function FieldLabel({ label, required, hint }: { label: string; required?: boole
 }
 
 const styles = themedStyles(() => StyleSheet.create({
+  urgentOn: { ...type.small, color: colors.limeInk, fontWeight: '700', marginTop: 6 },
   photoRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
