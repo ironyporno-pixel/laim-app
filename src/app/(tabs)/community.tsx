@@ -13,7 +13,7 @@ import { SlidingTabs } from '@/components/SlidingTabs';
 import type { CommunityKind, CommunityPost, MarketCategory, Process } from '@/domain/types';
 import { formatNumber } from '@/domain/format';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
-import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
 
 type ProcFilter = Process | '전체';
 type MarketFilter = MarketCategory | '전체';
@@ -152,14 +152,6 @@ export default function CommunityScreen() {
               <Text style={styles.title}>커뮤니티</Text>
               <Text style={styles.subtitle}>{copy.sub}</Text>
             </View>
-            <PressableScale
-              onPress={() => setWriteOpen(true)}
-              style={styles.writeBtn}
-              accessibilityRole="button"
-              accessibilityLabel={copy.writeA11y}>
-              <Ionicons name="create-outline" size={17} color={colors.onLime} />
-              <Text style={styles.writeText}>글쓰기</Text>
-            </PressableScale>
           </View>
 
           {/* 상단 슬라이딩 탭 4개 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 */}
@@ -237,6 +229,17 @@ export default function CommunityScreen() {
           </View>
         </ScrollView>
       </SafeAreaView>
+
+      {/* 우하단 글쓰기 플로팅 버튼 — 홈의 등록 버튼과 같은 자리 */}
+      <PressableScale
+        onPress={() => setWriteOpen(true)}
+        haptic="medium"
+        style={styles.writeBtn}
+        accessibilityRole="button"
+        accessibilityLabel={copy.writeA11y}>
+        <Ionicons name="create-outline" size={19} color={colors.onLime} />
+        <Text style={styles.writeText}>글쓰기</Text>
+      </PressableScale>
 
       {/* 공정 선택 바텀시트 (작업후기 · 기술공유 · 셀프홍보) */}
       <BottomSheet
@@ -481,19 +484,27 @@ const styles = themedStyles(() => StyleSheet.create({
   title: { ...type.screenTitle },
   subtitle: { ...type.sub, color: colors.ink3, marginTop: 4 },
   writeBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 18,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    minHeight: 40,
-    paddingHorizontal: 14,
+    gap: 3,
+    height: 52,
+    paddingLeft: 12,
+    paddingRight: 18,
     borderRadius: radius.pill,
     backgroundColor: colors.lime,
+    ...shadow,
+    shadowOpacity: 0.32,
+    shadowRadius: 16,
   },
   writeText: {
-    ...type.chip,
-    color: colors.onLime,
+    fontSize: 16.5,
+    lineHeight: 22,
     fontWeight: '700',
-    fontSize: 14.5,
+    letterSpacing: -0.2,
+    color: colors.onLime,
   },
   tabBar: { marginBottom: 10 },
   tabItem: { minHeight: 40, paddingHorizontal: 10 },
