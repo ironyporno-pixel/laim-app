@@ -215,7 +215,6 @@ export default function CommunityScreen() {
                 style={[styles.procBtn, curProc !== '전체' && styles.procBtnOn]}
                 accessibilityRole="button"
                 accessibilityLabel={`${curProc} · 공정 선택`}>
-                <Ionicons name="funnel-outline" size={15} color={curProc !== '전체' ? colors.limeInk : colors.ink3} />
                 <Text style={[styles.procBtnText, curProc !== '전체' && { color: colors.limeInk }]}>
                   {curProc} · 공정 선택
                 </Text>
@@ -497,7 +496,7 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 14.5,
   },
   tabBar: { marginBottom: 10 },
-  tabItem: { minHeight: 40, paddingHorizontal: 4 },
+  tabItem: { minHeight: 40, paddingHorizontal: 10 },
   tabText: { fontSize: 14 },
   searchRow: {
     flexDirection: 'row',
@@ -515,7 +514,10 @@ const styles = themedStyles(() => StyleSheet.create({
     flex: 1,
     ...type.body,
     color: colors.ink,
-    paddingVertical: 9,
+    paddingVertical: 0,
+    paddingTop: 0,
+    paddingBottom: 0,
+    lineHeight: 20,
     fontSize: 14.5,
   },
   filterRow: {
