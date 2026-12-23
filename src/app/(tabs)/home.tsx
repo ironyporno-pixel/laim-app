@@ -225,7 +225,7 @@ export default function HomeScreen() {
                   />
                 ))}
                 <Text style={styles.listFoot}>
-                  {'라임은 내 위치 반경 안의 현장과 기술자를\n가장 빠르게 이어 드려요.'}
+                  {'내 위치 반경 안의 현장과 기술자를\n가장 빠르게 이어 드려요.'}
                 </Text>
               </View>
             )}
