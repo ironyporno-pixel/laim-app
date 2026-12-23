@@ -8,6 +8,7 @@ import { Avatar } from '@/components/Avatar';
 import { BizBadge, LevelBadge, RoleBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
+import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
@@ -21,6 +22,7 @@ export default function MyScreen() {
   const router = useRouter();
   const { state, mode, regulars, notify, resetDemo, logout } = useApp();
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const me = state.me;
   const reviewsCount = React.useMemo(
     () => state.rooms.reduce(
@@ -85,6 +87,22 @@ export default function MyScreen() {
     <SafeAreaView edges={['top']} style={styles.root}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.title}>마이</Text>
+
+        {/* 체험 모드일 때 — 로그인 · 회원가입 바로가기 */}
+        {mode === 'demo' ? (
+          <PressableScale
+            onPress={() => setLoginOpen(true)}
+            style={styles.loginCard}
+            haptic="medium"
+            accessibilityRole="button"
+            accessibilityLabel="로그인, 회원가입">
+            <View style={{ flex: 1 }}>
+              <Text style={styles.loginTitle}>로그인 · 회원가입</Text>
+              <Text style={styles.loginSub}>휴대폰 번호로 가입하면 올린 글이 실제로 올라가요</Text>
+            </View>
+            <Ionicons name="arrow-forward" size={18} color={colors.onLime} />
+          </PressableScale>
+        ) : null}
 
         {/* 통합 계정 프로필 */}
         <View style={styles.profileCard}>
@@ -305,6 +323,15 @@ export default function MyScreen() {
         </Text>
       </ScrollView>
 
+      <LoginSheet
+        visible={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home');
+        }}
+      />
+
       {/* 회원 탈퇴 확인 — 체험 모드는 초기화, 실서버는 안내 + 로그아웃 */}
       <BottomSheet
         visible={withdrawOpen}
@@ -419,6 +446,30 @@ const styles = themedStyles(() => StyleSheet.create({
   title: {
     ...type.screenTitle,
     marginBottom: 14,
+  },
+  loginCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: radius.xl,
+    backgroundColor: colors.lime,
+    marginBottom: 12,
+  },
+  loginTitle: {
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: '800',
+    color: colors.onLime,
+  },
+  loginSub: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '500',
+    color: colors.onLime,
+    opacity: 0.8,
+    marginTop: 2,
   },
   profileCard: {
     flexDirection: 'row',
