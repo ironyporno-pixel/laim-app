@@ -470,7 +470,7 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   chipOn: {
     backgroundColor: colors.lime,
-    borderColor: colors.lime,
+    borderColor: 'transparent',
   },
   chipText: {
     ...type.chip,

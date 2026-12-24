@@ -493,7 +493,7 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   yearCellActive: {
     backgroundColor: colors.lime,
-    borderColor: colors.lime,
+    borderColor: 'transparent',
   },
   yearText: {
     ...type.body,

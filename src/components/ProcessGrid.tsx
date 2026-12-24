@@ -78,7 +78,7 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   cellOn: {
     backgroundColor: colors.lime,
-    borderColor: colors.lime,
+    borderColor: 'transparent',
   },
   label: {
     ...type.badge,

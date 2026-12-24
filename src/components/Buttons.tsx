@@ -88,7 +88,7 @@ export function FilterChip({
       style={[
         styles.chip,
         compact && { minHeight: 36, paddingHorizontal: 12 },
-        active && { backgroundColor: colors.lime, borderColor: colors.lime },
+        active && { backgroundColor: colors.lime, borderColor: 'transparent' },
       ]}>
       {icon ? <Ionicons name={icon} size={15} color={active ? colors.onLime : colors.ink3} /> : null}
       <Text style={[styles.chipText, compact && { fontSize: 13.5 }, { color }]} numberOfLines={1}>
