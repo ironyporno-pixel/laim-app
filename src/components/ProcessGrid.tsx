@@ -14,6 +14,8 @@ interface Props {
   onToggle: (p: ProcessFilter) => void;
   /** 맨 앞에 '전체' 칸을 포함할지 */
   includeAll?: boolean;
+  /** 보여 줄 공정 목록을 직접 지정 (예: 프로필 주력 공정에서 설계·디자인 제외) */
+  items?: ProcessFilter[];
   /** 칸 높이 */
   height?: number;
 }
@@ -21,11 +23,11 @@ interface Props {
 const GAP = 8;
 
 /** 공정 4열 격자 — 홈 전체보기 시트 · 작업 등록 · 프로필에서 공용 */
-export function ProcessGrid({ selected, onToggle, includeAll = false, height = 74 }: Props) {
+export function ProcessGrid({ selected, onToggle, includeAll = false, items: itemsProp, height = 74 }: Props) {
   const { width: winW } = useWindowDimensions();
   const [gridW, setGridW] = useState(0);
 
-  const items = includeAll ? PROCESS_FILTERS : PROCESS_FILTERS.filter((p) => p !== '전체');
+  const items = itemsProp ?? (includeAll ? PROCESS_FILTERS : PROCESS_FILTERS.filter((p) => p !== '전체'));
   const measured = gridW > 0 ? gridW : Math.max(0, winW - 40);
   const cellW = (measured - GAP * 3) / 4;
 

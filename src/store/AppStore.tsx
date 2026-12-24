@@ -555,10 +555,13 @@ const PROCESS_IMAGE: Record<Process, JobImageKey> = {
   창호: 'sub-film-door',
   금속: 'sub-mok-door',
   방수: 'sub-plumb-leak',
+  미장: 'sub-paper-hapji',
   에어컨: 'sub-elec-panel',
   양중: 'sub-demo-waste',
   청소: 'sub-demo-full',
   폐기물: 'sub-demo-waste',
+  보양: 'sub-demo-full',
+  유리: 'sub-film-door',
   설계: 'sub-mok-kitchen',
   디자인: 'sub-film-kitchen',
   기타: 'sub-demo-full',
@@ -1868,6 +1871,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (patch.dong !== undefined) allowed.dong = patch.dong;
         if (patch.processes !== undefined) allowed.processes = patch.processes;
         if (patch.role !== undefined) allowed.role = patch.role;
+        if (patch.accountType !== undefined) allowed.accountType = patch.accountType;
         if (patch.careerYears !== undefined) allowed.careerYears = patch.careerYears;
         if (patch.bio !== undefined) allowed.bio = patch.bio;
         if (patch.equipment !== undefined) allowed.equipment = patch.equipment;

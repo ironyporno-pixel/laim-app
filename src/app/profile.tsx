@@ -18,15 +18,23 @@ import { LevelBadge } from '@/components/Badges';
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
-import { roleIcon } from '@/components/ProcessIcon';
+import { processIcon, roleIcon } from '@/components/ProcessIcon';
 import { SwipeBack } from '@/components/SwipeBack';
-import { DONG_LIST, ROLES } from '@/data/seed';
+import { DONG_LIST, PROCESS_FILTERS, ROLES } from '@/data/seed';
 import { ROLE_META } from '@/domain/format';
 import { levelOf } from '@/domain/levels';
 import type { Process, WorkerRole } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { pickImages } from '@/utils/photoPicker';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
+
+/** 주력 공정(현장 시공) — 설계·디자인은 아래 '업체 · 설계 · 디자인' 영역에서 따로 고른다 */
+const SITE_PROCESS_FILTERS = PROCESS_FILTERS.filter((p) => p !== '설계' && p !== '디자인');
+/** 업체 유형 — 회원 유형(accountType)으로 저장 (하나만 선택) */
+const PARTNER_TYPES = ['인테리어 업체', '건축업체'] as const;
+const PARTNER_ICONS = { '인테리어 업체': 'business-outline', 건축업체: 'construct-outline' } as const;
+/** 기획·설계 분야 — 기존 processes 배열에 그대로 저장 (여러 개 선택) */
+const PLAN_PROCESSES: Process[] = ['디자인', '설계'];
 
 /** 간편 지원 프로필 편집 — 한 번 저장해 두고 계속 원탭 지원 */
 export default function ProfileEditScreen() {
@@ -39,6 +47,7 @@ export default function ProfileEditScreen() {
   const [dong, setDong] = useState(me.dong);
   const [processes, setProcesses] = useState<Process[]>(me.processes);
   const [role, setRole] = useState<WorkerRole>(me.role);
+  const [accountType, setAccountType] = useState<string>(me.accountType || '작업자');
   const [careerYears, setCareerYears] = useState(me.careerYears);
   const [bio, setBio] = useState(me.bio);
   const [equipment, setEquipment] = useState(me.equipment);
@@ -68,6 +77,7 @@ export default function ProfileEditScreen() {
       dong,
       processes,
       role,
+      accountType,
       careerYears,
       bio: bio.trim(),
       equipment: equipment.trim(),
@@ -152,11 +162,34 @@ export default function ProfileEditScreen() {
           <FieldLabel label="주력 공정" required />
           <ProcessGrid
             selected={processes}
+            items={SITE_PROCESS_FILTERS}
             onToggle={(p) => {
               if (p !== '전체') toggleProcess(p);
             }}
             height={68}
           />
+
+          <FieldLabel label="업체 · 설계 · 디자인" hint="업체는 하나만, 설계·디자인은 여러 개" />
+          <View style={styles.chipWrap}>
+            {PARTNER_TYPES.map((t) => (
+              <FilterChip
+                key={t}
+                label={t}
+                icon={PARTNER_ICONS[t]}
+                active={accountType === t}
+                onPress={() => setAccountType((prev) => (prev === t ? '작업자' : t))}
+              />
+            ))}
+            {PLAN_PROCESSES.map((p) => (
+              <FilterChip
+                key={p}
+                label={p}
+                icon={processIcon(p)}
+                active={processes.includes(p)}
+                onPress={() => toggleProcess(p)}
+              />
+            ))}
+          </View>
 
           <FieldLabel label="내 역할" required hint={ROLE_META[role].hint} />
           <View style={styles.chipWrap}>
@@ -179,7 +212,7 @@ export default function ProfileEditScreen() {
               style={styles.stepBtn}
               accessibilityRole="button"
               accessibilityLabel="경력 1년 줄이기">
-              <Ionicons name="remove" size={22} color={colors.ink} />
+              <Ionicons name="remove" size={18} color={colors.ink} />
             </PressableScale>
             <PressableScale
               onPress={() => setCareerOpen(true)}
@@ -188,14 +221,14 @@ export default function ProfileEditScreen() {
               accessibilityLabel={`경력 ${careerYears}년, 눌러서 선택`}>
               <Text style={styles.stepValue}>{careerYears}</Text>
               <Text style={styles.stepUnit}>년</Text>
-              <Ionicons name="chevron-down" size={16} color={colors.ink3} style={{ marginLeft: 4 }} />
+              <Ionicons name="chevron-down" size={13} color={colors.ink3} style={{ marginLeft: 3 }} />
             </PressableScale>
             <PressableScale
               onPress={() => setCareerYears((y) => Math.min(50, y + 1))}
               style={styles.stepBtn}
               accessibilityRole="button"
               accessibilityLabel="경력 1년 늘리기">
-              <Ionicons name="add" size={22} color={colors.ink} />
+              <Ionicons name="add" size={18} color={colors.ink} />
             </PressableScale>
           </View>
 
@@ -407,12 +440,12 @@ const styles = themedStyles(() => StyleSheet.create({
   stepperRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   stepBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: colors.surface2,
     borderWidth: 1,
     borderColor: colors.line2,
@@ -420,8 +453,9 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
   },
   stepValueBox: {
-    flex: 1,
-    minHeight: 48,
+    minHeight: 38,
+    paddingHorizontal: 18,
+    paddingVertical: 6,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -429,26 +463,27 @@ const styles = themedStyles(() => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'baseline',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
   },
   stepValue: {
     ...type.header,
-    fontSize: 20,
+    fontSize: 15,
     color: colors.ink,
   },
   stepUnit: {
     ...type.chip,
     color: colors.ink3,
-    fontSize: 14,
-  },  yearGrid: {
+    fontSize: 12,
+  },
+  yearGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: 6,
     paddingBottom: 12,
   },
   yearCell: {
-    width: 56,
-    height: 48,
+    width: 46,
+    height: 38,
     borderRadius: radius.md,
     backgroundColor: colors.surface2,
     borderWidth: 1,
@@ -462,6 +497,7 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   yearText: {
     ...type.body,
+    fontSize: 14,
     fontWeight: '700',
     color: colors.ink,
   },

@@ -11,7 +11,7 @@ import { ROLE_META } from '@/domain/format';
 import type { WorkerRole } from '@/domain/types';
 
 /** 회원 유형 — 작업자(시공)면 세부 역할을, 아니면 유형 그대로를 역할로 둔다 */
-const ACCOUNT_TYPES = ['작업자', '인테리어 업체', '건축가·설계자', '디자이너', '발주자', '기타'];
+const ACCOUNT_TYPES = ['작업자', '인테리어 업체', '건축업체', '건축가·설계자', '디자이너', '발주자', '기타'];
 
 /**
  * 휴대폰 번호 + 인증번호 로그인 · 회원가입 시트.
