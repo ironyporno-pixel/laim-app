@@ -57,7 +57,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     gap: 8,
   },
   seekerHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },

@@ -742,7 +742,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     overflow: 'hidden',
   },
   bannerAccent: {
@@ -869,7 +869,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1.5,
     borderColor: colors.limeInk,
-    backgroundColor: colors.bg2,
+    backgroundColor: colors.boxBg,
     padding: 16,
     gap: 8,
   },
@@ -910,14 +910,14 @@ const styles = themedStyles(() => StyleSheet.create({
   reviewCard: {
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
     backgroundColor: colors.surface,
     padding: 14,
     gap: 8,
   },
   reviewCardIn: {
-    backgroundColor: colors.bg2,
-    borderColor: colors.limeLine,
+    backgroundColor: colors.inset,
+    borderColor: colors.cardAccent,
   },
   reviewHead: {
     flexDirection: 'row',
@@ -1083,7 +1083,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   condPay: {
     ...type.cardTitle,
@@ -1103,7 +1103,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   deltaLabel: {
     ...type.sub,

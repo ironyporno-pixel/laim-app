@@ -79,7 +79,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   rowOn: {
     backgroundColor: colors.limeDim,

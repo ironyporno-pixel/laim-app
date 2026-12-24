@@ -138,7 +138,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   nameRow: {
     flexDirection: 'row',
@@ -199,8 +199,8 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: colors.line2,
-    backgroundColor: colors.bg2,
+    borderColor: colors.cardBorder2,
+    backgroundColor: colors.boxBg,
     gap: 8,
   },
   emptyTitle: {

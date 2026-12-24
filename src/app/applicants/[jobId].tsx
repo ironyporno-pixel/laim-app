@@ -457,7 +457,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     marginBottom: 14,
   },
   summaryDot: {
@@ -482,7 +482,7 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     padding: 16,
     gap: 10,
   },
@@ -635,8 +635,8 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: colors.line2,
-    backgroundColor: colors.bg2,
+    borderColor: colors.cardBorder2,
+    backgroundColor: colors.boxBg,
     gap: 6,
   },
   emptyTitle: {
@@ -669,7 +669,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   statValue: {
     ...type.cardTitle,
@@ -724,7 +724,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   condPay: {
     ...type.cardTitle,

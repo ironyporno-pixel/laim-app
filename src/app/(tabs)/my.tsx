@@ -504,7 +504,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.xl,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   avatarCam: {
     position: 'absolute',
@@ -583,7 +583,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.xl,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     gap: 14,
   },
   tempTop: {
@@ -630,9 +630,9 @@ const styles = themedStyles(() => StyleSheet.create({
   progressBox: {
     padding: 14,
     borderRadius: radius.lg,
-    backgroundColor: colors.bg2,
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     gap: 8,
   },
   progressHead: {
@@ -675,9 +675,9 @@ const styles = themedStyles(() => StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     borderRadius: radius.md,
-    backgroundColor: colors.bg2,
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   statValue: {
     ...type.cardTitle,
@@ -706,8 +706,8 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: colors.line2,
-    backgroundColor: colors.bg2,
+    borderColor: colors.cardBorder2,
+    backgroundColor: colors.boxBg,
   },
   emptyTagsText: {
     ...type.sub,
@@ -755,10 +755,10 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   levelRowCur: {
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
     backgroundColor: colors.limeDim,
   },
   levelCond: {
@@ -779,7 +779,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.xl,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     overflow: 'hidden',
   },
   menuRow: {
@@ -831,7 +831,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   withdrawNoteText: {
     ...type.sub,

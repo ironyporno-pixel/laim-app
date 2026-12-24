@@ -473,7 +473,7 @@ const styles = themedStyles(() => StyleSheet.create({
     gap: 4,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line2,
+    borderColor: colors.cardBorder2,
     borderStyle: 'dashed',
   },
   photoAddText: {
@@ -644,7 +644,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   switchLabel: {
     ...type.bodyBold,

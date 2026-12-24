@@ -163,7 +163,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   ruleTitle: { ...type.body, fontWeight: '700', color: colors.ink },
   ruleSub: { ...type.small, color: colors.ink3, marginTop: 2 },

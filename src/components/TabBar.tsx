@@ -108,7 +108,7 @@ const styles = themedStyles(() => StyleSheet.create({
     flexDirection: 'row',
     backgroundColor: colors.bg2,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
+    borderTopColor: colors.cardBorder,
     paddingTop: 8,
   },
   indicator: {

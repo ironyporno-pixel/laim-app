@@ -498,7 +498,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     marginBottom: 10,
   },
   searchInput: {
@@ -584,7 +584,7 @@ const styles = themedStyles(() => StyleSheet.create({
     gap: 4,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line2,
+    borderColor: colors.cardBorder2,
     borderStyle: 'dashed',
   },
   photoAddText: { ...type.small, color: colors.ink4, fontWeight: '700' },

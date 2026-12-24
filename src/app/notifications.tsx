@@ -134,7 +134,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surface2,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   settingIcon: {
     width: 38,
@@ -154,9 +154,9 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
-  unreadCard: { borderColor: colors.limeLine, backgroundColor: colors.surface2 },
+  unreadCard: { borderColor: colors.cardAccent, backgroundColor: colors.surface2 },
   iconWrap: {
     width: 38,
     height: 38,

@@ -91,7 +91,7 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     overflow: 'hidden',
   },
   thumb: {
@@ -104,7 +104,7 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
     gap: 5,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   thumbEmptyText: {
     ...type.small,

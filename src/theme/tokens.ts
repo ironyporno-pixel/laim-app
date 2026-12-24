@@ -4,8 +4,8 @@
  * 스킨 2종을 지원한다 — 관리자 콘솔(/ops-k9m2)의 스킨 스위치가 /api/config 로 내려 주는
  * themeSkin 값에 따라 앱 전체가 실시간으로 바뀐다.
  *  · black-lime : 딥 차콜(#0E0F10) + 애시드 라임(#C8FF3E) — 기본 스킨
- *  · white-lime : 따뜻한 미색/아이보리 바탕(#F1EADB) + 크림 카드(#FBF6EA) + 흑갈색 글씨(#1C1810) + 라임 포인트(#B6EE14)
- *                  — 선(border) 대신 바탕과 카드의 색 구분으로 박스를 나눈다
+ *  · white-lime : 따뜻한 미색/아이보리 바탕(#F1EADB) + 순백 화이트 카드(#FFFFFF) + 흑갈색 글씨(#1C1810) + 라임 포인트(#B6EE14)
+ *                  — 박스 외곽선(cardBorder)을 완전히 없애고 미색 바탕과 흰 박스의 면 대비로 나눈다
  *
  * `colors` 와 `type` 은 현재 스킨을 읽는 동적 프록시다.
  * 모듈 범위의 StyleSheet 는 `themedStyles(() => StyleSheet.create({...}))` 로 감싸 두면
@@ -22,6 +22,16 @@ export interface Palette {
   surface: string;
   surface2: string;
   surface3: string;
+  /** 박스·카드 외곽선 — black-lime 은 은은한 선, white-lime 은 완전히 없앤다(transparent) */
+  cardBorder: string;
+  /** 빈 상태 점선 박스 외곽선 — black-lime 은 line2, white-lime 은 transparent */
+  cardBorder2: string;
+  /** 강조 박스(홍보·미읽음·리뷰 요청·안내) 외곽선 — black-lime 은 limeLine, white-lime 은 transparent */
+  cardAccent: string;
+  /** 빈 상태·보조 박스 바탕 — black-lime 은 bg2, white-lime 은 순백 화이트 */
+  boxBg: string;
+  /** 카드 안의 보조 박스 바탕 — black-lime 은 bg2(어두운 면), white-lime 은 아주 연한 미색 */
+  inset: string;
   line: string;
   line2: string;
   ink: string;
@@ -54,6 +64,11 @@ const BLACK_LIME: Palette = {
   surface: '#181A1C',
   surface2: '#202327',
   surface3: '#2A2E33',
+  cardBorder: 'rgba(255,255,255,0.09)',
+  cardBorder2: 'rgba(255,255,255,0.17)',
+  cardAccent: 'rgba(200,255,62,0.55)',
+  boxBg: '#121416',
+  inset: '#121416',
   line: 'rgba(255,255,255,0.09)',
   line2: 'rgba(255,255,255,0.17)',
   ink: '#FFFFFF',
@@ -80,15 +95,20 @@ const BLACK_LIME: Palette = {
 };
 
 const WHITE_LIME: Palette = {
-  // 따뜻한 미색(아이보리) 바탕 — 카드는 바탕보다 밝은 크림색으로 떠 보이게 한다
+  // 따뜻한 미색(아이보리) 바탕 + 순백 화이트 박스 — 선 없이 면 대비로 박스가 떠 보이게 한다
   bg: '#F1EADB',
-  bg2: '#EADFCB',
-  surface: '#FBF6EA',
-  surface2: '#EFE6D4',
-  surface3: '#E3D5BC',
-  // 선은 아주 약하게 — 박스는 색 구분으로 나누고, 선은 입력칸·구분선에만 살짝 남긴다
-  line: 'rgba(60,48,28,0.08)',
-  line2: 'rgba(60,48,28,0.16)',
+  bg2: '#EAE2D2',
+  surface: '#FFFFFF',
+  surface2: '#F7F3EA',
+  surface3: '#EAE2D2',
+  // 박스 외곽선은 완전히 투명 — 내부 구분선·입력칸 테두리만 아주 옅게 남긴다
+  cardBorder: 'transparent',
+  cardBorder2: 'transparent',
+  cardAccent: 'transparent',
+  boxBg: '#FFFFFF',
+  inset: '#F7F3EA',
+  line: 'rgba(60,48,28,0.05)',
+  line2: 'rgba(60,48,28,0.14)',
   // 흑갈색 글씨 — 미색 바탕에서 본문 대비 7:1 이상
   ink: '#1C1810',
   ink2: '#352E21',
@@ -109,7 +129,7 @@ const WHITE_LIME: Palette = {
   kakaoInk: '#191600',
   naver: '#03C75A',
   naverInk: '#FFFFFF',
-  appleBg: '#FBF6EA',
+  appleBg: '#FFFFFF',
   appleInk: '#1C1810',
 };
 

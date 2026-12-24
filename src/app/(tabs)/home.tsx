@@ -367,8 +367,8 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: colors.line2,
-    backgroundColor: colors.bg2,
+    borderColor: colors.cardBorder2,
+    backgroundColor: colors.boxBg,
   },
   emptyLineText: {
     ...type.sub,

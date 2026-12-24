@@ -220,7 +220,7 @@ const styles = themedStyles(() => StyleSheet.create({
   infoCard: {
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     borderRadius: radius.lg,
     padding: sp.lg,
     marginBottom: sp.lg,
@@ -233,7 +233,7 @@ const styles = themedStyles(() => StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     borderRadius: radius.lg,
     padding: sp.lg,
     marginBottom: sp.md,
@@ -278,8 +278,9 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: colors.line2,
+    borderColor: colors.cardBorder2,
     marginBottom: sp.md,
+    backgroundColor: colors.boxBg,
     alignItems: 'center',
   },
   emptyText: { ...type.sub, color: colors.ink3 },

@@ -317,7 +317,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderTopLeftRadius: radius.xxl,
     borderTopRightRadius: radius.xxl,
     borderTopWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   handleZone: {
     alignSelf: 'stretch',

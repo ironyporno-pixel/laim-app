@@ -322,9 +322,9 @@ const styles = themedStyles(() => StyleSheet.create({
   emailBtn: {
     minHeight: 50,
     borderRadius: radius.pill,
-    backgroundColor: colors.bg2,
+    backgroundColor: colors.boxBg,
     borderWidth: 1,
-    borderColor: colors.line2,
+    borderColor: colors.cardBorder2,
     alignItems: 'center',
     justifyContent: 'center',
   },
