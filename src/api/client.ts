@@ -83,7 +83,10 @@ export function apiBaseUrl(): string {
   const envUrl =
     typeof process !== 'undefined' && process.env ? process.env.EXPO_PUBLIC_API_URL : undefined;
   if (envUrl) return String(envUrl).replace(/\/+$/, '');
+  // 웹에서만 현재 주소의 /api 를 쓴다. 네이티브(Expo Go)는 window.location 이 개발 서버 주소를 가리킬 수 있어
+  // (예: http://192.168.x.x:8081) 그대로 두면 /api 요청이 404 로 떨어지므로 플랫폼을 확인한다.
   if (
+    Platform.OS === 'web' &&
     typeof window !== 'undefined' &&
     window.location &&
     typeof window.location.origin === 'string' &&
