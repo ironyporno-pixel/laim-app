@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { PrimaryButton } from './Buttons';
+import { ApiClientError } from '@/api/client';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 import { ROLES } from '@/data/seed';
@@ -12,6 +13,19 @@ import type { WorkerRole } from '@/domain/types';
 
 /** 회원 유형 — 작업자(시공)면 세부 역할을, 아니면 유형 그대로를 역할로 둔다 */
 const ACCOUNT_TYPES = ['작업자', '인테리어 업체', '건축업체', '건축가·설계자', '디자이너', '발주자', '기타'];
+
+/** 인증번호 재요청까지 기다리는 시간(초) — 서버 쿨다운(20초)과 맞춘다 */
+const RESEND_COOL_SEC = 20;
+
+/** 숫자만 남기고 010-1234-5678 처럼 하이픈을 붙여 보여 준다 */
+export function formatPhoneInput(raw: string): string {
+  const d = raw.replace(/[^0-9]/g, '').slice(0, 11);
+  if (d.length < 4) return d;
+  if (d.length <= 7) return `${d.slice(0, 3)}-${d.slice(3)}`;
+  if (d.length === 10 && !d.startsWith('010')) return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
+  if (d.length <= 10) return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
+  return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7, 11)}`;
+}
 
 /**
  * 휴대폰 번호 + 인증번호 로그인 · 회원가입 시트.
@@ -28,6 +42,7 @@ export function LoginSheet({
   onDone: () => void;
 }) {
   const { requestOtp, verifyOtp, notify } = useApp();
+  /** 숫자만 저장한다 — 화면에는 formatPhoneInput 으로 하이픈을 붙여 보여 준다 */
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
@@ -38,6 +53,10 @@ export function LoginSheet({
   const [devCode, setDevCode] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  /** 인증번호를 다시 받을 때까지 남은 초 (0이면 다시 받기 가능) */
+  const [cooldown, setCooldown] = useState(0);
+  const cooldownRef = useRef(0);
+  cooldownRef.current = cooldown;
 
   useEffect(() => {
     if (!visible) {
@@ -50,11 +69,27 @@ export function LoginSheet({
       setAccountType('작업자');
       setRole('기공');
       setDevCode(null);
+      setCooldown(0);
     }
   }, [visible]);
 
+  // 재요청 쿨다운 카운트다운
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  /** 429 too_fast 오류 문구에서 남은 초를 읽어 쿨다운에 반영한다 */
+  const startCooldownFromError = (err: unknown) => {
+    const msg = err instanceof Error ? err.message : '';
+    const m = /(\d+)\s*초/.exec(msg);
+    const sec = m ? Number(m[1]) : RESEND_COOL_SEC;
+    setCooldown(Math.max(1, Math.min(60, sec)));
+  };
+
   const phoneDigits = phone.replace(/[^0-9]/g, '');
-  const validPhone = phoneDigits.length >= 10;
+  const validPhone = /^01[016789]\d{7,8}$/.test(phoneDigits);
   const validCode = /^\d{6}$/.test(code);
 
   const sendCode = async () => {
@@ -63,16 +98,26 @@ export function LoginSheet({
       setError('휴대폰 번호를 정확히 입력해 주세요. (예: 010-1234-5678)');
       return;
     }
+    if (cooldownRef.current > 0) {
+      setError(`잠시 후에 다시 요청해 주세요. (${cooldownRef.current}초)`);
+      return;
+    }
     setBusy(true);
     setError('');
     try {
-      const res = await requestOtp(phone);
+      const res = await requestOtp(phoneDigits);
       setCodeSent(true);
       setDevCode(res.devCode ?? null);
       setCode('');
       setNeedsName(false);
+      setCooldown(RESEND_COOL_SEC);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '인증번호를 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+      if (err instanceof ApiClientError && err.code === 'too_fast') {
+        startCooldownFromError(err);
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : '인증번호를 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+      }
     } finally {
       setBusy(false);
     }
@@ -91,7 +136,7 @@ export function LoginSheet({
     setBusy(true);
     setError('');
     try {
-      const res = await verifyOtp(phone, code, needsName ? name.trim() : undefined, accountType, role);
+      const res = await verifyOtp(phoneDigits, code, needsName ? name.trim() : undefined, accountType, role);
       if (res.needsName) {
         setNeedsName(true);
         return;
@@ -101,6 +146,7 @@ export function LoginSheet({
       setCode('');
       setName('');
       setCodeSent(false);
+      setCooldown(0);
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : '확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
@@ -138,29 +184,35 @@ export function LoginSheet({
             busy
               ? '처리 중…'
               : !codeSent
-                ? '인증번호 받기'
+                ? cooldown > 0
+                  ? `인증번호 받기 (${cooldown}초)`
+                  : '인증번호 받기'
                 : needsName
                   ? '가입하고 시작하기'
-                  : '확인'
+                  : '인증번호 확인'
           }
           onPress={submit}
-          disabled={busy}
+          disabled={busy || (!codeSent && cooldown > 0)}
         />
       }>
       <Text style={styles.label}>휴대폰 번호</Text>
       <View style={styles.phoneRow}>
         <TextInput
-          value={phone}
-          onChangeText={(v) => setPhone(v.replace(/[^0-9]/g, '').slice(0, 11))}
-          style={[styles.input, styles.phoneInput]}
+          value={formatPhoneInput(phone)}
+          onChangeText={(v) => {
+            setPhone(v.replace(/[^0-9]/g, '').slice(0, 11));
+            if (error) setError('');
+          }}
+          style={[styles.input, styles.phoneInput, error && !validPhone && styles.inputError]}
           placeholder="010-1234-5678"
           placeholderTextColor={colors.ink4}
           keyboardType="number-pad"
-          maxLength={11}
           editable={!codeSent}
           accessibilityLabel="휴대폰 번호"
           autoComplete="tel"
-          returnKeyType={codeSent ? 'done' : 'next'}
+          onSubmitEditing={() => {
+            if (!codeSent) sendCode();
+          }}
         />
         {codeSent ? (
           <Pressable onPress={editPhone} style={styles.editBtn} accessibilityLabel="번호 다시 입력">
@@ -174,21 +226,56 @@ export function LoginSheet({
           <Text style={styles.label}>인증번호 6자리</Text>
           <TextInput
             value={code}
-            onChangeText={(v) => setCode(v.replace(/[^0-9]/g, '').slice(0, 6))}
+            onChangeText={(v) => {
+              setCode(v.replace(/[^0-9]/g, '').slice(0, 6));
+              if (error) setError('');
+            }}
             style={styles.input}
-            placeholder="••••••"
+            placeholder="숫자 6자리"
             placeholderTextColor={colors.ink4}
             keyboardType="number-pad"
             maxLength={6}
             editable={!needsName}
             accessibilityLabel="인증번호"
             autoComplete="one-time-code"
-            onSubmitEditing={submit}
+            onSubmitEditing={() => {
+              if (!needsName) confirm();
+            }}
           />
           {devCode ? (
-            <Text style={styles.devHint}>
-              문자 발송 연결 전이라 인증번호는 {devCode} 입니다
-            </Text>
+            <View style={styles.devCard}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.devTitle}>문자 발송 연결 전이에요</Text>
+                <Text style={styles.devText}>
+                  아래 인증번호를 입력해 주세요 · <Text style={styles.devCode}>{devCode}</Text>
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  setCode(devCode);
+                  setError('');
+                }}
+                style={styles.devFill}
+                accessibilityRole="button"
+                accessibilityLabel="인증번호 넣기">
+                <Text style={styles.devFillText}>넣기</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          {!needsName ? (
+            <View style={styles.resendRow}>
+              <Text style={styles.resendHint}>문자를 못 받았나요?</Text>
+              <Pressable
+                onPress={sendCode}
+                disabled={busy || cooldown > 0}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="인증번호 다시 받기">
+                <Text style={[styles.resendText, (busy || cooldown > 0) && styles.resendOff]}>
+                  {cooldown > 0 ? `인증번호 다시 받기 (${cooldown}초)` : '인증번호 다시 받기'}
+                </Text>
+              </Pressable>
+            </View>
           ) : null}
         </>
       ) : null}
@@ -272,6 +359,9 @@ const styles = themedStyles(() => StyleSheet.create({
   phoneInput: {
     flex: 1,
   },
+  inputError: {
+    borderColor: colors.danger,
+  },
   editBtn: {
     minHeight: 50,
     paddingHorizontal: 12,
@@ -296,10 +386,62 @@ const styles = themedStyles(() => StyleSheet.create({
     color: colors.ink,
     fontSize: 16,
   },
-  devHint: {
+  devCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: radius.md,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+  },
+  devTitle: {
+    ...type.small,
+    color: colors.limeInk,
+    fontWeight: '700',
+  },
+  devText: {
+    ...type.small,
+    color: colors.ink2,
+    marginTop: 2,
+  },
+  devCode: {
+    ...type.cardTitle,
+    color: colors.limeInk,
+    letterSpacing: 1.5,
+  },
+  devFill: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.lime,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  devFillText: {
+    ...type.chip,
+    color: colors.onLime,
+    fontWeight: '700',
+  },
+  resendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: -2,
+  },
+  resendHint: {
     ...type.small,
     color: colors.ink3,
-    fontSize: 13,
+  },
+  resendText: {
+    ...type.small,
+    color: colors.limeInk,
+    fontWeight: '700',
+  },
+  resendOff: {
+    color: colors.ink4,
   },
   errorRow: {
     flexDirection: 'row',

@@ -378,6 +378,48 @@ export function filteredJobItems(state: AppState): JobItem[] {
   return items;
 }
 
+/* ───────────────────────── 구직글 정렬 ───────────────────────── */
+
+export type SeekerSortMode = '추천순' | '신뢰도 순' | '경력 순' | '날짜 순';
+
+/**
+ * 구직 추천 점수
+ *   = (신뢰도 − 36.5) × 1.0  +  받은 추천 태그 수 × 1.2  +  경력(년) × 1.5
+ * 값이 없는 구직글(서버 이전 데이터 등)은 신뢰도 36.5 · 태그 0 · 경력 0으로 간주한다.
+ * 추천순은 이 점수가 높은 순, 동점이면 최신 글 순.
+ */
+export function seekerScore(p: SeekerPost): number {
+  const temp = typeof p.temp === 'number' ? p.temp : 36.5;
+  const tags = typeof p.tagsCount === 'number' ? p.tagsCount : 0;
+  const career = typeof p.careerYears === 'number' ? p.careerYears : 0;
+  return (temp - 36.5) * 1.0 + tags * 1.2 + career * 1.5;
+}
+
+/** 구직글 목록 — 공정 · 검색 필터 (동네 반경은 구직글에 적용하지 않는다) */
+export function filteredSeekerPosts(state: AppState): SeekerPost[] {
+  const q = state.query.trim().toLowerCase();
+  let list = state.process === '전체' ? state.seekerPosts : state.seekerPosts.filter((p) => p.process === state.process);
+  if (q) {
+    list = list.filter((p) =>
+      [p.name, p.title, p.body, p.process, p.role, p.dong].some((v) => (v ?? '').toLowerCase().includes(q)),
+    );
+  }
+  return list;
+}
+
+/** 구직글 정렬 — 추천순(기본) · 신뢰도 순 · 경력 순 · 날짜 순 */
+export function sortedSeekerPosts(state: AppState, sortMode: SeekerSortMode): SeekerPost[] {
+  const list = [...filteredSeekerPosts(state)];
+  const tempOf = (p: SeekerPost) => (typeof p.temp === 'number' ? p.temp : 36.5);
+  list.sort((a, b) => {
+    if (sortMode === '신뢰도 순') return tempOf(b) - tempOf(a) || b.createdAt - a.createdAt;
+    if (sortMode === '경력 순') return b.careerYears - a.careerYears || b.createdAt - a.createdAt;
+    if (sortMode === '날짜 순') return b.createdAt - a.createdAt;
+    return seekerScore(b) - seekerScore(a) || b.createdAt - a.createdAt;
+  });
+  return list;
+}
+
 /** 지원자 목록: 프로 이상 우선 표시(plan §4-B), '다음에'는 뒤로 */
 export function applicantsForJob(state: AppState, jobId: string): Applicant[] {
   const list = state.applicants.filter((a) => a.jobId === jobId);
@@ -1200,6 +1242,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       payType: input.payType,
       payAmount: input.payAmount,
       available: input.available,
+      temp: current.me.temp,
+      tagsCount: current.me.tagsCount,
       createdAt: Date.now(),
       mine: true,
     };

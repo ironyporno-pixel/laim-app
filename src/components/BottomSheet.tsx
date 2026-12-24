@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   PanResponder,
@@ -11,6 +12,7 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type KeyboardEvent,
 } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -64,6 +66,8 @@ export function BottomSheet({
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   /** 웹(iPhone 홈 화면 앱)에서는 키보드가 올라와도 창 높이가 그대로라 visualViewport 로 직접 올린다 */
   const [kbInset, setKbInset] = useState(0);
+  /** iOS 네이티브: Modal 안에서는 KeyboardAvoidingView 가 키보드 높이를 놓치는 경우가 있어 Keyboard 이벤트로 직접 띄운다 */
+  const [kbHeight, setKbHeight] = useState(0);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.visualViewport) return;
@@ -78,6 +82,36 @@ export function BottomSheet({
     return () => {
       vv.removeEventListener('resize', measure);
       vv.removeEventListener('scroll', measure);
+    };
+  }, []);
+
+  // iOS 키보드 높이 추적 — 키보드가 올라오면 시트 전체가 키보드 위로 올라가고 내려오면 제자리로 온다
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const onFrame = (e: KeyboardEvent) => {
+      const next = Math.max(0, e.endCoordinates?.height ?? 0);
+      setKbHeight(next);
+    };
+    const onHide = () => setKbHeight(0);
+    const showSub = Keyboard.addListener('keyboardWillChangeFrame', onFrame);
+    const hideSub = Keyboard.addListener('keyboardWillHide', onHide);
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  // 키보드가 올라오면 가려진 입력칸이 보이게 본문을 맨 아래로 스크롤한다 (iOS)
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const sub = Keyboard.addListener('keyboardWillShow', () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 260);
+    });
+    return () => {
+      sub.remove();
+      if (timer) clearTimeout(timer);
     };
   }, []);
 
@@ -183,6 +217,69 @@ export function BottomSheet({
   }));
   const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
 
+  const panel = (
+    <>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={() => closeSheet(true)}
+          accessibilityLabel="바텀시트 닫기"
+        />
+      </Animated.View>
+
+      <Animated.View
+        testID="bottom-sheet-panel"
+        style={[
+          styles.panel,
+          { paddingBottom: kbHeight > 0 ? 12 : Math.max(insets.bottom, 12) + 6 },
+          panelStyle,
+        ]}
+        onLayout={(e) => {
+          const h = e.nativeEvent.layout.height;
+          if (h > 0) panelH.value = h;
+        }}>
+        {/* 손잡이 + 헤더: 잡고 위아래로 끌어당기는 영역 */}
+        <View {...pan.panHandlers}>
+          <View style={styles.handleZone}>
+            <View style={styles.handle} />
+          </View>
+          {title ? (
+            <View style={styles.header}>
+              <View style={styles.headerText}>
+                <Text style={styles.title}>{title}</Text>
+                {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+              </View>
+              <PressableScale
+                onPress={() => closeSheet(true)}
+                haptic="light"
+                style={styles.close}
+                accessibilityRole="button"
+                accessibilityLabel="닫기"
+                hitSlop={8}>
+                <Ionicons name="close" size={22} color={colors.ink2} />
+              </PressableScale>
+            </View>
+          ) : null}
+        </View>
+
+        {scrollable ? (
+          <ScrollView
+            ref={scrollRef}
+            style={styles.scroll}
+            contentContainerStyle={styles.body}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}>
+            {children}
+          </ScrollView>
+        ) : (
+          <View style={styles.body}>{children}</View>
+        )}
+
+        {footer ? <View style={styles.footer}>{footer}</View> : null}
+      </Animated.View>
+    </>
+  );
+
   return (
     <Modal
       visible={mounted}
@@ -191,65 +288,16 @@ export function BottomSheet({
       onRequestClose={() => closeSheet(true)}
       onShow={playEnter}
       statusBarTranslucent>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
-        <View style={[styles.root, kbInset > 0 && { paddingBottom: kbInset }]}>
-          <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => closeSheet(true)}
-              accessibilityLabel="바텀시트 닫기"
-            />
-          </Animated.View>
-
-          <Animated.View
-            testID="bottom-sheet-panel"
-            style={[styles.panel, { paddingBottom: Math.max(insets.bottom, 12) + 6 }, panelStyle]}
-            onLayout={(e) => {
-              const h = e.nativeEvent.layout.height;
-              if (h > 0) panelH.value = h;
-            }}>
-            {/* 손잡이 + 헤더: 잡고 위아래로 끌어당기는 영역 */}
-            <View {...pan.panHandlers}>
-              <View style={styles.handleZone}>
-                <View style={styles.handle} />
-              </View>
-              {title ? (
-                <View style={styles.header}>
-                  <View style={styles.headerText}>
-                    <Text style={styles.title}>{title}</Text>
-                    {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-                  </View>
-                  <PressableScale
-                    onPress={() => closeSheet(true)}
-                    haptic="light"
-                    style={styles.close}
-                    accessibilityRole="button"
-                    accessibilityLabel="닫기"
-                    hitSlop={8}>
-                    <Ionicons name="close" size={22} color={colors.ink2} />
-                  </PressableScale>
-                </View>
-              ) : null}
-            </View>
-
-            {scrollable ? (
-              <ScrollView
-                ref={scrollRef}
-                style={styles.scroll}
-                contentContainerStyle={styles.body}
-                keyboardShouldPersistTaps="handled"
-                automaticallyAdjustKeyboardInsets
-                showsVerticalScrollIndicator={false}>
-                {children}
-              </ScrollView>
-            ) : (
-              <View style={styles.body}>{children}</View>
-            )}
-
-            {footer ? <View style={styles.footer}>{footer}</View> : null}
-          </Animated.View>
+      {Platform.OS === 'ios' ? (
+        // KeyboardAvoidingView 대신 직접 계산한 키보드 높이만큼 시트를 올린다 (입력칸·버튼이 가리지 않는다)
+        <View style={[styles.flex, { paddingBottom: kbHeight }]}>
+          <View style={styles.root}>{panel}</View>
         </View>
-      </KeyboardAvoidingView>
+      ) : (
+        <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'android' ? 'height' : undefined}>
+          <View style={[styles.root, kbInset > 0 && { paddingBottom: kbInset }]}>{panel}</View>
+        </KeyboardAvoidingView>
+      )}
     </Modal>
   );
 }

@@ -1,21 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AlertSheet } from '@/components/AlertSheet';
-import { Avatar } from '@/components/Avatar';
-import { ProcessBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { FilterChip, PrimaryButton } from '@/components/Buttons';
+import { CommunityCard } from '@/components/CommunityCard';
 import { LoginSheet } from '@/components/LoginSheet';
+import { NotificationBell } from '@/components/NotificationBell';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { SlidingTabs } from '@/components/SlidingTabs';
-import type { CommunityKind, CommunityPost, MarketCategory, Process } from '@/domain/types';
-import { formatNumber } from '@/domain/format';
+import type { CommunityKind, MarketCategory, Process } from '@/domain/types';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
 import { colors, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
 import { pickImages } from '@/utils/photoPicker';
@@ -87,21 +85,16 @@ const TAB_COPY: Record<
   },
 };
 
-function ago(ts: number): string {
-  const diff = Math.max(0, Date.now() - ts);
-  const m = Math.floor(diff / 60000);
-  if (m < 1) return '방금';
-  if (m < 60) return `${m}분 전`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}시간 전`;
-  return `${Math.floor(h / 24)}일 전`;
+function isCommunityKind(v: unknown): v is CommunityKind {
+  return v === 'review' || v === 'tip' || v === 'market' || v === 'promo';
 }
 
 /** 커뮤니티 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 4개 탭 */
 export default function CommunityScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string; t?: string }>();
   const { state, mode, toggleCommunityLike, addCommunityPost } = useApp();
-  const [tab, setTab] = useState<CommunityKind>('review');
+  const [tab, setTab] = useState<CommunityKind>(isCommunityKind(params.tab) ? params.tab : 'review');
   const [loginOpen, setLoginOpen] = useState(false);
   const [procFilter, setProcFilter] = useState<Record<'review' | 'tip' | 'promo', ProcFilter>>({
     review: '전체',
@@ -110,9 +103,13 @@ export default function CommunityScreen() {
   });
   const [marketCat, setMarketCat] = useState<MarketFilter>('전체');
   const [query, setQuery] = useState('');
-  const [alertOpen, setAlertOpen] = useState(false);
   const [procSheetOpen, setProcSheetOpen] = useState(false);
   const [writeOpen, setWriteOpen] = useState(false);
+
+  // 홈 '더보기' → /community?tab=promo|market 로 들어오면 그 탭으로 연다
+  useEffect(() => {
+    if (isCommunityKind(params.tab)) setTab(params.tab);
+  }, [params.tab, params.t]);
 
   const copy = TAB_COPY[tab];
   const curProc: ProcFilter = tab === 'market' ? '전체' : procFilter[tab];
@@ -193,13 +190,7 @@ export default function CommunityScreen() {
                 <Ionicons name="close-circle" size={18} color={colors.ink3} />
               </PressableScale>
             ) : null}
-            <PressableScale
-              onPress={() => setAlertOpen(true)}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="알림 받기 설정">
-              <Ionicons name="notifications-outline" size={20} color={colors.ink2} />
-            </PressableScale>
+            <NotificationBell size={34} />
           </View>
 
           {/* 탭 안쪽 필터 */}
@@ -239,7 +230,7 @@ export default function CommunityScreen() {
 
           <View style={{ gap: 12, marginTop: 12 }}>
             {posts.map((p) => (
-              <PostCard key={p.id} post={p} mePhoto={state.me.photoUri ?? null} onToggleLike={() => toggleCommunityLike(p.id)} />
+              <CommunityCard key={p.id} post={p} mePhoto={state.me.photoUri ?? null} onToggleLike={() => toggleCommunityLike(p.id)} />
             ))}
           </View>
         </ScrollView>
@@ -281,7 +272,6 @@ export default function CommunityScreen() {
         onClose={() => setWriteOpen(false)}
         onSubmit={handleWrite}
       />
-      <AlertSheet visible={alertOpen} onClose={() => setAlertOpen(false)} />
       <LoginSheet
         visible={loginOpen}
         onClose={() => setLoginOpen(false)}
@@ -290,107 +280,6 @@ export default function CommunityScreen() {
           router.replace('/home');
         }}
       />
-    </View>
-  );
-}
-
-/* ───────────────────────── 게시글 카드 ───────────────────────── */
-
-function PostCard({
-  post: p,
-  mePhoto,
-  onToggleLike,
-}: {
-  post: CommunityPost;
-  mePhoto: string | null;
-  onToggleLike: () => void;
-}) {
-  const meta =
-    p.kind === 'market'
-      ? [p.process, p.marketCategory ?? '기타'].filter(Boolean).join(' · ')
-      : p.kind === 'promo'
-        ? [p.sponsor, p.process].filter(Boolean).join(' · ')
-        : p.process ?? '';
-
-  return (
-    <View style={[styles.card, p.kind === 'promo' && styles.promoCard]}>
-      <View style={styles.head}>
-        <Avatar initial={p.initial} size={38} uri={p.mine ? mePhoto : null} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={styles.authorRow}>
-            <Text style={styles.author} numberOfLines={1}>
-              {p.author}
-            </Text>
-            {p.mine ? (
-              <View style={styles.mineTag}>
-                <Text style={styles.mineTagText}>내 글</Text>
-              </View>
-            ) : null}
-          </View>
-          <Text style={styles.meta}>
-            {meta ? `${meta} · ` : ''}
-            {ago(p.createdAt)}
-          </Text>
-        </View>
-        {p.kind === 'market' && p.marketCategory ? (
-          <View style={styles.marketTag}>
-            <Text style={styles.marketTagText}>{p.marketCategory}</Text>
-          </View>
-        ) : null}
-        {p.kind === 'promo' ? (
-          <View style={styles.promoTag}>
-            <Text style={styles.promoTagText}>홍보</Text>
-          </View>
-        ) : null}
-      </View>
-
-      {p.kind !== 'market' && p.process ? (
-        <View style={styles.badgeRow}>
-          <ProcessBadge process={p.process} />
-        </View>
-      ) : null}
-
-      <Text style={styles.postTitle}>{p.title}</Text>
-      <Text style={styles.postBody}>{p.body}</Text>
-      {p.photos && p.photos.length ? (
-        <View style={styles.postPhotos}>
-          <Image source={{ uri: p.photos[0] }} style={styles.postPhotoMain} contentFit="cover" transition={120} />
-          {p.photos.length > 1 ? (
-            <View style={styles.postPhotoRow}>
-              {p.photos.slice(1).map((uri, i) => (
-                <Image
-                  key={`${i}-${uri.slice(-12)}`}
-                  source={{ uri }}
-                  style={styles.postPhoto}
-                  contentFit="cover"
-                  transition={120}
-                />
-              ))}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
-
-      {p.kind === 'market' && p.price != null ? (
-        <Text style={styles.price}>{p.price === 0 ? '무료 나눔' : `${formatNumber(p.price)}원`}</Text>
-      ) : null}
-
-      <View style={styles.actions}>
-        <PressableScale
-          onPress={onToggleLike}
-          haptic="selection"
-          hitSlop={8}
-          style={styles.action}
-          accessibilityRole="button"
-          accessibilityLabel="좋아요">
-          <Ionicons name={p.liked ? 'heart' : 'heart-outline'} size={18} color={p.liked ? colors.limeInk : colors.ink4} />
-          <Text style={[styles.actionText, p.liked && { color: colors.limeInk }]}>{p.likes}</Text>
-        </PressableScale>
-        <View style={styles.action}>
-          <Ionicons name="chatbubble-outline" size={17} color={colors.ink4} />
-          <Text style={styles.actionText}>{p.comments}</Text>
-        </View>
-      </View>
     </View>
   );
 }
@@ -657,53 +546,6 @@ const styles = themedStyles(() => StyleSheet.create({
   subTabText: { fontSize: 13 },
   empty: { paddingVertical: 40, alignItems: 'center' },
   emptyText: { ...type.sub, color: colors.ink3 },
-  card: {
-    padding: 14,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line,
-    gap: 8,
-  },
-  promoCard: { borderColor: colors.limeLine, backgroundColor: colors.surface2 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  author: { ...type.cardTitle, fontSize: 16, flexShrink: 1 },
-  meta: { ...type.small, color: colors.ink3, marginTop: 2 },
-  mineTag: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    backgroundColor: colors.limeDim,
-    borderWidth: 1,
-    borderColor: colors.limeLine,
-  },
-  mineTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.limeInk },
-  marketTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface3,
-    borderWidth: 1,
-    borderColor: colors.line2,
-  },
-  marketTagText: { ...type.small, color: colors.ink2, fontWeight: '700' },
-  promoTag: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.pill,
-    backgroundColor: colors.limeDim,
-    borderWidth: 1,
-    borderColor: colors.limeLine,
-  },
-  promoTagText: { ...type.small, color: colors.limeInk, fontWeight: '700' },
-  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  price: { ...type.cardTitle, fontSize: 17, color: colors.limeInk, fontWeight: '700' },
-  postTitle: { ...type.body, color: colors.ink, fontWeight: '700' },
-  postBody: { ...type.sub, color: colors.ink2, lineHeight: 20 },
-  actions: { flexDirection: 'row', gap: 16, marginTop: 2 },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  actionText: { ...type.small, color: colors.ink4 },
   sheetFoot: {
     ...type.small,
     textAlign: 'center',
@@ -746,10 +588,6 @@ const styles = themedStyles(() => StyleSheet.create({
     borderStyle: 'dashed',
   },
   photoAddText: { ...type.small, color: colors.ink4, fontWeight: '700' },
-  postPhotos: { gap: 6, marginTop: 8 },
-  postPhotoMain: { width: '100%', aspectRatio: 16 / 10, borderRadius: radius.md, backgroundColor: colors.surface3 },
-  postPhotoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  postPhoto: { width: 92, height: 92, borderRadius: radius.md, backgroundColor: colors.surface3 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: {
     minHeight: 48,

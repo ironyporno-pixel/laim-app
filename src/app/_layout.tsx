@@ -46,6 +46,7 @@ function RootNavigator() {
         }}>
         <Stack.Screen name="index" options={{ animation: 'fade' }} />
         <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+        <Stack.Screen name="notifications" />
         <Stack.Screen name="work" />
         <Stack.Screen name="job/[id]" />
         <Stack.Screen name="applicants/[jobId]" />

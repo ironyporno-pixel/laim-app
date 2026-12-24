@@ -203,6 +203,10 @@ export interface SeekerPost {
   payType: PayType;
   payAmount: number;
   available: string;
+  /** 작성자 신뢰도(°) — 추천순 정렬·카드 표시용 (없으면 표시 생략) */
+  temp?: number;
+  /** 작성자가 받은 추천 태그 수 — 추천순 정렬·카드 표시용 */
+  tagsCount?: number;
   createdAt: number;
   /** 내가 올린 구직글인지 */
   mine?: boolean;

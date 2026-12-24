@@ -1268,6 +1268,8 @@ export function buildSeedSeekerPosts(now: number): SeekerPost[] {
       payType: '일당',
       payAmount: 300000,
       available: '내일부터 가능',
+      temp: 52.4,
+      tagsCount: 18,
       createdAt: now - 1000 * 60 * 42,
     },
     {
@@ -1283,6 +1285,8 @@ export function buildSeedSeekerPosts(now: number): SeekerPost[] {
       payType: '협의',
       payAmount: 0,
       available: '오늘부터 가능',
+      temp: 58.1,
+      tagsCount: 6,
       createdAt: now - 1000 * 60 * 60 * 3,
     },
     {
@@ -1298,6 +1302,8 @@ export function buildSeedSeekerPosts(now: number): SeekerPost[] {
       payType: '일당',
       payAmount: 180000,
       available: '내일부터 가능',
+      temp: 39.4,
+      tagsCount: 2,
       createdAt: now - 1000 * 60 * 60 * 7,
     },
   ];

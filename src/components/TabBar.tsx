@@ -11,23 +11,22 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
 import { colors, type, themedStyles } from '@/theme/tokens';
-import { unreadNoticeCount, unreadTotal, useApp } from '@/store/AppStore';
+import { unreadTotal, useApp } from '@/store/AppStore';
 
 const TAB_META: Record<string, { label: string; icon: IoniconName; active: IoniconName }> = {
   home: { label: '홈', icon: 'home-outline', active: 'home' },
+  jobs: { label: '구인구직', icon: 'briefcase-outline', active: 'briefcase' },
   community: { label: '커뮤니티', icon: 'people-outline', active: 'people' },
   chats: { label: '채팅', icon: 'chatbubble-ellipses-outline', active: 'chatbubble-ellipses' },
-  notices: { label: '알림', icon: 'notifications-outline', active: 'notifications' },
   my: { label: '마이', icon: 'person-outline', active: 'person' },
 };
 
 const INDICATOR_SPRING = { damping: 18, stiffness: 210, mass: 0.75 };
 
-/** 라임 하단 5탭 바 — 홈 · 커뮤니티 · 채팅 · 알림 · 마이 (선택 표시가 스르륵 미끄러진다) */
+/** 라임 하단 5탭 바 — 홈 · 구인구직 · 커뮤니티 · 채팅 · 마이 (선택 표시가 스르륵 미끄러진다) */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { state: appState } = useApp();
   const unread = unreadTotal(appState);
-  const unreadNotices = unreadNoticeCount(appState);
   const { routes } = state;
 
   const [barW, setBarW] = useState(0);
@@ -88,15 +87,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
                 size={24}
                 color={focused ? colors.limeInk : colors.ink4}
               />
-              {(route.name === 'chats' && unread > 0) || (route.name === 'notices' && unreadNotices > 0) ? (
+              {route.name === 'chats' && unread > 0 ? (
                 <View style={styles.badge}>
-                  <Text style={styles.badgeText}>
-                    {(route.name === 'chats' ? unread : unreadNotices) > 9
-                      ? '9+'
-                      : route.name === 'chats'
-                        ? unread
-                        : unreadNotices}
-                  </Text>
+                  <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
                 </View>
               ) : null}
             </View>
