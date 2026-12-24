@@ -362,6 +362,14 @@ export function apiWsTicket(token: string): Promise<{ ticket: string; expiresAt:
 }
 
 /**
+ * 운영 콘솔(/ops-k9m2/) 바로 입장용 1회용 티켓(60초) 발급 — 관리자 세션 필요.
+ * 받은 티켓을 `/ops-k9m2/#t=<ticket>` 로 넘기면 콘솔이 세션 토큰과 바꿔 로그인 화면 없이 열린다.
+ */
+export function apiOpsTicket(token: string): Promise<{ ok: true; ticket: string; expiresAt: number }> {
+  return request('/admin/ops-ticket', { method: 'POST', token, timeoutMs: 6000 });
+}
+
+/**
  * 실시간 WebSocket 입구 후보(티켓 제외)
  * 1순위: 같은 주소 `/api/ws` (Cloudflare Pages Function → Durable Object)
  * 2순위: `laim-ws` Worker 직접 주소 (같은 티켓을 Worker 가 D1 에서 직접 검증)

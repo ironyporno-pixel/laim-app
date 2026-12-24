@@ -24,3 +24,5 @@ export const JOB_IMAGES: Record<JobImageKey, ExpoImageSource> = {
 };
 
 export const HERO_IMAGE: ExpoImageSource = require('@/assets/hero/hero-laim.jpg');
+/** 화이트(아이보리) 스킨용 시공 일러스트 — 미색 바탕에 선화 + 연두 포인트 */
+export const HERO_IMAGE_IVORY: ExpoImageSource = require('@/assets/hero/hero-laim-ivory.jpg');

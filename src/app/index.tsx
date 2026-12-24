@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
-import { HERO_IMAGE } from '@/data/images';
+import { HERO_IMAGE, HERO_IMAGE_IVORY } from '@/data/images';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
@@ -48,6 +48,8 @@ export default function WelcomeScreen() {
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
   const heroHeight = Math.max(300, Math.min(440, Math.round(height * 0.45)));
+  const isIvory = themeSkin === 'white-lime';
+  const heroSource = isIvory ? HERO_IMAGE_IVORY : HERO_IMAGE;
 
   // 저장된 로그인으로 실서버 모드가 되면 바로 홈으로
   useEffect(() => {
@@ -66,11 +68,11 @@ export default function WelcomeScreen() {
     <View style={styles.root}>
       {/* 상단 히어로 이미지 + 블루프린트 라임 라인 */}
       <View style={[styles.hero, { height: heroHeight }]}>
-        <Image source={HERO_IMAGE} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+        <Image source={heroSource} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
         <LinearGradient
           colors={
-            themeSkin === 'white-lime'
-              ? ['rgba(246,247,248,0.12)', 'rgba(246,247,248,0.62)', colors.bg]
+            isIvory
+              ? ['rgba(241,234,219,0.10)', 'rgba(241,234,219,0.55)', colors.bg]
               : ['rgba(14,15,16,0.10)', 'rgba(14,15,16,0.55)', colors.bg]
           }
           locations={[0, 0.58, 1]}

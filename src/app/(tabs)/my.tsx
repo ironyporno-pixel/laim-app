@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { apiOpsTicket, getStoredToken } from '@/api/client';
 import { Avatar } from '@/components/Avatar';
 import { BizBadge, LevelBadge, RoleBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -67,14 +68,26 @@ export default function MyScreen() {
     ]);
   };
 
-  const openAdminConsole = () => {
+  // 앱에 로그인된 관리자면 1회용 티켓(60초)을 받아 콘솔에 그대로 입장시킨다.
+  // 티켓을 못 받으면 예전처럼 콘솔 로그인 화면으로 보낸다.
+  const openAdminConsole = async () => {
+    let entryPath = '/ops-k9m2/';
+    const token = getStoredToken();
+    if (token) {
+      try {
+        const res = await apiOpsTicket(token);
+        if (res.ticket) entryPath = `/ops-k9m2/#t=${encodeURIComponent(res.ticket)}`;
+      } catch {
+        /* 티켓 발급 실패 → 기존 콘솔 로그인 화면으로 폴백 */
+      }
+    }
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.location) {
-        window.location.assign('/ops-k9m2/');
+        window.location.assign(entryPath);
       }
       return;
     }
-    Linking.openURL('https://laim.co.kr/ops-k9m2/').catch(() => {
+    Linking.openURL(`https://laim.co.kr${entryPath}`).catch(() => {
       notify('관리자 콘솔을 열 수 없어요.');
     });
   };

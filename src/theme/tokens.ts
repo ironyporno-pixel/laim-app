@@ -4,7 +4,8 @@
  * 스킨 2종을 지원한다 — 관리자 콘솔(/ops-k9m2)의 스킨 스위치가 /api/config 로 내려 주는
  * themeSkin 값에 따라 앱 전체가 실시간으로 바뀐다.
  *  · black-lime : 딥 차콜(#0E0F10) + 애시드 라임(#C8FF3E) — 기본 스킨
- *  · white-lime : 오프화이트(#F6F7F8) + 순백 카드 + 차콜 글씨(#111315) + 라임 포인트(#B6EE14)
+ *  · white-lime : 따뜻한 미색/아이보리 바탕(#F1EADB) + 크림 카드(#FBF6EA) + 흑갈색 글씨(#1C1810) + 라임 포인트(#B6EE14)
+ *                  — 선(border) 대신 바탕과 카드의 색 구분으로 박스를 나눈다
  *
  * `colors` 와 `type` 은 현재 스킨을 읽는 동적 프록시다.
  * 모듈 범위의 StyleSheet 는 `themedStyles(() => StyleSheet.create({...}))` 로 감싸 두면
@@ -29,7 +30,7 @@ export interface Palette {
   ink4: string;
   lime: string;
   lime2: string;
-  /** 글씨·아이콘용 라임 — black-lime 에서는 lime 과 같고, white-lime 에서는 고대비 진한 라임(#3F6900) */
+  /** 글씨·아이콘용 라임 — black-lime 에서는 lime 과 같고, white-lime 에서는 고대비 진한 라임(#365C00) */
   limeInk: string;
   limeDim: string;
   limeLine: string;
@@ -79,34 +80,37 @@ const BLACK_LIME: Palette = {
 };
 
 const WHITE_LIME: Palette = {
-  bg: '#F6F7F8',
-  bg2: '#EEF0F2',
-  surface: '#FFFFFF',
-  surface2: '#F1F3F5',
-  surface3: '#E3E7EB',
-  line: 'rgba(17,19,21,0.10)',
-  line2: 'rgba(17,19,21,0.20)',
-  ink: '#111315',
-  ink2: '#2B3036',
-  ink3: '#434B53',
-  ink4: '#5A636C',
+  // 따뜻한 미색(아이보리) 바탕 — 카드는 바탕보다 밝은 크림색으로 떠 보이게 한다
+  bg: '#F1EADB',
+  bg2: '#EADFCB',
+  surface: '#FBF6EA',
+  surface2: '#EFE6D4',
+  surface3: '#E3D5BC',
+  // 선은 아주 약하게 — 박스는 색 구분으로 나누고, 선은 입력칸·구분선에만 살짝 남긴다
+  line: 'rgba(60,48,28,0.08)',
+  line2: 'rgba(60,48,28,0.16)',
+  // 흑갈색 글씨 — 미색 바탕에서 본문 대비 7:1 이상
+  ink: '#1C1810',
+  ink2: '#352E21',
+  ink3: '#4E4535',
+  ink4: '#6B5F4B',
   lime: '#B6EE14',
   lime2: '#A4DB0C',
-  limeInk: '#3F6900',
-  limeDim: 'rgba(160,215,10,0.22)',
-  limeLine: 'rgba(63,105,0,0.45)',
-  onLime: '#111315',
-  danger: '#C0342A',
-  dangerDim: 'rgba(192,52,42,0.10)',
+  limeInk: '#365C00',
+  limeDim: 'rgba(170,215,30,0.26)',
+  limeLine: 'rgba(54,92,0,0.40)',
+  onLime: '#17140A',
+  danger: '#B3261E',
+  dangerDim: 'rgba(179,38,30,0.10)',
   gold: '#7A5A00',
   goldInk: '#FFFFFF',
-  scrim: 'rgba(0,0,0,0.45)',
+  scrim: 'rgba(28,24,16,0.45)',
   kakao: '#FEE500',
   kakaoInk: '#191600',
   naver: '#03C75A',
   naverInk: '#FFFFFF',
-  appleBg: '#FFFFFF',
-  appleInk: '#111315',
+  appleBg: '#FBF6EA',
+  appleInk: '#1C1810',
 };
 
 /* ───────────── 테마 상태 (구독 가능한 작은 스토어) ───────────── */
