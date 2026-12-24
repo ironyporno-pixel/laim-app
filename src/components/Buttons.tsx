@@ -88,7 +88,7 @@ export function FilterChip({
       style={[
         styles.chip,
         compact && { minHeight: 36, paddingHorizontal: 12 },
-        active && { backgroundColor: colors.lime, borderColor: colors.limeInk },
+        active && { backgroundColor: colors.lime, borderColor: colors.lime },
       ]}>
       {icon ? <Ionicons name={icon} size={15} color={active ? colors.onLime : colors.ink3} /> : null}
       <Text style={[styles.chipText, compact && { fontSize: 13.5 }, { color }]} numberOfLines={1}>
@@ -123,7 +123,7 @@ export function CircleIconButton({
       style={[
         styles.circle,
         { width: size, height: size, borderRadius: size / 2 },
-        variant === 'surface' && { backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.line2 },
+        variant === 'surface' && { backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.cardBorder2 },
         variant === 'overlay' && { backgroundColor: 'rgba(14,15,16,0.72)' },
       ]}>
       <Ionicons name={icon} size={Math.round(size * 0.52)} color={iconColor ?? colors.ink} />
@@ -157,7 +157,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.surface2,
     borderWidth: 1,
-    borderColor: colors.line2,
+    borderColor: colors.cardBorder2,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
@@ -181,7 +181,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.surface2,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,

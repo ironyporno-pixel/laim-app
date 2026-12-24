@@ -175,7 +175,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   searchInput: {
     flex: 1,
@@ -193,7 +193,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   gpsText: {
     ...type.chip,

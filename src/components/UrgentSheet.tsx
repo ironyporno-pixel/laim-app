@@ -212,7 +212,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.cardBorder,
   },
-  payRowOn: { borderColor: colors.lime },
+  payRowOn: { borderColor: colors.cardAccent },
   payText: { ...type.body, color: colors.ink, fontWeight: '600' },
   payTextOn: { color: colors.limeInk, fontWeight: '800' },
 }));

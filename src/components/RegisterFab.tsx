@@ -143,7 +143,7 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   optionTitle: { ...type.cardTitle },
   optionSub: { ...type.small, color: colors.ink3, marginTop: 2, lineHeight: 18 },

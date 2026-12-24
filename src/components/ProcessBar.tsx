@@ -220,7 +220,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 15,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,

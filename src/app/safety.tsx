@@ -255,7 +255,7 @@ const styles = themedStyles(() => StyleSheet.create({
   helper: { ...type.small, color: colors.ink3, lineHeight: 17 },
   reportHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   reportReason: { ...type.cardTitle, fontSize: 16 },
-  statusPill: { backgroundColor: colors.limeDim, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3, borderWidth: 1, borderColor: colors.limeLine },
+  statusPill: { backgroundColor: colors.limeDim, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3, borderWidth: 1, borderColor: colors.cardAccent },
   statusText: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: colors.limeInk },
   reportDetail: { ...type.body, color: colors.ink2, fontSize: 15 },
   reportMeta: { ...type.small, color: colors.ink3 },
@@ -270,7 +270,7 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   blockName: { ...type.bodyBold, fontSize: 15 },
   blockReason: { ...type.small, color: colors.ink3 },
-  unblockBtn: { paddingHorizontal: 12, minHeight: 36, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.line2, alignItems: 'center', justifyContent: 'center' },
+  unblockBtn: { paddingHorizontal: 12, minHeight: 36, borderRadius: radius.pill, borderWidth: 1, borderColor: colors.cardBorder2, alignItems: 'center', justifyContent: 'center' },
   unblockText: { ...type.chip, fontSize: 13, color: colors.ink2 },
   empty: {
     paddingVertical: 18,

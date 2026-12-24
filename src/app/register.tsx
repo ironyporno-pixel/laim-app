@@ -545,7 +545,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line2,
+    borderColor: colors.cardBorder2,
   },
   locName: {
     ...type.bodyBold,
@@ -579,7 +579,7 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     padding: 4,
     gap: 4,
     marginBottom: 10,

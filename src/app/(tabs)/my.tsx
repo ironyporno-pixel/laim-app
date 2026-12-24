@@ -539,7 +539,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 6,
     backgroundColor: colors.surface3,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   unifiedText: {
     fontSize: 11,
@@ -557,7 +557,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.surface2,
     borderWidth: 1,
-    borderColor: colors.line2,
+    borderColor: colors.cardBorder2,
   },
   phoneBadgeText: {
     ...type.small,
@@ -728,7 +728,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   tagText: {
     fontSize: 13.5,

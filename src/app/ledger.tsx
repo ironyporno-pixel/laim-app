@@ -261,7 +261,7 @@ const styles = themedStyles(() => StyleSheet.create({
   amountCol: { alignItems: 'flex-end', gap: 5 },
   amount: { ...type.cardTitle, fontSize: 17, color: colors.limeInk },
   statusChip: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill, borderWidth: 1 },
-  statusPaid: { backgroundColor: colors.limeDim, borderColor: colors.limeLine },
+  statusPaid: { backgroundColor: colors.limeDim, borderColor: colors.cardAccent },
   statusUnpaid: { backgroundColor: colors.dangerDim, borderColor: 'transparent' },
   statusText: { fontSize: 11.5, lineHeight: 15, fontWeight: '700' },
   deleteBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18 },

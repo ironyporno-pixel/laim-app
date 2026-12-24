@@ -70,7 +70,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 15,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
@@ -78,7 +78,7 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   cellOn: {
     backgroundColor: colors.lime,
-    borderColor: colors.limeInk,
+    borderColor: colors.lime,
   },
   label: {
     ...type.badge,

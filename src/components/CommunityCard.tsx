@@ -140,7 +140,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 6,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   mineTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.limeInk },
   marketTag: {
@@ -149,7 +149,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.surface3,
     borderWidth: 1,
-    borderColor: colors.line2,
+    borderColor: colors.cardBorder2,
   },
   marketTagText: { ...type.small, color: colors.ink2, fontWeight: '700' },
   promoTag: {
@@ -158,7 +158,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   promoTagText: { ...type.small, color: colors.limeInk, fontWeight: '700' },
   badgeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

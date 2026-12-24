@@ -394,7 +394,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   devTitle: {
     ...type.small,
@@ -466,7 +466,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.surface2,
     borderWidth: 1,
-    borderColor: colors.line2,
+    borderColor: colors.cardBorder2,
   },
   chipOn: {
     backgroundColor: colors.lime,

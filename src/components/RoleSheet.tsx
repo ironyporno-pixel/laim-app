@@ -83,7 +83,7 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   rowOn: {
     backgroundColor: colors.limeDim,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   iconBox: {
     width: 38,

@@ -25,7 +25,7 @@ export function Avatar({
           height: size,
           borderRadius: size / 2,
           backgroundColor: highlight ? colors.limeDim : colors.surface3,
-          borderColor: highlight ? colors.limeLine : colors.line,
+          borderColor: highlight ? colors.cardAccent : colors.cardBorder,
         },
       ]}>
       {uri ? (

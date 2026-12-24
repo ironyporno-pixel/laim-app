@@ -70,15 +70,15 @@ export function BizBadge({ compact }: { compact?: boolean }) {
 function levelLookOf(level: LevelKey): { label: string; bg?: string; border?: string; color: string } {
   switch (level) {
     case 'standard':
-      return { label: '스탠다드', bg: colors.surface2, border: colors.line2, color: colors.ink };
+      return { label: '스탠다드', bg: colors.surface2, border: colors.cardBorder2, color: colors.ink };
     case 'pro':
       return { label: '프로', bg: colors.lime, color: colors.onLime };
     case 'master':
       return { label: '마스터', bg: colors.gold, color: colors.goldInk };
     case 'grandmaster':
-      return { label: '그랜드마스터', border: colors.gold, color: colors.gold };
+      return { label: '그랜드마스터', border: colors.cardAccent, color: colors.gold };
     default:
-      return { label: '베이직', border: colors.line2, color: colors.ink3 };
+      return { label: '베이직', border: colors.cardBorder2, color: colors.ink3 };
   }
 }
 
@@ -114,11 +114,11 @@ function statusToneOf(tone: StatusTone): { bg: string; border?: string; color: s
     case 'done':
       return { bg: colors.surface3, color: colors.ink2 };
     case 'chat':
-      return { bg: colors.limeDim, border: colors.limeLine, color: colors.limeInk };
+      return { bg: colors.limeDim, border: colors.cardAccent, color: colors.limeInk };
     case 'confirmed':
       return { bg: colors.lime, color: colors.onLime };
     case 'completed':
-      return { bg: colors.surface2, border: colors.line2, color: colors.ink };
+      return { bg: colors.surface2, border: colors.cardBorder2, color: colors.ink };
     case 'passed':
       return { bg: colors.surface2, color: colors.ink4 };
     case 'open':
@@ -196,7 +196,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 7,
     backgroundColor: colors.surface3,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -212,7 +212,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 7,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -236,7 +236,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 7,
     backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -251,7 +251,7 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 8,
     borderRadius: 7,
     borderWidth: 1,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
     alignItems: 'center',
     justifyContent: 'center',
   },

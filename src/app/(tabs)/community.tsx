@@ -525,11 +525,11 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.line,
+    borderColor: colors.cardBorder,
   },
   procBtnOn: {
     backgroundColor: colors.limeDim,
-    borderColor: colors.limeLine,
+    borderColor: colors.cardAccent,
   },
   procBtnText: {
     ...type.chip,
