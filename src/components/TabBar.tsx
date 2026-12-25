@@ -86,7 +86,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
               <Ionicons
                 name={focused ? meta.active : meta.icon}
                 size={24}
-                color={focused ? colors.limeInk : colors.ink4}
+                color={focused ? colors.lime : colors.limeInk}
               />
               {route.name === 'chats' && unread > 0 ? (
                 <View style={styles.badge}>

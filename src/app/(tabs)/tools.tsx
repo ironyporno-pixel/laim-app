@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { ExportType, ScanStatus, useRoomPlan } from 'expo-roomplan';
 import {
   Platform,
   ScrollView,
@@ -14,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PressableScale } from '@/components/PressableScale';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
-type ToolKey = 'pay' | 'dict' | 'unit' | 'stair' | 'tile' | 'calc';
+type ToolKey = 'pay' | 'scan' | 'unit' | 'stair' | 'tile' | 'calc';
 type TaxMode = 'none' | '33' | 'vat';
 type UnitMode = 'area' | 'vol' | 'both';
 type InputUnit = 'mm' | 'cm' | 'm';
@@ -25,7 +26,7 @@ const PYEONG = 3.305785;
 
 const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
   { key: 'pay', label: '일당·정산', icon: 'cash-outline' },
-  { key: 'dict', label: '은어 사전', icon: 'book-outline' },
+  { key: 'scan', label: '3D 스캔', icon: 'scan-outline' },
   { key: 'unit', label: '평·헤베·루베', icon: 'resize-outline' },
   { key: 'stair', label: '계단·경사', icon: 'trending-up-outline' },
   { key: 'tile', label: '타일 분할', icon: 'grid-outline' },
@@ -124,7 +125,6 @@ export default function ToolsScreen() {
     <SafeAreaView style={styles.root} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>현장 도구</Text>
-        <Text style={styles.sub}>실측 · 정산 · 계산 · 용어사전을 현장에서 바로</Text>
       </View>
 
       <ScrollView
@@ -154,7 +154,7 @@ export default function ToolsScreen() {
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {active === 'pay' && <PayTool />}
-        {active === 'dict' && <DictTool />}
+        {active === 'scan' && <ScanTool />}
         {active === 'unit' && <UnitTool />}
         {active === 'stair' && <StairTool />}
         {active === 'tile' && <TileTool />}
@@ -231,7 +231,74 @@ function PayTool() {
   );
 }
 
-/* 2. 현장 은어 · 용어 사전 (48종, 초성 검색) */
+/* 2. 3D 공간 스캔 (iPhone Pro LiDAR · Apple RoomPlan) */
+function ScanTool() {
+  const { startRoomPlan, roomScanStatus, scanUrl, jsonUrl, errorMessage } = useRoomPlan({
+    exportType: ExportType.Parametric,
+    sendFileLoc: true,
+  });
+  const [starting, setStarting] = useState(false);
+
+  const start = async () => {
+    tapHaptic();
+    setStarting(true);
+    try {
+      await startRoomPlan(`라임_현장스캔_${Date.now()}`);
+    } catch (e) {
+      // 권한 거부·LiDAR 미지원 기기 등
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  if (Platform.OS !== 'ios') {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>3D 공간 스캔</Text>
+        <Text style={styles.cardSub}>지금은 아이폰 프로(LiDAR)에서만 쓸 수 있어요.</Text>
+      </View>
+    );
+  }
+
+  const done = roomScanStatus === ScanStatus.OK;
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>3D 공간 스캔</Text>
+      <Text style={styles.cardSub}>
+        아이폰 프로의 LiDAR로 방을 지면·벽·창문·문까지 훑으면 구조와 치수가 자동으로 잡혀요.
+      </Text>
+
+      <PressableScale onPress={start} style={styles.scanBtn} haptic="medium">
+        <Ionicons name="scan-outline" size={18} color={colors.onLime} />
+        <Text style={styles.scanBtnText}>
+          {starting ? '스캔 화면 여는 중…' : done ? '다시 스캔하기' : '방 스캔 시작'}
+        </Text>
+      </PressableScale>
+
+      {done ? (
+        <View style={styles.bigBox}>
+          <Text style={styles.bigLabel}>스캔 완료</Text>
+          <Text style={styles.bigVal}>3D 파일 저장됨</Text>
+          {scanUrl ? <Text style={styles.bigNote} selectable>{scanUrl}</Text> : null}
+          {jsonUrl ? <Text style={styles.bigNote} selectable>{jsonUrl}</Text> : null}
+        </View>
+      ) : null}
+
+      {roomScanStatus === ScanStatus.Canceled ? (
+        <Text style={styles.hintText}>스캔이 취소됐어요. 다시 시작해 보세요.</Text>
+      ) : null}
+
+      {errorMessage ? <Text style={styles.hintText}>{errorMessage}</Text> : null}
+
+      <Text style={styles.hintText}>
+        전체 방을 한 바퀴 도모서리까지 비추며 천천3 기울여 주세요. 결과는 USDZ·JSON로 저장돼요.
+      </Text>
+    </View>
+  );
+}
+
+/* 은어 사전 — 보완 전까지 잠시 숨김 (2026-12-26 대표님 지시) */
 function DictTool() {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<DictCat>('전체');
@@ -700,5 +767,16 @@ const styles = themedStyles(() =>
     dictMean: { ...type.body, fontSize: 14, lineHeight: 20, marginTop: 4 },
     dictEx: { ...type.small, color: colors.ink3, marginTop: 4, lineHeight: 18 },
     dictTip: { ...type.small, color: colors.limeInk, marginTop: 4, fontWeight: '600' },
+    scanBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      minHeight: 50,
+      marginTop: sp.lg,
+      borderRadius: radius.md,
+      backgroundColor: colors.lime,
+    },
+    scanBtnText: { fontSize: 16, fontWeight: '800', color: colors.onLime },
   }),
 );
