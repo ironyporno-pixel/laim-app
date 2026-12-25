@@ -62,7 +62,7 @@ import {
 import { clockLabel, formatNumber, formatPay, haversineKm, splitRoles } from '@/domain/format';
 import * as api from '@/api/client';
 import type { SyncResponse } from '@/api/client';
-import { applyThemeSkin, colors, getThemeSkin, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
+import { applyThemeSkin, colors, getThemeSkin, radius, shadow, sp, type, themedStyles, useThemeVersion } from '@/theme/tokens';
 import type { ThemeSkin } from '@/theme/tokens';
 
 export type AppMode = 'demo' | 'live';
@@ -571,6 +571,8 @@ export interface NewCommunityInput {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function useApp(): AppContextValue {
+  // 스킨이 바뀌면 useApp 을 쓰는 모든 화면이 다시 그려지도록 구독한다
+  useThemeVersion();
   const ctx = useContext(AppContext);
   if (!ctx) throw new Error('useApp must be used inside <AppProvider>');
   return ctx;

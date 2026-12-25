@@ -125,7 +125,6 @@ export default function ToolsScreen() {
     <SafeAreaView style={styles.root} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>현장 도구</Text>
-        <Text style={styles.sub}>실측 · 정산 · 계산 · 3D 스캔을 현장에서 바로</Text>
       </View>
 
       <ScrollView
