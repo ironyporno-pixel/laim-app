@@ -1,11 +1,12 @@
 /**
  * 라임 (LAIM) 디자인 토큰
  *
- * 스킨 2종을 지원한다 — 관리자 콘솔(/ops-k9m2)의 스킨 스위치가 /api/config 로 내려 주는
+ * 스킨 3종을 지원한다 — 관리자 콘솔(/ops-k9m2)의 스킨 스위치가 /api/config 로 내려 주는
  * themeSkin 값에 따라 앱 전체가 실시간으로 바뀐다.
  *  · black-lime : 딥 차콜(#0E0F10) + 애시드 라임(#C8FF3E) — 기본 스킨
  *  · white-lime : 따뜻한 미색/아이보리 바탕(#F1EADB) + 순백 화이트 카드(#FFFFFF) + 흑갈색 글씨(#1C1810) + 라임 포인트(#B6EE14)
  *                  — 박스 외곽선(cardBorder)을 완전히 없애고 미색 바탕과 흰 박스의 면 대비로 나눈다
+ *  · laser      : 매트 옵시디언 블랙(#090A0B) + 그린 레이저 레벨 빔(#B9FF1E / #C8FF3E) — 정밀 장비 감성
  *
  * `colors` 와 `type` 은 현재 스킨을 읽는 동적 프록시다.
  * 모듈 범위의 StyleSheet 는 `themedStyles(() => StyleSheet.create({...}))` 로 감싸 두면
@@ -14,7 +15,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { Platform, TextStyle } from 'react-native';
 
-export type ThemeSkin = 'black-lime' | 'white-lime';
+export type ThemeSkin = 'black-lime' | 'white-lime' | 'laser';
 
 export interface Palette {
   bg: string;
@@ -133,6 +134,43 @@ const WHITE_LIME: Palette = {
   appleInk: '#1C1810',
 };
 
+const LASER: Palette = {
+  // 매트 옵시디언 블랙 + 그린 레이저 레벨기 감성 (0.0° LEVEL 정밀 장비 톤)
+  bg: '#090A0B',
+  bg2: '#0D0F11',
+  surface: '#111315',
+  surface2: '#171A1D',
+  surface3: '#202428',
+  cardBorder: 'rgba(200,255,62,0.16)',
+  cardBorder2: 'rgba(200,255,62,0.32)',
+  cardAccent: 'rgba(185,255,30,0.78)',
+  boxBg: '#0D0F11',
+  inset: '#090A0B',
+  line: 'rgba(200,255,62,0.12)',
+  line2: 'rgba(200,255,62,0.28)',
+  ink: '#F4F6F4',
+  ink2: '#D2D8D4',
+  ink3: '#A9B2AC',
+  ink4: '#7D8680',
+  lime: '#C8FF3E',
+  lime2: '#B9FF1E',
+  limeInk: '#C8FF3E',
+  limeDim: 'rgba(185,255,30,0.15)',
+  limeLine: 'rgba(185,255,30,0.68)',
+  onLime: '#090A0B',
+  danger: '#FF6B5E',
+  dangerDim: 'rgba(255,107,94,0.16)',
+  gold: '#F2E3A6',
+  goldInk: '#1B1706',
+  scrim: 'rgba(0,0,0,0.72)',
+  kakao: '#FEE500',
+  kakaoInk: '#191600',
+  naver: '#03C75A',
+  naverInk: '#FFFFFF',
+  appleBg: '#F4F6F4',
+  appleInk: '#090A0B',
+};
+
 /* ───────────── 테마 상태 (구독 가능한 작은 스토어) ───────────── */
 
 let activeSkin: ThemeSkin = 'black-lime';
@@ -161,10 +199,11 @@ export function subscribeTheme(listener: () => void): () => void {
 
 /** 서버(/api/config)의 themeSkin 값을 적용한다. 값이 없거나 이상하면 기본 black-lime */
 export function applyThemeSkin(skin: string | null | undefined): ThemeSkin {
-  const next: ThemeSkin = skin === 'white-lime' ? 'white-lime' : 'black-lime';
+  const next: ThemeSkin =
+    skin === 'white-lime' ? 'white-lime' : skin === 'laser' ? 'laser' : 'black-lime';
   if (next === activeSkin) return activeSkin;
   activeSkin = next;
-  activePalette = next === 'white-lime' ? WHITE_LIME : BLACK_LIME;
+  activePalette = next === 'white-lime' ? WHITE_LIME : next === 'laser' ? LASER : BLACK_LIME;
   themeVersion += 1;
   // 웹 빌드에서는 html[data-theme] 도 함께 맞춰 둔다 (바탕색·상태바 메타 등 CSS 연동)
   try {
