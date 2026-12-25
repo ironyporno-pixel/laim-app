@@ -45,7 +45,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "ship": "npx eas-cli build -p ios --profile production && npx eas-cli submit -p ios --latest"
   },
   "private": true,
   "description": "라임(LAIM) v1 네이티브 앱 — Link. Architecture. Interior. Makers."
