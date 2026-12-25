@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { ExportType, ScanStatus, useRoomPlan } from 'expo-roomplan';
 import {
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -232,22 +233,253 @@ function PayTool() {
 }
 
 /* 2. 3D 공간 스캔 (iPhone Pro LiDAR · Apple RoomPlan) */
+type RoomSurface = {
+  dimensions?: number[];
+  transform?: number[];
+  polygonCorners?: number[][];
+};
+
+type RoomPlanSummary = {
+  floorSqm: number | null;
+  floorEstimated: boolean;
+  wallTotalSqm: number;
+  perimeterM: number;
+  avgHeightM: number;
+  walls: { id: string; widthM: number; heightM: number; areaSqm: number }[];
+  doors: { widthM: number; heightM: number }[];
+  windows: { widthM: number; heightM: number }[];
+  openings: { widthM: number; heightM: number }[];
+  objectCount: number;
+};
+
+function polygonArea2D(points: number[][]): number {
+  if (points.length < 3) return 0;
+  let sum = 0;
+  for (let k = 0; k < points.length; k++) {
+    const a = points[k];
+    const b = points[(k + 1) % points.length];
+    const ax = Number(a?.[0] ?? 0);
+    const az = Number(a?.[2] ?? a?.[1] ?? 0);
+    const bx = Number(b?.[0] ?? 0);
+    const bz = Number(b?.[2] ?? b?.[1] ?? 0);
+    sum += ax * bz - bx * az;
+  }
+  return Math.abs(sum) / 2;
+}
+
+function parseRoomPlanJson(raw: string): RoomPlanSummary | null {
+  try {
+    const data = JSON.parse(raw) as {
+      walls?: RoomSurface[];
+      doors?: RoomSurface[];
+      windows?: RoomSurface[];
+      openings?: RoomSurface[];
+      floors?: RoomSurface[];
+      objects?: unknown[];
+    };
+
+    const wallsRaw = Array.isArray(data.walls) ? data.walls : [];
+    const doorsRaw = Array.isArray(data.doors) ? data.doors : [];
+    const windowsRaw = Array.isArray(data.windows) ? data.windows : [];
+    const openingsRaw = Array.isArray(data.openings) ? data.openings : [];
+    const floorsRaw = Array.isArray(data.floors) ? data.floors : [];
+    const objectsRaw = Array.isArray(data.objects) ? data.objects : [];
+
+    const walls = wallsRaw
+      .map((w, idx) => {
+        const d = w.dimensions ?? [];
+        const widthM = Math.max(0, Number(d[0] ?? 0));
+        const heightM = Math.max(0, Number(d[1] ?? 0));
+        return {
+          id: `벽 ${idx + 1}`,
+          widthM,
+          heightM,
+          areaSqm: widthM * heightM,
+        };
+      })
+      .filter((w) => w.widthM > 0 && w.heightM > 0);
+
+    const mapOpening = (arr: RoomSurface[]) =>
+      arr
+        .map((o) => {
+          const d = o.dimensions ?? [];
+          return {
+            widthM: Math.max(0, Number(d[0] ?? 0)),
+            heightM: Math.max(0, Number(d[1] ?? 0)),
+          };
+        })
+        .filter((o) => o.widthM > 0 && o.heightM > 0);
+
+    const doors = mapOpening(doorsRaw);
+    const windows = mapOpening(windowsRaw);
+    const openings = mapOpening(openingsRaw);
+
+    const perimeterM = walls.reduce((acc, w) => acc + w.widthM, 0);
+    const wallTotalSqm = walls.reduce((acc, w) => acc + w.areaSqm, 0);
+    const avgHeightM = walls.length > 0 ? walls.reduce((acc, w) => acc + w.heightM, 0) / walls.length : 0;
+
+    // 바닥 면적: 1) floors polygonCorners 2) floors dimensions 3) 벽 중심 좌표 bounding box 추정
+    let floorSqm: number | null = null;
+    let floorEstimated = false;
+
+    if (floorsRaw.length > 0) {
+      let total = 0;
+      for (const fl of floorsRaw) {
+        if (Array.isArray(fl.polygonCorners) && fl.polygonCorners.length >= 3) {
+          total += polygonArea2D(fl.polygonCorners);
+        } else if (Array.isArray(fl.dimensions) && fl.dimensions.length >= 2) {
+          const sorted = fl.dimensions
+            .map((n) => Math.abs(Number(n ?? 0)))
+            .filter((n) => n > 0)
+            .sort((a, b) => b - a);
+          if (sorted.length >= 2) total += sorted[0] * sorted[1];
+        }
+      }
+      if (total > 0) floorSqm = total;
+    }
+
+    if (floorSqm === null && wallsRaw.length >= 2) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minZ = Infinity;
+      let maxZ = -Infinity;
+      for (const w of wallsRaw) {
+        const t = w.transform;
+        if (Array.isArray(t) && t.length >= 15) {
+          const x = Number(t[12]);
+          const z = Number(t[14]);
+          if (Number.isFinite(x) && Number.isFinite(z)) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (z < minZ) minZ = z;
+            if (z > maxZ) maxZ = z;
+          }
+        }
+      }
+      if (Number.isFinite(minX) && maxX > minX && maxZ > minZ) {
+        floorSqm = (maxX - minX) * (maxZ - minZ);
+        floorEstimated = true;
+      }
+    }
+
+    return {
+      floorSqm,
+      floorEstimated,
+      wallTotalSqm,
+      perimeterM,
+      avgHeightM,
+      walls,
+      doors,
+      windows,
+      openings,
+      objectCount: objectsRaw.length,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function fmtMm(m: number) {
+  return `${Math.round(m * 1000).toLocaleString()}mm`;
+}
+
+function buildSummaryText(sum: RoomPlanSummary): string {
+  const lines: string[] = ['[라임 3D 스캔 치수 요약]'];
+  if (sum.floorSqm !== null) {
+    lines.push(
+      `${sum.floorEstimated ? '추정 바닥 면적' : '바닥 면적'}: ${sum.floorSqm.toFixed(1)}㎡ (${(sum.floorSqm / PYEONG).toFixed(1)}평)`,
+    );
+  }
+  lines.push(`둘레 합계: ${sum.perimeterM.toFixed(2)}m`);
+  lines.push(`총 벽 면적: ${sum.wallTotalSqm.toFixed(1)}㎡`);
+  if (sum.avgHeightM > 0) lines.push(`평균 천장고: ${sum.avgHeightM.toFixed(2)}m (${fmtMm(sum.avgHeightM)})`);
+  if (sum.walls.length > 0) {
+    lines.push('', '벽별 치수:');
+    sum.walls.forEach((w) => {
+      lines.push(`- ${w.id}: ${w.widthM.toFixed(2)}m × ${w.heightM.toFixed(2)}m (${w.areaSqm.toFixed(1)}㎡)`);
+    });
+  }
+  const openParts: string[] = [];
+  if (sum.doors.length > 0) openParts.push(`문 ${sum.doors.length}개`);
+  if (sum.windows.length > 0) openParts.push(`창문 ${sum.windows.length}개`);
+  if (sum.openings.length > 0) openParts.push(`개구부 ${sum.openings.length}개`);
+  if (openParts.length > 0) lines.push('', openParts.join(' · '));
+  return lines.join('\n');
+}
+
 function ScanTool() {
   const { startRoomPlan, roomScanStatus, scanUrl, jsonUrl, errorMessage } = useRoomPlan({
     exportType: ExportType.Parametric,
     sendFileLoc: true,
   });
   const [starting, setStarting] = useState(false);
+  const [summary, setSummary] = useState<RoomPlanSummary | null>(null);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [readingJson, setReadingJson] = useState(false);
+
+  const done = roomScanStatus === ScanStatus.OK;
+
+  useEffect(() => {
+    let alive = true;
+    if (!done || !jsonUrl) return;
+    setReadingJson(true);
+    setParseError(null);
+    fetch(jsonUrl)
+      .then((res) => res.text())
+      .then((txt) => {
+        if (!alive) return;
+        const parsed = parseRoomPlanJson(txt);
+        if (parsed) {
+          setSummary(parsed);
+        } else {
+          setSummary(null);
+          setParseError('치수 JSON을 읽지 못했어요. 아래 JSON 공유 버튼으로 파일을 확인해 보세요.');
+        }
+      })
+      .catch(() => {
+        if (!alive) return;
+        setSummary(null);
+        setParseError('저장된 치수 파일을 불러오지 못했어요. JSON 공유 버튼으로 열어 보세요.');
+      })
+      .finally(() => {
+        if (alive) setReadingJson(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [done, jsonUrl]);
 
   const start = async () => {
     tapHaptic();
     setStarting(true);
+    setSummary(null);
+    setParseError(null);
     try {
       await startRoomPlan(`라임_현장스캔_${Date.now()}`);
-    } catch (e) {
+    } catch {
       // 권한 거부·LiDAR 미지원 기기 등
     } finally {
       setStarting(false);
+    }
+  };
+
+  const shareFile = async (url: string | null, label: string) => {
+    if (!url) return;
+    tapHaptic();
+    try {
+      await Share.share({ url, title: label });
+    } catch {
+      // 사용자가 공유 시트를 닫은 경우
+    }
+  };
+
+  const shareSummary = async () => {
+    if (!summary) return;
+    tapHaptic();
+    try {
+      await Share.share({ message: buildSummaryText(summary), title: '라임 3D 스캔 치수 요약' });
+    } catch {
+      // 취소
     }
   };
 
@@ -259,8 +491,6 @@ function ScanTool() {
       </View>
     );
   }
-
-  const done = roomScanStatus === ScanStatus.OK;
 
   return (
     <View style={styles.card}>
@@ -277,11 +507,120 @@ function ScanTool() {
       </PressableScale>
 
       {done ? (
-        <View style={styles.bigBox}>
-          <Text style={styles.bigLabel}>스캔 완료</Text>
-          <Text style={styles.bigVal}>3D 파일 저장됨</Text>
-          {scanUrl ? <Text style={styles.bigNote} selectable>{scanUrl}</Text> : null}
-          {jsonUrl ? <Text style={styles.bigNote} selectable>{jsonUrl}</Text> : null}
+        <View style={styles.scanDoneWrap}>
+          {readingJson ? (
+            <View style={styles.bigBox}>
+              <Text style={styles.bigLabel}>스캔 완료</Text>
+              <Text style={styles.bigNote}>치수를 정리하는 중…</Text>
+            </View>
+          ) : summary ? (
+            <>
+              <View style={styles.sumBox}>
+                <SumCell
+                  val={summary.floorSqm !== null ? `${(summary.floorSqm / PYEONG).toFixed(1)}평` : '-'}
+                  label={
+                    summary.floorSqm !== null
+                      ? `${summary.floorEstimated ? '추정 ' : ''}${summary.floorSqm.toFixed(1)}㎡`
+                      : '바닥 면적'
+                  }
+                />
+                <View style={styles.sumDiv} />
+                <SumCell val={`${summary.wallTotalSqm.toFixed(1)}㎡`} label={`벽 ${summary.walls.length}면`} />
+                <View style={styles.sumDiv} />
+                <SumCell
+                  val={summary.avgHeightM > 0 ? `${summary.avgHeightM.toFixed(2)}m` : '-'}
+                  label="평균 천장고"
+                />
+              </View>
+
+              <View style={styles.scanMetaRow}>
+                <Text style={styles.scanMetaText}>둘레 {summary.perimeterM.toFixed(2)}m</Text>
+                <Text style={styles.scanMetaDot}>·</Text>
+                <Text style={styles.scanMetaText}>문 {summary.doors.length}</Text>
+                <Text style={styles.scanMetaDot}>·</Text>
+                <Text style={styles.scanMetaText}>창문 {summary.windows.length}</Text>
+                {summary.openings.length > 0 ? (
+                  <>
+                    <Text style={styles.scanMetaDot}>·</Text>
+                    <Text style={styles.scanMetaText}>개구부 {summary.openings.length}</Text>
+                  </>
+                ) : null}
+              </View>
+
+              {summary.walls.length > 0 ? (
+                <View style={styles.scanTable}>
+                  {summary.walls.map((w, idx) => (
+                    <ResultRow
+                      key={w.id}
+                      name={w.id}
+                      note={`가로 ${fmtMm(w.widthM)} × 높이 ${fmtMm(w.heightM)}`}
+                      val={`${w.areaSqm.toFixed(1)}㎡`}
+                      last={idx === summary.walls.length - 1}
+                    />
+                  ))}
+                </View>
+              ) : null}
+
+              {(summary.doors.length > 0 || summary.windows.length > 0) ? (
+                <View style={styles.scanTable}>
+                  {summary.doors.map((d, idx) => (
+                    <ResultRow
+                      key={`door-${idx}`}
+                      name={`문 ${idx + 1}`}
+                      note="폭 × 높이"
+                      val={`${fmtMm(d.widthM)} × ${fmtMm(d.heightM)}`}
+                      last={idx === summary.doors.length - 1 && summary.windows.length === 0}
+                    />
+                  ))}
+                  {summary.windows.map((w, idx) => (
+                    <ResultRow
+                      key={`win-${idx}`}
+                      name={`창문 ${idx + 1}`}
+                      note="폭 × 높이"
+                      val={`${fmtMm(w.widthM)} × ${fmtMm(w.heightM)}`}
+                      last={idx === summary.windows.length - 1}
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </>
+          ) : (
+            <View style={styles.bigBox}>
+              <Text style={styles.bigLabel}>스캔 완료</Text>
+              <Text style={styles.bigVal}>3D 파일 저장됨</Text>
+              {parseError ? <Text style={styles.bigNote}>{parseError}</Text> : null}
+            </View>
+          )}
+
+          <View style={styles.scanActionRow}>
+            {scanUrl ? (
+              <PressableScale
+                onPress={() => shareFile(scanUrl, '라임 3D 스캔 (USDZ)')}
+                style={[styles.scanSubBtn, styles.scanSubBtnPrimary]}
+                haptic="light"
+              >
+                <Ionicons name="cube-outline" size={16} color={colors.limeInk} />
+                <Text style={styles.scanSubBtnTextPrimary}>3D 파일 공유</Text>
+              </PressableScale>
+            ) : null}
+            {jsonUrl ? (
+              <PressableScale
+                onPress={() => shareFile(jsonUrl, '라임 스캔 치수 (JSON)')}
+                style={styles.scanSubBtn}
+                haptic="light"
+              >
+                <Ionicons name="document-text-outline" size={16} color={colors.ink2} />
+                <Text style={styles.scanSubBtnText}>JSON 공유</Text>
+              </PressableScale>
+            ) : null}
+          </View>
+
+          {summary ? (
+            <PressableScale onPress={shareSummary} style={styles.scanSubBtnFull} haptic="light">
+              <Ionicons name="share-outline" size={16} color={colors.ink2} />
+              <Text style={styles.scanSubBtnText}>치수 요약 공유·복사</Text>
+            </PressableScale>
+          ) : null}
         </View>
       ) : null}
 
@@ -778,5 +1117,51 @@ const styles = themedStyles(() =>
       backgroundColor: colors.lime,
     },
     scanBtnText: { fontSize: 16, fontWeight: '800', color: colors.onLime },
+    scanDoneWrap: { marginTop: sp.md, gap: sp.sm },
+    scanMetaRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingVertical: 4,
+    },
+    scanMetaText: { ...type.small, fontWeight: '700', color: colors.ink2 },
+    scanMetaDot: { ...type.small, color: colors.ink4 },
+    scanTable: {
+      paddingHorizontal: sp.md,
+      borderRadius: radius.lg,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    scanActionRow: { flexDirection: 'row', gap: sp.sm, marginTop: 4 },
+    scanSubBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 44,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      paddingHorizontal: 10,
+    },
+    scanSubBtnPrimary: { backgroundColor: colors.limeDim, borderColor: colors.limeLine },
+    scanSubBtnFull: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 42,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    scanSubBtnText: { ...type.small, fontSize: 13.5, fontWeight: '700', color: colors.ink2 },
+    scanSubBtnTextPrimary: { ...type.small, fontSize: 13.5, fontWeight: '800', color: colors.limeInk },
   }),
 );
