@@ -5,7 +5,6 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 
-import { LaserLevel } from '@/components/LaserLevel';
 import { AppProvider } from '@/store/AppStore';
 import { colors, getThemeSkin, useThemeVersion } from '@/theme/tokens';
 
@@ -61,7 +60,6 @@ function RootNavigator() {
         <Stack.Screen name="ledger" />
         <Stack.Screen name="safety" />
       </Stack>
-      {skin === 'laser' ? <LaserLevel /> : null}
     </>
   );
 }

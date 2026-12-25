@@ -25,6 +25,7 @@ const PYEONG = 3.305785;
 
 const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
   { key: 'pay', label: '일당·정산', icon: 'cash-outline' },
+  { key: 'dict', label: '은어 사전', icon: 'book-outline' },
   { key: 'unit', label: '평·헤베·루베', icon: 'resize-outline' },
   { key: 'stair', label: '계단·경사', icon: 'trending-up-outline' },
   { key: 'tile', label: '타일 분할', icon: 'grid-outline' },
@@ -123,6 +124,7 @@ export default function ToolsScreen() {
     <SafeAreaView style={styles.root} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>현장 도구</Text>
+        <Text style={styles.sub}>실측 · 정산 · 계산 · 용어사전을 현장에서 바로</Text>
       </View>
 
       <ScrollView

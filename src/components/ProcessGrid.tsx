@@ -45,7 +45,7 @@ export function ProcessGrid({ selected, onToggle, includeAll = false, items: ite
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             accessibilityLabel={`${p} 공정`}>
-            <Ionicons name={processIcon(p)} size={22} color={on ? colors.onLime : colors.limeInk} />
+            <Ionicons name={processIcon(p)} size={22} color={on ? colors.onLime : colors.ink2} />
             <Text
               style={[styles.label, on && { color: colors.onLime }]}
               numberOfLines={1}
@@ -85,6 +85,6 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 13,
     lineHeight: 17,
     fontWeight: '700',
-    color: colors.limeInk,
+    color: colors.ink2,
   },
 }));

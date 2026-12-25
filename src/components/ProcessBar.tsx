@@ -120,7 +120,7 @@ export function ProcessBar({ value, onChange }: ProcessBarProps) {
                 accessibilityRole="button"
                 accessibilityState={{ selected: on, expanded: isAll ? expanded : undefined }}
                 accessibilityLabel={isAll ? '전체 공정 보기' : `${p} 공정`}>
-                <Ionicons name={processIcon(p)} size={22} color={on ? colors.onLime : colors.limeInk} />
+                <Ionicons name={processIcon(p)} size={22} color={on ? colors.onLime : colors.ink2} />
                 <View style={styles.tileLabelRow}>
                   <Text
                     style={[styles.tileLabel, on && { color: colors.onLime }]}
@@ -240,7 +240,7 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '700',
-    color: colors.limeInk,
+    color: colors.ink2,
   },
   panel: {
     marginTop: 10,

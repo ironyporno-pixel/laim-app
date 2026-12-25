@@ -53,7 +53,8 @@ export default function TermsScreen() {
         <View style={styles.footer}>
           <Text style={styles.footerBrand}>라임 LAIM</Text>
           <Text style={styles.footerText}>
-            Link. Architecture. Interior. Makers.{'\n'}주식회사 아무것도두려워말라 · 대표 강경민{'\n'}사업자등록번호 204-86-18125 · 010-9497-8540 · km9008@naver.com
+            Link. Architecture. Interior. Makers.{'\n'}주식회사 아무것도두려워말라 · 대표 강경민{'
+'}{'\n'}사업자등록번호 204-86-18125 · 010-9497-8540 · km9008@naver.com
           </Text>
         </View>
       </ScrollView>
