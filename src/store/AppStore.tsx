@@ -520,6 +520,8 @@ interface AppContextValue {
   verifyOtp: (phone: string, code: string, name?: string, accountType?: string, role?: WorkerRole) => Promise<{ needsName: boolean; isNew?: boolean }>;
   /** 로그아웃 → 체험 모드로 돌아간다 */
   logout: () => Promise<void>;
+  /** 회원 탈퇴 — 계정과 연결된 공고·지원·채팅·후기·사진을 서버에서 지우고 체험 모드로 돌아간다 */
+  deleteAccount: () => Promise<void>;
   /** 실서버 상태를 다시 불러온다 (채팅방·알림 새로고침) */
   refresh: () => Promise<void>;
   /** 채팅방 하나만 새로고침 (채팅 화면 폴링) */
@@ -777,6 +779,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
     leaveLive();
     notify(wasLive ? '로그아웃했어요' : '체험 모드에서 나왔어요');
+  }, [leaveLive, notify]);
+
+  const deleteAccount = useCallback(async () => {
+    const token = tokenRef.current;
+    if (!token) throw new Error('로그인 상태가 아니에요');
+    await api.apiDeleteMe(token);
+    leaveLive();
+    notify('라임 계정을 삭제했어요');
   }, [leaveLive, notify]);
 
   const refresh = useCallback(async () => {
@@ -2385,6 +2395,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       removeAlert,
       toggleAlert,
       resetDemo,
+      deleteAccount,
     ],
   );
 
