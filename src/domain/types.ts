@@ -29,6 +29,11 @@ export type ProcessFilter = '전체' | Process;
 
 /** 현장 인력 역할 5종 */
 export type WorkerRole = '반장/팀' | '기공' | '준기공' | '조공' | '인부';
+/** 회원 유형 — 작업자면 현장 역할(WorkerRole)이, 아니면 유형 자체가 역할이 된다 */
+export type AccountType = '작업자' | '인테리어 업체' | '건축업체' | '건축가·설계자' | '디자이너' | '발주자' | '기타';
+export type MemberRole = Exclude<AccountType, '작업자'>;
+/** 앱이 아는 모든 역할 — 작업자 5종 + 회원 유형 6종 (domain/roles.ts의 목록) */
+export type AnyRole = WorkerRole | MemberRole;
 export type RoleFilter = '전체' | WorkerRole;
 
 /** 계약 · 지급 방식 3종: 일당 / 도급 / 팀 */
@@ -65,8 +70,8 @@ export interface Profile extends LevelMetrics {
   initial: string;
   dong: string;
   processes: Process[];
-  /** 내 대표 역할 (반장/팀 · 기공 · 준기공 · 조공 · 인부) */
-  role: WorkerRole;
+  /** 내 대표 역할 — 작업자면 반장/팀 · 기공 등 5종, 아니면 회원 유형(건축가·설계자 등) */
+  role: AnyRole;
   /** 회원 유형 — 작업자 / 인테리어 업체 / 건축가·설계자 / 디자이너 */
   accountType?: string;
   careerYears: number;

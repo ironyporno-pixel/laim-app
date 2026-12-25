@@ -1,6 +1,7 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import type { Process, ProcessFilter, WorkerRole } from '@/domain/types';
+import type { Process, ProcessFilter } from '@/domain/types';
+import { roleMeta } from '@/domain/roles';
 
 export type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -37,19 +38,11 @@ export const PROCESS_ICON: Record<ProcessFilter, IoniconName> = {
   기타: 'ellipsis-horizontal-circle-outline',
 };
 
-/** 역할 5종 아이콘 */
-export const ROLE_ICON: Record<WorkerRole, IoniconName> = {
-  '반장/팀': 'people-outline',
-  기공: 'construct-outline',
-  준기공: 'build-outline',
-  조공: 'hand-left-outline',
-  인부: 'arrow-up-circle-outline',
-};
-
 export function processIcon(process: Process | ProcessFilter): IoniconName {
   return PROCESS_ICON[process] ?? 'construct-outline';
 }
 
-export function roleIcon(role: WorkerRole): IoniconName {
-  return ROLE_ICON[role] ?? 'person-outline';
+/** 역할 아이콘 — domain/roles.ts 의 목록에서 찾는다 (작업자 5종 + 회원 유형 6종) */
+export function roleIcon(role: string): IoniconName {
+  return roleMeta(role).icon;
 }

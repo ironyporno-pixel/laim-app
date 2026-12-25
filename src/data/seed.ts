@@ -18,6 +18,7 @@ import type {
 } from '@/domain/types';
 import { round1 } from '@/domain/levels';
 import { shortPeriodLabel } from '@/domain/format';
+import { WORKER_ROLES } from '@/domain/roles';
 
 /** 공정 24개 — 목공·전기·타일·도배·설비·철거 + 필름·페인트·마루·장판·가구·창호·금속·방수·미장·에어컨·양중·청소·폐기물·보양·유리·설계·디자인·기타 */
 export const PROCESSES: Process[] = [
@@ -50,8 +51,8 @@ export const PROCESSES: Process[] = [
 /** 홈 공정 필터 목록 — 전체 + 24개 */
 export const PROCESS_FILTERS: ProcessFilter[] = ['전체', ...PROCESSES];
 
-/** 현장 인력 역할 5종 */
-export const ROLES: WorkerRole[] = ['반장/팀', '기공', '준기공', '조공', '인부'];
+/** 현장 인력 역할 5종 — 목록은 domain/roles.ts 한곳에서 관리한다 */
+export const ROLES: WorkerRole[] = WORKER_ROLES;
 
 /** 홈 역할 필터 목록 — 전체 + 5종 */
 export const ROLE_FILTERS: RoleFilter[] = ['전체', ...ROLES];

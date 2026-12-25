@@ -10,10 +10,9 @@ import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 import { ROLES } from '@/data/seed';
 import { ROLE_META } from '@/domain/format';
+import { ACCOUNT_TYPES } from '@/domain/roles';
 import type { WorkerRole } from '@/domain/types';
 
-/** 회원 유형 — 작업자(시공)면 세부 역할을, 아니면 유형 그대로를 역할로 둔다 */
-const ACCOUNT_TYPES = ['작업자', '인테리어 업체', '건축업체', '건축가·설계자', '디자이너', '발주자', '기타'];
 
 /** 인증번호 재요청까지 기다리는 시간(초) — 서버 쿨다운(20초)과 맞춘다 */
 const RESEND_COOL_SEC = 20;

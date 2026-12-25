@@ -9,6 +9,7 @@ import { LoginSheet } from '@/components/LoginSheet';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { SwipeBack } from '@/components/SwipeBack';
 import { ROLES } from '@/data/seed';
+import { isWorkerRole } from '@/domain/roles';
 import { formatNumber } from '@/domain/format';
 import type { PayType, Process, WorkerRole } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
@@ -31,7 +32,7 @@ export default function SeekerScreen() {
   };
 
   const [process, setProcess] = useState<Process>(me.processes[0] ?? '목공');
-  const [role, setRole] = useState<WorkerRole>(ROLES.includes(me.role) ? me.role : '기공');
+  const [role, setRole] = useState<WorkerRole>(isWorkerRole(me.role) ? me.role : '기공');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [payType, setPayType] = useState<PayType>('일당');

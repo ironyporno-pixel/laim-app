@@ -2,7 +2,7 @@ import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { ROLE_ICON } from './ProcessIcon';
+import { roleIcon } from './ProcessIcon';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 import { levelSpec } from '@/domain/levels';
 import { splitRoles } from '@/domain/format';
@@ -26,10 +26,10 @@ export function ProcessBadge({ process }: { process: Process }) {
 }
 
 /** 모집 역할 배지 — 반장/팀 · 기공 · 준기공 · 조공 · 인부 */
-export function RoleBadge({ role, compact }: { role: WorkerRole; compact?: boolean }) {
+export function RoleBadge({ role, compact }: { role: string; compact?: boolean }) {
   return (
     <View style={[styles.role, compact && styles.roleCompact]}>
-      <Ionicons name={ROLE_ICON[role]} size={compact ? 11 : 12} color={colors.limeInk} />
+      <Ionicons name={roleIcon(role)} size={compact ? 11 : 12} color={colors.limeInk} />
       <Text style={[styles.roleText, compact && { fontSize: 11.5 }]}>{role}</Text>
     </View>
   );

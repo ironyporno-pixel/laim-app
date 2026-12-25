@@ -20,10 +20,11 @@ import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { processIcon, roleIcon } from '@/components/ProcessIcon';
 import { SwipeBack } from '@/components/SwipeBack';
-import { DONG_LIST, PROCESS_FILTERS, ROLES } from '@/data/seed';
+import { DONG_LIST, PROCESS_FILTERS } from '@/data/seed';
 import { ROLE_META } from '@/domain/format';
+import { MEMBER_ROLES, WORKER_ROLES, isKnownRole, isWorkerRole, roleMeta } from '@/domain/roles';
 import { levelOf } from '@/domain/levels';
-import type { Process, WorkerRole } from '@/domain/types';
+import type { AnyRole, Process } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { pickImages } from '@/utils/photoPicker';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
@@ -36,6 +37,14 @@ const PARTNER_ICONS = { '인테리어 업체': 'business-outline', 건축업체:
 /** 기획·설계 분야 — 기존 processes 배열에 그대로 저장 (여러 개 선택) */
 const PLAN_PROCESSES: Process[] = ['디자인', '설계'];
 
+/** 회원 유형과 저장된 역할에서 화면에 보여 줄 역할을 고른다 — 작업자면 현장 역할 5종, 아니면 회원 유형 */
+function roleFor(accountType: string, current?: string): AnyRole {
+  if (accountType === '작업자') return isWorkerRole(current) ? current : '기공';
+  if (isKnownRole(current) && !isWorkerRole(current)) return current;
+  if (isKnownRole(accountType)) return accountType;
+  return '기타';
+}
+
 /** 간편 지원 프로필 편집 — 한 번 저장해 두고 계속 원탭 지원 */
 export default function ProfileEditScreen() {
   const router = useRouter();
@@ -46,10 +55,16 @@ export default function ProfileEditScreen() {
   const [name, setName] = useState(me.name);
   const [dong, setDong] = useState(me.dong);
   const [processes, setProcesses] = useState<Process[]>(me.processes);
-  // 서버에 저장된 역할이 앱의 역할 5종 밖(예: '건축가·설계자')이면 편집 칸에서 고칠 수 있게 기본값으로 여다
-  const [role, setRole] = useState<WorkerRole>(ROLES.includes(me.role) ? me.role : '기공');
-  const roleMeta = ROLE_META[role] ?? ROLE_META['기공'];
   const [accountType, setAccountType] = useState<string>(me.accountType || '작업자');
+  // 역할은 앱이 아는 전체 목록(작업자 5종 + 회원 유형 6종) 안에서 — 작업자면 현장 역할, 아니면 회원 유형이 역할이 된다
+  const [role, setRole] = useState<AnyRole>(roleFor(accountType, me.role));
+  const roleChoices: AnyRole[] = accountType === '작업자' ? WORKER_ROLES : MEMBER_ROLES;
+  const meta = roleMeta(role);
+
+  const chooseAccountType = (next: string) => {
+    setAccountType(next);
+    setRole((cur) => roleFor(next, cur));
+  };
   const [careerYears, setCareerYears] = useState(me.careerYears);
   const [bio, setBio] = useState(me.bio);
   const [equipment, setEquipment] = useState(me.equipment);
@@ -179,7 +194,7 @@ export default function ProfileEditScreen() {
                 label={t}
                 icon={PARTNER_ICONS[t]}
                 active={accountType === t}
-                onPress={() => setAccountType((prev) => (prev === t ? '작업자' : t))}
+                onPress={() => chooseAccountType(accountType === t ? '작업자' : t)}
               />
             ))}
             {PLAN_PROCESSES.map((p) => (
@@ -193,9 +208,9 @@ export default function ProfileEditScreen() {
             ))}
           </View>
 
-          <FieldLabel label="내 역할" required hint={roleMeta.hint} />
+          <FieldLabel label="내 역할" required hint={meta.hint} />
           <View style={styles.chipWrap}>
-            {ROLES.map((r) => (
+            {roleChoices.map((r) => (
               <FilterChip
                 key={r}
                 label={ROLE_META[r].label}
@@ -205,7 +220,7 @@ export default function ProfileEditScreen() {
               />
             ))}
           </View>
-          <Text style={styles.roleHint}>선택한 역할 · {roleMeta.full}</Text>
+          <Text style={styles.roleHint}>선택한 역할 · {meta.full}</Text>
 
           <FieldLabel label="경력" required />
           <View style={styles.stepperRow}>

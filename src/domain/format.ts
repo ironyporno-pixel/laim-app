@@ -1,4 +1,5 @@
 import type { Job, PayType, RoleFilter, WorkerRole } from './types';
+import { isWorkerRole, roleMeta } from './roles';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'] as const;
 
@@ -24,18 +25,12 @@ export function payNoteFor(payType: PayType): string {
   return payType === '도급' ? '작업 완료 후 지급 협의' : '작업일 당일 또는 익일 지급 협의';
 }
 
-/** 역할 5종 메타 — 짧은 라벨 · 상세 이름 · 한 줄 설명 */
-export const ROLE_META: Record<WorkerRole, { label: string; full: string; hint: string }> = {
-  '반장/팀': { label: '반장/팀', full: '반장 · 팀장', hint: '팀을 꾸려 현장 전체를 책임져요' },
-  기공: { label: '기공', full: '기공', hint: '혼자서 처음부터 끝까지 마감해요' },
-  준기공: { label: '준기공', full: '준기공', hint: '기공 지시를 받아 주요 작업을 해요' },
-  조공: { label: '조공', full: '조공 · 보조', hint: '재단 · 운반 · 정리 · 보양을 보조해요' },
-  인부: { label: '인부', full: '인부', hint: '자재 운반 · 폐기물 · 현장 청소를 맡아요' },
-};
+
+export { ROLE_META, ACCOUNT_TYPES, WORKER_ROLES, MEMBER_ROLES, ALL_ROLES, roleMeta, isKnownRole, isWorkerRole } from './roles';
 
 /** 역할 상세 이름: 반장/팀 → '반장 · 팀장', 조공 → '조공 · 보조', 인부 → '인부' */
-export function roleFullLabel(role: WorkerRole): string {
-  return (ROLE_META[role] ?? ROLE_META['인부']).full;
+export function roleFullLabel(role: string): string {
+  return roleMeta(role).full;
 }
 
 /** 모집 역할은 여러 개일 수 있다 — 쉼표로 이어 저장한 값을 역할 배열로 나눈다 */
@@ -46,7 +41,7 @@ export function splitRoles(role: string): WorkerRole[] {
       const t = r.trim();
       return t === '양중' ? '인부' : t;
     })
-    .filter((r): r is WorkerRole => r in ROLE_META);
+    .filter((r): r is WorkerRole => isWorkerRole(r));
 }
 
 /** 역할 여러 개를 한 줄 표시용으로: '기공, 조공' */
