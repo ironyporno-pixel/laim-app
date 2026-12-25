@@ -15,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PressableScale } from '@/components/PressableScale';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
-type ToolKey = 'pay' | 'scan' | 'dict' | 'unit' | 'stair' | 'tile' | 'calc';
+type ToolKey = 'pay' | 'scan' | 'unit' | 'stair' | 'tile' | 'calc';
 type TaxMode = 'none' | '33' | 'vat';
 type UnitMode = 'area' | 'vol' | 'both';
 type InputUnit = 'mm' | 'cm' | 'm';
@@ -27,7 +27,6 @@ const PYEONG = 3.305785;
 const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
   { key: 'pay', label: '일당·정산', icon: 'cash-outline' },
   { key: 'scan', label: '3D 스캔', icon: 'scan-outline' },
-  { key: 'dict', label: '은어 사전', icon: 'book-outline' },
   { key: 'unit', label: '평·헤베·루베', icon: 'resize-outline' },
   { key: 'stair', label: '계단·경사', icon: 'trending-up-outline' },
   { key: 'tile', label: '타일 분할', icon: 'grid-outline' },
@@ -156,7 +155,6 @@ export default function ToolsScreen() {
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {active === 'pay' && <PayTool />}
         {active === 'scan' && <ScanTool />}
-        {active === 'dict' && <DictTool />}
         {active === 'unit' && <UnitTool />}
         {active === 'stair' && <StairTool />}
         {active === 'tile' && <TileTool />}
