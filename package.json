@@ -46,7 +46,8 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
-    "ship": "npx eas-cli build -p ios --profile production && npx eas-cli submit -p ios --latest"
+    "ship": "npx eas-cli build -p ios --profile production && npx eas-cli submit -p ios --latest && npm run sync-eas",
+    "sync-eas": "git add -A app.json && (git diff --cached --quiet || (git commit -qm \"chore: link EAS project\" && git push origin main))"
   },
   "private": true,
   "description": "라임(LAIM) v1 네이티브 앱 — Link. Architecture. Interior. Makers."
