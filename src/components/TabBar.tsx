@@ -17,13 +17,14 @@ const TAB_META: Record<string, { label: string; icon: IoniconName; active: Ionic
   home: { label: '홈', icon: 'home-outline', active: 'home' },
   jobs: { label: '구인구직', icon: 'briefcase-outline', active: 'briefcase' },
   community: { label: '커뮤니티', icon: 'people-outline', active: 'people' },
+  tools: { label: '도구', icon: 'construct-outline', active: 'construct' },
   chats: { label: '채팅', icon: 'chatbubble-ellipses-outline', active: 'chatbubble-ellipses' },
   my: { label: '마이', icon: 'person-outline', active: 'person' },
 };
 
 const INDICATOR_SPRING = { damping: 18, stiffness: 210, mass: 0.75 };
 
-/** 라임 하단 5탭 바 — 홈 · 구인구직 · 커뮤니티 · 채팅 · 마이 (선택 표시가 스르륵 미끄러진다) */
+/** 라임 하단 6탭 바 — 홈 · 구인구직 · 커뮤니티 · 도구 · 채팅 · 마이 (선택 표시가 스르륵 미끄러진다) */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { state: appState } = useApp();
   const unread = unreadTotal(appState);
@@ -93,7 +94,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
                 </View>
               ) : null}
             </View>
-            <Text style={[styles.label, focused && styles.labelActive]} numberOfLines={1}>
+            <Text style={[styles.label, routes.length >= 6 && styles.labelCompact, focused && styles.labelActive]} numberOfLines={1}>
               {meta.label}
             </Text>
           </PressableScale>
@@ -130,6 +131,9 @@ const styles = themedStyles(() => StyleSheet.create({
   label: {
     ...type.tab,
     color: colors.ink4,
+  },
+  labelCompact: {
+    fontSize: 11.5,
   },
   labelActive: {
     color: colors.limeInk,
