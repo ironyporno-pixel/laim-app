@@ -271,6 +271,11 @@ export function apiUpdateMe(token: string, patch: Partial<Profile>): Promise<{ p
   return request('/me', { method: 'PATCH', token, body: patch });
 }
 
+/** 회원 탈퇴 — 계정과 연결된 공고·지원·채팅·후기·사진을 서버에서 함께 삭제한다 */
+export function apiDeleteMe(token: string): Promise<{ ok: true; deleted: true }> {
+  return request('/me', { method: 'DELETE', token, timeoutMs: 20000 });
+}
+
 export function apiCreateJob(token: string, payload: NewJobPayload): Promise<{ job: Job }> {
   return request('/jobs', { method: 'POST', token, body: payload, timeoutMs: 30000 });
 }

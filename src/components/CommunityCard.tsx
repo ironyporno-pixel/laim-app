@@ -25,10 +25,13 @@ export function CommunityCard({
   post: p,
   mePhoto,
   onToggleLike,
+  onMore,
 }: {
   post: CommunityPost;
   mePhoto: string | null;
   onToggleLike: () => void;
+  /** ⋯ 버튼 — 신고 · 차단 시트 열기 */
+  onMore?: () => void;
 }) {
   const meta =
     p.kind === 'market'
@@ -66,6 +69,16 @@ export function CommunityCard({
           <View style={styles.promoTag}>
             <Text style={styles.promoTagText}>홍보</Text>
           </View>
+        ) : null}
+        {onMore && !p.mine ? (
+          <PressableScale
+            onPress={onMore}
+            hitSlop={10}
+            style={styles.moreBtn}
+            accessibilityRole="button"
+            accessibilityLabel="신고 또는 차단">
+            <Ionicons name="ellipsis-horizontal" size={19} color={colors.ink4} />
+          </PressableScale>
         ) : null}
       </View>
 

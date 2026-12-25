@@ -12,38 +12,10 @@ import { HERO_IMAGE, HERO_IMAGE_IVORY } from '@/data/images';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
-type SocialKind = 'kakao' | 'naver' | 'apple';
-
-function SocialButton({ kind, onPress }: { kind: SocialKind; onPress: () => void }) {
-  const meta =
-    kind === 'kakao'
-      ? { bg: colors.kakao, fg: colors.kakaoInk, label: '카카오로 시작하기' }
-      : kind === 'naver'
-        ? { bg: colors.naver, fg: colors.naverInk, label: '네이버로 시작하기' }
-        : { bg: colors.appleBg, fg: colors.appleInk, label: 'Apple로 시작하기' };
-
-  return (
-    <PressableScale
-      onPress={onPress}
-      style={[styles.social, { backgroundColor: meta.bg }]}
-      accessibilityRole="button"
-      accessibilityLabel={meta.label}>
-      {kind === 'kakao' ? (
-        <Ionicons name="chatbubble" size={17} color={meta.fg} />
-      ) : kind === 'naver' ? (
-        <Text style={[styles.naverN, { color: meta.fg }]}>N</Text>
-      ) : (
-        <Ionicons name="logo-apple" size={20} color={meta.fg} />
-      )}
-      <Text style={[styles.socialText, { color: meta.fg }]}>{meta.label}</Text>
-    </PressableScale>
-  );
-}
-
 /** 온보딩 · 로그인 화면 — 라임 LAIM · Link. Architecture. Interior. Makers. */
 export default function WelcomeScreen() {
   const router = useRouter();
-  const { notify, mode, themeSkin } = useApp();
+  const { mode, themeSkin } = useApp();
   const [loginOpen, setLoginOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
@@ -58,10 +30,6 @@ export default function WelcomeScreen() {
 
   const enter = () => {
     router.replace('/home');
-  };
-
-  const notReady = (label: string) => {
-    notify(`${label} 로그인은 출시 때 연결돼요. 지금은 '둘러보기'로 입장해 주세요.`);
   };
 
   return (
@@ -120,9 +88,6 @@ export default function WelcomeScreen() {
           <Ionicons name="arrow-forward" size={20} color={colors.onLime} />
         </PressableScale>
         <View style={styles.socialStack}>
-          <SocialButton kind="kakao" onPress={() => notReady('카카오')} />
-          <SocialButton kind="naver" onPress={() => notReady('네이버')} />
-          <SocialButton kind="apple" onPress={() => notReady('Apple')} />
           <PressableScale
             onPress={() => setLoginOpen(true)}
             style={styles.emailBtn}
@@ -138,8 +103,12 @@ export default function WelcomeScreen() {
             이용약관
           </Text>
           {' · '}
+          <Text style={styles.termsLink} onPress={() => router.push('/terms/privacy')} suppressHighlighting>
+            개인정보처리방침
+          </Text>
+          {' · '}
           <Text style={styles.termsLink} onPress={() => router.push('/terms/location')} suppressHighlighting>
-            위치기반서비스 이용약관
+            위치기반서비스 약관
           </Text>
           에 동의하게 됩니다
         </Text>

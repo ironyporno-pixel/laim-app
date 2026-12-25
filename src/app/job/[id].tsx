@@ -11,6 +11,7 @@ import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, RoleBadges, 
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { LoginSheet } from '@/components/LoginSheet';
+import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import { Avatar } from '@/components/Avatar';
@@ -42,6 +43,7 @@ export default function JobDetailScreen() {
   const { state, mode, notify, toggleFavorite, applyToJob } = useApp();
   const [applyOpen, setApplyOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   const job = getJob(state, params.id);
   const dong = getDong(state);
@@ -99,14 +101,32 @@ export default function JobDetailScreen() {
           />
           <View style={[styles.heroTop, { top: insets.top + 8 }]}>
             <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" variant="overlay" size={42} />
-            <CircleIconButton
-              icon={favorite ? 'heart' : 'heart-outline'}
-              onPress={() => toggleFavorite(job.id)}
-              accessibilityLabel={favorite ? '찜 해제' : '찜하기'}
-              variant="overlay"
-              size={42}
-              iconColor={favorite ? colors.limeInk : colors.ink}
-            />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {isMine ? null : (
+                <CircleIconButton
+                  icon="ellipsis-horizontal"
+                  onPress={() =>
+                    setReportTarget({
+                      id: job.id,
+                      author: job.contractor,
+                      targetType: 'job',
+                      label: job.title,
+                    })
+                  }
+                  accessibilityLabel="신고 또는 차단"
+                  variant="overlay"
+                  size={42}
+                />
+              )}
+              <CircleIconButton
+                icon={favorite ? 'heart' : 'heart-outline'}
+                onPress={() => toggleFavorite(job.id)}
+                accessibilityLabel={favorite ? '찜 해제' : '찜하기'}
+                variant="overlay"
+                size={42}
+                iconColor={favorite ? colors.limeInk : colors.ink}
+              />
+            </View>
           </View>
         </View>
 
@@ -252,6 +272,7 @@ export default function JobDetailScreen() {
           router.replace('/home');
         }}
       />
+      <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
     </View>
     </SwipeBack>
   );

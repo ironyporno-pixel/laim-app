@@ -10,6 +10,7 @@ import { FilterChip, PrimaryButton } from '@/components/Buttons';
 import { CommunityCard } from '@/components/CommunityCard';
 import { LoginSheet } from '@/components/LoginSheet';
 import { NotificationBell } from '@/components/NotificationBell';
+import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { SlidingTabs } from '@/components/SlidingTabs';
@@ -93,7 +94,7 @@ function isCommunityKind(v: unknown): v is CommunityKind {
 export default function CommunityScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ tab?: string; t?: string }>();
-  const { state, mode, toggleCommunityLike, addCommunityPost } = useApp();
+  const { state, mode, blocked, toggleCommunityLike, addCommunityPost } = useApp();
   const [tab, setTab] = useState<CommunityKind>(isCommunityKind(params.tab) ? params.tab : 'review');
   const [loginOpen, setLoginOpen] = useState(false);
   const [procFilter, setProcFilter] = useState<Record<'review' | 'tip' | 'promo', ProcFilter>>({
@@ -105,6 +106,7 @@ export default function CommunityScreen() {
   const [query, setQuery] = useState('');
   const [procSheetOpen, setProcSheetOpen] = useState(false);
   const [writeOpen, setWriteOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   // 홈 '더보기' → /community?tab=promo|market 로 들어오면 그 탭으로 연다
   useEffect(() => {
@@ -115,7 +117,8 @@ export default function CommunityScreen() {
   const curProc: ProcFilter = tab === 'market' ? '전체' : procFilter[tab];
 
   const posts = useMemo(() => {
-    let list = state.community.filter((p) => p.kind === tab);
+    const blockedNames = new Set(blocked.map((b) => b.name));
+    let list = state.community.filter((p) => p.kind === tab && !blockedNames.has(p.author));
     if (tab === 'market') {
       if (marketCat !== '전체') list = list.filter((p) => p.marketCategory === marketCat);
     } else if (curProc !== '전체') {
@@ -130,7 +133,7 @@ export default function CommunityScreen() {
       );
     }
     return [...list].sort((a, b) => b.createdAt - a.createdAt);
-  }, [state.community, tab, marketCat, curProc, query]);
+  }, [state.community, blocked, tab, marketCat, curProc, query]);
 
   const selectProc = (p: ProcFilter) => {
     if (tab === 'market') return;
@@ -230,7 +233,13 @@ export default function CommunityScreen() {
 
           <View style={{ gap: 12, marginTop: 12 }}>
             {posts.map((p) => (
-              <CommunityCard key={p.id} post={p} mePhoto={state.me.photoUri ?? null} onToggleLike={() => toggleCommunityLike(p.id)} />
+              <CommunityCard
+                key={p.id}
+                post={p}
+                mePhoto={state.me.photoUri ?? null}
+                onToggleLike={() => toggleCommunityLike(p.id)}
+                onMore={() => setReportTarget({ id: p.id, author: p.author, targetType: 'community', label: p.title })}
+              />
             ))}
           </View>
         </ScrollView>
@@ -246,6 +255,8 @@ export default function CommunityScreen() {
         <Ionicons name="create-outline" size={19} color={colors.onLime} />
         <Text style={styles.writeText}>글쓰기</Text>
       </PressableScale>
+
+      <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
 
       {/* 공정 선택 바텀시트 (작업후기 · 기술공유 · 셀프홍보) */}
       <BottomSheet

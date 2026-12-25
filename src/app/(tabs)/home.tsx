@@ -8,6 +8,7 @@ import { CommunityCard } from '@/components/CommunityCard';
 import { JobCard } from '@/components/JobCard';
 import { LocationSheet } from '@/components/LocationSheet';
 import { NotificationBell } from '@/components/NotificationBell';
+import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { RegisterFab } from '@/components/RegisterFab';
 import { SeekerCard } from '@/components/SeekerCard';
@@ -21,9 +22,10 @@ const PREVIEW_COUNT = 2;
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { state, mode, refresh, toggleFavorite, toggleCommunityLike } = useApp();
+  const { state, mode, blocked, refresh, toggleFavorite, toggleCommunityLike } = useApp();
   const [locOpen, setLocOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
   // 당겨서 새로고침 — 실서버 모드면 서버에서 다시 받아 온다
   const onPullRefresh = useCallback(async () => {
@@ -58,8 +60,15 @@ export default function HomeScreen() {
   const jobItems = useMemo(() => filteredJobItems(previewState), [previewState]);
   const seekerItems = useMemo(() => sortedSeekerPosts(previewState, '추천순'), [previewState]);
 
-  const promoPosts = useMemo(() => postsOfKind(state.community, 'promo'), [state.community]);
-  const marketPosts = useMemo(() => postsOfKind(state.community, 'market'), [state.community]);
+  const blockedNames = useMemo(() => new Set(blocked.map((b) => b.name)), [blocked]);
+  const promoPosts = useMemo(
+    () => postsOfKind(state.community, 'promo').filter((p) => !blockedNames.has(p.author)),
+    [state.community, blockedNames],
+  );
+  const marketPosts = useMemo(
+    () => postsOfKind(state.community, 'market').filter((p) => !blockedNames.has(p.author)),
+    [state.community, blockedNames],
+  );
 
   const goJobs = (board: 'jobs' | 'seekers') => {
     router.navigate({ pathname: '/(tabs)/jobs', params: { board, t: String(Date.now()) } } as never);
@@ -157,6 +166,7 @@ export default function HomeScreen() {
                   post={p}
                   mePhoto={mePhoto}
                   onToggleLike={() => toggleCommunityLike(p.id)}
+                  onMore={() => setReportTarget({ id: p.id, author: p.author, targetType: 'community', label: p.title })}
                 />
               ))}
             </View>
@@ -173,6 +183,7 @@ export default function HomeScreen() {
                   post={p}
                   mePhoto={mePhoto}
                   onToggleLike={() => toggleCommunityLike(p.id)}
+                  onMore={() => setReportTarget({ id: p.id, author: p.author, targetType: 'community', label: p.title })}
                 />
               ))}
             </View>
@@ -184,6 +195,7 @@ export default function HomeScreen() {
 
       <RegisterFab />
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
+      <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
     </View>
   );
 }

@@ -22,8 +22,9 @@ type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
 export default function MyScreen() {
   const router = useRouter();
-  const { state, mode, regulars, notify, resetDemo, logout, updateProfile } = useApp();
+  const { state, mode, regulars, notify, resetDemo, logout, deleteAccount, updateProfile } = useApp();
   const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [withdrawBusy, setWithdrawBusy] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const me = state.me;
   const reviewsCount = React.useMemo(
@@ -293,20 +294,22 @@ export default function MyScreen() {
             sub="신고 접수 · 차단 목록 · 인증 배지 안내"
             onPress={() => router.push('/safety' as never)}
           />
-          <MenuRow
-            icon="shield-checkmark-outline"
-            label="인증 센터"
-            sub={
-              me.verifiedPhone && me.verifiedBiz
-                ? '휴대폰 · 사업자 인증 완료'
-                : me.verifiedPhone
-                  ? '사업자 인증을 마치면 배지가 달려요'
-                  : me.verifiedBiz
-                    ? '휴대폰 인증을 마치면 배지가 달려요'
-                    : '휴대폰 · 사업자 인증하고 배지 받기'
-            }
-            onPress={() => router.push('/verify' as never)}
-          />
+          {mode === 'live' ? null : (
+            <MenuRow
+              icon="shield-checkmark-outline"
+              label="인증 센터"
+              sub={
+                me.verifiedPhone && me.verifiedBiz
+                  ? '휴대폰 · 사업자 인증 완료'
+                  : me.verifiedPhone
+                    ? '사업자 인증을 마치면 배지가 달려요'
+                    : me.verifiedBiz
+                      ? '휴대폰 인증을 마치면 배지가 달려요'
+                      : '휴대폰 · 사업자 인증하고 배지 받기'
+              }
+              onPress={() => router.push('/verify' as never)}
+            />
+          )}
           <MenuRow
             icon="create-outline"
             label="프로필 편집"
@@ -334,7 +337,7 @@ export default function MyScreen() {
           <MenuRow
             icon="person-remove-outline"
             label="회원 탈퇴"
-            sub={mode === 'live' ? '탈퇴 요청 방법 안내 · 로그아웃' : '체험 데이터를 처음 상태로'}
+            sub={mode === 'live' ? '계정과 연결된 데이터를 함께 삭제' : '체험 데이터를 처음 상태로'}
             onPress={() => setWithdrawOpen(true)}
           />
           <MenuRow icon="log-out-outline" label="로그아웃" onPress={handleLogout} last />
@@ -368,10 +371,20 @@ export default function MyScreen() {
             <View style={styles.withdrawBtns}>
               <GhostButton label="닫기" onPress={() => setWithdrawOpen(false)} style={{ flex: 1 }} />
               <PrimaryButton
-                label="로그아웃"
+                label={withdrawBusy ? '삭제 중…' : '탈퇴하기'}
+                disabled={withdrawBusy}
                 onPress={() => {
-                  setWithdrawOpen(false);
-                  void handleLogout();
+                  if (withdrawBusy) return;
+                  setWithdrawBusy(true);
+                  deleteAccount()
+                    .then(() => {
+                      setWithdrawOpen(false);
+                      router.replace('/');
+                    })
+                    .catch((err) => {
+                      notify(err instanceof Error ? err.message : '계정을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
+                    })
+                    .finally(() => setWithdrawBusy(false));
                 }}
                 style={{ flex: 1 }}
               />
@@ -393,16 +406,12 @@ export default function MyScreen() {
         {mode === 'live' ? (
           <>
             <Text style={styles.withdrawText}>
-              앱에서 바로 계정을 삭제하는 기능은 아직 준비 중이에요.
-            </Text>
-            <Text style={styles.withdrawText}>
-              탈퇴를 원하시면 laim.co.kr 문의로 요청해 주세요. 본인 확인 후 계정과 등록한 공고·채팅·후기 데이터를 함께
-              삭제해 드려요.
+              탈퇴하면 계정과 연결된 공고·지원·채팅·후기·사진이 함께 지워지고, 되돌릴 수 없어요.
             </Text>
             <View style={styles.withdrawNote}>
               <Ionicons name="information-circle-outline" size={18} color={colors.limeInk} />
               <Text style={styles.withdrawNoteText}>
-                지금 바로 할 수 있는 건 로그아웃이에요. 내 정보는 서버에 그대로 보관돼요.
+                법령에 따라 보관해야 하는 결제·접속 기록만 정해진 기간 동안 따로 보관한 뒤 파기해요.
               </Text>
             </View>
           </>

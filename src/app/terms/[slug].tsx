@@ -36,10 +36,12 @@ export default function TermsScreen() {
         <Text style={styles.bigTitle}>{doc.title}</Text>
         <Text style={styles.updated}>최종 업데이트 {doc.updated}</Text>
 
-        <View style={styles.notice}>
-          <Ionicons name="information-circle-outline" size={18} color={colors.limeInk} />
-          <Text style={styles.noticeText}>{doc.notice}</Text>
-        </View>
+        {doc.notice ? (
+          <View style={styles.notice}>
+            <Ionicons name="information-circle-outline" size={18} color={colors.limeInk} />
+            <Text style={styles.noticeText}>{doc.notice}</Text>
+          </View>
+        ) : null}
 
         {doc.sections.map((s) => (
           <View key={s.heading} style={styles.section}>
@@ -51,7 +53,8 @@ export default function TermsScreen() {
         <View style={styles.footer}>
           <Text style={styles.footerBrand}>라임 LAIM</Text>
           <Text style={styles.footerText}>
-            Link. Architecture. Interior. Makers.{'\n'}문의 · laim.co.kr
+            Link. Architecture. Interior. Makers.{'\n'}주식회사 아무것도두려워말라 · 대표 강경민{'
+'}{'\n'}사업자등록번호 204-86-18125 · 010-9497-8540 · km9008@naver.com
           </Text>
         </View>
       </ScrollView>

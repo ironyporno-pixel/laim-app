@@ -24,6 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LevelBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
+import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import {
@@ -73,6 +74,7 @@ export default function RoomScreen() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [demoReadAt, setDemoReadAt] = useState(0);
+  const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   const messages = room?.messages ?? EMPTY_MESSAGES;
@@ -241,6 +243,20 @@ export default function RoomScreen() {
               </PressableScale>
             )}
           </View>
+          <CircleIconButton
+            icon="ellipsis-horizontal"
+            onPress={() =>
+              setReportTarget({
+                id: room.id,
+                author: room.peerName,
+                targetType: 'chat',
+                label: room.jobTitle,
+              })
+            }
+            accessibilityLabel="신고 또는 차단"
+            variant="plain"
+            size={40}
+          />
         </View>
 
         {/* 고정 공고 배너 */}
@@ -381,6 +397,9 @@ export default function RoomScreen() {
           notify('추천 태그를 보냈어요');
         }}
       />
+
+      {/* 신고 · 차단 시트 */}
+      <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
     </View>
     </SwipeBack>
   );

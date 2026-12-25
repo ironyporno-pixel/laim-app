@@ -89,13 +89,15 @@ export default function SafetyScreen() {
                 <Text style={styles.infoStrong}>사업자 인증</Text> — 사업자등록번호가 확인된 업체 · 팀에 달려요.{'\n'}· 인증 배지는 운영진 확인 후 부여되며, 인증 센터에서
                 신청할 수 있어요.
               </Text>
-              <GhostButton
-                label="인증 센터로 가기"
-                icon="chevron-forward"
-                small
-                onPress={() => router.push('/verify' as never)}
-                style={{ alignSelf: 'flex-start', marginTop: sp.sm }}
-              />
+              {mode === 'live' ? null : (
+                <GhostButton
+                  label="인증 센터로 가기"
+                  icon="chevron-forward"
+                  small
+                  onPress={() => router.push('/verify' as never)}
+                  style={{ alignSelf: 'flex-start', marginTop: sp.sm }}
+                />
+              )}
             </View>
 
             {/* 신고 접수 */}

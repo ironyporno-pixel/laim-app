@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
@@ -41,6 +42,7 @@ export function LoginSheet({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const router = useRouter();
   const { requestOtp, verifyOtp, notify } = useApp();
   /** 숫자만 저장한다 — 화면에는 formatPhoneInput 으로 하이픈을 붙여 보여 준다 */
   const [phone, setPhone] = useState('');
@@ -53,6 +55,7 @@ export function LoginSheet({
   const [devCode, setDevCode] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   /** 인증번호를 다시 받을 때까지 남은 초 (0이면 다시 받기 가능) */
   const [cooldown, setCooldown] = useState(0);
   const cooldownRef = useRef(0);
@@ -133,6 +136,10 @@ export function LoginSheet({
       setError('이름(활동명)을 입력해 주세요.');
       return;
     }
+    if (needsName && !agreed) {
+      setError('이용약관과 개인정보처리방침에 동의해 주세요.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -192,7 +199,7 @@ export function LoginSheet({
                   : '인증번호 확인'
           }
           onPress={submit}
-          disabled={busy || (!codeSent && cooldown > 0)}
+          disabled={busy || (!codeSent && cooldown > 0) || (needsName && !agreed)}
         />
       }>
       <Text style={styles.label}>휴대폰 번호</Text>
@@ -325,6 +332,32 @@ export function LoginSheet({
               </View>
             </>
           ) : null}
+
+          <Pressable
+            onPress={() => {
+              setAgreed((v) => !v);
+              if (error) setError('');
+            }}
+            style={styles.agreeRow}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: agreed }}
+            accessibilityLabel="이용약관 동의">
+            <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={22} color={agreed ? colors.limeInk : colors.ink3} />
+            <Text style={styles.agreeText}>이용약관 · 개인정보처리방침 · 위치기반서비스 이용약관에 동의해요 (필수)</Text>
+          </Pressable>
+          <View style={styles.agreeLinks}>
+            <Pressable onPress={() => router.push('/terms/terms' as never)} hitSlop={6}>
+              <Text style={styles.agreeLink}>이용약관</Text>
+            </Pressable>
+            <Text style={styles.agreeSep}>·</Text>
+            <Pressable onPress={() => router.push('/terms/privacy' as never)} hitSlop={6}>
+              <Text style={styles.agreeLink}>개인정보처리방침</Text>
+            </Pressable>
+            <Text style={styles.agreeSep}>·</Text>
+            <Pressable onPress={() => router.push('/terms/location' as never)} hitSlop={6}>
+              <Text style={styles.agreeLink}>위치기반서비스 이용약관</Text>
+            </Pressable>
+          </View>
         </>
       ) : null}
 
@@ -485,5 +518,37 @@ const styles = themedStyles(() => StyleSheet.create({
     ...type.small,
     color: colors.ink4,
     lineHeight: 18,
+  },
+  agreeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 14,
+    marginBottom: 6,
+  },
+  agreeText: {
+    ...type.sub,
+    color: colors.ink2,
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  agreeLinks: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+    paddingLeft: 30,
+  },
+  agreeLink: {
+    ...type.small,
+    color: colors.limeInk,
+    textDecorationLine: 'underline',
+    fontSize: 13,
+  },
+  agreeSep: {
+    ...type.small,
+    color: colors.ink4,
   },
 }));
