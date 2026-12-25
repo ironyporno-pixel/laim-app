@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 
@@ -35,19 +35,10 @@ function fileToDataUrl(file: File, maxSide = 1280): Promise<string> {
   });
 }
 
-/** 앱(아이폰)에서 사진 고르기 — 고른 사진을 1280px 이하 JPEG 데이터 URL로 줄여 돌려준다 */
-async function pickNative(max: number): Promise<string[]> {
-  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (!perm.granted) return [];
-  const res = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
-    allowsMultipleSelection: max > 1,
-    selectionLimit: max,
-    quality: 1,
-  });
-  if (res.canceled) return [];
+/** 고른 사진 파일들을 1280px 이하 JPEG 데이터 URL로 줄여 돌려준다 */
+async function shrinkAssets(assets: ImagePicker.ImagePickerAsset[], max: number): Promise<string[]> {
   const out: string[] = [];
-  for (const a of res.assets.slice(0, max)) {
+  for (const a of assets.slice(0, max)) {
     try {
       const width = a.width ?? 0;
       const height = a.height ?? 0;
@@ -69,11 +60,45 @@ async function pickNative(max: number): Promise<string[]> {
   return out;
 }
 
+/** 앱(아이폰) 사진 보관함에서 고르기 */
+async function pickFromLibrary(max: number): Promise<string[]> {
+  const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  if (!perm.granted) return [];
+  const res = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsMultipleSelection: max > 1,
+    selectionLimit: max,
+    quality: 1,
+  });
+  if (res.canceled) return [];
+  return shrinkAssets(res.assets, max);
+}
+
+/** 앱(아이폰) 카메라로 촬영하기 — 한 장씩 찍는다 */
+async function pickFromCamera(max: number): Promise<string[]> {
+  const perm = await ImagePicker.requestCameraPermissionsAsync();
+  if (!perm.granted) return [];
+  const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+  if (res.canceled) return [];
+  return shrinkAssets(res.assets, Math.max(1, max));
+}
+
+/** 앱에서는 카메라 촬영 / 보관함 선택을 먼저 묻는다 */
+function askNativeSource(max: number): Promise<string[]> {
+  return new Promise((resolve) => {
+    Alert.alert('사진 추가', '현장 사진을 카메라로 찍을까요, 보관함에서 고를까요?', [
+      { text: '카메라로 촬영', onPress: () => resolve(pickFromCamera(max)) },
+      { text: '보관함에서 선택', onPress: () => resolve(pickFromLibrary(max)) },
+      { text: '취소', style: 'cancel', onPress: () => resolve([]) },
+    ], { cancelable: true, onDismiss: () => resolve([]) });
+  });
+}
+
 /**
- * 사진 고르기 — 웹에서는 파일 선택 창, 앱에서는 사진 보관함, 최대 `max`장.
+ * 사진 고르기 — 웹에서는 파일 선택 창, 앱에서는 카메라 촬영/보관함 선택, 최대 `max`장.
  */
 export async function pickImages(max: number): Promise<string[]> {
-  if (Platform.OS !== 'web') return pickNative(max);
+  if (Platform.OS !== 'web') return askNativeSource(max);
   if (typeof document === 'undefined') return [];
 
   return new Promise((resolve) => {
