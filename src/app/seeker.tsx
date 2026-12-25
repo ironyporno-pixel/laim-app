@@ -31,7 +31,7 @@ export default function SeekerScreen() {
   };
 
   const [process, setProcess] = useState<Process>(me.processes[0] ?? '목공');
-  const [role, setRole] = useState<WorkerRole>(me.role);
+  const [role, setRole] = useState<WorkerRole>(ROLES.includes(me.role) ? me.role : '기공');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [payType, setPayType] = useState<PayType>('일당');

@@ -46,7 +46,9 @@ export default function ProfileEditScreen() {
   const [name, setName] = useState(me.name);
   const [dong, setDong] = useState(me.dong);
   const [processes, setProcesses] = useState<Process[]>(me.processes);
-  const [role, setRole] = useState<WorkerRole>(me.role);
+  // 서버에 저장된 역할이 앱의 역할 5종 밖(예: '건축가·설계자')이면 편집 칸에서 고칠 수 있게 기본값으로 여다
+  const [role, setRole] = useState<WorkerRole>(ROLES.includes(me.role) ? me.role : '기공');
+  const roleMeta = ROLE_META[role] ?? ROLE_META['기공'];
   const [accountType, setAccountType] = useState<string>(me.accountType || '작업자');
   const [careerYears, setCareerYears] = useState(me.careerYears);
   const [bio, setBio] = useState(me.bio);
@@ -191,7 +193,7 @@ export default function ProfileEditScreen() {
             ))}
           </View>
 
-          <FieldLabel label="내 역할" required hint={ROLE_META[role].hint} />
+          <FieldLabel label="내 역할" required hint={roleMeta.hint} />
           <View style={styles.chipWrap}>
             {ROLES.map((r) => (
               <FilterChip
@@ -203,7 +205,7 @@ export default function ProfileEditScreen() {
               />
             ))}
           </View>
-          <Text style={styles.roleHint}>선택한 역할 · {ROLE_META[role].full}</Text>
+          <Text style={styles.roleHint}>선택한 역할 · {roleMeta.full}</Text>
 
           <FieldLabel label="경력" required />
           <View style={styles.stepperRow}>
