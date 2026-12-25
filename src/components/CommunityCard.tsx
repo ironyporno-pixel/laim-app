@@ -147,6 +147,7 @@ const styles = themedStyles(() => StyleSheet.create({
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   author: { ...type.cardTitle, fontSize: 16, flexShrink: 1 },
   meta: { ...type.small, color: colors.ink3, marginTop: 2 },
+  moreBtn: { marginLeft: 'auto', padding: 4 },
   mineTag: {
     paddingHorizontal: 6,
     paddingVertical: 2,
