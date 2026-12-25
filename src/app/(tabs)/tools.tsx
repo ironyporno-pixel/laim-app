@@ -1,9 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import * as ImagePicker from 'expo-image-picker';
 import {
-  Image,
   Platform,
   ScrollView,
   StyleSheet,
@@ -14,656 +12,693 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
-import { pickImages } from '@/utils/photoPicker';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
-type ToolKey = 'calc' | 'compare' | 'level';
+type ToolKey = 'pay' | 'dict' | 'unit' | 'stair' | 'tile' | 'calc';
+type TaxMode = 'none' | '33' | 'vat';
+type UnitMode = 'area' | 'vol' | 'both';
+type InputUnit = 'mm' | 'cm' | 'm';
 type LossRate = 5 | 10 | 15;
+type DictCat = '전체' | '공통' | '철거' | '목공' | '타일' | '설비' | '전기' | '도장';
+
+const PYEONG = 3.305785;
 
 const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
+  { key: 'pay', label: '일당·정산', icon: 'cash-outline' },
+  { key: 'dict', label: '은어 사전', icon: 'book-outline' },
+  { key: 'unit', label: '평·헤베·루베', icon: 'resize-outline' },
+  { key: 'stair', label: '계단·경사', icon: 'trending-up-outline' },
+  { key: 'tile', label: '타일 분할', icon: 'grid-outline' },
   { key: 'calc', label: '물량 계산', icon: 'calculator-outline' },
-  { key: 'compare', label: '비포·애프터', icon: 'layers-outline' },
-  { key: 'level', label: '수평·각도', icon: 'compass-outline' },
 ];
 
-const LOSS_RATES: LossRate[] = [5, 10, 15];
-const OPACITY_STEPS = [0, 0.35, 0.5, 0.7, 1];
+const CHO = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+function toCho(str: string): string {
+  let out = '';
+  for (let i = 0; i < str.length; i += 1) {
+    const code = str.charCodeAt(i) - 44032;
+    out += code >= 0 && code <= 11171 ? CHO[Math.floor(code / 588)] : str[i];
+  }
+  return out;
+}
+
+const DICT_CATS: DictCat[] = ['전체', '공통', '철거', '목공', '타일', '설비', '전기', '도장'];
+const DICT_TERMS: { term: string; cat: Exclude<DictCat, '전체'>; mean: string; ex: string; tip?: string }[] = [
+  { term: '헤베 (㎡)', cat: '공통', mean: '제곱미터(㎡)를 뜻하는 현장 면적 단위.', ex: '예: "거실 도배 몇 헤베 나와?"', tip: '1평 ≈ 3.3058헤베(㎡)' },
+  { term: '루베 (㎥)', cat: '공통', mean: '세제곱미터(㎥)를 뜻하는 체적 단위. 몰탈·폐기물량에 사용.', ex: '예: "폐기물 2루베 좀 넘을 것 같아."', tip: '1톤 트럭 약 2~2.5루베' },
+  { term: '야리끼리', cat: '공통', mean: '일당이 아니라 정해진 물량(구역)을 끝내면 일과를 마치는 방식.', ex: '예: "오늘 타일은 야리끼리로 갑니다."', tip: '추가 작업 범위를 미리 합의할 것' },
+  { term: '품 (공수)', cat: '공통', mean: '작업자 1명이 하루 일하는 노동량 단위.', ex: '예: "목공 두 품만 잡으면 돼."', tip: '반나절 0.5품, 연장 시 1.5품' },
+  { term: '노무비', cat: '공통', mean: '자재비를 뺀 순수 인건비.', ex: '예: "자재 별도, 노무비만 35만 원입니다."' },
+  { term: '기공 / 조공', cat: '공통', mean: '기공은 숙련 기술자(메인), 조공은 보조 작업자.', ex: '예: "기공 1명에 조공 1명 붙여 줘."' },
+  { term: '오야지 / 반장', cat: '공통', mean: '팀을 이끌고 현장을 총괄하는 팀장.', ex: '예: "목공 반장님한테 치수 먼저 확인해."' },
+  { term: '단도리', cat: '공통', mean: '작업 전 준비·정리·일정 조율.', ex: '예: "내일 양중 단도리 다 해 놨어?"' },
+  { term: '데모도', cat: '공통', mean: '기공 옆에서 자재 나르고 돕는 보조 인력.', ex: '예: "오늘 데모도 하나 더 필요해요."' },
+  { term: '아시바', cat: '공통', mean: '높은 곳 작업용 임시 비계·발판.', ex: '예: "박공 천장은 아시바 안 치면 안 닿아."' },
+  { term: '양중', cat: '공통', mean: '자재·장비를 위층이나 현장 안으로 운반하는 작업.', ex: '예: "석고보드 양중비 별도예요."' },
+  { term: '보양', cat: '공통', mean: '기존 마감재(바닥·엘리베이터·가구)를 보호재로 덮는 작업.', ex: '예: "엘리베이터 보양 먼저 치고 철거 들어가."' },
+  { term: '데마찌', cat: '공통', mean: '앞 공정이 덜 끝나 다음 작업자가 대기하는 상황.', ex: '예: "전기 배선 안 돼서 데마찌 탔어."', tip: '공정 스케줄 사전 조율 필수' },
+  { term: '아다리', cat: '공통', mean: '부자재나 면이 딱 맞아떨어짐.', ex: '예: "문선 라인 아다리 딱 맞았네."' },
+  { term: '도모도리 / 원청', cat: '공통', mean: '중간 하도급 없이 직접 계약·진행하는 것.', ex: '예: "이번 현장은 건축주랑 직접 하는 거야."' },
+  { term: '하자 (A/S)', cat: '공통', mean: '완공 후 들뜸·누수·균열 등 보수가 필요한 문제.', ex: '예: "도배 실밥 터진 거 하자 보수 잡아 줘."' },
+  { term: '실측', cat: '공통', mean: '실제 현장에서 줄자·레이저로 치수를 재는 작업.', ex: '예: "싱크대 실측 다시 따고 발주 넣어."' },
+  { term: '먹매김 (먹줄)', cat: '공통', mean: '시공 기준선을 바닥·벽에 표시하는 작업.', ex: '예: "가벽 자리 먹부터 정확히 놓고 가자."' },
+  { term: '하스리', cat: '철거', mean: '콘크리트·타일 표면을 함마드릴 등으로 깨내는 작업.', ex: '예: "욕실 바닥 구배 안 맞아서 하스리 쳐야 돼."', tip: '소음 민원·관리사무소 허가 필수' },
+  { term: '뿌레카', cat: '철거', mean: '콘크리트·타일을 부수는 전동 파쇄기(브레이커).', ex: '예: "뿌레카 돌리기 전에 아랫집 안내했어?"' },
+  { term: '올철거 / 부분철거', cat: '철거', mean: '골조만 남기고 전부 철거 vs 일부만 철거.', ex: '예: "이번 현장은 올철거 기준이에요."' },
+  { term: '샌딩', cat: '철거', mean: '거친 면이나 접착제 자국을 연마기로 평탄하게 갈아내는 작업.', ex: '예: "본드 자국 샌딩 한 번 더 밀어야 마루 깔려."' },
+  { term: '폐기물 마대', cat: '철거', mean: '철거 잔재를 담는 튼튼한 자루.', ex: '예: "철거 마대 40장 정도 나올 것 같아."' },
+  { term: '다루끼', cat: '목공', mean: '가벽·천장 틀을 짜는 30×30mm 각재(한치각).', ex: '예: "천장 상 걸 때 다루끼 두 단으로 보강해."' },
+  { term: '투바이 (2×4)', cat: '목공', mean: '다루끼보다 두꺼운 구조용 각재(38×89mm).', ex: '예: "중문 벽체는 투바이로 힘 받게 세워."' },
+  { term: '석고보드 (9.5T)', cat: '목공', mean: '벽·천장 마감 바탕재. 표준 900×1800mm.', ex: '예: "방음 필요한 벽은 석고 투피(2겹)로 쳐."' },
+  { term: '합판 / MDF / PB', cat: '목공', mean: '합판은 강함, MDF는 매끈함, PB는 가구 내부용.', ex: '예: "TV 걸 자리는 합판으로 보강 넣어 둬."', tip: '물 닿는 곳엔 일반 MDF 피하기' },
+  { term: '무몰딩', cat: '목공', mean: '천장·벽 모서리 몰딩을 없애 깔끔하게 마감하는 방식.', ex: '예: "무몰딩은 퍼티·면 작업이 핵심이야."' },
+  { term: '무문선 / 히든도어', cat: '목공', mean: '문틀 테두리(문선) 없이 벽과 일체감 있게 마감하는 문.', ex: '예: "무문선 작업이라 수직·수평 잘 봐야 돼."' },
+  { term: '우레탄폼', cat: '목공', mean: '창호·문틀 틈새를 메우는 발포 충진재.', ex: '예: "샷시 주변 우레탄폼 빈틈없이 쏴 줘."' },
+  { term: '가네', cat: '목공', mean: '직각(90°)이 맞는지 뜻하는 은어.', ex: '예: "이 벽 가네가 15mm나 틀어져 있어."' },
+  { term: '구배', cat: '타일', mean: '물이 잘 빠지도록 주는 바닥 기울기(경사).', ex: '예: "욕실 바닥 유가 쪽으로 구배 확실히 잡아."' },
+  { term: '유가', cat: '타일', mean: '욕실·베란다 바닥 배수구(트랩).', ex: '예: "타일 유가로 깔끔하게 맞춰 주세요."' },
+  { term: '젠다이', cat: '타일', mean: '세면대·변기 뒤쪽에 쌓아 만든 선반 턱.', ex: '예: "젠다이 상판은 졸리컷으로 빼."' },
+  { term: '졸리컷', cat: '타일', mean: '타일 모서리를 45°로 깎아 코너비드 없이 잇는 고급 마감.', ex: '예: "코너 전체 45도 졸리컷으로 마감할게요."' },
+  { term: '메지 / 줄눈', cat: '타일', mean: '타일과 타일 사이 틈새를 채우는 마감재.', ex: '예: "비둘기색 메지로 얇게 넣어 주세요."' },
+  { term: '떠붙임 / 압착', cat: '타일', mean: '울퉁불퉁한 면엔 모르타르 떠붙임, 평탄한 면엔 본드 압착.', ex: '예: "덧방은 압착, 조적 벽은 떠붙임으로 가."' },
+  { term: '덧방', cat: '타일', mean: '기존 타일 위에 새 타일을 덮어 붙이는 시공.', ex: '예: "방수 문제 없으면 덧방으로 진행해도 돼."' },
+  { term: '비드 (코너비드)', cat: '타일', mean: '타일·벽 모서리 깨짐을 막는 마감 몰딩.', ex: '예: "졸리컷 대신 슬림 실버 비드로 넣을게."' },
+  { term: '입배수 설비', cat: '설비', mean: '급수·배수·난방 배관 설치·이동 공정.', ex: '예: "아일랜드 싱크대라 배관 바닥으로 빼야 돼."' },
+  { term: '방수 (1·2차)', cat: '설비', mean: '욕실·발코니 누수를 막는 방수 작업.', ex: '예: "방수 2차 말리고 담수 테스트까지 봐."', tip: '양생 시간 충분히 지켜야 하자 없음' },
+  { term: '엑셀 (XL) 파이프', cat: '설비', mean: '바닥 난방(보일러) 배관에 쓰는 내열 호스.', ex: '예: "하스리할 때 엑셀 찍지 않게 조심해."' },
+  { term: '조적', cat: '설비', mean: '벽돌이나 블록을 쌓아 벽·욕조 턱·파티션을 만드는 작업.', ex: '예: "샤워부스 대신 조적 파티션으로 올릴게."' },
+  { term: '입선 / 배선', cat: '전기', mean: '전선관 안에 전선을 넣는 작업(입선)과 회로 배치(배선).', ex: '예: "천장 막기 전에 전기 1차 배선 다 빼 놔."' },
+  { term: '타공', cat: '전기', mean: '다운라이트·스위치용 구멍을 천장·벽에 뚫는 작업.', ex: '예: "2인치 다운라이트 간격 맞춰서 타공해 줘."' },
+  { term: '전구색 / 주백색 / 주광색', cat: '전기', mean: '조명 색온도. 3000K 노란빛 / 4000K 자연빛 / 6500K 하얀빛.', ex: '예: "주거는 3000K~4000K가 제일 예뻐."' },
+  { term: '퍼티 (줄/올퍼티)', cat: '도장', mean: '석고 이음새(줄) 또는 벽 전체(올)를 매끈하게 잡는 밑작업.', ex: '예: "도장 벽면은 올퍼티 안 치면 퀄리티 안 나와."' },
+  { term: '초배 / 정배', cat: '도장', mean: '도배 전 밑지 작업(초배)과 최종 벽지 마감(정배).', ex: '예: "디아망은 부직포 초배 띄움 시공으로 가."' },
+];
+
+const TILE_SIZES = [
+  { label: '600×600', tw: 600, th: 600 },
+  { label: '300×600', tw: 300, th: 600 },
+  { label: '600×1200', tw: 600, th: 1200 },
+  { label: '800×800', tw: 800, th: 800 },
+];
 
 function parseNum(v: string, fallback = 0): number {
   const n = Number(String(v).replace(/[^0-9.]/g, ''));
   return Number.isFinite(n) ? n : fallback;
 }
 
-function fmt(n: number): string {
-  return n.toLocaleString('ko-KR');
+function won(n: number): string {
+  return `${Math.round(n).toLocaleString('ko-KR')}원`;
+}
+
+function tapHaptic() {
+  if (Platform.OS !== 'web') {
+    Haptics.selectionAsync().catch(() => {});
+  }
 }
 
 export default function ToolsScreen() {
   useThemeVersion();
-  const [active, setActive] = useState<ToolKey>('calc');
+  const [active, setActive] = useState<ToolKey>('pay');
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.root} edges={['top']}>
       <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>현장 도구</Text>
-          <Text style={styles.subtitle}>실측 · 감리 · 물량 계산을 현장에서 바로</Text>
-        </View>
+        <Text style={styles.title}>현장 도구</Text>
+        <Text style={styles.sub}>실측 · 정산 · 계산 · 용어사전을 현장에서 바로</Text>
       </View>
 
-      <View style={styles.tabWrap}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.tabRow}
+        style={styles.tabScroll}
+      >
         {TOOL_TABS.map((t) => {
           const on = active === t.key;
           return (
             <PressableScale
               key={t.key}
-              onPress={() => setActive(t.key)}
-              haptic="selection"
-              style={[styles.toolChip, on && styles.toolChipOn]}>
-              <Ionicons
-                name={t.icon}
-                size={16}
-                color={on ? colors.onLime : colors.ink3}
-              />
-              <Text style={[styles.toolChipText, on && styles.toolChipTextOn]}>
-                {t.label}
-              </Text>
+              onPress={() => {
+                tapHaptic();
+                setActive(t.key);
+              }}
+              style={[styles.tabPill, on && styles.tabPillOn]}
+              haptic="light"
+            >
+              <Ionicons name={t.icon} size={15} color={on ? colors.onLime : colors.ink3} />
+              <Text style={[styles.tabLabel, on && styles.tabLabelOn]}>{t.label}</Text>
             </PressableScale>
           );
         })}
-      </View>
+      </ScrollView>
 
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled">
-        {active === 'calc' ? <MaterialCalcTool /> : null}
-        {active === 'compare' ? <BeforeAfterTool /> : null}
-        {active === 'level' ? <LevelTool /> : null}
-        <View style={styles.footerPad} />
+      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+        {active === 'pay' && <PayTool />}
+        {active === 'dict' && <DictTool />}
+        {active === 'unit' && <UnitTool />}
+        {active === 'stair' && <StairTool />}
+        {active === 'tile' && <TileTool />}
+        {active === 'calc' && <CalcTool />}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-/* ───────────────────── 1. 자재 물량 계산기 ───────────────────── */
+/* 1. 품셈 · 일당 · 3.3% · VAT 정산기 */
+function PayTool() {
+  const [rate, setRate] = useState('320000');
+  const [people, setPeople] = useState('1');
+  const [gongsu, setGongsu] = useState(1);
+  const [days, setDays] = useState('1');
+  const [meal, setMeal] = useState('0');
+  const [taxMode, setTaxMode] = useState<TaxMode>('none');
 
-function MaterialCalcTool() {
-  const [widthM, setWidthM] = useState('4.5');
-  const [depthM, setDepthM] = useState('3.6');
-  const [heightM, setHeightM] = useState('2.35');
-  const [loss, setLoss] = useState<LossRate>(10);
-
-  const calc = useMemo(() => {
-    const w = Math.max(0.5, parseNum(widthM, 0));
-    const d = Math.max(0.5, parseNum(depthM, 0));
-    const h = Math.max(1.8, parseNum(heightM, 2.3));
-    const factor = 1 + loss / 100;
-
-    const floorM2 = w * d;
-    const pyeong = floorM2 / 3.305785;
-    const wallM2 = 2 * (w + d) * h;
-
-    // 600×600 타일 1박스 = 1.44㎡ (4장 기준)
-    const tileBoxes = Math.ceil((floorM2 * factor) / 1.44);
-    // 강마루 1박스 = 약 3.2㎡ (1평 기준)
-    const floorBoxes = Math.ceil((floorM2 * factor) / 3.2);
-    // 실크 도배지 1롤 = 약 5평(벽+천장 포함 실면적 약 15㎡/롤 기준 간이 산출)
-    const wallpaperRolls = Math.ceil(((wallM2 + floorM2) * factor) / 15);
-    // 수성 페인트 4L = 1회 약 36㎡ / 2회 기준 18㎡
-    const paint4L = Math.ceil((wallM2 * factor) / 18);
-    // 석고보드 9.5T (900×1800 = 1.62㎡)
-    const gypsumSheets = Math.ceil((wallM2 * factor) / 1.62);
-
-    return {
-      floorM2: floorM2.toFixed(1),
-      pyeong: pyeong.toFixed(1),
-      wallM2: wallM2.toFixed(1),
-      tileBoxes,
-      floorBoxes,
-      wallpaperRolls,
-      paint4L,
-      gypsumSheets,
-    };
-  }, [widthM, depthM, heightM, loss]);
-
-  const rows = [
-    { label: '실크 도배지 (벽+천장)', value: `${fmt(calc.wallpaperRolls)}롤`, note: '1롤 ≈ 15㎡ 기준' },
-    { label: '600×600 타일 (바닥)', value: `${fmt(calc.tileBoxes)}박스`, note: '1박스 4장 · 1.44㎡' },
-    { label: '강마루 (바닥)', value: `${fmt(calc.floorBoxes)}박스`, note: '1박스 ≈ 3.2㎡' },
-    { label: '수성 페인트 (2회 도장)', value: `${fmt(calc.paint4L)}통`, note: '4L 1통 ≈ 18㎡' },
-    { label: '석고보드 9.5T (벽체)', value: `${fmt(calc.gypsumSheets)}장`, note: '900×1800 · 1.62㎡' },
-  ];
+  const res = useMemo(() => {
+    const r = parseNum(rate, 0);
+    const p = Math.max(1, parseNum(people, 1));
+    const d = Math.max(0.5, parseNum(days, 1));
+    const m = parseNum(meal, 0);
+    const labor = r * gongsu * p * d;
+    const sub = labor + m;
+    if (taxMode === '33') {
+      const tax = Math.round(labor * 0.033);
+      return { label: '실수령액 (3.3% 공제)', total: sub - tax, labor, m, taxText: `-${won(tax)}`, taxNote: '소득세 3% + 지방세 0.3%' };
+    }
+    if (taxMode === 'vat') {
+      const tax = Math.round(sub * 0.1);
+      return { label: '청구 금액 (VAT 포함)', total: sub + tax, labor, m, taxText: `+${won(tax)}`, taxNote: '부가가치세 10%' };
+    }
+    return { label: '최종 지급 금액', total: sub, labor, m, taxText: '0원', taxNote: '세금 조정 없음' };
+  }, [rate, people, gongsu, days, meal, taxMode]);
 
   return (
-    <View style={styles.section}>
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>공간 치수 입력 (m)</Text>
-        <View style={styles.inputRow}>
-          <View style={styles.inputCol}>
-            <Text style={styles.fieldLabel}>가로</Text>
-            <TextInput
-              value={widthM}
-              onChangeText={setWidthM}
-              keyboardType="decimal-pad"
-              placeholder="4.5"
-              placeholderTextColor={colors.ink4}
-              style={styles.input}
-            />
-          </View>
-          <View style={styles.inputCol}>
-            <Text style={styles.fieldLabel}>세로</Text>
-            <TextInput
-              value={depthM}
-              onChangeText={setDepthM}
-              keyboardType="decimal-pad"
-              placeholder="3.6"
-              placeholderTextColor={colors.ink4}
-              style={styles.input}
-            />
-          </View>
-          <View style={styles.inputCol}>
-            <Text style={styles.fieldLabel}>천장고</Text>
-            <TextInput
-              value={heightM}
-              onChangeText={setHeightM}
-              keyboardType="decimal-pad"
-              placeholder="2.35"
-              placeholderTextColor={colors.ink4}
-              style={styles.input}
-            />
-          </View>
-        </View>
-
-        <Text style={[styles.fieldLabel, { marginTop: sp.lg }]}>로스율 (여유 물량)</Text>
-        <View style={styles.lossRow}>
-          {LOSS_RATES.map((rate) => {
-            const on = loss === rate;
-            return (
-              <PressableScale
-                key={rate}
-                onPress={() => setLoss(rate)}
-                haptic="selection"
-                style={[styles.lossBtn, on && styles.lossBtnOn]}>
-                <Text style={[styles.lossText, on && styles.lossTextOn]}>+{rate}%</Text>
-              </PressableScale>
-            );
-          })}
-        </View>
-
-        <View style={styles.summaryStrip}>
-          <View style={styles.summaryItem}>
-            <Text style={styles.summaryVal}>{calc.pyeong}평</Text>
-            <Text style={styles.summaryKey}>바닥 {calc.floorM2}㎡</Text>
-          </View>
-          <View style={styles.summaryDivider} />
-          <View style={styles.summaryItem}>
-            <Text style={styles.summaryVal}>{calc.wallM2}㎡</Text>
-            <Text style={styles.summaryKey}>벽면 전체</Text>
-          </View>
-        </View>
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>품셈 · 일당 · VAT 정산기</Text>
+      <View style={styles.row2}>
+        <Field label="일당 (원)" value={rate} onChange={setRate} />
+        <Field label="인원 (명)" value={people} onChange={setPeople} />
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>예상 필요 물량</Text>
-        <Text style={styles.cardSub}>로스율 +{loss}% 반영 · 개구부(창/문) 미차감 기준</Text>
-        <View style={styles.resultList}>
-          {rows.map((r, i) => (
-            <View
-              key={r.label}
-              style={[styles.resultRow, i < rows.length - 1 && styles.rowBorder]}>
-              <View style={styles.resultLeft}>
-                <Text style={styles.resultLabel}>{r.label}</Text>
-                <Text style={styles.resultNote}>{r.note}</Text>
-              </View>
-              <Text style={styles.resultValue}>{r.value}</Text>
-            </View>
-          ))}
-        </View>
+      <Text style={styles.fieldLabel}>공수</Text>
+      <View style={styles.chipRow}>
+        {[0.5, 1, 1.5, 2].map((g) => (
+          <Chip key={g} label={`${g}품`} active={gongsu === g} onPress={() => setGongsu(g)} />
+        ))}
       </View>
 
-      <View style={styles.hintCard}>
-        <Ionicons name="information-circle-outline" size={18} color={colors.ink3} />
-        <Text style={styles.hintText}>
-          현장 발주 전 실측·개구부(창문·도어)·타일 패턴 로스를 꼭 한 번 더 확인하세요.
-        </Text>
+      <View style={styles.row2}>
+        <Field label="식대 / 경비 (원)" value={meal} onChange={setMeal} />
+        <Field label="작업일수 (일)" value={days} onChange={setDays} />
       </View>
+
+      <Text style={styles.fieldLabel}>정산 방식</Text>
+      <View style={styles.chipRow}>
+        <Chip label="세전 그대로" active={taxMode === 'none'} onPress={() => setTaxMode('none')} />
+        <Chip label="3.3% 공제" active={taxMode === '33'} onPress={() => setTaxMode('33')} />
+        <Chip label="VAT +10%" active={taxMode === 'vat'} onPress={() => setTaxMode('vat')} />
+      </View>
+
+      <View style={styles.bigBox}>
+        <Text style={styles.bigLabel}>{res.label}</Text>
+        <Text style={styles.bigVal}>{won(res.total)}</Text>
+        <Text style={styles.bigNote}>{res.taxNote}</Text>
+      </View>
+
+      <ResultRow name={`노무비 (${gongsu}품)`} note="인원 × 공수 × 일수 반영" val={won(res.labor)} />
+      <ResultRow name="식대 / 경비" note="현장 별도 비용" val={won(res.m)} />
+      <ResultRow name="세금 조정" note={res.taxNote} val={res.taxText} last />
     </View>
   );
 }
 
-/* ───────────────────── 2. 비포/애프터 동일 각도 비교 ───────────────────── */
+/* 2. 현장 은어 · 용어 사전 (48종, 초성 검색) */
+function DictTool() {
+  const [query, setQuery] = useState('');
+  const [cat, setCat] = useState<DictCat>('전체');
 
-function BeforeAfterTool() {
-  const [siteName, setSiteName] = useState('잠실 현장');
-  const [processName, setProcessName] = useState('목공 · 도배');
-  const [beforeUri, setBeforeUri] = useState<string | null>(null);
-  const [afterUri, setAfterUri] = useState<string | null>(null);
-  const [overlay, setOverlay] = useState<number>(0.5);
-
-  const today = useMemo(() => {
-    const d = new Date();
-    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
-  }, []);
-
-  const pickPhoto = useCallback(async (target: 'before' | 'after') => {
-    const list = await pickImages(1);
-    if (!list[0]) return;
-    if (target === 'before') setBeforeUri(list[0]);
-    else setAfterUri(list[0]);
-  }, []);
-
-  const takePhoto = useCallback(async (target: 'before' | 'after') => {
-    if (Platform.OS === 'web') {
-      await pickPhoto(target);
-      return;
-    }
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) return;
-    const res = await ImagePicker.launchCameraAsync({ quality: 0.78 });
-    if (res.canceled || !res.assets[0]?.uri) return;
-    if (target === 'before') setBeforeUri(res.assets[0].uri);
-    else setAfterUri(res.assets[0].uri);
-  }, [pickPhoto]);
+  const hits = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const qCho = toCho(q);
+    return DICT_TERMS.filter((it) => {
+      if (cat !== '전체' && it.cat !== cat) return false;
+      if (!q) return true;
+      const hay = `${it.term} ${it.cat} ${it.mean} ${it.ex}`.toLowerCase();
+      return hay.includes(q) || toCho(it.term).includes(qCho);
+    });
+  }, [query, cat]);
 
   return (
-    <View style={styles.section}>
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>현장 기록 정보</Text>
-        <View style={styles.metaRow}>
-          <View style={styles.inputCol}>
-            <Text style={styles.fieldLabel}>현장명</Text>
-            <TextInput
-              value={siteName}
-              onChangeText={setSiteName}
-              style={styles.input}
-              placeholder="현장명"
-              placeholderTextColor={colors.ink4}
-            />
-          </View>
-          <View style={styles.inputCol}>
-            <Text style={styles.fieldLabel}>공정명</Text>
-            <TextInput
-              value={processName}
-              onChangeText={setProcessName}
-              style={styles.input}
-              placeholder="공정명"
-              placeholderTextColor={colors.ink4}
-            />
-          </View>
-        </View>
+    <View style={styles.card}>
+      <View style={styles.headRow}>
+        <Text style={styles.cardTitle}>현장 은어 · 용어 사전</Text>
+        <Text style={styles.countText}>{hits.length}개</Text>
       </View>
+      <Text style={styles.cardSub}>단어·뜻·초성(예: ㅎㅅㄹ, ㅈㄷㅇ)으로 검색하세요</Text>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>비포 · 애프터 겹쳐 보기</Text>
-        <Text style={styles.cardSub}>두 장을 올려 투명도별로 각도·마감 차이를 확인하세요</Text>
+      <TextInput
+        value={query}
+        onChangeText={setQuery}
+        placeholder="검색어 또는 초성 입력"
+        placeholderTextColor={colors.ink4}
+        style={[styles.input, { marginTop: sp.md }]}
+      />
 
-        <View style={styles.previewBox}>
-          {beforeUri || afterUri ? (
-            <>
-              {beforeUri ? (
-                <Image source={{ uri: beforeUri }} style={styles.previewImg} resizeMode="cover" />
-              ) : null}
-              {afterUri ? (
-                <Image
-                  source={{ uri: afterUri }}
-                  style={[styles.previewImg, { opacity: beforeUri ? overlay : 1 }]}
-                  resizeMode="cover"
-                />
-              ) : null}
-              <View style={styles.watermark}>
-                <Text style={styles.watermarkText}>
-                  {siteName || '현장'} · {processName || '공정'} · {today}
-                </Text>
-              </View>
-            </>
-          ) : (
-            <View style={styles.emptyPreview}>
-              <Ionicons name="camera-outline" size={32} color={colors.ink4} />
-              <Text style={styles.emptyPreviewText}>아래 버튼으로 시공 전·후 사진을 넣어 보세요</Text>
-            </View>
-          )}
-        </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dictCatRow}>
+        {DICT_CATS.map((c) => (
+          <Chip key={c} label={c} active={cat === c} onPress={() => setCat(c)} compact />
+        ))}
+      </ScrollView>
 
-        <View style={styles.actionRow}>
-          <PressableScale onPress={() => takePhoto('before')} style={styles.photoBtn}>
-            <Ionicons name="image-outline" size={16} color={colors.ink} />
-            <Text style={styles.photoBtnText}>{beforeUri ? '비포 다시 찍기' : '비포 사진'}</Text>
-          </PressableScale>
-          <PressableScale onPress={() => takePhoto('after')} style={[styles.photoBtn, styles.photoBtnPrimary]}>
-            <Ionicons name="camera-outline" size={16} color={colors.onLime} />
-            <Text style={styles.photoBtnTextPrimary}>{afterUri ? '애프터 다시 찍기' : '애프터 사진'}</Text>
-          </PressableScale>
-        </View>
-
-        {beforeUri && afterUri ? (
-          <View style={styles.opacityWrap}>
-            <Text style={styles.fieldLabel}>겹침 비율 (애프터 투명도)</Text>
-            <View style={styles.lossRow}>
-              {OPACITY_STEPS.map((val) => {
-                const on = Math.abs(overlay - val) < 0.01;
-                return (
-                  <PressableScale
-                    key={val}
-                    onPress={() => setOverlay(val)}
-                    haptic="selection"
-                    style={[styles.opacityChip, on && styles.lossBtnOn]}>
-                    <Text style={[styles.lossText, on && styles.lossTextOn]}>
-                      {Math.round(val * 100)}%
-                    </Text>
-                  </PressableScale>
-                );
-              })}
-            </View>
+      {hits.map((it) => (
+        <View key={it.term} style={styles.dictItem}>
+          <View style={styles.headRow}>
+            <Text style={styles.dictTerm}>{it.term}</Text>
+            <View style={styles.dictBadge}><Text style={styles.dictBadgeText}>{it.cat}</Text></View>
           </View>
-        ) : null}
-      </View>
+          <Text style={styles.dictMean}>{it.mean}</Text>
+          <Text style={styles.dictEx}>{it.ex}</Text>
+          {it.tip ? <Text style={styles.dictTip}>팁: {it.tip}</Text> : null}
+        </View>
+      ))}
     </View>
   );
 }
 
-/* ───────────────────── 3. 수평계 · 기울기 각도기 ───────────────────── */
+/* 3. 평 · 헤베(㎡) · 루베(㎥) 통합 계산기 */
+function UnitTool() {
+  const [mode, setMode] = useState<UnitMode>('both');
+  const [unit, setUnit] = useState<InputUnit>('m');
+  const [w, setW] = useState('4.5');
+  const [d, setD] = useState('3.6');
+  const [h, setH] = useState('2.3');
+  const [qPy, setQPy] = useState('17');
+  const [qM2, setQM2] = useState('56.2');
 
-function LevelTool() {
-  const [angle, setAngle] = useState(0);
-  const [sensorActive, setSensorActive] = useState(false);
+  const toM = (v: number, u: InputUnit) => (u === 'mm' ? v / 1000 : u === 'cm' ? v / 100 : v);
 
-  const isFlat = Math.abs(angle) < 0.6;
-
-  useEffect(() => {
-    if (isFlat && sensorActive) {
-      Haptics.selectionAsync().catch(() => {});
-    }
-  }, [isFlat, sensorActive]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const handler = (e: DeviceOrientationEvent) => {
-      if (typeof e.gamma === 'number') {
-        setSensorActive(true);
-        const clamped = Math.max(-45, Math.min(45, e.gamma));
-        setAngle(Number(clamped.toFixed(1)));
-      }
-    };
-    window.addEventListener('deviceorientation', handler);
-    return () => window.removeEventListener('deviceorientation', handler);
-  }, []);
-
-  const nudge = (delta: number) => {
-    setSensorActive(false);
-    setAngle((prev) => Number(Math.max(-45, Math.min(45, prev + delta)).toFixed(1)));
+  const changeUnit = (next: InputUnit) => {
+    if (next === unit) return;
+    const mult = next === 'mm' ? 1000 : next === 'cm' ? 100 : 1;
+    setW(String(Math.round(toM(parseNum(w), unit) * mult * 100) / 100));
+    setD(String(Math.round(toM(parseNum(d), unit) * mult * 100) / 100));
+    setH(String(Math.round(toM(parseNum(h), unit) * mult * 100) / 100));
+    setUnit(next);
   };
 
+  const out = useMemo(() => {
+    const wm = toM(parseNum(w), unit);
+    const dm = toM(parseNum(d), unit);
+    const hm = toM(parseNum(h), unit);
+    const area = wm * dm;
+    const vol = area * hm;
+    return { py: area / PYEONG, area, vol };
+  }, [w, d, h, unit]);
+
   return (
-    <View style={styles.section}>
+    <>
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>수평 · 기울기 각도기</Text>
-        <Text style={styles.cardSub}>
-          {sensorActive
-            ? '기기 기울기 센서 연동 중'
-            : '기울기 테스트 중 · 정밀 실시간 센서는 다음 빌드에서 연동 예정'}
-        </Text>
+        <Text style={styles.cardTitle}>평 · 헤베(㎡) · 루베(㎥) 계산기</Text>
+        <Text style={styles.fieldLabel}>계산 종류</Text>
+        <View style={styles.chipRow}>
+          <Chip label="평·헤베" active={mode === 'area'} onPress={() => setMode('area')} />
+          <Chip label="루베" active={mode === 'vol'} onPress={() => setMode('vol')} />
+          <Chip label="둘 다 보기" active={mode === 'both'} onPress={() => setMode('both')} />
+        </View>
 
-        <View style={styles.levelStage}>
-          <View style={styles.levelGuideH} />
-          <View style={styles.levelGuideV} />
-          <View
-            style={[
-              styles.levelBar,
-              isFlat && styles.levelBarFlat,
-              { transform: [{ rotate: `${angle}deg` }] },
-            ]}>
-            <View style={[styles.levelBubble, isFlat && styles.levelBubbleFlat]} />
+        <Text style={styles.fieldLabel}>입력 단위</Text>
+        <View style={styles.chipRow}>
+          {(['mm', 'cm', 'm'] as InputUnit[]).map((u) => (
+            <Chip key={u} label={u} active={unit === u} onPress={() => changeUnit(u)} />
+          ))}
+        </View>
+
+        <View style={styles.row3}>
+          <Field label={`가로 (${unit})`} value={w} onChange={setW} />
+          <Field label={`세로 (${unit})`} value={d} onChange={setD} />
+          <Field label={`높이 (${unit})`} value={h} onChange={setH} />
+        </View>
+
+        {(mode === 'area' || mode === 'both') && (
+          <View style={styles.sumBox}>
+            <SumCell val={`${out.py.toFixed(2)}평`} label="평형" />
+            <View style={styles.sumDiv} />
+            <SumCell val={`${out.area.toFixed(2)}㎡`} label="헤베 (㎡)" />
           </View>
-          <Text style={[styles.angleText, isFlat && styles.angleTextFlat]}>
-            {angle > 0 ? `+${angle.toFixed(1)}°` : `${angle.toFixed(1)}°`}
-          </Text>
-          <Text style={styles.angleState}>
-            {isFlat ? '수평 맞음' : angle > 0 ? '오른쪽 기울어짐' : '왼쪽 기울어짐'}
-          </Text>
-        </View>
+        )}
 
-        <View style={styles.nudgeRow}>
-          <PressableScale onPress={() => nudge(-5)} style={styles.nudgeBtn}>
-            <Text style={styles.nudgeText}>-5°</Text>
-          </PressableScale>
-          <PressableScale onPress={() => nudge(-0.5)} style={styles.nudgeBtn}>
-            <Text style={styles.nudgeText}>-0.5°</Text>
-          </PressableScale>
-          <PressableScale onPress={() => { setSensorActive(false); setAngle(0); }} style={[styles.nudgeBtn, styles.nudgeZero]}>
-            <Text style={styles.nudgeZeroText}>0° 기준</Text>
-          </PressableScale>
-          <PressableScale onPress={() => nudge(0.5)} style={styles.nudgeBtn}>
-            <Text style={styles.nudgeText}>+0.5°</Text>
-          </PressableScale>
-          <PressableScale onPress={() => nudge(5)} style={styles.nudgeBtn}>
-            <Text style={styles.nudgeText}>+5°</Text>
-          </PressableScale>
-        </View>
+        {(mode === 'vol' || mode === 'both') && (
+          <View style={styles.bigBox}>
+            <Text style={styles.bigLabel}>루베 (체적 ㎥)</Text>
+            <Text style={styles.bigVal}>{out.vol.toFixed(2)}㎥</Text>
+            <Text style={styles.bigNote}>
+              {out.vol > 0 ? `1톤 트럭 약 ${Math.max(1, Math.ceil(out.vol / 2.5))}~${Math.max(1, Math.ceil(out.vol / 2.0))}대분` : '치수를 입력해 주세요'}
+            </Text>
+          </View>
+        )}
       </View>
 
-      <View style={styles.hintCard}>
-        <Ionicons name="sparkles-outline" size={18} color={colors.limeInk} />
-        <Text style={styles.hintText}>
-          아이폰 17 Pro의 LiDAR 3D 공간 스캔(RoomPlan)과 라이브 카메라 AR 수평계는 정식 네이티브 빌드(TestFlight) 단계에서 이 탭에 그대로 추가돼요.
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>빠른 평 ↔ 헤베 변환</Text>
+        <View style={styles.row2}>
+          <Field
+            label="평 입력"
+            value={qPy}
+            onChange={(v) => {
+              setQPy(v);
+              setQM2((parseNum(v) * PYEONG).toFixed(2));
+            }}
+          />
+          <Field
+            label="헤베 (㎡) 입력"
+            value={qM2}
+            onChange={(v) => {
+              setQM2(v);
+              setQPy((parseNum(v) / PYEONG).toFixed(2));
+            }}
+          />
+        </View>
+      </View>
+    </>
+  );
+}
+
+/* 4. 계단 · 단차 · 경사 계산기 */
+function StairTool() {
+  const [stH, setStH] = useState('2800');
+  const [stL, setStL] = useState('3900');
+  const [target, setTarget] = useState('180');
+
+  const out = useMemo(() => {
+    const H = Math.max(100, parseNum(stH, 2800));
+    const L = Math.max(300, parseNum(stL, 3900));
+    const t = Math.max(100, Math.min(240, parseNum(target, 180)));
+    const steps = Math.max(2, Math.round(H / t));
+    const rise = H / steps;
+    const run = L / Math.max(1, steps - 1);
+    const deg = (Math.atan2(H, L) * 180) / Math.PI;
+    const pct = (H / L) * 100;
+    const comfort = 2 * rise + run;
+    return { steps, rise, run, deg, pct, comfort, ok: comfort >= 590 && comfort <= 660 && rise <= 200 };
+  }, [stH, stL, target]);
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.headRow}>
+        <Text style={styles.cardTitle}>계단 · 단차 · 경사 계산기</Text>
+        <Text style={[styles.countText, { color: out.ok ? colors.limeInk : colors.danger }]}>
+          {out.ok ? '쾌적 범위' : '조정 권장'}
         </Text>
       </View>
+      <View style={styles.row3}>
+        <Field label="층고 (mm)" value={stH} onChange={setStH} />
+        <Field label="수평길이" value={stL} onChange={setStL} />
+        <Field label="목표단고" value={target} onChange={setTarget} />
+      </View>
+
+      <View style={styles.sumBox}>
+        <SumCell val={`${out.steps}단`} label="권장 단수" />
+        <View style={styles.sumDiv} />
+        <SumCell val={`${Math.round(out.rise)}mm`} label="단높이(R)" />
+        <View style={styles.sumDiv} />
+        <SumCell val={`${Math.round(out.run)}mm`} label="디딤판(T)" />
+      </View>
+
+      <ResultRow name="경사각 / 경사도" note="수평 대비 기울기" val={`${out.deg.toFixed(1)}° / ${out.pct.toFixed(1)}%`} />
+      <ResultRow name="보폭 지수 (2R + T)" note="권장 600 ~ 650mm" val={`${Math.round(out.comfort)}mm`} last />
     </View>
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.bg },
-  header: {
-    paddingHorizontal: sp.xl,
-    paddingTop: sp.md,
-    paddingBottom: sp.sm,
-  },
-  title: { ...type.screenTitle, color: colors.ink },
-  subtitle: { ...type.sub, color: colors.ink3, marginTop: 4 },
-  tabWrap: {
-    flexDirection: 'row',
-    paddingHorizontal: sp.xl,
-    paddingVertical: sp.sm,
-    gap: sp.sm,
-  },
-  toolChip: {
-    flex: 1,
-    minHeight: 42,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: sp.sm,
-  },
-  toolChipOn: {
-    backgroundColor: colors.lime,
-  },
-  toolChipText: {
-    ...type.chip,
-    fontSize: 13.5,
-    color: colors.ink3,
-  },
-  toolChipTextOn: {
-    color: colors.onLime,
-  },
-  scroll: { flex: 1 },
-  content: { paddingHorizontal: sp.xl, paddingTop: sp.sm },
-  section: { gap: sp.md },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.xl,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.cardBorder,
-    padding: sp.xl,
-  },
-  cardTitle: { ...type.cardTitle, color: colors.ink },
-  cardSub: { ...type.small, color: colors.ink3, marginTop: 4 },
-  inputRow: { flexDirection: 'row', gap: sp.sm, marginTop: sp.lg },
-  metaRow: { flexDirection: 'row', gap: sp.sm, marginTop: sp.md },
-  inputCol: { flex: 1 },
-  fieldLabel: { ...type.small, color: colors.ink3, marginBottom: 6 },
-  input: {
-    backgroundColor: colors.inset,
-    borderRadius: radius.md,
-    minHeight: 46,
-    paddingHorizontal: sp.md,
-    color: colors.ink,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  lossRow: { flexDirection: 'row', gap: sp.sm, marginTop: 4 },
-  lossBtn: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: radius.md,
-    backgroundColor: colors.inset,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  opacityChip: {
-    flex: 1,
-    minHeight: 36,
-    borderRadius: radius.md,
-    backgroundColor: colors.inset,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lossBtnOn: { backgroundColor: colors.lime },
-  lossText: { ...type.chip, color: colors.ink2, fontSize: 13 },
-  lossTextOn: { color: colors.onLime },
-  summaryStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.inset,
-    borderRadius: radius.lg,
-    marginTop: sp.lg,
-    paddingVertical: sp.md,
-  },
-  summaryItem: { flex: 1, alignItems: 'center' },
-  summaryVal: { ...type.header, color: colors.limeInk },
-  summaryKey: { ...type.small, color: colors.ink3, marginTop: 2 },
-  summaryDivider: { width: StyleSheet.hairlineWidth, height: 28, backgroundColor: colors.line2 },
-  resultList: { marginTop: sp.md },
-  resultRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: sp.md,
-  },
-  rowBorder: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
-  },
-  resultLeft: { flex: 1, paddingRight: sp.md },
-  resultLabel: { ...type.bodyBold, fontSize: 15, color: colors.ink },
-  resultNote: { ...type.small, color: colors.ink4, marginTop: 2 },
-  resultValue: { ...type.header, fontSize: 18, color: colors.limeInk },
-  previewBox: {
-    marginTop: sp.lg,
-    aspectRatio: 4 / 3,
-    borderRadius: radius.lg,
-    backgroundColor: colors.inset,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  previewImg: { ...StyleSheet.absoluteFillObject, width: '100%', height: '100%' },
-  emptyPreview: { alignItems: 'center', gap: sp.sm, padding: sp.xl },
-  emptyPreviewText: { ...type.sub, color: colors.ink4, textAlign: 'center' },
-  watermark: {
-    position: 'absolute',
-    left: 10,
-    right: 10,
-    bottom: 10,
-    backgroundColor: 'rgba(14,15,16,0.68)',
-    borderRadius: radius.sm,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    alignSelf: 'flex-start',
-  },
-  watermarkText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
-  actionRow: { flexDirection: 'row', gap: sp.sm, marginTop: sp.md },
-  photoBtn: {
-    flex: 1,
-    minHeight: 46,
-    borderRadius: radius.md,
-    backgroundColor: colors.inset,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  photoBtnPrimary: { backgroundColor: colors.lime },
-  photoBtnText: { ...type.chip, color: colors.ink },
-  photoBtnTextPrimary: { ...type.chip, color: colors.onLime },
-  opacityWrap: { marginTop: sp.lg },
-  levelStage: {
-    marginTop: sp.lg,
-    height: 220,
-    borderRadius: radius.lg,
-    backgroundColor: colors.inset,
-    alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
-  },
-  levelGuideH: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    height: 1,
-    backgroundColor: colors.line2,
-  },
-  levelGuideV: {
-    position: 'absolute',
-    top: 24,
-    bottom: 24,
-    width: 1,
-    backgroundColor: colors.line,
-  },
-  levelBar: {
-    width: '72%',
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.ink3,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 18,
-  },
-  levelBarFlat: { backgroundColor: colors.lime },
-  levelBubble: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: colors.ink,
-  },
-  levelBubbleFlat: { backgroundColor: colors.onLime },
-  angleText: { ...type.screenTitle, fontSize: 32, lineHeight: 38, color: colors.ink },
-  angleTextFlat: { color: colors.limeInk },
-  angleState: { ...type.sub, color: colors.ink3, marginTop: 4 },
-  nudgeRow: { flexDirection: 'row', gap: 6, marginTop: sp.md },
-  nudgeBtn: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: radius.md,
-    backgroundColor: colors.inset,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nudgeZero: { backgroundColor: colors.limeDim },
-  nudgeText: { ...type.small, fontWeight: '700', color: colors.ink2 },
-  nudgeZeroText: { ...type.small, fontWeight: '700', color: colors.limeInk },
-  hintCard: {
-    flexDirection: 'row',
-    gap: sp.sm,
-    backgroundColor: colors.boxBg,
-    borderRadius: radius.lg,
-    padding: sp.lg,
-    alignItems: 'flex-start',
-  },
-  hintText: { ...type.small, color: colors.ink3, flex: 1, lineHeight: 19 },
-  footerPad: { height: 28 },
-}));
+/* 5. 타일 · 마루 분할 & 스타팅 치수 계산기 */
+function TileTool() {
+  const [tlW, setTlW] = useState('3200');
+  const [tlD, setTlD] = useState('2400');
+  const [grout, setGrout] = useState('2');
+  const [sizeIdx, setSizeIdx] = useState(0);
+
+  const out = useMemo(() => {
+    const W = Math.max(300, parseNum(tlW, 3200));
+    const D = Math.max(300, parseNum(tlD, 2400));
+    const g = Math.max(0, parseNum(grout, 2));
+    const { tw, th } = TILE_SIZES[sizeIdx];
+    const px = tw + g;
+    const py = th + g;
+    const fullX = Math.floor((W / 2 - g / 2) / px);
+    let remX = W / 2 - g / 2 - fullX * px;
+    if (remX < 1) remX = tw;
+    const fullY = Math.floor((D / 2 - g / 2) / py);
+    let remY = D / 2 - g / 2 - fullY * py;
+    if (remY < 1) remY = th;
+    const qty = Math.ceil(W / px) * Math.ceil(D / py);
+    return { qty, lossQty: Math.ceil(qty * 1.1), remX, remY, warn: remX < 100 || remY < 100 };
+  }, [tlW, tlD, grout, sizeIdx]);
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>타일 · 마루 분할 계산기</Text>
+      <View style={styles.row3}>
+        <Field label="공간가로" value={tlW} onChange={setTlW} />
+        <Field label="공간세로" value={tlD} onChange={setTlD} />
+        <Field label="줄눈(mm)" value={grout} onChange={setGrout} />
+      </View>
+
+      <Text style={styles.fieldLabel}>타일 규격</Text>
+      <View style={styles.chipRow}>
+        {TILE_SIZES.map((s, idx) => (
+          <Chip key={s.label} label={s.label} active={sizeIdx === idx} onPress={() => setSizeIdx(idx)} />
+        ))}
+      </View>
+
+      <View style={styles.sumBox}>
+        <SumCell val={`${out.qty}장`} label={`+10%: ${out.lossQty}장`} />
+        <View style={styles.sumDiv} />
+        <SumCell val={`${Math.round(out.remX)}mm`} label="가로 첫장" />
+        <View style={styles.sumDiv} />
+        <SumCell val={`${Math.round(out.remY)}mm`} label="세로 첫장" />
+      </View>
+
+      <Text style={[styles.hintText, out.warn && { color: colors.danger }]}>
+        {out.warn
+          ? '주의: 끝 조각이 100mm 미만입니다. 중앙선을 타일 가운데로 반 장 이동해 재단하면 더 깔끔해요.'
+          : '중앙 대칭 기준 양쪽 끝 조각이 100mm 이상으로 안정적인 배치입니다.'}
+      </Text>
+    </View>
+  );
+}
+
+/* 6. 자재 물량 계산기 */
+function CalcTool() {
+  const [w, setW] = useState('4.5');
+  const [d, setD] = useState('3.6');
+  const [h, setH] = useState('2.35');
+  const [loss, setLoss] = useState<LossRate>(10);
+
+  const out = useMemo(() => {
+    const wm = Math.max(0.5, parseNum(w, 4.5));
+    const dm = Math.max(0.5, parseNum(d, 3.6));
+    const hm = Math.max(1.8, parseNum(h, 2.35));
+    const f = 1 + loss / 100;
+    const fm = wm * dm;
+    const wall = 2 * (wm + dm) * hm;
+    return {
+      py: fm / PYEONG,
+      fm,
+      wall,
+      wallpaper: Math.ceil(((wall + fm) * f) / 15),
+      tile: Math.ceil((fm * f) / 1.44),
+      floor: Math.ceil((fm * f) / 3.2),
+      paint: Math.ceil((wall * f) / 18),
+      gypsum: Math.ceil((wall * f) / 1.62),
+    };
+  }, [w, d, h, loss]);
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.cardTitle}>자재 물량 계산기 (m)</Text>
+      <View style={styles.row3}>
+        <Field label="가로 (m)" value={w} onChange={setW} />
+        <Field label="세로 (m)" value={d} onChange={setD} />
+        <Field label="천장고 (m)" value={h} onChange={setH} />
+      </View>
+
+      <Text style={styles.fieldLabel}>로스율</Text>
+      <View style={styles.chipRow}>
+        {([5, 10, 15] as LossRate[]).map((r) => (
+          <Chip key={r} label={`+${r}%`} active={loss === r} onPress={() => setLoss(r)} />
+        ))}
+      </View>
+
+      <View style={styles.sumBox}>
+        <SumCell val={`${out.py.toFixed(1)}평`} label={`바닥 ${out.fm.toFixed(1)}㎡`} />
+        <View style={styles.sumDiv} />
+        <SumCell val={`${out.wall.toFixed(1)}㎡`} label="벽면 전체" />
+      </View>
+
+      <ResultRow name="실크 도배지 (벽+천장)" note="1롤 ≈ 15㎡" val={`${out.wallpaper}롤`} />
+      <ResultRow name="600×600 타일 (바닥)" note="1박스 4장 · 1.44㎡" val={`${out.tile}박스`} />
+      <ResultRow name="강마루 (바닥)" note="1박스 ≈ 3.2㎡" val={`${out.floor}박스`} />
+      <ResultRow name="수성 페인트 (2회)" note="4L 1통 ≈ 18㎡" val={`${out.paint}통`} />
+      <ResultRow name="석고보드 9.5T" note="900×1800 · 1.62㎡" val={`${out.gypsum}장`} last />
+    </View>
+  );
+}
+
+/* 공용 UI 부품 */
+function Field({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        value={value}
+        onChangeText={onChange}
+        keyboardType="decimal-pad"
+        placeholderTextColor={colors.ink4}
+        style={styles.input}
+      />
+    </View>
+  );
+}
+
+function Chip({ label, active, onPress, compact }: { label: string; active: boolean; onPress: () => void; compact?: boolean }) {
+  return (
+    <PressableScale
+      onPress={() => {
+        tapHaptic();
+        onPress();
+      }}
+      style={[styles.chip, compact && styles.chipCompact, active && styles.chipOn]}
+      haptic="light"
+    >
+      <Text style={[styles.chipText, active && styles.chipTextOn]}>{label}</Text>
+    </PressableScale>
+  );
+}
+
+function SumCell({ val, label }: { val: string; label: string }) {
+  return (
+    <View style={styles.sumCell}>
+      <Text style={styles.sumVal}>{val}</Text>
+      <Text style={styles.sumLabel}>{label}</Text>
+    </View>
+  );
+}
+
+function ResultRow({ name, note, val, last }: { name: string; note: string; val: string; last?: boolean }) {
+  return (
+    <View style={[styles.resRow, !last && styles.resRowBorder]}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.resName}>{name}</Text>
+        <Text style={styles.resNote}>{note}</Text>
+      </View>
+      <Text style={styles.resVal}>{val}</Text>
+    </View>
+  );
+}
+
+const styles = themedStyles(() =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.bg },
+    header: { paddingHorizontal: sp.lg, paddingTop: sp.sm, paddingBottom: sp.md },
+    title: { ...type.screenTitle },
+    sub: { ...type.sub, marginTop: 2 },
+    tabScroll: { flexGrow: 0 },
+    tabRow: { paddingHorizontal: sp.lg, gap: sp.sm, paddingBottom: sp.md },
+    tabPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 14,
+      minHeight: 40,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    tabPillOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    tabLabel: { ...type.chip, fontSize: 13.5, color: colors.ink3 },
+    tabLabelOn: { color: colors.onLime },
+    body: { paddingHorizontal: sp.lg, paddingBottom: 110, gap: sp.md },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.xl,
+      padding: sp.lg,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: sp.sm },
+    cardTitle: { ...type.cardTitle },
+    cardSub: { ...type.small, marginTop: 4 },
+    countText: { ...type.chip, color: colors.limeInk },
+    row2: { flexDirection: 'row', gap: sp.sm, marginTop: sp.sm },
+    row3: { flexDirection: 'row', gap: sp.sm, marginTop: sp.sm },
+    fieldLabel: { ...type.small, fontWeight: '600', color: colors.ink3, marginTop: sp.md, marginBottom: 6 },
+    input: {
+      minHeight: 46,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      paddingHorizontal: 12,
+      color: colors.ink,
+      fontSize: 16,
+      fontWeight: '700',
+    },
+    chipRow: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
+    chip: {
+      flex: 1,
+      minWidth: 62,
+      minHeight: 38,
+      borderRadius: radius.sm,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 8,
+    },
+    chipCompact: { flex: 0, minWidth: 52 },
+    chipOn: { backgroundColor: colors.limeDim, borderColor: colors.limeLine },
+    chipText: { ...type.small, fontWeight: '700', color: colors.ink2 },
+    chipTextOn: { color: colors.limeInk },
+    bigBox: {
+      marginTop: sp.lg,
+      padding: sp.lg,
+      borderRadius: radius.lg,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardAccent,
+      alignItems: 'center',
+    },
+    bigLabel: { ...type.small, color: colors.ink3 },
+    bigVal: { fontSize: 28, lineHeight: 34, fontWeight: '800', color: colors.limeInk, marginTop: 4 },
+    bigNote: { ...type.small, color: colors.ink2, marginTop: 4 },
+    sumBox: {
+      marginTop: sp.lg,
+      paddingVertical: sp.md,
+      borderRadius: radius.lg,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    sumCell: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+    sumVal: { fontSize: 18, lineHeight: 24, fontWeight: '800', color: colors.limeInk },
+    sumLabel: { ...type.small, marginTop: 2 },
+    sumDiv: { width: 1, height: 28, backgroundColor: colors.line },
+    resRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12, gap: sp.md },
+    resRowBorder: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+    resName: { ...type.bodyBold, fontSize: 15 },
+    resNote: { ...type.small, marginTop: 2 },
+    resVal: { fontSize: 17, fontWeight: '800', color: colors.limeInk },
+    hintText: { ...type.small, color: colors.ink3, marginTop: sp.md, lineHeight: 18 },
+    dictCatRow: { gap: 6, marginTop: sp.md, paddingBottom: 4 },
+    dictItem: { paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line },
+    dictTerm: { fontSize: 16, fontWeight: '800', color: colors.limeInk },
+    dictBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: radius.pill, backgroundColor: colors.inset },
+    dictBadgeText: { ...type.small, fontSize: 11, color: colors.ink2 },
+    dictMean: { ...type.body, fontSize: 14, lineHeight: 20, marginTop: 4 },
+    dictEx: { ...type.small, color: colors.ink3, marginTop: 4, lineHeight: 18 },
+    dictTip: { ...type.small, color: colors.limeInk, marginTop: 4, fontWeight: '600' },
+  }),
+);
