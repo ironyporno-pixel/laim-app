@@ -292,7 +292,7 @@ function ScanTool() {
       {errorMessage ? <Text style={styles.hintText}>{errorMessage}</Text> : null}
 
       <Text style={styles.hintText}>
-        전체 방을 한 바퀴 도모서리까지 비추며 천천3 기울여 주세요. 결과는 USDZ·JSON로 저장돼요.
+        전체 방을 한 바퀴 돌며 모서리까지 비춰 주세요. 천천히 기울이면 더 잘 잡혀요. 결과는 USDZ·JSON으로 저장돼요.
       </Text>
     </View>
   );
