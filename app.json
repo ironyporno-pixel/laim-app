@@ -10,7 +10,12 @@
     "backgroundColor": "#0E0F10",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "kr.co.laim.app"
+      "bundleIdentifier": "kr.co.laim.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "현장 사진 및 프로필 사진을 촬영하여 첨부하기 위해 카메라 접근 권한이 필요합니다.",
+        "NSPhotoLibraryUsageDescription": "현장 사진 및 프로필 사진을 선택해 첨부하기 위해 사진 보관함 접근 권한이 필요합니다."
+      }
     },
     "android": {
       "package": "kr.co.laim.app",
