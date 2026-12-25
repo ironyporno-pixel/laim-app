@@ -355,6 +355,21 @@ export function apiMyReports(token: string): Promise<{ reports: MyReport[] }> {
   return request('/reports', { token });
 }
 
+export function apiRegisterPushToken(
+  token: string,
+  payload: { token: string; platform: 'ios' | 'android' },
+): Promise<{ ok: true }> {
+  return request<{ ok: true }>('/push/register', { method: 'POST', token, body: payload });
+}
+
+export function apiUnregisterPushToken(token: string, pushToken?: string): Promise<{ ok: true }> {
+  return request<{ ok: true }>('/push/register', {
+    method: 'DELETE',
+    token,
+    body: pushToken ? { token: pushToken } : {},
+  });
+}
+
 export function apiReadNotices(token: string, opts: { id?: string; all?: boolean }): Promise<{ ok: true }> {
   return request('/notices/read', { method: 'POST', token, body: opts });
 }

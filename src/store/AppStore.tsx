@@ -61,6 +61,7 @@ import {
 } from '@/domain/levels';
 import { clockLabel, formatNumber, formatPay, haversineKm, splitRoles } from '@/domain/format';
 import * as api from '@/api/client';
+import { registerPushTokenForSession, unregisterPushTokenForSession } from '@/utils/push';
 import type { SyncResponse } from '@/api/client';
 import { applyThemeSkin, colors, getThemeSkin, radius, shadow, sp, type, themedStyles, useThemeVersion } from '@/theme/tokens';
 import type { ThemeSkin } from '@/theme/tokens';
@@ -777,6 +778,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const token = tokenRef.current;
     const wasLive = modeRef.current === 'live';
     if (token) {
+      unregisterPushTokenForSession(token).catch(() => {});
       api.apiLogout(token).catch(() => {});
     }
     leaveLive();
@@ -1090,6 +1092,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setRealtime('offline');
     };
   }, [mode, leaveLive, notify, scheduleRefresh, applyRealtimeRoom]);
+
+  // 실서버 로그인 상태일 때 푸시 알림 토큰을 등록한다
+  useEffect(() => {
+    if (mode !== 'live') return;
+    const token = tokenRef.current;
+    if (!token) return;
+    registerPushTokenForSession(token).catch(() => {});
+  }, [mode]);
 
   // 앱을 열 때 저장된 로그인 토큰이 있으면 실서버 상태를 불러온다
   useEffect(() => {
