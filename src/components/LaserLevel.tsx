@@ -41,7 +41,7 @@ export function LaserLevel() {
 }
 
 const styles = StyleSheet.create({
-  root: { ...StyleSheet.absoluteFillObject, overflow: 'hidden' },
+  root: { ...StyleSheet.absoluteFill, overflow: 'hidden' },
   beam: { position: 'absolute', left: 0, right: 0, top: 0, height: 18, justifyContent: 'center' },
   halo: {
     position: 'absolute',
