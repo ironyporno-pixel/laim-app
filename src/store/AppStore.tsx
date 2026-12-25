@@ -674,7 +674,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     };
     syncTheme();
-    const timer = setInterval(syncTheme, 20000);
+    const timer = setInterval(syncTheme, 3000);
     const onVisible = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') syncTheme();
     };
