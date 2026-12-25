@@ -45,12 +45,6 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    },
-    "owner": "kanggyoungmin",
-    "extra": {
-      "eas": {
-        "projectId": "2a1f11e7-6c77-48bf-8e5e-90c743e8e9fd"
-      }
     }
   }
 }
