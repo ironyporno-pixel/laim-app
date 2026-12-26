@@ -24,8 +24,17 @@
  *      마이크 목소리: setupComplete 되면 자동으로 스트림 시작 → 100ms 청크(16kHz PCM16 base64) → realtimeInput.audio
  *   4) 질문: clientContent.turns (빠른 질문 칩 · 직접 입력한 한 줄 질문 · 첫 인사)
  *   5) 서버 응답: serverContent.outputTranscription.text → 화면 자막(최대 3줄)
- *                serverContent.modelTurn.parts[].inlineData(audio/pcm;rate=24000) → WAV 로 감싸 expo-audio createAudioPlayer(.playback) 로 재생
- *   6) ✕ 나오기 → ws.close() · 마이크 정지 · 타이머 해제 · 임시 WAV 삭제 · 오디오 세션 원복
+ *                serverContent.modelTurn.parts[].inlineData(audio/pcm;rate=24000) → WAV 로 감싸
+ *                한 응답(turn)을 expo-audio AudioPlaylist(AVQueuePlayer) 하나에 이어 붙여 재생 (2026-12-26 · 끊김 수정)
+ *   6) ✕ 나오기 → ws.close() · 마이크 정지 · 타이머 해제 · 재생 큐 정지 · 임시 WAV 삭제 · 오디오 세션 원복
+ *
+ *  ※ 2026-12-26 — AI 목소리 끊김(렉) 수정:
+ *    · 예전: 500ms/250ms 쪼개진 조각마다 새 WAV 파일 + 새 createAudioPlayer 를 만들어 전환 (15초 응답에 35개 전환).
+ *    · 이제: createAudioPlaylist({ sources: [] }) 하나를 응답마다 만들어, 준비된 조각을 add({ uri }) 로 이어 붙인다.
+ *      네이티브 AVQueuePlayer 가 다음 조각을 미리 준비해 이어 재생하므로 조각 사이 플레이어 전환·세션 전환이 없다.
+ *      첫 조각 800ms, 그 뒤로는 600ms 쌓일 때마다 큐에 붙이고, turnComplete(또는 generationComplete)가 오면 남은 만큼 바로 붙인다.
+ *      도착이 늦어 큐가 바닥나면(didJustFinish) 문턱을 기다리지 않고 남은 오디오를 바로 이어 붙여 다시 play() 한다.
+ *    · 폴백: AudioPlaylist 를 만들지 못하거나 add 가 실패하면 playlistBrokenRef=true → 예전 조각별 createAudioPlayer 경로로 자동 폴백.
  */
 
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
@@ -33,10 +42,13 @@ import { Ionicons } from '@expo/vector-icons';
 import {
   AudioModule,
   createAudioPlayer,
+  createAudioPlaylist,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioStream,
   type AudioPlayer,
+  type AudioPlaylist,
+  type AudioPlaylistStatus,
   type AudioStatus,
   type AudioStreamBuffer,
 } from 'expo-audio';
@@ -362,14 +374,34 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   const responseActiveRef = useRef(false);
   const inputActiveRef = useRef(false);
   const outputSampleRateRef = useRef(LIVE_AUDIO_OUTPUT_RATE);
+  /** 폴백(예전 조각별 AudioPlayer 경로)에서 지금 재생 중인 조각 */
   const playerRef = useRef<PlayerHandle | null>(null);
-  /** 재생 중에 미리 만들어 둔 다음 조각 */
+  /** 폴백: 재생 중에 미리 만들어 둔 다음 조각 */
   const nextHandleRef = useRef<PlayerHandle | null>(null);
   /** 다음 조각을 만드는 중인지 (동시 준비 방지) */
   const preparingRef = useRef(false);
   /** 중단·음소거로 재생을 비울 때마다 올린다 — 이미 시작한 prepare 결과를 버리기 위한 세대 번호 */
   const playEpochRef = useRef(0);
   const segSeqRef = useRef(0);
+
+  /* ── 이어 재생 큐 (AudioPlaylist = AVQueuePlayer · 한 응답을 하나의 플레이어로 끊김 없이 재생) ── */
+  /** 지금 응답(turn)의 재생 큐 — 첫 오디오 조각이 준비될 때 만들어지고 응답이 끝나면 정리된다 */
+  const playlistRef = useRef<AudioPlaylist | null>(null);
+  const playlistStatusSubRef = useRef<{ remove: () => void } | null>(null);
+  const playlistTrackSubRef = useRef<{ remove: () => void } | null>(null);
+  /** 큐에 붙인 임시 WAV (배열 순서 = 큐의 트랙 인덱스) */
+  const playlistFilesRef = useRef<(File | null)[]>([]);
+  /** 큐에 첫 조각을 넣고 play() 를 시작했는지 */
+  const queueStartedRef = useRef(false);
+  /** 큐가 지금 재생 중인지 (마지막 조각이 끝나 didJustFinish 가 오면 false) */
+  const queuePlayingRef = useRef(false);
+  /** 도착이 늦어 큐가 재생 도중 바닥났는지 — 다음 조각이 오면 문턱을 기다리지 않고 바로 이어 붙인다 */
+  const queueDrainedRef = useRef(false);
+  /** 이 빌드에서 AudioPlaylist 를 쓸 수 없으면 true — 예전 조각별 createAudioPlayer 경로로 폴백 */
+  const playlistBrokenRef = useRef(false);
+  /** 렌더마다 갱신되는 큐 이벤트 핸들러 — 네이티브 리스너가 항상 최신 함수를 부르도록 */
+  const playlistStatusHandlerRef = useRef<(status: AudioPlaylistStatus) => void>(() => {});
+  const playlistTrackHandlerRef = useRef<(e: { previousIndex: number; currentIndex: number }) => void>(() => {});
 
   /* ── 타이머 정리 ── */
   const clearTimer = (ref: React.MutableRefObject<ReturnType<typeof setTimeout> | null>) => {
@@ -468,7 +500,153 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     [setMicArmed, setMicFailed, setMicStreaming],
   );
 
-  /* ─────────────────────────── 응답 오디오 재생 (PCM → WAV → createAudioPlayer) ─────────────────────────── */
+  /* ─────────────────────────── 응답 오디오 재생 (PCM → WAV → 이어 재생 큐 AudioPlaylist) ─────────────────────────── */
+
+  /* ── 이어 재생 큐 (AudioPlaylist = 네이티브 AVQueuePlayer) ── */
+
+  /** 지금 응답의 재생 큐 · 리스너 · 임시 WAV 를 모두 정리한다 (응답 끝 · 중단 · 음소거 · 나가기) */
+  const disposePlaylist = useCallback(() => {
+    const pl = playlistRef.current;
+    playlistRef.current = null;
+    try {
+      playlistStatusSubRef.current?.remove();
+    } catch {
+      // 무시
+    }
+    playlistStatusSubRef.current = null;
+    try {
+      playlistTrackSubRef.current?.remove();
+    } catch {
+      // 무시
+    }
+    playlistTrackSubRef.current = null;
+    queueStartedRef.current = false;
+    queuePlayingRef.current = false;
+    queueDrainedRef.current = false;
+    if (pl) {
+      try {
+        pl.pause();
+      } catch {
+        // 무시
+      }
+      try {
+        pl.destroy();
+      } catch {
+        // 무시
+      }
+    }
+    const files = playlistFilesRef.current;
+    playlistFilesRef.current = [];
+    for (const f of files) deleteFileQuietly(f);
+  }, []);
+
+  /**
+   * 이번 응답의 재생 큐를 만든다 — 응답마다 AudioPlaylist 하나만 만들어 모든 조각을 add({ uri }) 로 이어 붙인다.
+   *  · 조각 사이 전환은 네이티브 AVQueuePlayer 가 다음 항목을 미리 준비해 처리하므로 JS 플레이어 교체·세션 전환이 없다.
+   *  · 만들어지지 않으면 playlistBrokenRef=true — 예전 조각별 createAudioPlayer 경로로 자동 폴백한다.
+   */
+  const ensurePlaylist = (): AudioPlaylist | null => {
+    if (playlistRef.current) return playlistRef.current;
+    if (playlistBrokenRef.current) return null;
+    try {
+      const pl = createAudioPlaylist({ sources: [], updateInterval: 250, loop: 'none' });
+      playlistFilesRef.current = [];
+      playlistStatusSubRef.current = pl.addListener('playlistStatusUpdate', (status: AudioPlaylistStatus) => {
+        playlistStatusHandlerRef.current(status);
+      });
+      playlistTrackSubRef.current = pl.addListener(
+        'trackChanged',
+        (e: { previousIndex: number; currentIndex: number }) => {
+          playlistTrackHandlerRef.current(e);
+        },
+      );
+      playlistRef.current = pl;
+      return pl;
+    } catch {
+      playlistBrokenRef.current = true;
+      return null;
+    }
+  };
+
+  /**
+   * 재생 큐가 마지막 조각까지 다 재생했을 때 (playlistStatusUpdate.didJustFinish).
+   *  · turnComplete 까지 왔으면 응답 끝 → finishSpeaking()
+   *  · 아직 말이 끝나지 않았으면(도착이 늦어 큐가 바닥남) 문턱을 기다리지 않고 남은 오디오를 바로 이어 붙인다
+   */
+  const handlePlaylistStatus = (status: AudioPlaylistStatus) => {
+    if (!status.didJustFinish) return;
+    if (!playlistRef.current) return;
+    queuePlayingRef.current = false;
+    if (!openRef.current || speakerMutedRef.current) return;
+    if (turnDoneRef.current && playPendingBytesRef.current <= 0 && !preparingRef.current) {
+      finishSpeaking();
+      return;
+    }
+    queueDrainedRef.current = true;
+    pumpPlayback();
+  };
+
+  /** 다음 트랙으로 넘어가면 이미 끝난 트랙의 임시 WAV 를 지운다 */
+  const handlePlaylistTrackChanged = (e: { previousIndex: number; currentIndex: number }) => {
+    if (!(e.previousIndex >= 0) || e.previousIndex === e.currentIndex) return;
+    const files = playlistFilesRef.current;
+    const done = files[e.previousIndex];
+    if (done) {
+      files[e.previousIndex] = null;
+      deleteFileQuietly(done);
+    }
+  };
+
+  playlistStatusHandlerRef.current = handlePlaylistStatus;
+  playlistTrackHandlerRef.current = handlePlaylistTrackChanged;
+
+  /**
+   * 준비한 WAV 를 재생 큐에 붙인다 — 첫 조각이거나 큐가 바닥난 뒤면 곧바로 play() 로 이어 재생한다.
+   *  · add/play 가 네이티브에서 실패하면 false (부모가 예전 조각별 AudioPlayer 경로로 폴백)
+   */
+  const enqueuePlaylistFile = (file: File): boolean => {
+    const pl = ensurePlaylist();
+    if (!pl) return false;
+    try {
+      pl.add({ uri: file.uri });
+      playlistFilesRef.current.push(file);
+      if (!queueStartedRef.current || !queuePlayingRef.current) {
+        queueStartedRef.current = true;
+        queuePlayingRef.current = true;
+        queueDrainedRef.current = false;
+        pl.play();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** PCM 조각 → 임시 WAV 파일 (재생 큐에 붙이기 직전까지 · 캐시 폴더) */
+  const preparePlaylistFile = async (
+    pcm: Uint8Array,
+    sampleRate: number,
+    session: number,
+  ): Promise<File | null> => {
+    const seq = ++segSeqRef.current;
+    const file = new File(Paths.cache, `laim-live-${session}-${seq}.wav`);
+    try {
+      const wav = buildPcmWavBytes(pcm, sampleRate, 1);
+      if (file.exists) file.delete();
+      file.create({ overwrite: true, intermediates: true });
+      await file.write(wav);
+      if (!openRef.current || session !== sessionRef.current || speakerMutedRef.current) {
+        deleteFileQuietly(file);
+        return null;
+      }
+      return file;
+    } catch {
+      deleteFileQuietly(file);
+      return null;
+    }
+  };
+
+  /* ── 폴백: 조각별 createAudioPlayer (AudioPlaylist 를 못 쓸 때만) ── */
 
   /** 조각 하나의 리소스 정리 (타이머 · 상태 리스너 · 플레이어 · 임시 WAV) */
   const releaseHandle = useCallback((handle: PlayerHandle | null) => {
@@ -509,7 +687,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     const next = nextHandleRef.current;
     nextHandleRef.current = null;
     releaseHandle(next);
-  }, [releaseHandle]);
+    disposePlaylist();
+  }, [releaseHandle, disposePlaylist]);
 
   /** 스피커 재생 모드 (.playback · 무음 스위치와 무관하게 스피커로 크게 · 녹음은 하지 않는다) */
   const ensurePlaybackMode = async () => {
@@ -526,6 +705,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     turnDoneRef.current = false;
     responseActiveRef.current = false;
     segmentStartedRef.current = false;
+    // 재생 큐 · 리스너 · 임시 WAV 정리 (다음 응답은 새 큐로 이어 재생한다)
+    disposePlaylist();
     setPhase('listening');
     // 반이중: AI 말이 끝나면 잠시 뒤 마이크를 다시 켠다
     scheduleMicRearm();
@@ -612,12 +793,16 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     }
   };
 
-  /** 쌓인 오디오에서 재생 조각 하나를 떼어 낸다 (첫 조각 500ms · 다음 250ms · turnComplete 뒤에는 남은 만큼) */
-  const takeSegmentPcm = (): { pcm: Uint8Array; sampleRate: number } | null => {
+  /**
+   * 쌓인 오디오에서 재생 조각 하나를 떼어 낸다
+   *  · 첫 조각 800ms · 다음 조각 600ms · turnComplete 뒤에는 남은 만큼
+   *  · forceFlush: 재생 큐가 바닥난 뒤에 온 오디오 — 문턱에 못 미쳐도 바로 이어 붙인다
+   */
+  const takeSegmentPcm = (forceFlush = false): { pcm: Uint8Array; sampleRate: number } | null => {
     const pending = playPendingBytesRef.current;
     if (pending <= 0) return null;
     const sampleRate = outputSampleRateRef.current || LIVE_AUDIO_OUTPUT_RATE;
-    if (!shouldStartSegment(pending, sampleRate, turnDoneRef.current, !segmentStartedRef.current)) return null;
+    if (!shouldStartSegment(pending, sampleRate, turnDoneRef.current, !segmentStartedRef.current, forceFlush)) return null;
     const pcm = concatBytes(playQueueRef.current);
     playQueueRef.current = [];
     playPendingBytesRef.current = 0;
@@ -627,8 +812,67 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     return { pcm: evenLen === pcm.length ? pcm : pcm.subarray(0, evenLen), sampleRate };
   };
 
-  /** 쌓인 응답 오디오를 조각내어 차례로 재생 — 다 재생하고 turnComplete 면 다시 듣기로 돌아간다 */
-  const pumpPlayback = () => {
+  /**
+   * 기본 재생 경로 — 쌓인 오디오를 재생 큐(AudioPlaylist = AVQueuePlayer) 하나에 이어 붙인다.
+   *  · 조각을 만들고(임시 WAV) 맞으면 큐에 add({uri}) → 첫 조각 또는 바닥난 뒤면 play()
+   *  · turnComplete 가 오면 남은 오디오를 바로 붙이고, 끝까지 재생되면(didJustFinish) finishSpeaking()
+   */
+  const pumpPlaylistPlayback = () => {
+    if (!openRef.current || speakerMutedRef.current) return;
+    // 조각을 만드는 중이면 끝날 때까지 기다린다 (완료 콜백이 이어서 처리)
+    if (preparingRef.current) return;
+
+    const forceFlush = queueDrainedRef.current && segmentStartedRef.current;
+    const seg = takeSegmentPcm(forceFlush);
+    if (!seg) {
+      // 남은 오디오가 없고 AI 가 말을 마쳤으면 다시 듣기로 돌아간다
+      if (turnDoneRef.current && playPendingBytesRef.current <= 0 && !queuePlayingRef.current) {
+        finishSpeaking();
+      }
+      return;
+    }
+    preparingRef.current = true;
+    const session = sessionRef.current;
+    const epoch = playEpochRef.current;
+    void preparePlaylistFile(seg.pcm, seg.sampleRate, session).then((file) => {
+      preparingRef.current = false;
+      if (epoch !== playEpochRef.current) {
+        deleteFileQuietly(file);
+        return;
+      }
+      if (!file) {
+        if (
+          openRef.current &&
+          phaseRef.current === 'speaking' &&
+          turnDoneRef.current &&
+          playPendingBytesRef.current <= 0 &&
+          !queuePlayingRef.current
+        ) {
+          finishSpeaking();
+        }
+        return;
+      }
+      if (!openRef.current || session !== sessionRef.current || speakerMutedRef.current) {
+        deleteFileQuietly(file);
+        return;
+      }
+      if (!enqueuePlaylistFile(file)) {
+        // AudioPlaylist 를 못 쓰면 조각별 AudioPlayer 경로로 자동 폴백한다 — 이번 조각은 큐 앞으로 되돌려 잃지 않는다
+        deleteFileQuietly(file);
+        playlistBrokenRef.current = true;
+        disposePlaylist();
+        playQueueRef.current.unshift(seg.pcm);
+        playPendingBytesRef.current += seg.pcm.length;
+        pumpLegacyPlayback();
+        return;
+      }
+      // 문턱만큼 더 쌓였으면 다음 조각도 이어서 큐에 붙인다
+      pumpPlaylistPlayback();
+    });
+  };
+
+  /** 폴백 재생 경로 — 조각마다 createAudioPlayer 를 만들어 차례로 재생 (AudioPlaylist 를 못 쓸 때만) */
+  const pumpLegacyPlayback = () => {
     if (!openRef.current) return;
     if (speakerMutedRef.current) {
       playQueueRef.current = [];
@@ -715,7 +959,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
         } else {
           releaseHandle(handle);
         }
-        pumpPlayback();
+        pumpLegacyPlayback();
       });
       return;
     }
@@ -724,6 +968,27 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     if (playPendingBytesRef.current <= 0 && turnDoneRef.current && phaseRef.current === 'speaking') {
       finishSpeaking();
     }
+  };
+
+  /** 쌓인 응답 오디오를 재생 — 이어 재생 큐(AudioPlaylist) 로 한 응답을 끊김 없이 재생하고, turnComplete 면 다시 듣기로 돌아간다 */
+  const pumpPlayback = () => {
+    if (!openRef.current) return;
+    if (speakerMutedRef.current) {
+      playQueueRef.current = [];
+      playPendingBytesRef.current = 0;
+      const mutedNext = nextHandleRef.current;
+      nextHandleRef.current = null;
+      releaseHandle(mutedNext);
+      if (phaseRef.current === 'speaking' && turnDoneRef.current && !playingRef.current && !queuePlayingRef.current) {
+        finishSpeaking();
+      }
+      return;
+    }
+    if (!playlistBrokenRef.current) {
+      pumpPlaylistPlayback();
+      return;
+    }
+    pumpLegacyPlayback();
   };
 
   /* ─────────────────────────── 서버 이벤트 처리 ─────────────────────────── */
@@ -742,6 +1007,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
       stopMicNow();
       setPhase('speaking');
     }
+    // 스피커 재생 모드(.playback)는 응답이 시작될 때 한 번만 전환한다 (조각마다 setAudioModeAsync 를 부르지 않음)
+    void ensurePlaybackMode();
   };
 
   const onModelAudio = (data: string, sampleRate: number) => {
@@ -773,6 +1040,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   };
 
   const onTurnComplete = () => {
+    if (!responseActiveRef.current) return; // 이미 끝난 응답에 늦게 온 turnComplete 는 무시
     turnDoneRef.current = true;
     if (phaseRef.current === 'speaking') pumpPlayback();
   };
@@ -981,6 +1249,9 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
           onInterrupted();
           break;
         case 'generationComplete':
+          // 모델이 이번 턴의 음성 생성을 마쳤다 — turnComplete 와 같게 남은 오디오를 바로 이어 붙인다
+          //  (실측: generationComplete → turnComplete 사이 약 40ms · 그 뒤로는 오디오가 더 오지 않는다)
+          onTurnComplete();
           break;
         case 'goAway':
           sawGoAwayRef.current = true;

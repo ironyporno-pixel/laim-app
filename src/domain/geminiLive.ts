@@ -15,7 +15,11 @@
  *       (`pcmChunkFromStream` · 채널 평균 다운믹스 · 정수배 데시메이션/선형 보간 리샘플 · RMS 말 감지)
  *  4. 서버 메시지 파서 (`parseLiveServerMessage`) — setupComplete · audio · text ·
  *     output/inputTranscription · interrupted · generationComplete · turnComplete · goAway · error
- *  5. 재생 조각 판단(`shouldStartSegment`) · 자막 누적(`appendCaption`) · 상태 배지 문구
+ *  5. 재생 조각 판단(`shouldStartSegment` · 첫 800ms · 다음 600ms) · 자막 누적(`appendCaption`) · 상태 배지 문구
+ *
+ *  ※ 응답 오디오 재생(2026-12-26): 한 응답(turn)의 조각들을 expo-audio `AudioPlaylist`(AVQueuePlayer) 하나에
+ *     `add({uri})` 로 이어 붙여 끊김 없이 재생한다. 예전처럼 조각마다 `createAudioPlayer` 를 새로 만들어
+ *     전환하던 방식이 250ms 마다 끊기던 원인이었다 (그 경로는 AudioPlaylist 를 못 쓸 때의 폴백으로만 남김).
  *
  *  ※ 실제 프로토콜은 2026-12-26 라이브 토큰으로 실측 확인했다:
  *     setupComplete {} → realtimeInput.video(image/jpeg) 수신 → clientContent 글 질문 →
@@ -46,9 +50,15 @@ export const LIVE_AUDIO_CHANNELS = 1;
 export const LIVE_AUDIO_INPUT_MIME = 'audio/pcm;rate=16000';
 export const LIVE_AUDIO_OUTPUT_MIME = 'audio/pcm;rate=24000';
 
-/** 응답 오디오 재생 조각 — 첫 조각은 넉넉히, 다음 조각은 촘촘히 이어 붙여 끊김을 줄인다 */
-export const LIVE_PLAY_FIRST_SEGMENT_MS = 500;
-export const LIVE_PLAY_NEXT_SEGMENT_MS = 250;
+/**
+ * 응답 오디오 재생 조각 문턱 (ms) — 한 응답을 하나의 재생 큐(AVQueuePlayer · AudioPlaylist)에 이어 붙여 재생하므로
+ * 조각 사이 전환은 네이티브 큐가 맡는다. 첫 조각은 800ms 로 빨리 시작하고, 그 뒤로는 600ms 쌓일 때마다 큐에 이어 붙인다.
+ *  · Gemini Live 응답 오디오는 실시간과 거의 같은 속도(약 1.0~1.05배)로, 0~555ms 간격의 들쭉날쭉한 조각(40~560ms)으로 온다
+ *    (2026-12-26 실측: 15초 응답 = 54조각 · 14.86초 분량). 그래서 첫 조각 뒤에 1.5~2.5초를 더 기다리면 재생이 먼저
+ *    바닥나 오히려 끊긴다 — 큐가 바닥나면 문턱을 기다리지 않고 남은 오디오를 바로 이어 붙인다 (`forceFlush`).
+ */
+export const LIVE_PLAY_FIRST_SEGMENT_MS = 800;
+export const LIVE_PLAY_NEXT_SEGMENT_MS = 600;
 /**
  * AI 가 말을 마친 뒤 마이크 스트림을 다시 켜기까지 쉬는 시간 (ms)
  *  · expo-audio AudioPlayer 가 끝나고 제거될 때 오디오 세션을 100ms 뒤 비활성화하는 지연 작업과
@@ -467,19 +477,21 @@ export function pcmMsToBytes(
 }
 
 /**
- * 지금 쌓인 응답 오디오를 재생 조각으로 잘라 시작할지 —
+ * 지금 쌓인 응답 오디오를 재생 조각으로 잘라 큐에 붙일지 —
  *  · turnComplete 가 이미 왔으면 남은 게 1바이트라도 바로 재생
- *  · 첫 조각은 500ms, 그다음 조각은 250ms 이상 모이면 시작 (끊김 최소화)
+ *  · forceFlush(재생 큐가 바닥난 뒤) 면 문턱과 무관하게 남은 만큼 바로 이어 재생
+ *  · 첫 조각은 800ms, 그다음 조각은 600ms 이상 모이면 자른다
  */
 export function shouldStartSegment(
   pendingBytes: number,
   sampleRate: number = LIVE_AUDIO_OUTPUT_RATE,
   turnComplete: boolean = false,
   firstSegment: boolean = true,
+  forceFlush: boolean = false,
 ): boolean {
   if (!(pendingBytes > 0)) return false;
   if (!(sampleRate > 0)) return false;
-  if (turnComplete) return true;
+  if (turnComplete || forceFlush) return true;
   const minMs = firstSegment ? LIVE_PLAY_FIRST_SEGMENT_MS : LIVE_PLAY_NEXT_SEGMENT_MS;
   return pendingBytes >= pcmMsToBytes(minMs, sampleRate, LIVE_AUDIO_CHANNELS);
 }

@@ -71,8 +71,8 @@ test('상수: 프레임 간격·품질·오디오 규격·재생 조각·질문 
   assert.equal(LIVE_AUDIO_INPUT_MIME, 'audio/pcm;rate=16000');
   assert.equal(LIVE_AUDIO_OUTPUT_MIME, 'audio/pcm;rate=24000');
   assert.ok(LIVE_PLAY_FIRST_SEGMENT_MS > LIVE_PLAY_NEXT_SEGMENT_MS);
-  assert.equal(LIVE_PLAY_FIRST_SEGMENT_MS, 500);
-  assert.equal(LIVE_PLAY_NEXT_SEGMENT_MS, 250);
+  assert.equal(LIVE_PLAY_FIRST_SEGMENT_MS, 800);
+  assert.equal(LIVE_PLAY_NEXT_SEGMENT_MS, 600);
   assert.equal(LIVE_MIC_RESUME_DELAY_MS, 350);
   assert.equal(LIVE_SETUP_TIMEOUT_MS, 10000);
   assert.ok(LIVE_QUESTION_CHIPS.length >= 3);
@@ -195,18 +195,55 @@ test('pcmBytesToMs · pcmMsToBytes: 24kHz 16-bit mono 기준', () => {
   assert.equal(pcmBytesToMs(pcmMsToBytes(250, 24000, 1), 24000, 1), 250);
 });
 
-test('shouldStartSegment: 첫 조각 500ms · 다음 조각 250ms · turnComplete 면 남은 양과 무관하게 시작', () => {
+test('shouldStartSegment: 첫 조각 800ms · 다음 조각 600ms · turnComplete·forceFlush 면 남은 양과 무관하게 시작', () => {
   // 24kHz 16bit — 48000바이트 = 1초
   assert.equal(shouldStartSegment(0, 24000, false, true), false);
-  assert.equal(shouldStartSegment(24000, 24000, false, true), true); // 500ms
-  assert.equal(shouldStartSegment(23998, 24000, false, true), false); // 499.96ms
-  assert.equal(shouldStartSegment(23998, 24000, false, false), true); // 다음 조각은 250ms 기준
-  assert.equal(shouldStartSegment(11998, 24000, false, false), false);
-  assert.equal(shouldStartSegment(12000, 24000, false, false), true);
+  assert.equal(shouldStartSegment(38400, 24000, false, true), true); // 800ms
+  assert.equal(shouldStartSegment(38398, 24000, false, true), false); // 799.96ms
+  // 다음 조각은 600ms 기준 — 예전 250ms 문턱보다 커서 15초 응답을 20조각 안쪽으로 이어 붙인다
+  assert.equal(shouldStartSegment(38398, 24000, false, false), true); // 799.96ms — 다음 조각 기준으로는 넘었다
+  assert.equal(shouldStartSegment(28798, 24000, false, false), false); // 599.96ms
+  assert.equal(shouldStartSegment(28800, 24000, false, false), true); // 600ms
   assert.equal(shouldStartSegment(2, 24000, true, true), true); // turnComplete 뒤 남은 1샘플
   assert.equal(shouldStartSegment(2, 24000, true, false), true);
   assert.equal(shouldStartSegment(0, 24000, true, true), false);
+  // forceFlush — 재생 큐가 바닥난 뒤 문턱에 못 미치는 꼬리도 바로 이어 붙인다
+  assert.equal(shouldStartSegment(19200, 24000, false, false, true), true); // 400ms 꼬리
+  assert.equal(shouldStartSegment(2, 24000, false, true, true), true);
+  assert.equal(shouldStartSegment(0, 24000, false, false, true), false);
   assert.equal(shouldStartSegment(100, 0, false, true), false); // 샘플레이트 이상
+});
+
+/* ─────────────────────────── 메시지 빌더 ─────────────────────────── */
+
+test('실측 도착 트레이스(15초 응답 · 54조각 · 조각 사이 0~555ms)로 자를 때 — 새 문턱(800/600ms)은 조각 수를 절반으로 줄인다', () => {
+  // 2026-12-26 라이브 토큰 실측: 6~8초 요청에 14.86초 분량이 54조각(40~560ms)으로
+  // 총 14.1초에 걸쳐 도착 (실시간과 거의 같은 속도 · 5~9번째 조각 사이에 555ms 멈춤도 있었다)
+  const gapsMs = [0, 30, 360, 27, 54, 18, 424, 6, 83, 62, 245, 236, 206, 512, 255, 230, 555, 361, 79, 244, 441, 232, 84, 402, 366, 234, 477, 242, 282, 437, 247, 332, 388, 252, 355, 267, 248, 229, 241, 320, 363, 235, 85, 478, 278, 243, 439, 322, 401, 237, 240, 331, 385];
+  const chunkMs = [0, 0, 100, 160, 200, 320, 320, 240, 120, 320, 240, 240, 200, 520, 240, 240, 560, 360, 80, 240, 440, 240, 80, 400, 320, 280, 480, 240, 280, 440, 240, 320, 400, 240, 360, 280, 240, 240, 240, 320, 360, 240, 80, 480, 280, 240, 440, 320, 400, 240, 240, 320, 400, 40];
+  assert.equal(gapsMs.length, chunkMs.length - 1);
+  assert.equal(Math.max(...gapsMs), 555);
+  let pending = 0;
+  let cuts = 0;
+  const cutMs = [];
+  for (let i = 0; i < chunkMs.length; i++) {
+    // gapsMs[i-1] 만큼은 도착이 없다 — 그 사이 재생 중인 큐만 흘러가고 pending 은 그대로다
+    pending += pcmMsToBytes(chunkMs[i], LIVE_AUDIO_OUTPUT_RATE, 1);
+    if (shouldStartSegment(pending, LIVE_AUDIO_OUTPUT_RATE, false, cuts === 0)) {
+      cutMs.push(pcmBytesToMs(pending, LIVE_AUDIO_OUTPUT_RATE, 1));
+      cuts += 1;
+      pending = 0;
+    }
+  }
+  // 예전 문턱(500/250ms)이면 34조각으로 잘려 15초에 33번 플레이어를 갈아끼웠다
+  assert.equal(cuts, 18);
+  assert.ok(cuts <= 20);
+  assert.ok(cutMs[0] >= LIVE_PLAY_FIRST_SEGMENT_MS);
+  assert.ok(cutMs.slice(1).every((ms) => ms >= LIVE_PLAY_NEXT_SEGMENT_MS));
+  // 마지막 꼬리(문턱 아래)는 turnComplete/generationComplete 또는 큐 바닥(forceFlush) 때 바로 붙인다
+  assert.ok(pending > 0);
+  assert.equal(shouldStartSegment(pending, LIVE_AUDIO_OUTPUT_RATE, true, false), true);
+  assert.equal(shouldStartSegment(pending, LIVE_AUDIO_OUTPUT_RATE, false, false, true), true);
 });
 
 /* ─────────────────────────── 메시지 빌더 ─────────────────────────── */
