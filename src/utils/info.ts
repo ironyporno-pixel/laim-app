@@ -1,27 +1,34 @@
 import { Linking } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
 
-import type { InfoItem } from '@/api/client';
+import { infoSafeUrl } from '@/domain/info';
 
-/** 원문으로 열 안전한 https 주소만 돌려준다 (javascript: 같은 다른 스킴 · 빈 주소 차단) */
-export function infoSafeUrl(url: string | null | undefined): string | null {
-  const trimmed = (url ?? '').trim();
-  return /^https:\/\/[^\s]+$/i.test(trimmed) ? trimmed : null;
-}
+export {
+  infoCardA11yLabel,
+  infoCategoryLabel,
+  infoDateLabel,
+  infoMetaLine,
+  infoSafeUrl,
+  infoSheetModel,
+  infoSummaryText,
+  infoTitleText,
+} from '@/domain/info';
 
-/** 정보 날짜 라벨 — 원문 게시일(없으면 수집일)을 '2026.12.26' 으로 */
-export function infoDateLabel(item: Pick<InfoItem, 'publishedAt' | 'createdAt'>): string {
-  const raw = item.publishedAt || item.createdAt;
-  if (!raw) return '';
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return '';
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}.${m}.${day}`;
-}
-
-/** 현장 정보 원문 열기 — https 주소가 아니면 아무 일도 하지 않는다 */
-export function openInfoUrl(url: string | null | undefined): void {
+/**
+ * 현장 정보 원문 보기 — 앱 안 브라우저 시트(SFSafariViewController · Android Chrome 커스텀 탭)로 연다.
+ * 시트를 닫으면 앱의 보던 화면으로 그대로 돌아온다. 여는 것 자체가 실패하면 시스템 브라우저로 폴백.
+ */
+export async function openInfoUrlInApp(url: string | null | undefined): Promise<void> {
   const safe = infoSafeUrl(url);
   if (!safe) return;
-  Linking.openURL(safe).catch(() => {});
+  try {
+    await WebBrowser.openBrowserAsync(safe);
+  } catch {
+    Linking.openURL(safe).catch(() => {});
+  }
+}
+
+/** 현장 정보 원문 열기 — https 주소가 아니면 아무 일도 하지 않는다 (앱 안 브라우저로 연다) */
+export function openInfoUrl(url: string | null | undefined): void {
+  openInfoUrlInApp(url).catch(() => {});
 }
