@@ -31,3 +31,54 @@
 - **작업자/반장님 배지:** `연속 출근 10회`, `현장 평점 4.8+`, `주력 공정 마스터(예: 목공·타일)`, `노쇼 0건`
 - **확산 포인트:** 프로필/채팅/지원서 상단에 배지 노출 → 잘하는 반장님·믿을 만한 업체가 자기 이름을 걸고 주변 동료에게 라임 링크를 먼저 공유하게 유도.
 - **무료 공유 루프(`laim.co.kr/tools/`):** 1초 공유 버튼(`은어 사전` 개별 용어·전체, `일당 정산표`) 하단에 항상 `https://laim.co.kr/tools/` 포함.
+
+## 빌드 22 준비 — 걸으며 3D 스캔: 초광각(0.5×)·수동 줌 (2026-12-26, 대표님 "광각 기능이랑 손으로 카메라 렌즈 조정")
+
+> 상태: **코드 준비 완료 (브랜치 `build22-walk-lens`)**. `tsc --noEmit` · `tests/walkScan.test.mjs` 통과.
+> Swift 는 이 작업 환경(리눅스)에 Xcode 가 없어 컴파일 검증을 못 했다 — **`eas build` 후 실제 기기(아이폰)에서 확인이 필요하다. 아직 빌드·배포 안 함.**
+
+- **무엇이 바뀌었나 (`modules/laim-walk`)** — `WalkCaptureView.swift`(네이티브 뷰), `LaimWalkModule.swift`, `index.ts`
+  - **렌즈 칩 0.5× / 1× / 2×(망원)**: `AVCaptureDevice.DiscoverySession` 으로 이 기기의 후면 렌즈(`.builtInUltraWideCamera`·`.builtInWideAngleCamera`·`.builtInTelephotoCamera`)를 찾아 있는 것만 노출. 망원 칩 숫자는 화각(FOV) 비로 계산(2×·3×·5×).
+  - **엔진은 한 번에 하나**: iOS 는 ARSession 이 카메라를 독점하므로 두 세션을 동시에 못 돌린다.
+    - `1× 표준(wide)` = ARKit 월드 트래킹(카메라 위치 pose · 걸은 거리 · ARWorldMap · AR 줄자 raycast). 기본값 — COLMAP 정확도에 유리.
+    - `0.5× 초광각` · `망원` · `1× 라도 배율(zoom)을 1.0 이외로` = `AVCaptureSession` 카메라 엔진. 프레임만 모으고 AR 추적은 멈춘다(`arPaused` → 힌트 `ar_paused`). `1×` 칩을 누르면 배율 1.0 으로 돌아가며 AR 추적을 다시 켠다.
+    - 전환 순서: `ARSession.pause()` → 카메라 세션 정리 → 새 엔진 시작. ARKit 이 카메라를 놓기까지 잠깐 걸릴 수 있어 카메라 입력 추가를 0.2초 간격으로 최대 8회 재시도(크래시·무한 대기 없음). 같은 카메라 엔진 안에서 렌즈만 바꿀 때는 세션 입력만 갈아 끼운다(미리보기 깜빡임 없음).
+    - iOS 가 월드 트래킹용 초광각 비디오 포맷(`ARWorldTrackingConfiguration.supportedVideoFormats` 의 `captureDeviceType == .builtInUltraWideCamera`)을 제공하는 기기에서는 0.5× 도 AR 로 돈다(현재 아이폰 월드 트래킹은 wide 포맷만 제공 — 확인 결과 0.5× 는 카메라 엔진 경로).
+  - **수동 줌**: 미리보기 위 두 손가락 핀치(`UIPinchGestureRecognizer`) + JS `zoom` prop. `AVCaptureDevice.videoZoomFactor` 를 `lockForConfiguration()` 안에서 `[minAvailableVideoZoomFactor, min(maxAvailableVideoZoomFactor, 5.0)]` 로 자르고, 실제 배율(광학 × 상대)도 5.0× 이하로 제한(망원 2× → 상대 2.5배까지). `ramp` 대신 즉시 설정해 화면 표시 배율과 실제 프레임 배율을 일치시킨다. AR 추적 중 핀치하면 wide 렌즈의 카메라 엔진으로 바꿔 배율을 적용한다.
+  - **새 JS API**: `getWalkCameraCapabilities()` → `{ arSupported, lenses: [{ id, chipLabel, opticalFactor, minZoom, maxZoom, arCapable }] }` (빌드 21 바이너리에는 이 함수·prop·이벤트가 없어도 크래시하지 않고 빈 목록으로 동작). View props `lens`·`zoom`, event `onLens`(`{ lens, zoom, effectiveZoom, engine, arRunning, arPaused, lenses }`).
+- **앱 화면 (`src/components/WalkScanModal.tsx`, `src/domain/walkScan.ts`)**
+  - 미리보기 오른쪽에 세로 렌즈 칩(`0.5×`·`1×`·`2×` — 이 기기에 있는 렌즈만), 아래에 배율 막대(− / + 0.1× 스텝 · 드래그 · 현재 배율 `1.0×` 표시). 스캔 전 시트와 스캔 중 화면 모두에서 조절 가능.
+  - `0.5×`·줌 상태에서는 "AR 추적 일시 중지 · 프레임만 모아요 (1× 를 누르면 복귀)" 안내, 스캔 중에는 힌트 배너(`WALK_HINTS.ar_paused`)로 알림.
+  - 결과 확인 화면은 `walkCaptureSummary()` 로 "AR 카메라(1×)로 위치와 함께 / 초광각(0.5×) 렌즈로 프레임만 / 섞어서 모음"을 구분해 표시.
+  - `path.json`·`meta.json` 에 `lens`·`zoom`·`arFrames`·`cameraFrames`·`mode: "mixed"` 추가(프레임별 entry 에도 그때의 `lens`·`zoom`. 카메라 엔진 프레임은 `cameraOnly: true`).
+  - 안내 문구: 스캔 도중 렌즈를 바꾸면 서로 다른 화각이 섞여 3D 복원(COLMAP 공유 초점거리) 품질이 떨어질 수 있으니 **시작 전에 렌즈를 고르는 것을 권장**.
+- **같은 빌드에 얹은 선택 기능 — LiDAR 메시 저장 (기본 켜짐, 아이폰 프로 LiDAR 에서만)**: prop `mesh` + `getCameraCapabilities().lidarMeshSupported`. AR 세션을 `ARWorldTrackingConfiguration.sceneReconstruction = .mesh` 로 돌려 `ARMeshAnchor` 를 모으고, `stopWalk` 때 AR 월드 좌표(미터) 그대로 `mesh.json`(anchor 별 vertices · faces · transform)으로 저장한다. 스캔 전 시트에 "LiDAR 메시도 함께 저장" 체크 토글로 끌 수 있다. LiDAR 미지원 기기에서는 자동으로 꺼진 채 동작(코드 경로 안 탐). 결과 `mesh: true/false`, `meshFile`.
+- **같은 빌드에 더 필요한 것 검토 결과**: ① **RoomPlan/LiDAR 룸 스캔은 이미 빌드 20·21 바이너리에 포함**(`expo-roomplan` 의존성 + `app.json` 플러그인 + `tools.tsx` `useRoomPlan`) — 새 작업 불필요. ② **ARKit 카메라 자세 export 는 빌드 21부터 있음**(`path.json` poses 4×4 + `worldmap.arexperience`) — 빌드 22에서 프레임별 `lens`·`zoom` 만 덧붙임. ③ ARKit 월드 트래킹은 초광각 비디오 포맷을 제공하지 않아(확인) 0.5× 는 AVCaptureSession 경로가 맞다.
+- **빌드 후 아이폰에서 확인할 것**: ① 0.5×·1×·2× 전환 시 크래시/검은 화면 없이 미리보기가 바뀌는지 ② 핀치·막대 배율이 실제 저장 프레임에 반영되는지 ③ 1× (AR) 와 0.5× (카메라) 를 오가며 스캔했을 때 `path.json` 의 pose/`cameraOnly`·`worldMap` 저장 여부 ④ AR 줄자(measure) 기존 동작 유지 ⑤ (LiDAR 기기) 스캔 후 `mesh.json` 생성·크기와 `sceneReconstruction = .mesh` 로도 AR 추적·프레임 저장이 정상인지.
+
+## 빌드 22 추가 보강 — AR 평면 · intrinsics · 손전등(토치) · 채팅 알림 딥링크 · 백그라운드 녹음 (2026-12-26 21:xx)
+
+> 모두 `build22-walk-lens` 브랜치에 반영(아직 push·빌드 안 함). Swift 는 Xcode 없이 수정·검토만 했으므로 **eas build 후 아이폰에서 확인 필수**.
+
+### 걸으며 3D 스캔 (`modules/laim-walk`)
+- **AR 평면 저장(`planes.json`)**: `ARPlaneAnchor` 를 걷기 스캔 AR 엔진에서 항상 수집(LiDAR 없어도 AR 되는 기기면 동작). 큰 면부터 최대 64개 — `transform`·`center`·`width`·`height`·`rotationOnYAxis`(iOS 16 `planeExtent`)·`areaSqm`·`classification`(wall/floor/ceiling/table/seat/window/door/unknown). stopWalk 결과에 `planes`·`planesFile`·`planeCount`·`planeClasses` 추가, `meta.json` 에 `planeCapture`·`planeAnchors` 추가. LiDAR 기기에서는 `plane.classification` 이 채워져 문·창·벽 분류가 서버 면 나누기에 바로 쓰인다. → 뷰어의 "면 선택 → 마감재 교체"의 면 후보.
+- **카메라 내부 파라미터**: AR 프레임 entry 에 `intrinsics`(3×3 열 우선 — `[[fx,0,cx],[0,fy,cy],[0,0,1]]`)·`imageWidth`·`imageHeight`(`ARCamera.intrinsics`/`imageResolution`) 추가. 카메라 엔진(0.5×·망원·줌) 프레임엔 `fov`(그 렌즈 포맷의 기본 화각, 도) 추가, `getCameraCapabilities().lenses[].fovDegrees` 도 노출. 서버가 COLMAP 초점거리·렌즈 구간 보정에 쓴다.
+- **컴파일 오류 2건 수정(빌드 22 1차 커밋분)**: `opticalFactor()` Float→CGFloat 반환 오류, `ARMeshAnchor.geometry.vertices` 를 subscript 로 읽던 것 → `buffer.contents()` + offset/stride 로 읽도록 수정(ARGeometrySource 는 subscript 없음 · `faces` subscript 는 `[Int32]` 반환이라 기존 for-in 유효).
+- **손전등(토치)**: 모듈 `Function("setTorch")` / `Function("getTorchState")` → `AVCaptureDevice.default(for: .video)` + `lockForConfiguration` → `setTorchModeOn(level: maxAvailableTorchLevel)` / `torchMode = .off`. 카메라·AR 세션과 별개로 동작. JS `setWalkTorch(on)`·`getWalkTorchState()`·`isWalkTorchAvailable()`. `WalkScanModal` 상단 버튼(끔→켬→깜빡임→끔 순환), 깜빡임은 JS 350ms 인터벌로 네이티브 `setTorch` 를 번갈아 호출(네이티브 타이머 없음). 스캔 종료·다시 찍기·모달 닫힘 시 자동 끔. 빌드 22 이전 바이너리에서는 `isWalkTorchAvailable() === false` 로 버튼이 안 보이고 크래시 없음.
+- **Live AI 도구 연결(미구현 · OTA/서버 영역)**: Gemini Live setup 은 `laim-web/functions/api/mapping/live-token.ts` 가 `bidiGenerateContentSetup` 으로 토큰에 잠근다. "불 켜줘" 같은 음성 명령으로 토치를 제어하려면 ① 서버 payload 에 `tools: [{ functionDeclarations: [{ name: 'set_torch', parameters: { on: BOOLEAN, blink: BOOLEAN } }] }]` 추가 + systemInstruction 에 도구 설명, ② 앱 `geminiLive.ts` `parseLiveServerMessage` 에 `toolCall` 이벤트 파싱 추가, ③ `GeminiLiveCoachModal` 에서 `toolCall.functionCalls` 를 받아 `setWalkTorch(on)`(깜빡임은 화면 타이머) 실행 후 WebSocket 으로 `{ toolResponse: { functionResponses: [{ id, name, response: { result: 'ok' } }] } }` 회신. 서버 배포 + OTA 로 가능해 이번 네이티브 빌드 범위에는 넣지 않았다.
+
+### 채팅·알림 (JS/OTA 영역 · 빌드 22 브랜치에 포함)
+- **알림 탭 딥링크**: `src/utils/pushLinks.ts` (`routeForNotificationData`) — 서버 푸시 data `{ type:'chat'|'apply'|'confirm'|'complete'|'cancel', roomId }` → `/room/[roomId]`, `notice`·`verification`·`report` → `/notifications`. `app/_layout.tsx` 의 `useNotificationDeepLinks()` 가 `addNotificationResponseReceivedListener` + `getLastNotificationResponse()`(앱 꺼져 있다가 탭으로 열린 경우)를 처리.
+- **앱 아이콘 배지**: `useIconBadge()` 가 안 읽은 알림 수를 `setBadgeCountAsync` 로 동기화. `push.ts` 권한 요청에 `allowBadge: true` 추가. (서버 푸시 payload 에 `badge` 숫자를 넣으면 앱이 닫혀 있을 때도 배지가 갱신된다 — 서버 후속 작업.)
+- **apns 자격증명**: 푸시가 실제 도달하려면 EAS/Expo 대시보드에 iOS APNs Key(p8) 업로드가 필요(EAS build 후 자동 안내). `expo-notifications` 플러그인은 app.json 에 문자열로 이미 등록(기본값으로 aps-environment entitlement 추가).
+
+### 백그라운드 오디오
+- `app.json` expo-audio `enableBackgroundRecording: true` (대표님 지시) → 플러그인이 iOS `UIBackgroundModes: ["audio"]` 추가. 용도: 화면이 꺼진 채로 매핑 Gemini Live 통화 유지, 채팅 음성메시지 녹음. **심사 리스크**: 백그라운드 오디오 모드를 선언했는데 백그라운드에서 실제 소리(재생·녹음)가 없으면 Guideline 2.5.4 로 반려될 수 있다 — Live 통화·음성 녹음이 실제로 쓰이도록 앱에서 진입로를 제공해야 한다.
+
+### 다음 빌드로 미룬 후보 (이번 빌드 위험을 낮추려고 보류)
+1. LiDAR sceneDepth (`frameSemantics = [.sceneDepth]`, 프레임별 depthMap 256×192 → uint16 mm) — mesh.json 이 이미 월드 기하를 주므로 후순위. 있으면 가구/사람 제거·면 라벨링이 쉬워진다.
+2. 탭 초점·노출 + AE/AWB 고정(카메라 엔진) — 색·명암 일관성(마감재 색 판단)에 도움. 기기 테스트 필요.
+3. ARWorldMap 이어 찍기(`initialWorldMap` 으로 재개) — 배터리/층 이동으로 끊긴 스캔을 같은 좌표계로 이어 붙이기.
+4. CoreMotion 수평계 표시(카메라 엔진 구간) · 열/배터리 상태 이벤트 · Speech 프레임워크 음성 인식(NSpeechRecognitionUsageDescription 필요, 채팅 음성 입력).
+5. 서버 쪽 프레임 품질(블러) 검사 · 사람 제거(Vision 세그멘테이션) — 네이티브가 아니라 Modal 서버에서 처리 권장.
+6. 채팅 기능 중 JS/서버 영역: 사진·동영상 촬영 전송(expo-image-picker — 권한 문구는 이미 있음), 음성 메시지(expo-audio), 답장(인용), 입력 중 표시, 메시지 복사(expo-clipboard), 공유 — 네이티브 설정 추가 없이 JS/서버 작업.

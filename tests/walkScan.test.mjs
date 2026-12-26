@@ -5,28 +5,40 @@ import assert from 'node:assert/strict';
 import {
   SPLAT_JOBS_URL,
   SPLAT_VIEWER_URL,
+  TORCH_BLINK_INTERVAL_MS,
   WALK_HINTS,
   WALK_MAX_FRAMES,
   WALK_MIN_FRAMES,
   WALK_PRESETS,
   WALK_QUALITY_KEYS,
   buildViewerDims,
+  clampWalkZoom,
   distanceBetween,
+  effectiveZoomForRelative,
+  formatEffectiveZoom,
   formatElapsed,
   formatMeasureMeters,
   formatWalkDistance,
   isValidSplatJobId,
   measureSegments,
+  nextTorchMode,
   parseSplatJobStatus,
+  planeClassLabel,
+  planeClassesSummary,
   splatErrorText,
   splatJobStatusUrl,
   splatResultUrl,
   splatStageLabel,
   splatStatusText,
   splatViewerUrl,
+  torchModeLabel,
   viewerErrorText,
+  walkCaptureSummary,
   walkHintText,
+  walkLensName,
   walkScanTitle,
+  zoomForSliderFraction,
+  zoomSliderFraction,
 } from '../src/domain/walkScan.ts';
 
 const JOB = '0123456789abcdef01234567';
@@ -194,4 +206,98 @@ test('AR 줄자 계산: 두 점 거리 · 표기 · 연속 구간 합', () => {
   assert.deepEqual(seg.segments, [1, 2]);
   assert.equal(seg.total, 3);
   assert.deepEqual(measureSegments([a]), { segments: [], total: 0 });
+});
+
+test('렌즈 · 수동 줌(빌드 22): 배율 표기 · 클램프 · 슬라이더 변환', () => {
+  assert.equal(formatEffectiveZoom(0.5), '0.5×');
+  assert.equal(formatEffectiveZoom(1), '1.0×');
+  assert.equal(formatEffectiveZoom(1.46), '1.5×');
+  assert.equal(formatEffectiveZoom(5), '5.0×');
+  assert.equal(formatEffectiveZoom(0), '1.0×');
+  assert.equal(formatEffectiveZoom(NaN), '1.0×');
+
+  // 상대 배율 클램프: 기본 1.0~5.0, 이상한 값은 경계로
+  assert.equal(clampWalkZoom(1.5, 1, 5), 1.5);
+  assert.equal(clampWalkZoom(0.2, 1, 5), 1);
+  assert.equal(clampWalkZoom(9, 1, 5), 5);
+  assert.equal(clampWalkZoom(NaN, 1, 5), 1);
+  assert.equal(clampWalkZoom(2, 1, 1), 1);
+  // 광학 × 상대 = 실제 배율 (초광각 0.5× · 2× 망원)
+  assert.equal(effectiveZoomForRelative(1, 0.5), 0.5);
+  assert.equal(effectiveZoomForRelative(1.5, 1), 1.5);
+  assert.equal(effectiveZoomForRelative(2, 2), 4);
+  assert.equal(effectiveZoomForRelative(1, 0), 1);
+
+  // 슬라이더 0~1 ↔ 렌즈 상대 배율
+  assert.equal(zoomForSliderFraction(0, 1, 5), 1);
+  assert.equal(zoomForSliderFraction(1, 1, 5), 5);
+  assert.equal(zoomForSliderFraction(0.5, 1, 5), 3);
+  assert.equal(zoomForSliderFraction(-1, 1, 5), 1);
+  assert.equal(zoomForSliderFraction(9, 1, 5), 5);
+  assert.equal(zoomSliderFraction(1, 1, 5), 0);
+  assert.equal(zoomSliderFraction(3, 1, 5), 0.5);
+  assert.equal(zoomSliderFraction(9, 1, 5), 1);
+  assert.equal(zoomSliderFraction(2, 1, 1), 0);
+
+  assert.equal(walkLensName('ultraWide'), '초광각');
+  assert.equal(walkLensName('telephoto'), '망원');
+  assert.equal(walkLensName('wide'), '표준');
+  assert.equal(walkLensName(null), '표준');
+});
+
+test('걸으며 스캔 결과 요약: AR 만 · 초광각 카메라만 · 섞임', () => {
+  const arOnly = walkCaptureSummary({ lens: 'wide', zoom: 1, arFrames: 40, cameraFrames: 0, worldMap: true });
+  assert.match(arOnly, /AR 카메라\(1×\)/);
+  assert.match(arOnly, /ARWorldMap/);
+  assert.ok(!walkCaptureSummary({ lens: 'wide', zoom: 1, arFrames: 40, cameraFrames: 0, worldMap: false }).includes('ARWorldMap'));
+
+  const ultra = walkCaptureSummary({ lens: 'ultraWide', zoom: 1, arFrames: 0, cameraFrames: 30 });
+  assert.match(ultra, /초광각\(0\.5×\)/);
+  assert.match(ultra, /프레임만/);
+  const wideZoom = walkCaptureSummary({ lens: 'wide', opticalFactor: 1, zoom: 2, arFrames: 0, cameraFrames: 12 });
+  assert.match(wideZoom, /표준\(2\.0×\)/);
+  const tele = walkCaptureSummary({ lens: 'telephoto', opticalFactor: 3, zoom: 1, arFrames: 0, cameraFrames: 5 });
+  assert.match(tele, /망원\(3\.0×\)/);
+
+  const mixed = walkCaptureSummary({ lens: 'ultraWide', zoom: 1, arFrames: 10, cameraFrames: 20 });
+  assert.match(mixed, /함께 모았어요/);
+  assert.match(mixed, /프레임만/);
+
+  // 빌드 21 이전 결과(프레임 수 필드 없음) — mode 로만 추정
+  assert.match(walkCaptureSummary({ mode: 'ar', worldMap: true }), /AR 카메라/);
+  assert.match(walkCaptureSummary({ mode: 'camera' }), /표준\(1\.0×\) 렌즈로 프레임만/);
+});
+
+test('안내 문구: 초광각·줌(ar_paused) 힌트가 있고 AR 일시 중지를 알린다', () => {
+  assert.ok(WALK_HINTS.ar_paused.length > 4);
+  assert.match(walkHintText('ar_paused'), /AR 추적/);
+  assert.match(walkHintText('ar_paused'), /1×/);
+});
+
+test('손전등(빌드 22): 끔 → 켬 → 깜빡임 → 끔 순환 · 간격 0.2~1초 · 버튼 이름', () => {
+  assert.equal(nextTorchMode('off'), 'on');
+  assert.equal(nextTorchMode('on'), 'blink');
+  assert.equal(nextTorchMode('blink'), 'off');
+  assert.ok(TORCH_BLINK_INTERVAL_MS >= 200 && TORCH_BLINK_INTERVAL_MS <= 1000);
+  assert.equal(torchModeLabel('off'), '손전등');
+  assert.equal(torchModeLabel('on'), '손전등 켬');
+  assert.equal(torchModeLabel('blink'), '깜빡임');
+});
+
+test('AR 평면(빌드 22): 분류 한국어 이름 · 분류별 개수 요약', () => {
+  assert.equal(planeClassLabel('wall'), '벽');
+  assert.equal(planeClassLabel('floor'), '바닥');
+  assert.equal(planeClassLabel('ceiling'), '천장');
+  assert.equal(planeClassLabel('door'), '문');
+  assert.equal(planeClassLabel('window'), '창문');
+  assert.equal(planeClassLabel('unknown'), '미분류');
+  assert.equal(planeClassLabel('mystery'), '기타');
+  assert.equal(planeClassLabel(null), '기타');
+
+  assert.equal(planeClassesSummary({ wall: 3, floor: 1, unknown: 2 }), '벽 3 · 미분류 2 · 바닥 1');
+  assert.equal(planeClassesSummary({ door: 1 }), '문 1');
+  assert.equal(planeClassesSummary({}), '');
+  assert.equal(planeClassesSummary(null), '');
+  // 0·음수는 빼고, 같은 개수면 키 이름 순 (ceiling < floor)
+  assert.equal(planeClassesSummary({ wall: 0, floor: 1, ceiling: 1 }), '천장 1 · 바닥 1');
 });

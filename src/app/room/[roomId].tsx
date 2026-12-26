@@ -27,6 +27,7 @@ import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/comp
 import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
+import { useCall } from '@/call/CallProvider';
 import {
 } from '@/data/seed';
 import { dateLabelFromToday, formatPay, splitRoles } from '@/domain/format';
@@ -69,6 +70,8 @@ export default function RoomScreen() {
 
   const room = getRoom(state, params.roomId);
   const job = room ? getJob(state, room.jobId) : undefined;
+  // 앱 내 1:1 음성 통화 — 발신 버튼 · 놓친 벨 따라잡기(실시간 WS 가 끊져 있던 사이)
+  const { startCall, syncRoomCall } = useCall();
 
   const [text, setText] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -154,6 +157,18 @@ export default function RoomScreen() {
     const timer = setInterval(() => refreshRoom(params.roomId), 4000);
     return () => clearInterval(timer);
   }, [mode, params.roomId, refreshRoom, realtime]);
+
+  // 통화: 방에 들어오면 걸려 오는 통화가 있는지 한 번 확인한다 (푸시 탭으로 열었거나 WS 가 끊겨 있던 사이 놓친 벨)
+  // 실시간 WS 가 없으면 4초마다 다시 확인한다 — 벨이 오면 CallOverlay 가 어느 화면에서든 뜬다
+  useEffect(() => {
+    if (mode !== 'live' || !params.roomId) return;
+    void syncRoomCall(params.roomId);
+    if (realtime === 'open') return;
+    const timer = setInterval(() => {
+      void syncRoomCall(params.roomId);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [mode, params.roomId, realtime, syncRoomCall]);
 
   // 보고 있는 방에 새 메시지가 쌓이면 바로 읽음 처리
   useEffect(() => {
@@ -243,6 +258,15 @@ export default function RoomScreen() {
               </PressableScale>
             )}
           </View>
+          <CircleIconButton
+            icon="call-outline"
+            onPress={() => {
+              void startCall({ id: room.id, peerName: room.peerName });
+            }}
+            accessibilityLabel={`${room.peerName}님에게 음성 통화`}
+            variant="plain"
+            size={40}
+          />
           <CircleIconButton
             icon="ellipsis-horizontal"
             onPress={() =>

@@ -79,6 +79,7 @@ export const WALK_HINTS: Record<string, string> = {
   keep_moving: '멈춰 있어요 — 다음 공간(문·계단) 쪽으로 조금씩 이동해 주세요.',
   limited: '추적이 약해요 — 프레임은 계속 모으고 있어요. 벽·바닥을 조금씩 비춰 주세요.',
   camera_mode: '카메라 모드 — 천천히 걸으며 공간을 비춰 주세요.',
+  ar_paused: '초광각·줌 모드예요 — AR 추적은 잠시 멈추고 프레임만 모아요. 1×를 누르면 AR 추적을 다시 켜요.',
   full: '프레임이 가득 찼어요 — 스캔을 끝내 주세요.',
 };
 
@@ -331,4 +332,155 @@ export function measureSegments(points: MeasurePoint3D[]): { segments: number[];
     total += d;
   }
   return { segments, total };
+}
+
+/* ───────────────────────── 렌즈 · 수동 줌 (빌드 22) ───────────────────────── */
+
+export type WalkLensId = 'ultraWide' | 'wide' | 'telephoto';
+
+/** 화면용 배율 표기 — 0.5× · 1.0× · 1.5× (소수 첫째 자리) */
+export function formatEffectiveZoom(effective: number): string {
+  if (!Number.isFinite(effective) || effective <= 0) return '1.0×';
+  return `${(Math.round(effective * 10) / 10).toFixed(1)}×`;
+}
+
+/** 렌즈 상대 배율을 [minZoom, maxZoom] 안으로 자른다 */
+export function clampWalkZoom(zoom: number, minZoom: number, maxZoom: number): number {
+  const lo = Number.isFinite(minZoom) && minZoom > 0 ? minZoom : 1;
+  const hi = Number.isFinite(maxZoom) && maxZoom >= lo ? maxZoom : lo;
+  if (!Number.isFinite(zoom)) return lo;
+  return Math.max(lo, Math.min(hi, zoom));
+}
+
+/** 렌즈 상대 배율(1.0 = 렌즈 기본 화각) → wide 기준 실제 배율 */
+export function effectiveZoomForRelative(zoom: number, opticalFactor: number): number {
+  const optical = Number.isFinite(opticalFactor) && opticalFactor > 0 ? opticalFactor : 1;
+  if (!Number.isFinite(zoom) || zoom <= 0) return optical;
+  return zoom * optical;
+}
+
+/** 슬라이더 위치(0~1) → 렌즈 상대 배율 */
+export function zoomForSliderFraction(fraction: number, minZoom: number, maxZoom: number): number {
+  const lo = Number.isFinite(minZoom) && minZoom > 0 ? minZoom : 1;
+  const hi = Number.isFinite(maxZoom) && maxZoom >= lo ? maxZoom : lo;
+  const f = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0;
+  return lo + (hi - lo) * f;
+}
+
+/** 렌즈 상대 배율 → 슬라이더 위치(0~1) */
+export function zoomSliderFraction(zoom: number, minZoom: number, maxZoom: number): number {
+  const lo = Number.isFinite(minZoom) && minZoom > 0 ? minZoom : 1;
+  const hi = Number.isFinite(maxZoom) && maxZoom >= lo ? maxZoom : lo;
+  if (hi - lo < 1e-6) return 0;
+  const v = clampWalkZoom(zoom, lo, hi);
+  return (v - lo) / (hi - lo);
+}
+
+/** 렌즈 한국어 이름 */
+export function walkLensName(lens: string | null | undefined): string {
+  if (lens === 'ultraWide') return '초광각';
+  if (lens === 'telephoto') return '망원';
+  return '표준';
+}
+
+/**
+ * 걸으며 스캔 결과 한 줄 요약.
+ *  - AR 추적만: 카메라 위치(pose)와 함께 모음 (1×)
+ *  - 카메라만: 초광각·망원·줌 등 — 프레임만, AR 위치·공간 지도 없음
+ *  - 섞음: AR 구간과 카메라 렌즈 구간이 섞임
+ */
+export function walkCaptureSummary(info: {
+  mode?: string | null;
+  lens?: string | null;
+  zoom?: number | null;
+  opticalFactor?: number | null;
+  arFrames?: number | null;
+  cameraFrames?: number | null;
+  worldMap?: boolean | null;
+}): string {
+  let ar = typeof info.arFrames === 'number' ? info.arFrames : undefined;
+  let cam = typeof info.cameraFrames === 'number' ? info.cameraFrames : undefined;
+  if (ar === undefined && cam === undefined) {
+    // 빌드 21 이전 결과(프레임 수 필드 없음) — mode 로만 추정
+    ar = info.mode === 'ar' ? 1 : 0;
+    cam = info.mode === 'camera' ? 1 : 0;
+  }
+  ar = ar ?? 0;
+  cam = cam ?? 0;
+  const optical =
+    typeof info.opticalFactor === 'number' && info.opticalFactor > 0
+      ? info.opticalFactor
+      : info.lens === 'ultraWide'
+        ? 0.5
+        : info.lens === 'telephoto'
+          ? 2
+          : 1;
+  const zoomRel = typeof info.zoom === 'number' && info.zoom > 0 ? info.zoom : 1;
+  if (ar > 0 && cam > 0) {
+    return 'AR 추적으로 시작해 초광각·망원·줌 구간을 함께 모았어요. 배율을 바꾼 구간은 AR 위치·공간 지도 없이 프레임만 담았어요.';
+  }
+  if (ar > 0) {
+    return `AR 카메라(1×)로 카메라 위치와 함께 모았어요.${info.worldMap ? ' · 공간 지도(ARWorldMap)도 저장했어요.' : ''}`;
+  }
+  const lensLabel = walkLensName(info.lens);
+  const eff = formatEffectiveZoom(effectiveZoomForRelative(zoomRel, optical));
+  return `${lensLabel}(${eff}) 렌즈로 프레임만 모았어요 (AR 위치·공간 지도 없음).`;
+}
+
+/* ───────────────────────── 손전등(토치) (빌드 22) ───────────────────────── */
+
+/** 손전등 모드 — 끔 → 켬 → 깜빡임 → 끔 순환 */
+export type TorchMode = 'off' | 'on' | 'blink';
+
+/** 깜빡임 간격(ms) — 켜고 끄기를 번갈아 하는 주기 */
+export const TORCH_BLINK_INTERVAL_MS = 350;
+
+/** 버튼을 누를 때마다 다음 모드로 */
+export function nextTorchMode(mode: TorchMode): TorchMode {
+  if (mode === 'off') return 'on';
+  if (mode === 'on') return 'blink';
+  return 'off';
+}
+
+/** 화면 버튼에 쓰는 짧은 이름 */
+export function torchModeLabel(mode: TorchMode): string {
+  if (mode === 'on') return '손전등 켬';
+  if (mode === 'blink') return '깜빡임';
+  return '손전등';
+}
+
+/* ───────────────────────── AR 평면(planes.json) (빌드 22) ───────────────────────── */
+
+/** ARPlaneAnchor.Classification → 한국어 이름 */
+export function planeClassLabel(classification: string | null | undefined): string {
+  switch (classification) {
+    case 'wall':
+      return '벽';
+    case 'floor':
+      return '바닥';
+    case 'ceiling':
+      return '천장';
+    case 'table':
+      return '테이블';
+    case 'seat':
+      return '의자';
+    case 'window':
+      return '창문';
+    case 'door':
+      return '문';
+    case 'unknown':
+      return '미분류';
+    default:
+      return '기타';
+  }
+}
+
+/** 평면 분류별 개수 → '벽 3 · 바닥 1 · 문 1' (많은 순) */
+export function planeClassesSummary(counts: Record<string, number> | null | undefined): string {
+  if (!counts || typeof counts !== 'object') return '';
+  return Object.entries(counts)
+    .filter(([, n]) => typeof n === 'number' && Number.isFinite(n) && n > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([k, n]) => `${planeClassLabel(k)} ${n}`)
+    .join(' · ');
 }

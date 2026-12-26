@@ -178,3 +178,29 @@ projects/laim-app/
 - **2D 평면도** — `src/components/RoomPlanDiagram.tsx`: RN View 절대 위치 + `rotate`(추가 라이브러리 없음). 벽(흰/잉크 막대) · 문(라임) · 창문(골드) · 개구부(회색), 벽 가로 치수(mm) 라벨, 방 가운데 면적(평), 범례. 스캔 결과 카드의 "2D 평면도" 상자에 표시.
 - **물량 계산기 자동 입력** — 스캔 결과의 "물량 계산기로 보내기" → 물량 계산 탭이 스캔 값으로 열린다. `입력 방식: 스캔 면적 그대로 / 가로×세로 직접` 칩이 생기고, 스캔 모드에서는 바닥 ㎡·벽면 ㎡(문·창문 미공제 겉면적)·평균 천장고·둘레·벽 면 수를 그대로 쓰며, 직접 모드에는 같은 면적·같은 둘레를 갖는 등가 직사각형(5.4×3.8 등)을 채워 결과가 일치한다. 스캔 값을 지우면 기존 기본값(4.5/3.6/2.35)으로 돌아간다.
 - **수공간 견적 스튜디오 연동** — 스캔 결과의 "수공간 견적 스튜디오로 보내기" → `https://laim.co.kr/quote/?scan=1&fa=<바닥㎡>&wa=<벽㎡>&ch=<천장고m>&pm=<둘레m>&dn=<문>&wn=<창문>&on=<개구부>&wl=<벽 수>&rm=<방 수>[&fe=1]` 를 앱 안 브라우저 시트(`expo-web-browser`)로 연다. 받는 쪽(`laim-web/quote/index.html` 4b·SCAN 블록)은 요약만 검증해 `localStorage['iqp_scan_import']` 에 두고 주소에서 파라미터를 지운다 → 관리자 스튜디오 상단 "3D 스캔" 바(이 치수로 새 견적 시작 / 치수만으로 견적 다듬기 / 지우기) → `parseConsultation(text, { scan })` 가 상담 메모에 평형이 없을 때 스캔 면적으로 평형·면적·평당 추정을 채우고, 견적 초안에 `scan` 이 붙어 견적 다듬기(STEP 2) 카드에 치수와 "평형에 넣기/빼기"가 보인다.
+
+---
+
+## 10. 2026-12-26 — 앱 내 1:1 음성 통화 (빌드 22)
+
+채팅방 헤더의 전화 버튼으로 1:1 채팅 상대에게 앱→앱 음성 통화를 건다. **새 네이티브 모듈 없이** 이미 있는 expo-audio 와 WebSocket 인프라를 재사용한다.
+
+- **파일**
+  - `src/domain/call.ts` — 순수 로직: `formatCallClock`(00:00 · 1:02:03) · `formatCallDuration`("2분 30초") · 신호 파서 `parseCallSignal` · 상태 전이 `reduceCallSession`(outgoing → connecting → active → ended / incoming → …) · `PcmChunkBuffer`(재생 조각 버퍼) · `streamBufferToPcm16`(AudioStream 버퍼 → 16kHz·16bit mono PCM) · `buildCallWavBytes`.
+  - `src/call/callSignals.ts` — AppStore 실시간 WS 가 받은 `type:'call'` 메시지를 CallProvider 로 넘기는 얇은 발행/구독.
+  - `src/call/CallProvider.tsx` — 통화 세션 상태머신 · 신호 API 호출 · 통화 오디오 WebSocket · 벨 45초/연결 15초 타임아웃 · 경과 시간 타이머.
+  - `src/call/CallOverlay.tsx` — 통화 화면(발신자 이름 · 경과 시간 · 음소거 · 스피커/이어피스 · 빨간 통화 종료) + `CallAudioBridge`(마이크 `useAudioStream` · 재생 `createAudioPlaylist`).
+  - `src/api/client.ts` — `apiCallState` · `apiCallSignal` · `apiCallWsEndpointBases` (`/api/call-ws`, 예비 `wss://laim-ws.km9008.workers.dev/api/call-ws`).
+  - `src/app/_layout.tsx` — `<AppProvider><CallProvider><RootNavigator /><CallOverlay /></CallProvider></AppProvider>` (어느 화면에 있어도 수신 벨 오버레이).
+  - `src/app/room/[roomId].tsx` — 헤더에 `call-outline` 통화 버튼 · 방에 들어오면 `syncRoomCall` 으로 놓친 벨 확인(WS 가 없으면 4초 폴링).
+  - `src/store/AppStore.tsx` — 사용자 실시간 WS `onmessage` 에 `type === 'call' → publishCallSignal(data)` 한 줄 추가.
+  - `patches/expo-audio+58.0.12.patch` — **네이티브 패치 1곳(2줄)**: `AudioStream.swift` 의 `start()` 가 AVAudioSession 을 `.record` 로 덮어쓰지 않고, 이미 `.playAndRecord`(setAudioModeAsync allowsRecording:true) 면 그대로 유지한다. 그래야 통화 때 마이크 녹음과 스피커 재생이 동시에 된다(전이중). Gemini Live 의 기존 반이중 동작은 세션이 `.playback` 일 때 그대로 `.record` 로 바뀌므로 영향 없다. 패치가 없는 빌드에서도 시작 직후 `setAudioModeAsync(allowsRecording:true)` 를 한 번 더 불러 보정한다.
+- **흐름** — ① 채팅방 전화 버튼 → `POST /api/rooms/:roomId/call {action:'invite'}` → 상대: 실시간 WS `{type:'call', action:'invite'}` 수신 시 어느 화면에서든 수신 화면(거절/받기) / 앱이 꺼져 있으면 Expo 푸시(`data.type='call', roomId`) 탭 → `/room/[roomId]` → `syncRoomCall` 이 벨을 따라잡는다.
+  ② 받기 → 양쪽이 `/api/ws-ticket`(1회용 60초) → `/api/call-ws?ticket=…&callId=…` WebSocket 연결 → 상대 소켓이 붙으면 `call-peers: 2` → 통화 시작.
+  ③ 오디오 — 마이크 `AudioStream`(16kHz·int16·mono, 약 100ms=3200바이트 버퍼) → `streamBufferToPcm16` → 바이너리 WebSocket 프레임. 받은 PCM 은 `PcmChunkBuffer` 에 모아 첫 200ms · 이후 300ms 마다 44바이트 WAV 헤더를 붙여 캐시 폴더 임시 파일(`laim-call-N.wav`) → `createAudioPlaylist`(AVQueuePlayer)에 `add({uri})` 로 이어 붙여 끊김 없이 재생. 재생이 바닥나면(`didJustFinish`) 다음 조각에서 다시 `play()`, 24조각 넘게 이어졌으면 새 큐로 갈아탄다. 조각이 5개 넘게 밀리면 새 오디오를 버려 지연을 되돌린다(지터 버퍼 최대 1.5초).
+  ④ 종료 — 빨간 버튼(또는 상대 소켓 끊김 `call-peer-left`) → `POST …/call {action:'end'}` → 서버가 통화 시간을 확정해 채팅에 **📞 통화 2분 30초** 카드. 거절은 **📞 통화 거절**, 45초 무응답·벨 중 취소는 **📞 부재중 통화** 카드.
+- **타이밍 상수** — `CALL_RING_TIMEOUT_MS 45초` · `CALL_CONNECT_TIMEOUT_MS 15초` · `CALL_ENDED_DISMISS_MS 1.6초` · `CALL_JITTER_MAX_MS 1.5초` · `CALL_MAX_QUEUED_CHUNKS 5`.
+- **스피커/이어피스** — 기본은 이어피스(`shouldRouteThroughEarpiece: true`). 스피커 버튼을 누르면 `setAudioModeAsync({ allowsRecording:true, playsInSilentMode:true, shouldPlayInBackground:true, interruptionMode:'doNotMix', shouldRouteThroughEarpiece:false })` 로 바꾼다. **음소거**는 마이크 스트림은 켜 둔 채 PCM 전송만 멈춘다.
+- **서버(별도 저장소 laim-web)** — `functions/api/rooms/[roomId]/call.ts` · `functions/api/call-ws.ts` · `functions/_lib/calls.ts` · `migrations/0016_calls.sql` · `ws/src/index.js`(RoomHub `call:<callId>` 인스턴스가 두 소켓 사이 바이너리 중계).
+- **테스트** — `node --experimental-strip-types --test tests/call.test.mjs` (18개 — 시간 표시 · 신호 파서 · 상태 전이 · PCM 버퍼 · PCM 변환 · WAV 헤더 · 신호 버스).
+- **아직 안 한 것 / 한계** — ① 통화 녹음 저장(서버 조사상 앱 내 통화는 안내음 없이 조용히 녹음이 가능할 수 있음 — 로컬 저장 옵션은 다음 빌드) ② 앱이 백그라운드→포그라운드로 돌아오며 WS 가 끊겨 있던 동안 걸린 벨은 채팅방에 들어가야 따라잡는다(방 밖 전역 폴링은 없음) ③ 통화 중 전화 수신 등 AVAudioSession 인터럽션 처리 없음 ④ 통화 오디오 소켓은 끊기면 재연결하지 않고 통화를 종료한다 ⑤ 시뮬레이터에서는 마이크·스피커 확인 불가 — 실기기 확인 필요.

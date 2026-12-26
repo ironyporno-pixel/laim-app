@@ -39,7 +39,10 @@ export async function registerPushTokenForSession(authToken: string): Promise<vo
     const perm = await Notifications.getPermissionsAsync();
     let status = perm.status;
     if (status !== 'granted') {
-      const asked = await Notifications.requestPermissionsAsync();
+      // iOS: 알림 문구·소리와 함께 앱 아이콘 배지 숫자도 허용한다
+      const asked = await Notifications.requestPermissionsAsync({
+        ios: { allowAlert: true, allowBadge: true, allowSound: true },
+      });
       status = asked.status;
     }
     if (status !== 'granted') return;
