@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 
+import { CalcMaterialsSheet } from '@/components/CalcMaterialsSheet';
 import { PressableScale } from '@/components/PressableScale';
 import {
   Chip,
@@ -33,6 +34,13 @@ import {
   type TaxMode,
 } from '@/domain/payCalc';
 import { loadPayState, savePayState } from '@/domain/payStorage';
+import {
+  cloneDefaultMaterials,
+  computeMaterialRows,
+  materialNote,
+  type CalcMaterial,
+} from '@/domain/calcMaterials';
+import { loadCalcMaterials, saveCalcMaterials } from '@/domain/calcMaterialsStorage';
 import { PYEONG, type CalcSeed } from '@/domain/roomplan';
 import { colors, radius, sp, themedStyles, type } from '@/theme/tokens';
 
@@ -538,13 +546,36 @@ export function TileTool() {
   );
 }
 
-/* 6. 자재 물량 계산기 — 직접 입력(가로×세로×천장고) 또는 3D 스캔 값(바닥·벽 면적) 그대로 */
+/* 6. 자재 물량 계산기 — 직접 입력(가로×세로×천장고) 또는 3D 스캔 값(바닥·벽 면적) 그대로
+      품목·규격은 「품목·규격 편집」 시트(CalcMaterialsSheet)에서 추가·삭제·변경하고 이 기기에 저장한다 */
 export function CalcTool({ seed, onClearSeed }: { seed: CalcSeed | null; onClearSeed: () => void }) {
   const [w, setW] = useState('4.5');
   const [d, setD] = useState('3.6');
   const [h, setH] = useState('2.35');
   const [loss, setLoss] = useState<LossRate>(10);
   const [mode, setMode] = useState<'dims' | 'scan'>('dims');
+
+  // 품목·규격 — 기본 8품목으로 시작하고, 저장된 목록이 있으면 그걸로 바꾼다
+  const [materials, setMaterials] = useState<CalcMaterial[]>(() => cloneDefaultMaterials());
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const materialsTouched = useRef(false);
+
+  useEffect(() => {
+    let alive = true;
+    loadCalcMaterials().then((list) => {
+      if (!alive || materialsTouched.current) return;
+      setMaterials(list);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const updateMaterials = useCallback((next: CalcMaterial[]) => {
+    materialsTouched.current = true;
+    setMaterials(next);
+    saveCalcMaterials(next).catch(() => {});
+  }, []);
 
   // 스캔에서 넘어오면 입력칸을 등가 직사각형으로 채워 두고 '스캔 면적' 모드로 연다
   useEffect(() => {
@@ -558,111 +589,174 @@ export function CalcTool({ seed, onClearSeed }: { seed: CalcSeed | null; onClear
   const useScan = !!(seed && mode === 'scan');
 
   const out = useMemo(() => {
-    const f = 1 + loss / 100;
     const hm = useScan && seed ? seed.heightM : Math.max(1.8, parseNum(h, 2.35));
     const wm = Math.max(0.5, parseNum(w, 4.5));
     const dm = Math.max(0.5, parseNum(d, 3.6));
     // 스캔 면적 모드: 바닥·벽 면적을 스캔 값 그대로 (문·창문 면적을 빼지 않은 겉면적)
     const fm = useScan && seed ? seed.floorSqm : wm * dm;
     const wall = useScan && seed ? seed.wallSqm : 2 * (wm + dm) * hm;
+    const areas = { floorSqm: fm, wallSqm: wall };
     return {
       py: fm / PYEONG,
       fm,
       wall,
-      wallpaper: Math.ceil(((wall + fm) * f) / 15),
-      tile: Math.ceil((fm * f) / 1.44),
-      floor: Math.ceil((fm * f) / 3.2),
-      paint: Math.ceil((wall * f) / 18),
-      gypsum: Math.ceil((wall * f) / 1.62),
+      areas,
+      // 켜 둔 품목만, 정한 규격·계산 대상·로스율로 바로 계산한다
+      rows: computeMaterialRows(materials, areas, loss),
     };
-  }, [w, d, h, loss, seed, useScan]);
+  }, [w, d, h, loss, seed, useScan, materials]);
 
   return (
-    <View style={styles.card}>
-      {seed ? (
-        <>
-          <View style={styles.seedBox}>
-            <Ionicons name="scan-outline" size={16} color={colors.limeInk} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.seedTitle}>3D 스캔 치수로 채웠어요</Text>
-              <Text style={styles.seedText}>
-                {seed.floorEstimated ? '추정 ' : ''}바닥 {seed.floorSqm.toFixed(1)}㎡ ({(seed.floorSqm / PYEONG).toFixed(1)}
-                평) · 벽면 {seed.wallSqm.toFixed(1)}㎡ · 평균 천장고 {seed.heightM.toFixed(2)}m
-              </Text>
+    <>
+      <View style={styles.card}>
+        {seed ? (
+          <>
+            <View style={styles.seedBox}>
+              <Ionicons name="scan-outline" size={16} color={colors.limeInk} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.seedTitle}>3D 스캔 치수로 채웠어요</Text>
+                <Text style={styles.seedText}>
+                  {seed.floorEstimated ? '추정 ' : ''}바닥 {seed.floorSqm.toFixed(1)}㎡ ({(seed.floorSqm / PYEONG).toFixed(1)}
+                  평) · 벽면 {seed.wallSqm.toFixed(1)}㎡ · 평균 천장고 {seed.heightM.toFixed(2)}m
+                </Text>
+              </View>
+              <PressableScale
+                onPress={() => {
+                  tapHaptic();
+                  setMode('dims');
+                  onClearSeed();
+                }}
+                style={styles.seedClear}
+                haptic="light"
+              >
+                <Text style={styles.seedClearText}>지우기</Text>
+              </PressableScale>
             </View>
-            <PressableScale
-              onPress={() => {
-                tapHaptic();
-                setMode('dims');
-                onClearSeed();
-              }}
-              style={styles.seedClear}
-              haptic="light"
-            >
-              <Text style={styles.seedClearText}>지우기</Text>
-            </PressableScale>
-          </View>
 
-          <Text style={styles.fieldLabel}>입력 방식</Text>
-          <View style={styles.chipRow}>
-            <Chip label="스캔 면적 그대로" active={mode === 'scan'} onPress={() => setMode('scan')} />
-            <Chip label="가로×세로 직접" active={mode === 'dims'} onPress={() => setMode('dims')} />
-          </View>
-        </>
-      ) : null}
+            <Text style={styles.fieldLabel}>입력 방식</Text>
+            <View style={styles.chipRow}>
+              <Chip label="스캔 면적 그대로" active={mode === 'scan'} onPress={() => setMode('scan')} />
+              <Chip label="가로×세로 직접" active={mode === 'dims'} onPress={() => setMode('dims')} />
+            </View>
+          </>
+        ) : null}
 
-      {useScan && seed ? (
-        <View style={styles.seedGrid}>
-          <View style={styles.seedCell}>
-            <Text style={styles.seedCellVal}>{seed.floorSqm.toFixed(1)}㎡</Text>
-            <Text style={styles.seedCellLabel}>바닥 · {(seed.floorSqm / PYEONG).toFixed(1)}평</Text>
+        {useScan && seed ? (
+          <View style={styles.seedGrid}>
+            <View style={styles.seedCell}>
+              <Text style={styles.seedCellVal}>{seed.floorSqm.toFixed(1)}㎡</Text>
+              <Text style={styles.seedCellLabel}>바닥 · {(seed.floorSqm / PYEONG).toFixed(1)}평</Text>
+            </View>
+            <View style={styles.sumDiv} />
+            <View style={styles.seedCell}>
+              <Text style={styles.seedCellVal}>{seed.wallSqm.toFixed(1)}㎡</Text>
+              <Text style={styles.seedCellLabel}>벽면 전체 · 벽 {seed.wallCount}면</Text>
+            </View>
+            <View style={styles.sumDiv} />
+            <View style={styles.seedCell}>
+              <Text style={styles.seedCellVal}>{seed.heightM > 0 ? `${seed.heightM.toFixed(2)}m` : '-'}</Text>
+              <Text style={styles.seedCellLabel}>평균 천장고 · 둘레 {seed.perimeterM.toFixed(1)}m</Text>
+            </View>
           </View>
-          <View style={styles.sumDiv} />
-          <View style={styles.seedCell}>
-            <Text style={styles.seedCellVal}>{seed.wallSqm.toFixed(1)}㎡</Text>
-            <Text style={styles.seedCellLabel}>벽면 전체 · 벽 {seed.wallCount}면</Text>
+        ) : (
+          <View style={styles.row3}>
+            <Field label="가로 (m)" value={w} onChange={setW} />
+            <Field label="세로 (m)" value={d} onChange={setD} />
+            <Field label="천장고 (m)" value={h} onChange={setH} />
           </View>
-          <View style={styles.sumDiv} />
-          <View style={styles.seedCell}>
-            <Text style={styles.seedCellVal}>{seed.heightM > 0 ? `${seed.heightM.toFixed(2)}m` : '-'}</Text>
-            <Text style={styles.seedCellLabel}>평균 천장고 · 둘레 {seed.perimeterM.toFixed(1)}m</Text>
-          </View>
+        )}
+
+        <Text style={styles.fieldLabel}>로스율</Text>
+        <View style={styles.chipRow}>
+          {([5, 10, 15] as LossRate[]).map((r) => (
+            <Chip key={r} label={`+${r}%`} active={loss === r} onPress={() => setLoss(r)} />
+          ))}
         </View>
-      ) : (
-        <View style={styles.row3}>
-          <Field label="가로 (m)" value={w} onChange={setW} />
-          <Field label="세로 (m)" value={d} onChange={setD} />
-          <Field label="천장고 (m)" value={h} onChange={setH} />
+
+        <View style={styles.sumBox}>
+          <SumCell val={`${out.py.toFixed(1)}평`} label={`바닥 ${out.fm.toFixed(1)}㎡`} />
+          <View style={styles.sumDiv} />
+          <SumCell val={`${out.wall.toFixed(1)}㎡`} label={useScan ? '벽면 전체 (스캔)' : '벽면 전체'} />
         </View>
-      )}
 
-      <Text style={styles.fieldLabel}>로스율</Text>
-      <View style={styles.chipRow}>
-        {([5, 10, 15] as LossRate[]).map((r) => (
-          <Chip key={r} label={`+${r}%`} active={loss === r} onPress={() => setLoss(r)} />
-        ))}
-      </View>
+        {useScan && seed ? (
+          <Text style={styles.hintText}>
+            벽면은 문·창문 면적을 빼지 않은 스캔 겉면적이에요
+            {seed.openingAreaSqm > 0 ? ` (문·창문·개구부 ${seed.openingAreaSqm.toFixed(1)}㎡)` : ''}.
+            {seed.floorEstimated ? ' 바닥 면적은 벽 위치로 추정한 값이에요.' : ''}
+          </Text>
+        ) : null}
 
-      <View style={styles.sumBox}>
-        <SumCell val={`${out.py.toFixed(1)}평`} label={`바닥 ${out.fm.toFixed(1)}㎡`} />
-        <View style={styles.sumDiv} />
-        <SumCell val={`${out.wall.toFixed(1)}㎡`} label={useScan ? '벽면 전체 (스캔)' : '벽면 전체'} />
-      </View>
+        <View style={calcStyles.listHead}>
+          <Text style={styles.cardTitle}>자재 물량</Text>
+          <PressableScale
+            onPress={() => {
+              tapHaptic();
+              setSheetOpen(true);
+            }}
+            style={calcStyles.editBtn}
+            haptic="light"
+            accessibilityLabel="자재 품목·규격 편집">
+            <Ionicons name="options-outline" size={15} color={colors.limeInk} />
+            <Text style={calcStyles.editBtnText}>품목·규격 편집</Text>
+          </PressableScale>
+        </View>
 
-      {useScan && seed ? (
+        {out.rows.length > 0 ? (
+          out.rows.map((row, i) => (
+            <ResultRow
+              key={row.material.id}
+              name={row.material.name}
+              note={materialNote(row.material)}
+              val={`${row.qty}${row.material.unit}`}
+              last={i === out.rows.length - 1}
+            />
+          ))
+        ) : (
+          <Text style={styles.hintText}>
+            표시할 품목이 없어요. 「품목·규격 편집」에서 품목을 켜거나 새로 추가해 보세요.
+          </Text>
+        )}
+
         <Text style={styles.hintText}>
-          벽면은 문·창문 면적을 빼지 않은 스캔 겉면적이에요
-          {seed.openingAreaSqm > 0 ? ` (문·창문·개구부 ${seed.openingAreaSqm.toFixed(1)}㎡)` : ''}.
-          {seed.floorEstimated ? ' 바닥 면적은 벽 위치로 추정한 값이에요.' : ''}
+          자재 규격·1박스 면적은 브랜드마다 달라요. 발주 전 실제 제품 규격을 확인하세요.
         </Text>
-      ) : null}
+      </View>
 
-      <ResultRow name="실크 도배지 (벽+천장)" note="1롤 ≈ 15㎡" val={`${out.wallpaper}롤`} />
-      <ResultRow name="600×600 타일 (바닥)" note="1박스 4장 · 1.44㎡" val={`${out.tile}박스`} />
-      <ResultRow name="강마루 (바닥)" note="1박스 ≈ 3.2㎡" val={`${out.floor}박스`} />
-      <ResultRow name="수성 페인트 (2회)" note="4L 1통 ≈ 18㎡" val={`${out.paint}통`} />
-      <ResultRow name="석고보드 9.5T" note="900×1800 · 1.62㎡" val={`${out.gypsum}장`} last />
-    </View>
+      <CalcMaterialsSheet
+        visible={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        materials={materials}
+        onChange={updateMaterials}
+        areas={out.areas}
+        lossRate={loss}
+      />
+    </>
   );
 }
+
+const calcStyles = themedStyles(() =>
+  StyleSheet.create({
+    listHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: sp.sm,
+      marginTop: sp.lg,
+      marginBottom: 2,
+    },
+    editBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      minHeight: 38,
+      paddingHorizontal: 12,
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    editBtnText: { fontSize: 13.5, fontWeight: '800', color: colors.limeInk },
+  }),
+);
 
