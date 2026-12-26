@@ -1,0 +1,334 @@
+/**
+ * 걷며 3D 스캔(자동 캡처) · 가우시안 스플래트 복원 연결 — 순수 함수 (React Native 의존 없음 → node 테스트)
+ *
+ *  흐름: WalkScanModal(네이티브 자동 캡처) → POST /api/splat/jobs(사진 multipart) → GET /api/splat/jobs/{id} 폴링
+ *        → https://laim.co.kr/splat/viewer.html?job={id} (WebView · WebGL2 가우시안 뷰어)
+ *
+ *  서버는 Cloudflare Pages Functions(laim-web) 프록시가 Modal GPU 서버(laim-splat-gpu)로 넘긴다.
+ *  SPLAT_API_TOKEN·SPLAT_API_URL 이 아직 없으면 GET /api/splat/jobs 가 configured:false 를 돌려준다.
+ */
+import { PYEONG, type RoomPlanSummary } from './roomplan.ts';
+
+export const SPLAT_API_BASE = 'https://laim.co.kr/api/splat';
+export const SPLAT_JOBS_URL = `${SPLAT_API_BASE}/jobs`;
+export const SPLAT_VIEWER_URL = 'https://laim.co.kr/splat/viewer';
+export const SPLAT_VIEWER_VERSION = '1';
+
+export type SplatQuality = 'fast' | 'standard' | 'quality';
+
+export interface WalkPreset {
+  key: SplatQuality;
+  label: string;
+  desc: string;
+  /** 최대 프레임(장) — 서버 프리셋의 max_frames 와 맞춘다 */
+  maxFrames: number;
+  /** 캡처 최소 간격(ms) */
+  intervalMs: number;
+  /** 이만큼(미터) 움직였을 때만 다음 프레임 저장 */
+  minMoveMeters: number;
+  /** 저장 JPEG 긴 변 최대(px) */
+  maxEdge: number;
+  /** JPEG 품질 0~1 */
+  jpegQuality: number;
+}
+
+export const WALK_PRESETS: Record<SplatQuality, WalkPreset> = {
+  fast: {
+    key: 'fast',
+    label: '빠르게',
+    desc: '50장 · 약 1~3분',
+    maxFrames: 50,
+    intervalMs: 800,
+    minMoveMeters: 0.18,
+    maxEdge: 1280,
+    jpegQuality: 0.7,
+  },
+  standard: {
+    key: 'standard',
+    label: '표준',
+    desc: '90장 · 약 2~4분',
+    maxFrames: 90,
+    intervalMs: 800,
+    minMoveMeters: 0.15,
+    maxEdge: 1440,
+    jpegQuality: 0.72,
+  },
+  quality: {
+    key: 'quality',
+    label: '고품질',
+    desc: '120장 · 약 6~10분',
+    maxFrames: 120,
+    intervalMs: 700,
+    minMoveMeters: 0.12,
+    maxEdge: 1600,
+    jpegQuality: 0.75,
+  },
+};
+
+export const WALK_QUALITY_KEYS: SplatQuality[] = ['fast', 'standard', 'quality'];
+
+/** 3D 복원을 시도할 최소 프레임 수 */
+export const WALK_MIN_FRAMES = 8;
+/** 업로드 최대 프레임 (서버 MAX_IMAGE_COUNT) */
+export const WALK_MAX_FRAMES = 120;
+
+/** 네이티브 onWalk 이벤트의 hint 코드 → 화면 안내 문구 */
+export const WALK_HINTS: Record<string, string> = {
+  ok: '좋아요 — 천천히 일정한 속도로 걸어 주세요.',
+  slow_down: '조금 빠르세요 — 천천히 걸어 주세요.',
+  keep_moving: '멈춰 있어요 — 다음 공간(문·계단) 쪽으로 조금씩 이동해 주세요.',
+  limited: '추적이 약해요 — 프레임은 계속 모으고 있어요. 벽·바닥을 조금씩 비춰 주세요.',
+  camera_mode: '카메라 모드 — 천천히 걸으며 공간을 비춰 주세요.',
+  full: '프레임이 가득 찼어요 — 스캔을 끝내 주세요.',
+};
+
+export function walkHintText(hint: string | undefined | null): string {
+  return (hint && WALK_HINTS[hint]) || '천천히 걸으며 공간을 비춰 주세요.';
+}
+
+/** 경과 시간 mm:ss */
+export function formatElapsed(sec: number): string {
+  const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+  const m = Math.floor(s / 60);
+  return `${m}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** 걷은 거리 — 1m 미만은 cm */
+export function formatWalkDistance(m: number): string {
+  if (!Number.isFinite(m) || m <= 0) return '0m';
+  if (m < 1) return `${Math.round(m * 100)}cm`;
+  return `${m.toFixed(1)}m`;
+}
+
+/** 스캔 이름 (예: '걸으며 스캔 12-26 16:05') */
+export function walkScanTitle(now: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `걸으며 스캔 ${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}`;
+}
+
+export function isValidSplatJobId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && /^[0-9a-f]{24}$/.test(id);
+}
+
+export function splatJobStatusUrl(jobId: string): string {
+  return `${SPLAT_JOBS_URL}/${jobId}`;
+}
+
+export function splatResultUrl(jobId: string, format: 'splat' | 'ply' = 'splat'): string {
+  return `${SPLAT_JOBS_URL}/${jobId}/result?format=${format}`;
+}
+
+/** WebView 뷰어 주소 — ?job= 이 있으면 뷰어가 그 잡의 .splat 을 바로 내려받아 연다 */
+export function splatViewerUrl(jobId: string): string {
+  return `${SPLAT_VIEWER_URL}?job=${encodeURIComponent(jobId)}&v=${SPLAT_VIEWER_VERSION}`;
+}
+
+/* ───────────────────────── 잡 상태 ───────────────────────── */
+
+export type SplatJobState = 'queued' | 'running' | 'done' | 'failed';
+
+export interface SplatJobStatus {
+  jobId: string;
+  status: SplatJobState;
+  stage: string | null;
+  /** 0~1 */
+  progress: number;
+  error: string | null;
+  gaussians: number | null;
+  resultUrl: string | null;
+}
+
+const JOB_STATES: SplatJobState[] = ['queued', 'running', 'done', 'failed'];
+
+export function parseSplatJobStatus(payload: unknown, jobId?: string): SplatJobStatus | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  const status = typeof p.status === 'string' && (JOB_STATES as string[]).includes(p.status)
+    ? (p.status as SplatJobState)
+    : null;
+  if (!status) return null;
+  const id = typeof p.job_id === 'string' ? p.job_id : jobId ?? '';
+  const progressRaw = typeof p.progress === 'number' ? p.progress : 0;
+  const progress = Math.max(0, Math.min(1, Number.isFinite(progressRaw) ? progressRaw : 0));
+  return {
+    jobId: id,
+    status,
+    stage: typeof p.stage === 'string' ? p.stage : null,
+    progress,
+    error: typeof p.error === 'string' ? p.error : null,
+    gaussians: typeof p.gaussians === 'number' ? p.gaussians : null,
+    resultUrl: typeof p.result_url === 'string' ? p.result_url : null,
+  };
+}
+
+/** 잡 단계 → 한국어 라벨 */
+export function splatStageLabel(stage: string | null | undefined): string {
+  switch (stage) {
+    case 'extracting':
+      return '사진 정리';
+    case 'colmap':
+      return '카메라 위치 계산';
+    case 'training':
+      return '3D 공간 학습';
+    case 'exporting':
+      return '3D 파일 만들기';
+    case 'done':
+      return '완성';
+    default:
+      return '준비';
+  }
+}
+
+/** 진행 상태 한 줄 문구 */
+export function splatStatusText(s: SplatJobStatus): string {
+  if (s.status === 'queued') return '차례를 기다리는 중…';
+  if (s.status === 'failed') return '3D 공간을 만들지 못했어요.';
+  if (s.status === 'done') return '3D 공간이 완성됐어요.';
+  const pct = Math.round(s.progress * 100);
+  return `${splatStageLabel(s.stage)} 중… ${pct}%`;
+}
+
+/* ───────────────────────── 오류 문구 ───────────────────────── */
+
+export interface SplatApiErrorInfo {
+  status: number;
+  code: string;
+  error?: string;
+}
+
+/** 서버 오류 응답(JSON { ok:false, code, error }) → 화면에 보여 줄 문구 */
+export function splatErrorText(status: number, code: string, fallback?: string): string {
+  switch (code) {
+    case 'splat_not_configured':
+      return '3D 복원 서버가 아직 준비 중이에요. 지금 모은 사진은 이 기기에 저장돼 있고, 서버가 켜지면 다시 시도할 수 있어요.';
+    case 'splat_busy':
+      return '지금 3D 복원 작업이 많아요. 잠시 후 다시 시도해 주세요.';
+    case 'payload_too_large':
+      return '사진이 너무 많거나 커요. 화질을 낮추거나 장수를 줄여 주세요.';
+    case 'splat_unreachable':
+      return '3D 복원 서버에 연결하지 못했어요. 네트워크를 확인해 주세요.';
+    case 'splat_auth':
+      return '3D 복원 서버 인증 설정에 문제가 있어요. 잠시 후 관리자에게 알려 주세요.';
+    case 'splat_not_ready':
+      return '아직 3D 변환이 끝나지 않았어요. 잠시 후 다시 열어 주세요.';
+    case 'not_found':
+      return '스캔을 찾을 수 없어요. 보관 기간(14일)이 지났을 수 있어요.';
+    case 'splat_bad_request':
+      return fallback || '사진을 3D 복원 서버가 받지 못했어요. 다시 찍어 보세요.';
+  }
+  if (status === 413) return '사진이 너무 많거나 커요. 화질을 낮추거나 장수를 줄여 주세요.';
+  if (status === 404) return '스캔을 찾을 수 없어요.';
+  if (fallback) return fallback;
+  return '3D 공간을 만들지 못했어요. 잠시 후 다시 시도해 주세요.';
+}
+
+/** 뷰어 WebView 의 오류 코드 → 문구 */
+export function viewerErrorText(codeOrMessage: string | undefined | null): string {
+  const m = String(codeOrMessage ?? '');
+  if (m === 'webgl2_unavailable') return '이 기기에서는 3D 뷰어(WebGL2)를 쓸 수 없어요.';
+  if (m.startsWith('fetch_failed')) {
+    if (m.includes('404')) return '3D 장면을 찾을 수 없어요. 보관 기간(14일)이 지났을 수 있어요.';
+    if (m.includes('409')) return '아직 3D 변환이 끝나지 않았어요. 잠시 후 다시 열어 주세요.';
+    return '3D 장면을 내려받지 못했어요. 네트워크를 확인해 주세요.';
+  }
+  if (m.includes('32의 배수')) return '3D 장면 파일이 손상됐어요. 다시 만들어 주세요.';
+  return '3D 장면을 열지 못했어요.';
+}
+
+/* ───────────────────────── 뷰어에 붙이는 실측 치수(RoomPlan) ───────────────────────── */
+
+export interface ViewerDim {
+  name: string;
+  value: number;
+  unit: 'm' | 'm2' | 'm3';
+  note?: string;
+}
+
+/**
+ * RoomPlan 3D 스캔 요약 → 뷰어 '이름으로 묻기'에 붙일 실측 치수 목록.
+ * (걸며 스캔한 같은 현장에 RoomPlan 스캔이 저장돼 있으면 v0.1 의 이름 검색이 실제 수치를 답한다)
+ */
+export function buildViewerDims(summary?: RoomPlanSummary | null): ViewerDim[] {
+  if (!summary) return [];
+  const out: ViewerDim[] = [];
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  if (typeof summary.floorSqm === 'number' && summary.floorSqm > 0) {
+    out.push({
+      name: '바닥 면적',
+      value: r2(summary.floorSqm),
+      unit: 'm2',
+      note: `${(summary.floorSqm / PYEONG).toFixed(1)}평${summary.floorEstimated ? ' · 추정' : ''}`,
+    });
+  }
+  if (summary.perimeterM > 0) out.push({ name: '둘레 합계', value: r2(summary.perimeterM), unit: 'm' });
+  if (summary.avgHeightM > 0) out.push({ name: '평균 천장고', value: r2(summary.avgHeightM), unit: 'm' });
+  if (summary.wallTotalSqm > 0) out.push({ name: '총 벽 면적', value: r2(summary.wallTotalSqm), unit: 'm2' });
+  (summary.walls ?? []).forEach((w, i) => {
+    out.push({
+      name: `벽 ${i + 1}`,
+      value: r2(w.widthM),
+      unit: 'm',
+      note: `가로 ${w.widthM.toFixed(2)}m × 높이 ${w.heightM.toFixed(2)}m`,
+    });
+  });
+  (summary.doors ?? []).forEach((d, i) => {
+    out.push({
+      name: `문 ${i + 1}`,
+      value: r2(d.widthM),
+      unit: 'm',
+      note: `폭 ${d.widthM.toFixed(2)}m × 높이 ${d.heightM.toFixed(2)}m`,
+    });
+  });
+  (summary.windows ?? []).forEach((w, i) => {
+    out.push({
+      name: `창문 ${i + 1}`,
+      value: r2(w.widthM),
+      unit: 'm',
+      note: `폭 ${w.widthM.toFixed(2)}m × 높이 ${w.heightM.toFixed(2)}m`,
+    });
+  });
+  (summary.openings ?? []).forEach((o, i) => {
+    out.push({
+      name: `개구부 ${i + 1}`,
+      value: r2(o.widthM),
+      unit: 'm',
+      note: `폭 ${o.widthM.toFixed(2)}m × 높이 ${o.heightM.toFixed(2)}m`,
+    });
+  });
+  return out;
+}
+
+/* ───────────────────────── AR 줄자(두 점 측정) 도우미 ───────────────────────── */
+
+export interface MeasurePoint3D {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** 두 3D 점(미터) 사이 거리 */
+export function distanceBetween(a: MeasurePoint3D, b: MeasurePoint3D): number {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  const dz = a.z - b.z;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+/** 거리(m) → 화면 표기 (mm 단위까지) */
+export function formatMeasureMeters(m: number): string {
+  if (!Number.isFinite(m) || m <= 0) return '0 cm';
+  if (m < 1) return `${Math.round(m * 1000) / 10} cm`;
+  return `${m.toFixed(2)} m`;
+}
+
+/** 선분 목록(연속한 점 사이)의 거리 합 + 각 구간 */
+export function measureSegments(points: MeasurePoint3D[]): { segments: number[]; total: number } {
+  const segments: number[] = [];
+  let total = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const d = distanceBetween(points[i - 1], points[i]);
+    segments.push(d);
+    total += d;
+  }
+  return { segments, total };
+}

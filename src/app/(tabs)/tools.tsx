@@ -61,6 +61,28 @@ import {
 } from '@/domain/scanStorage';
 import { pickScanImages } from '@/utils/scanPhotoPicker';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
+import { isWalkNativeAvailable } from '../../../modules/laim-walk';
+
+type WalkScanModalComponent = React.ComponentType<{
+  onClose: () => void;
+  roomSummary?: RoomPlanSummary | null;
+  onGoCalc?: () => void;
+}>;
+
+/**
+ * 걸며 3D 스캔 모달 — LaimWalk 네이티브 모듈(빌드 21+)이 있는 바이너리에서만 불러온다.
+ * (빌드 20 이하에 OTA 로 내려가도 require 단계에서 네이티브 뷰를 건드리지 않도록 지연 로드)
+ */
+function loadWalkScanModal(): WalkScanModalComponent | null {
+  if (Platform.OS === 'web') return null;
+  try {
+    if (!isWalkNativeAvailable()) return null;
+    const mod = require('@/components/WalkScanModal') as typeof import('@/components/WalkScanModal');
+    return mod?.WalkScanModal ?? null;
+  } catch {
+    return null;
+  }
+}
 
 type ToolKey = 'pay' | 'scan' | 'unit' | 'stair' | 'tile' | 'calc' | 'mapping';
 
@@ -330,6 +352,11 @@ function ScanTool({
   const [parseError, setParseError] = useState<string | null>(null);
   const [readingJson, setReadingJson] = useState(false);
 
+  // ── 걸으며 3D 스캔 (빌드 21+ LaimWalk 네이티브 모듈) ──
+  const [walkOpen, setWalkOpen] = useState(false);
+  const [WalkModal, setWalkModal] = useState<WalkScanModalComponent | null>(null);
+  const [walkNotice, setWalkNotice] = useState<string | null>(null);
+
   // ── 저장된 스캔 (자동 저장 · 목록 · 이름/층수 수정 · 삭제 · 보내기 · 현장 사진/360°) ──
   const [scans, setScans] = useState<StoredScan[]>([]);
   const scansRef = useRef<StoredScan[]>([]);
@@ -445,6 +472,18 @@ function ScanTool({
       alive = false;
     };
   }, [done, jsonUrl, parsed, scanUrl, exportMode]);
+
+  const openWalkScan = () => {
+    tapHaptic();
+    const mod = loadWalkScanModal();
+    if (!mod) {
+      setWalkNotice('걸으며 3D 스캔은 앱을 새 빌드(21)로 업데이트하면 열려요.');
+      return;
+    }
+    setWalkNotice(null);
+    setWalkModal(() => mod);
+    setWalkOpen(true);
+  };
 
   const start = async () => {
     tapHaptic();
@@ -1118,6 +1157,24 @@ function ScanTool({
 
   return (
     <View style={{ gap: sp.md }}>
+      <View style={[styles.card, { borderColor: colors.limeLine }]}>
+        <View style={styles.headRow}>
+          <Text style={styles.cardTitle}>걸으며 3D 스캔</Text>
+          <View style={styles.walkBadge}>
+            <Text style={styles.walkBadgeText}>NEW</Text>
+          </View>
+        </View>
+        <Text style={styles.cardSub}>
+          시작을 누르고 현관에서 문을 지나 계단까지 걸어 다니면 카메라가 프레임을 알아서 모아요. 끝나면 3D 공간으로 만들어
+          걸어 들어가듯 둘러보고, 두 지점을 찍어 거리를 잴 수 있어요.
+        </Text>
+        <PressableScale onPress={openWalkScan} style={styles.scanBtn} haptic="medium">
+          <Ionicons name="walk-outline" size={18} color={colors.onLime} />
+          <Text style={styles.scanBtnText}>걸으며 스캔 시작</Text>
+        </PressableScale>
+        {walkNotice ? <Text style={styles.hintText}>{walkNotice}</Text> : null}
+      </View>
+
       <View style={styles.card}>
         <Text style={styles.cardTitle}>3D 공간 스캔</Text>
         <Text style={styles.cardSub}>
@@ -1214,6 +1271,20 @@ function ScanTool({
 
       {renderSavedScans()}
       {photoViewer}
+      {walkOpen && WalkModal ? (
+        <WalkModal
+          onClose={() => setWalkOpen(false)}
+          roomSummary={scans[0]?.summary ?? null}
+          onGoCalc={
+            scans[0]?.summary
+              ? () => {
+                  const seed = buildCalcSeed(scans[0].summary);
+                  if (seed) onSendToCalc(seed);
+                }
+              : undefined
+          }
+        />
+      ) : null}
     </View>
   );
 }
@@ -1895,6 +1966,15 @@ const styles = themedStyles(() =>
       borderColor: colors.limeLine,
     },
     savedToastText: { ...type.small, fontSize: 12.5, fontWeight: '800', color: colors.limeInk },
+    walkBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    walkBadgeText: { ...type.small, fontSize: 11, fontWeight: '800', color: colors.limeInk },
     savedList: { gap: sp.sm, marginTop: sp.md },
     savedItem: {
       borderRadius: radius.lg,

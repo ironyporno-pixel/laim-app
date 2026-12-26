@@ -1,0 +1,10 @@
+{
+  "name": "laim-walk",
+  "version": "1.0.0",
+  "description": "LAIM 걷기 스캔 자동 캡처(ARKit + 카메라 폴백) · AR 두 점 측정 로컬 Expo 모듈",
+  "license": "UNLICENSED",
+  "author": "LAIM",
+  "homepage": "https://laim.co.kr",
+  "private": true,
+  "main": "index.ts"
+}

@@ -134,6 +134,22 @@
           "motionPermission": "레이저 수평계에서 기기 기울기를 측정하기 위해 동작 센서 권한이 필요합니다."
         }
       ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "현장 위치와 주변 정보(주소·날씨)를 확인하기 위해 위치 접근 권한이 필요합니다.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "locationFullAccuracyPermission": false
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "현장 일정과 라임 스케줄을 달력에 저장하고 보여 주기 위해 캘린더 접근 권한이 필요합니다.",
+          "remindersPermission": false
+        }
+      ],
       "expo-sharing",
       "expo-asset"
     ],
