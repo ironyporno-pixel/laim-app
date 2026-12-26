@@ -31,27 +31,27 @@ export const LIVE_VOICE_OPTIONS: LiveVoiceOption[] = [
   {
     id: LIVE_DEFAULT_VOICE_ID,
     name: '미스리 같은 밝은 목소리',
-    description: '서울 투어 가이드(36세 여성) · 밝고 산뜻하고 생기 있는 목소리 (medium)',
+    description: '서울 투어 가이드(36세 여성) · 밝고 산뜻하고 생기 있는 목소리 · 중간 높이',
   },
   {
     id: 'ko-kr-podcaster-4',
     name: '활기차고 재미있는 목소리',
-    description: '서울 저널리스트(41세 여성) · 열정적이고 사람을 끄는 재미있는 말투 (high)',
+    description: '서울 저널리스트(41세 여성) · 열정적이고 사람을 끄는 재미있는 말투 · 높은 목소리',
   },
   {
     id: 'ko-kr-storyteller-4',
     name: '따뜻하고 다정한 목소리',
-    description: '자연 다큐 내레이터(27세 여성) · 따뜻하고 정답게 이어 가는 목소리 (medium)',
+    description: '자연 다큐 내레이터(27세 여성) · 따뜻하고 정답게 이어 가는 목소리 · 중간 높이',
   },
   {
     id: 'ko-kr-csagent-9',
     name: '또렷하고 친절한 목소리',
-    description: '서울 상담원(33세 여성) · 맑고 또렷하며 친절한 목소리 (high)',
+    description: '서울 상담원(33세 여성) · 맑고 또렷하며 친절한 목소리',
   },
   {
     id: 'ko-kr-podcaster-8',
     name: '차분한 남성 목소리',
-    description: '서울 저널리스트(35세 남성) · 편안하고 다가가기 쉬운 목소리 (low)',
+    description: '서울 저널리스트(35세 남성) · 편안하고 다가가기 쉬운 목소리 · 낮은 목소리',
   },
 ];
 
