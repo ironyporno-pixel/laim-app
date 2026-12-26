@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Text, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from '@/components/PressableScale';
 import {
@@ -14,10 +14,28 @@ import {
   toolStyles as styles,
   won,
 } from '@/components/toolKit';
+import {
+  PAY_DEFAULT_STATE,
+  PAY_GONGSU_OPTIONS,
+  addPayEntry,
+  entryLabor,
+  formatGongsu,
+  formatPayDate,
+  formatPayDateWithRelative,
+  makePayEntryId,
+  payDateRelative,
+  removePayEntry,
+  shiftPayDate,
+  sortPayEntries,
+  summarizePay,
+  todayPayDateKey,
+  type PayEntry,
+  type TaxMode,
+} from '@/domain/payCalc';
+import { loadPayState, savePayState } from '@/domain/payStorage';
 import { PYEONG, type CalcSeed } from '@/domain/roomplan';
-import { colors } from '@/theme/tokens';
+import { colors, radius, sp, themedStyles, type } from '@/theme/tokens';
 
-type TaxMode = 'none' | '33' | 'vat';
 type UnitMode = 'area' | 'vol' | 'both';
 type InputUnit = 'mm' | 'cm' | 'm';
 type LossRate = 5 | 10 | 15;
@@ -30,30 +48,91 @@ type LossRate = 5 | 10 | 15;
 export { TILE_SIZES };
 
 export function PayTool() {
-  const [rate, setRate] = useState('320000');
-  const [people, setPeople] = useState('1');
-  const [gongsu, setGongsu] = useState(1);
-  const [days, setDays] = useState('1');
-  const [meal, setMeal] = useState('0');
-  const [taxMode, setTaxMode] = useState<TaxMode>('none');
+  const [rate, setRate] = useState(PAY_DEFAULT_STATE.rate);
+  const [people, setPeople] = useState(PAY_DEFAULT_STATE.people);
+  const [meal, setMeal] = useState(PAY_DEFAULT_STATE.meal);
+  const [taxMode, setTaxMode] = useState<TaxMode>(PAY_DEFAULT_STATE.taxMode);
+  /** 날짜별 품 한 줄씩 — 같은 날짜에 여러 줄 가능 */
+  const [entries, setEntries] = useState<PayEntry[]>([]);
+  /** 품을 추가할 작업 날짜 — 열 때는 오늘, ‹ › 로 바꾸고 가운데를 누르면 오늘로 */
+  const [workDate, setWorkDate] = useState(() => todayPayDateKey());
+  /** 저장값을 다 읽은 뒤부터 저장한다 (기본값으로 덮어쓰지 않게) */
+  const [hydrated, setHydrated] = useState(false);
+  const seqRef = useRef(0);
 
-  const res = useMemo(() => {
-    const r = parseNum(rate, 0);
-    const p = Math.max(1, parseNum(people, 1));
-    const d = Math.max(0.5, parseNum(days, 1));
-    const m = parseNum(meal, 0);
-    const labor = r * gongsu * p * d;
-    const sub = labor + m;
-    if (taxMode === '33') {
-      const tax = Math.round(labor * 0.033);
-      return { label: '실수령액 (3.3% 공제)', total: sub - tax, labor, m, taxText: `-${won(tax)}`, taxNote: '소득세 3% + 지방세 0.3%' };
+  // 앱을 꺼도 날짜별 품·입력값이 남게: 열 때 한 번 읽는다
+  useEffect(() => {
+    let alive = true;
+    loadPayState().then((saved) => {
+      if (!alive) return;
+      if (saved) {
+        setRate(saved.rate);
+        setPeople(saved.people);
+        setMeal(saved.meal);
+        setTaxMode(saved.taxMode);
+        setEntries(saved.entries);
+      }
+      setHydrated(true);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 바뀔 때마다 저장 (앱을 꺼도 이어서)
+  useEffect(() => {
+    if (!hydrated) return;
+    void savePayState({ rate, people, meal, taxMode, entries });
+  }, [hydrated, rate, people, meal, taxMode, entries]);
+
+  const today = todayPayDateKey();
+  const rateNum = parseNum(rate, 0);
+  const peopleNum = Math.max(1, parseNum(people, 1));
+  const mealNum = parseNum(meal, 0);
+
+  const res = useMemo(
+    () => summarizePay({ rate: rateNum, people: peopleNum, meal: mealNum, taxMode }, entries),
+    [rateNum, peopleNum, mealNum, taxMode, entries],
+  );
+  const sortedEntries = useMemo(() => sortPayEntries(entries), [entries]);
+
+  const addEntry = (gongsu: number) => {
+    const id = makePayEntryId(Date.now(), seqRef.current++);
+    setEntries((prev) => addPayEntry(prev, workDate, gongsu, id));
+  };
+
+  const removeEntry = (id: string) => {
+    setEntries((prev) => removePayEntry(prev, id));
+  };
+
+  const resetAll = () => {
+    setRate(PAY_DEFAULT_STATE.rate);
+    setPeople(PAY_DEFAULT_STATE.people);
+    setMeal(PAY_DEFAULT_STATE.meal);
+    setTaxMode(PAY_DEFAULT_STATE.taxMode);
+    setEntries([]);
+    setWorkDate(todayPayDateKey());
+    seqRef.current = 0;
+  };
+
+  const confirmReset = () => {
+    tapHaptic();
+    if (entries.length === 0) {
+      resetAll();
+      return;
     }
-    if (taxMode === 'vat') {
-      const tax = Math.round(sub * 0.1);
-      return { label: '청구 금액 (VAT 포함)', total: sub + tax, labor, m, taxText: `+${won(tax)}`, taxNote: '부가가치세 10%' };
+    const message = '날짜별 품 기록과 입력한 금액을 모두 지우고 처음 상태로 되돌릴까요?';
+    if (Platform.OS === 'web') {
+      // 웹 미리보기에서는 RN Alert 가 동작하지 않아 브라우저 확인창을 쓴다
+      const confirmFn = (globalThis as unknown as { confirm?: (m: string) => boolean }).confirm;
+      if (typeof confirmFn === 'function' && confirmFn(message)) resetAll();
+      return;
     }
-    return { label: '최종 지급 금액', total: sub, labor, m, taxText: '0원', taxNote: '세금 조정 없음' };
-  }, [rate, people, gongsu, days, meal, taxMode]);
+    Alert.alert('초기화', message, [
+      { text: '취소', style: 'cancel' },
+      { text: '초기화', style: 'destructive', onPress: resetAll },
+    ]);
+  };
 
   return (
     <View style={styles.card}>
@@ -62,16 +141,8 @@ export function PayTool() {
         <Field label="인원 (명)" value={people} onChange={setPeople} />
       </View>
 
-      <Text style={styles.fieldLabel}>공수</Text>
-      <View style={styles.chipRow}>
-        {[0.5, 1, 1.5, 2].map((g) => (
-          <Chip key={g} label={`${g}품`} active={gongsu === g} onPress={() => setGongsu(g)} />
-        ))}
-      </View>
-
       <View style={styles.row2}>
         <Field label="식대 / 경비 (원)" value={meal} onChange={setMeal} />
-        <Field label="작업일수 (일)" value={days} onChange={setDays} />
       </View>
 
       <Text style={styles.fieldLabel}>정산 방식</Text>
@@ -81,18 +152,192 @@ export function PayTool() {
         <Chip label="VAT +10%" active={taxMode === 'vat'} onPress={() => setTaxMode('vat')} />
       </View>
 
+      {/* 날짜별 품 — 날짜를 고르고 품 칩을 누르면 한 줄이 추가된다 */}
+      <View style={payStyles.sectionHead}>
+        <Text style={styles.fieldLabel}>날짜별 품 (공수)</Text>
+        <Text style={payStyles.sectionSum}>
+          {res.entryCount > 0 ? `총 ${formatGongsu(res.totalGongsu)}품 · ${res.entryCount}줄` : '기록 없음'}
+        </Text>
+      </View>
+
+      <View style={payStyles.dateBar}>
+        <PressableScale
+          onPress={() => setWorkDate((d) => shiftPayDate(d, -1))}
+          style={payStyles.dateArrow}
+          haptic="light"
+          accessibilityLabel="이전 날짜"
+        >
+          <Ionicons name="chevron-back" size={18} color={colors.ink2} />
+        </PressableScale>
+        <PressableScale
+          onPress={() => setWorkDate(today)}
+          style={payStyles.dateCenter}
+          haptic="light"
+          accessibilityLabel="오늘 날짜로"
+        >
+          <Text style={payStyles.dateText}>{formatPayDate(workDate)}</Text>
+          <Text style={payStyles.dateSub}>{payDateRelative(workDate, today) ?? '눌러서 오늘로'}</Text>
+        </PressableScale>
+        <PressableScale
+          onPress={() => setWorkDate((d) => shiftPayDate(d, 1))}
+          style={payStyles.dateArrow}
+          haptic="light"
+          accessibilityLabel="다음 날짜"
+        >
+          <Ionicons name="chevron-forward" size={18} color={colors.ink2} />
+        </PressableScale>
+      </View>
+      <Text style={payStyles.hintInline}>품 칩을 누르면 이 날짜로 한 줄이 추가돼요. 같은 날짜에 여러 줄도 돼요.</Text>
+
+      <View style={payStyles.addGrid}>
+        {PAY_GONGSU_OPTIONS.map((g) => (
+          <PressableScale
+            key={g}
+            onPress={() => addEntry(g)}
+            style={payStyles.addChip}
+            haptic="light"
+            accessibilityLabel={`${formatGongsu(g)}품 추가`}
+          >
+            <Text style={payStyles.addChipText}>+{formatGongsu(g)}품</Text>
+          </PressableScale>
+        ))}
+      </View>
+
+      {sortedEntries.length === 0 ? (
+        <Text style={payStyles.emptyText}>아직 기록한 품이 없어요. 위 품 칩을 누르면 날짜별로 한 줄씩 쌓여요.</Text>
+      ) : (
+        <View style={payStyles.entryList}>
+          {sortedEntries.map((e, idx) => (
+            <View
+              key={e.id}
+              style={[payStyles.entryRow, idx === sortedEntries.length - 1 && payStyles.entryRowLast]}
+            >
+              <View style={payStyles.entryMain}>
+                <Text style={payStyles.entryDate} numberOfLines={1}>
+                  {formatPayDateWithRelative(e.date, today)}
+                </Text>
+                <Text style={payStyles.entryGongsu}>{formatGongsu(e.gongsu)}품</Text>
+              </View>
+              <Text style={payStyles.entryVal}>{won(entryLabor(rateNum, peopleNum, e.gongsu))}</Text>
+              <PressableScale
+                onPress={() => removeEntry(e.id)}
+                style={payStyles.entryDel}
+                haptic="light"
+                accessibilityLabel={`${formatPayDateWithRelative(e.date, today)} ${formatGongsu(e.gongsu)}품 삭제`}
+              >
+                <Ionicons name="close" size={16} color={colors.ink3} />
+              </PressableScale>
+            </View>
+          ))}
+        </View>
+      )}
+
+      <View style={styles.sumBox}>
+        <SumCell
+          val={`총 ${formatGongsu(res.totalGongsu)}품`}
+          label={res.entryCount > 0 ? `${res.dayCount}일 · ${res.entryCount}줄` : '기록 없음'}
+        />
+        <View style={styles.sumDiv} />
+        <SumCell val={won(res.labor)} label="총 노무비" />
+      </View>
+
       <View style={styles.bigBox}>
         <Text style={styles.bigLabel}>{res.label}</Text>
         <Text style={styles.bigVal}>{won(res.total)}</Text>
         <Text style={styles.bigNote}>{res.taxNote}</Text>
       </View>
 
-      <ResultRow name={`노무비 (${gongsu}품)`} note="인원 × 공수 × 일수 반영" val={won(res.labor)} />
-      <ResultRow name="식대 / 경비" note="현장 별도 비용" val={won(res.m)} />
+      <ResultRow
+        name={`노무비 (총 ${formatGongsu(res.totalGongsu)}품)`}
+        note={res.dayCount > 0 ? `일당 × 품 × 인원 · ${res.dayCount}일 합산` : '날짜별 품을 추가하면 자동으로 합산돼요'}
+        val={won(res.labor)}
+      />
+      <ResultRow name="식대 / 경비" note="현장 별도 비용" val={won(res.meal)} />
       <ResultRow name="세금 조정" note={res.taxNote} val={res.taxText} last />
+
+      <View style={payStyles.resetWrap}>
+        <PressableScale onPress={confirmReset} style={payStyles.resetBtn} haptic="light" accessibilityLabel="초기화">
+          <Ionicons name="refresh-outline" size={15} color={colors.ink3} />
+          <Text style={payStyles.resetText}>초기화</Text>
+        </PressableScale>
+      </View>
     </View>
   );
 }
+
+/** 일당·정산 — 날짜별 품 목록 전용 스타일 (다른 도구는 toolStyles 그대로) */
+const payStyles = themedStyles(() =>
+  StyleSheet.create({
+    sectionHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: sp.sm },
+    sectionSum: { ...type.small, fontWeight: '800', color: colors.limeInk, marginBottom: 6 },
+    dateBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: 54,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    dateArrow: { width: 52, minHeight: 52, alignItems: 'center', justifyContent: 'center' },
+    dateCenter: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', paddingVertical: 5 },
+    dateText: { fontSize: 17, fontWeight: '800', color: colors.ink },
+    dateSub: { ...type.small, fontSize: 11.5, color: colors.ink3, marginTop: 1 },
+    hintInline: { ...type.small, fontSize: 12, color: colors.ink3, marginTop: 8, lineHeight: 17 },
+    addGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+    addChip: {
+      flexGrow: 1,
+      flexBasis: '30%',
+      minWidth: 80,
+      minHeight: 46,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    addChipText: { fontSize: 15, fontWeight: '800', color: colors.limeInk },
+    emptyText: { ...type.small, color: colors.ink3, marginTop: 10, lineHeight: 18 },
+    entryList: {
+      marginTop: 10,
+      borderRadius: radius.lg,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    entryRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      minHeight: 58,
+      paddingLeft: 12,
+      paddingRight: 6,
+      paddingVertical: 7,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.line,
+    },
+    entryRowLast: { borderBottomWidth: 0 },
+    entryMain: { flex: 1, minWidth: 0 },
+    entryDate: { fontSize: 14, fontWeight: '700', color: colors.ink },
+    entryGongsu: { ...type.small, fontSize: 12.5, fontWeight: '800', color: colors.limeInk, marginTop: 2 },
+    entryVal: { fontSize: 15, fontWeight: '800', color: colors.ink, textAlign: 'right' },
+    entryDel: { width: 34, height: 34, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+    resetWrap: { flexDirection: 'row', justifyContent: 'flex-end', marginTop: sp.md },
+    resetBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      minHeight: 38,
+      paddingHorizontal: 12,
+      borderRadius: radius.sm,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    resetText: { ...type.small, fontWeight: '700', color: colors.ink3 },
+  }),
+);
 
 /* 3. 평 · 헤베(㎡) · 루베(㎥) 통합 계산기 */
 export function UnitTool() {
