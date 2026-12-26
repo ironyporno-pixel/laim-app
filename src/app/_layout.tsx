@@ -78,10 +78,11 @@ function RootNavigator() {
           options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom', gestureEnabled: false }}
         />
         {/* 현장 도구 전체 화면 — 화면 자체는 fade 로 열고, 스케일·페이드·스캔라인 모션은 ToolFrame 이 그린다.
-            하단 전원 버튼으로 끈다 (도구 메뉴 그리드 → /tool/[id]) */}
+            하단 전원 버튼으로 끈다 (도구 메뉴 그리드 → /tool/[id])
+            ※ fullScreenModal 로 두면 expo-roomplan 이 rootVC.present() 할 때 이미 모달이 떠 있어 조용히 막히므로 기본 card 스택으로 둔다 */}
         <Stack.Screen
           name="tool/[id]"
-          options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}
+          options={{ animation: 'fade', gestureEnabled: false }}
         />
       </Stack>
       {skin === 'laser' ? <LaserLevel /> : null}
