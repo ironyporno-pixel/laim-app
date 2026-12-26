@@ -32,7 +32,7 @@ function renderGlyph(id: ToolId): React.ReactNode {
     case 'ruler':
       return (
         <View style={glyphStyles.center}>
-          <MaterialCommunityIcons name="tape-measure" size={62} color={colors.lime} />
+          <MaterialCommunityIcons name="tape-measure" size={54} color={colors.lime} />
         </View>
       );
     case 'level':
@@ -46,7 +46,7 @@ function renderGlyph(id: ToolId): React.ReactNode {
     case 'stair':
       return (
         <View style={glyphStyles.center}>
-          <MaterialCommunityIcons name="stairs" size={62} color={colors.lime} />
+          <MaterialCommunityIcons name="stairs" size={52} color={colors.lime} />
         </View>
       );
     case 'tile':
@@ -62,7 +62,7 @@ function renderGlyph(id: ToolId): React.ReactNode {
 function PayGlyph() {
   return (
     <View style={glyphStyles.center}>
-      <MaterialCommunityIcons name="cash-multiple" size={58} color={colors.lime} />
+      <MaterialCommunityIcons name="cash-multiple" size={52} color={colors.lime} />
       <Text style={glyphStyles.won}>₩</Text>
     </View>
   );
@@ -78,7 +78,7 @@ function ScanGlyph() {
       <View style={[glyphStyles.corner, glyphStyles.cornerBR]} />
       <View style={glyphStyles.scanLine} />
       <View style={glyphStyles.scanCube}>
-        <Ionicons name="cube-outline" size={36} color={colors.lime} />
+        <Ionicons name="cube-outline" size={28} color={colors.lime} />
       </View>
     </View>
   );
@@ -115,12 +115,12 @@ function StudGlyph() {
   );
 }
 
-/* 프로젝터 매핑 — 프로젝터 본체 + 받침 */
+/* 프로젝터 매핑 — 프로젝터 본체 + 받침 (전체 도구 아이콘 크기 기준) */
 function MappingGlyph() {
   return (
     <>
       <View style={glyphStyles.mapProjector}>
-        <MaterialCommunityIcons name="projector" size={58} color={colors.lime} />
+        <MaterialCommunityIcons name="projector" size={54} color={colors.lime} />
       </View>
       <View style={glyphStyles.mapStand} />
     </>
@@ -132,7 +132,7 @@ function UnitGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="ruler-square" size={60} color={colors.lime} />
+        <MaterialCommunityIcons name="ruler-square" size={52} color={colors.lime} />
       </View>
       <Text style={glyphStyles.areaMark}>㎡</Text>
     </>
@@ -158,8 +158,8 @@ function CalcGlyph() {
     <>
       <View style={glyphStyles.calcBody}>
         <View style={glyphStyles.calcDisplay} />
-        {[0, 1, 2, 3].map((row) => (
-          <View key={`row-${row}`} style={[glyphStyles.calcRow, { top: 26 + row * 10 }]}>
+        {[0, 1, 2].map((row) => (
+          <View key={`row-${row}`} style={[glyphStyles.calcRow, { top: 21 + row * 9 }]}>
             <View style={glyphStyles.calcDot} />
             <View style={glyphStyles.calcDot} />
             <View style={glyphStyles.calcDot} />
@@ -178,26 +178,26 @@ const glyphStyles = themedStyles(() =>
     // 일당·정산
     won: {
       position: 'absolute',
-      right: 12,
-      bottom: 12,
-      fontSize: 19,
-      lineHeight: 22,
+      right: 16,
+      bottom: 16,
+      fontSize: 15,
+      lineHeight: 18,
       fontWeight: '900',
       color: colors.lime,
     },
 
-    // 3D 스캔
-    scanFrame: { position: 'absolute', left: 10, top: 8, width: 64, height: 68 },
-    corner: { position: 'absolute', width: 20, height: 20, borderColor: colors.lime },
-    cornerTL: { left: 0, top: 0, borderTopWidth: 4, borderLeftWidth: 4, borderTopLeftRadius: 7 },
-    cornerTR: { right: 0, top: 0, borderTopWidth: 4, borderRightWidth: 4, borderTopRightRadius: 7 },
-    cornerBL: { left: 0, bottom: 0, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 7 },
-    cornerBR: { right: 0, bottom: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 7 },
+    // 3D 스캔 (52×52, 중앙)
+    scanFrame: { position: 'absolute', left: 16, top: 16, width: 52, height: 52 },
+    corner: { position: 'absolute', width: 14, height: 14, borderColor: colors.lime },
+    cornerTL: { left: 0, top: 0, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 5 },
+    cornerTR: { right: 0, top: 0, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 5 },
+    cornerBL: { left: 0, bottom: 0, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 5 },
+    cornerBR: { right: 0, bottom: 0, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 5 },
     scanLine: {
       position: 'absolute',
       left: 3,
       right: 3,
-      top: 32,
+      top: 25,
       height: 2,
       borderRadius: 1,
       backgroundColor: colors.lime,
@@ -205,102 +205,102 @@ const glyphStyles = themedStyles(() =>
     },
     scanCube: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
 
-    // 카메라 레이저 레벨
+    // 카메라 레이저 레벨 (프로젝터 매핑과 동일한 ~54px 중앙 비율)
     laserH: {
       position: 'absolute',
-      left: 2,
-      right: 2,
-      top: 40,
+      left: 12,
+      right: 12,
+      top: 41,
       height: 2,
       borderRadius: 1,
       backgroundColor: colors.lime,
-      opacity: 0.4,
+      opacity: 0.35,
     },
     laserV: {
       position: 'absolute',
-      top: 2,
-      bottom: 2,
+      top: 17,
+      bottom: 17,
       left: 41,
       width: 2,
       borderRadius: 1,
       backgroundColor: colors.lime,
-      opacity: 0.4,
+      opacity: 0.35,
     },
     levelBody: {
       position: 'absolute',
-      left: 8,
-      top: 25,
-      width: 68,
-      height: 32,
-      borderRadius: 9,
-      borderWidth: 3,
+      left: 15,
+      top: 30,
+      width: 54,
+      height: 24,
+      borderRadius: 7,
+      borderWidth: 2.5,
       borderColor: colors.lime,
       backgroundColor: colors.inset,
     },
     levelVialEnd: {
       position: 'absolute',
-      left: 5,
-      top: 8,
-      width: 6,
-      height: 10,
-      borderRadius: 3,
+      left: 4,
+      top: 6,
+      width: 5,
+      height: 8,
+      borderRadius: 2.5,
       backgroundColor: colors.limeDim,
       borderWidth: 1,
       borderColor: colors.lime,
     },
     levelVialEndR: {
       position: 'absolute',
-      right: 5,
-      top: 8,
-      width: 6,
-      height: 10,
-      borderRadius: 3,
+      right: 4,
+      top: 6,
+      width: 5,
+      height: 8,
+      borderRadius: 2.5,
       backgroundColor: colors.limeDim,
       borderWidth: 1,
       borderColor: colors.lime,
     },
     levelVial: {
       position: 'absolute',
-      left: 21,
-      top: 7,
-      width: 20,
-      height: 12,
-      borderRadius: 6,
-      borderWidth: 2,
+      left: 16,
+      top: 5,
+      width: 17,
+      height: 10,
+      borderRadius: 5,
+      borderWidth: 1.5,
       borderColor: colors.lime,
       backgroundColor: colors.limeDim,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    levelBubble: { width: 11, height: 5, borderRadius: 3, backgroundColor: colors.lime },
+    levelBubble: { width: 9, height: 4, borderRadius: 2, backgroundColor: colors.lime },
 
-    // 벽 속 각재 찾기
+    // 벽 속 각재 찾기 (50×44 벽 + 센서 점)
     studSensorDot: {
       position: 'absolute',
-      left: 37,
-      top: 3,
-      width: 10,
-      height: 10,
-      borderRadius: 5,
+      left: 38,
+      top: 13,
+      width: 8,
+      height: 8,
+      borderRadius: 4,
       backgroundColor: colors.lime,
     },
     studWall: {
       position: 'absolute',
-      left: 8,
-      top: 15,
-      width: 68,
-      height: 60,
-      borderRadius: 8,
+      left: 17,
+      top: 25,
+      width: 50,
+      height: 44,
+      borderRadius: 7,
       borderWidth: 2.5,
       borderColor: colors.ink3,
       backgroundColor: colors.inset,
     },
     studBeamLeft: {
       position: 'absolute',
-      left: 9,
-      top: 8,
-      width: 9,
-      height: 39,
+      left: 7,
+      top: 6,
+      width: 8,
+      height: 28,
       borderRadius: 2,
       backgroundColor: colors.limeDim,
       borderWidth: 1.5,
@@ -308,10 +308,10 @@ const glyphStyles = themedStyles(() =>
     },
     studBeamRight: {
       position: 'absolute',
-      left: 36,
-      top: 8,
-      width: 9,
-      height: 39,
+      left: 27,
+      top: 6,
+      width: 8,
+      height: 28,
       borderRadius: 2,
       backgroundColor: colors.limeDim,
       borderWidth: 1.5,
@@ -321,20 +321,20 @@ const glyphStyles = themedStyles(() =>
       position: 'absolute',
       left: 2,
       right: 2,
-      top: 25,
+      top: 18,
       height: 2,
       borderRadius: 1,
       backgroundColor: colors.lime,
     },
 
-    // 프로젝터 매핑
-    mapProjector: { position: 'absolute', left: 0, top: 2, width: 84, height: 60, alignItems: 'center', justifyContent: 'center' },
+    // 프로젝터 매핑 (기준 크기)
+    mapProjector: { position: 'absolute', left: 0, top: 8, width: 84, height: 52, alignItems: 'center', justifyContent: 'center' },
     mapStand: {
       position: 'absolute',
-      left: 22,
-      top: 64,
-      width: 40,
-      height: 4,
+      left: 26,
+      top: 61,
+      width: 32,
+      height: 3.5,
       borderRadius: 2,
       backgroundColor: colors.lime,
       opacity: 0.55,
@@ -343,65 +343,65 @@ const glyphStyles = themedStyles(() =>
     // 평·헤베·루베
     areaMark: {
       position: 'absolute',
-      right: 6,
-      top: 6,
-      fontSize: 17,
-      lineHeight: 20,
+      right: 15,
+      top: 15,
+      fontSize: 14,
+      lineHeight: 17,
       fontWeight: '900',
       color: colors.lime,
     },
 
-    // 타일 분할
-    tileBox: { position: 'absolute', left: 10, top: 10, width: 64, height: 64 },
+    // 타일 분할 (48×48, 중앙)
+    tileBox: { position: 'absolute', left: 18, top: 18, width: 48, height: 48 },
     tile: {
       position: 'absolute',
-      width: 29,
-      height: 29,
-      borderRadius: 4,
-      borderWidth: 2.5,
+      width: 21,
+      height: 21,
+      borderRadius: 3.5,
+      borderWidth: 2,
       borderColor: colors.lime,
       backgroundColor: colors.limeDim,
     },
     tileA: { left: 0, top: 0 },
-    tileB: { left: 35, top: 0 },
-    tileC: { left: 0, top: 35 },
-    tileD: { left: 35, top: 35, width: 14 },
+    tileB: { left: 26, top: 0 },
+    tileC: { left: 0, top: 26 },
+    tileD: { left: 26, top: 26, width: 10 },
     tileCut: {
       position: 'absolute',
-      width: 10,
-      height: 29,
-      borderRadius: 3,
-      borderWidth: 2,
+      width: 7,
+      height: 21,
+      borderRadius: 2.5,
+      borderWidth: 1.5,
       borderColor: colors.lime,
       backgroundColor: colors.inset,
-      opacity: 0.8,
+      opacity: 0.85,
     },
-    tileE: { left: 54, top: 35 },
+    tileE: { left: 40, top: 26 },
 
-    // 물량 계산
+    // 물량 계산 (38×54, 중앙)
     calcBody: {
       position: 'absolute',
-      left: 19,
-      top: 5,
-      width: 46,
-      height: 74,
-      borderRadius: 10,
-      borderWidth: 3,
+      left: 23,
+      top: 15,
+      width: 38,
+      height: 54,
+      borderRadius: 8,
+      borderWidth: 2.5,
       borderColor: colors.lime,
       backgroundColor: colors.inset,
     },
     calcDisplay: {
       position: 'absolute',
-      left: 6,
-      top: 7,
-      width: 28,
-      height: 13,
-      borderRadius: 3,
+      left: 5,
+      top: 5,
+      width: 23,
+      height: 10,
+      borderRadius: 2.5,
       backgroundColor: colors.limeDim,
       borderWidth: 1,
       borderColor: colors.lime,
     },
     calcRow: { position: 'absolute', left: 5, flexDirection: 'row', gap: 4 },
-    calcDot: { width: 7, height: 7, borderRadius: 2, backgroundColor: colors.lime },
+    calcDot: { width: 5, height: 5, borderRadius: 1.5, backgroundColor: colors.lime },
   }),
 );
