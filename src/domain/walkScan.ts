@@ -426,3 +426,61 @@ export function walkCaptureSummary(info: {
   const eff = formatEffectiveZoom(effectiveZoomForRelative(zoomRel, optical));
   return `${lensLabel}(${eff}) 렌즈로 프레임만 모았어요 (AR 위치·공간 지도 없음).`;
 }
+
+/* ───────────────────────── 손전등(토치) (빌드 22) ───────────────────────── */
+
+/** 손전등 모드 — 끔 → 켬 → 깜빡임 → 끔 순환 */
+export type TorchMode = 'off' | 'on' | 'blink';
+
+/** 깜빡임 간격(ms) — 켜고 끄기를 번갈아 하는 주기 */
+export const TORCH_BLINK_INTERVAL_MS = 350;
+
+/** 버튼을 누를 때마다 다음 모드로 */
+export function nextTorchMode(mode: TorchMode): TorchMode {
+  if (mode === 'off') return 'on';
+  if (mode === 'on') return 'blink';
+  return 'off';
+}
+
+/** 화면 버튼에 쓰는 짧은 이름 */
+export function torchModeLabel(mode: TorchMode): string {
+  if (mode === 'on') return '손전등 켬';
+  if (mode === 'blink') return '깜빡임';
+  return '손전등';
+}
+
+/* ───────────────────────── AR 평면(planes.json) (빌드 22) ───────────────────────── */
+
+/** ARPlaneAnchor.Classification → 한국어 이름 */
+export function planeClassLabel(classification: string | null | undefined): string {
+  switch (classification) {
+    case 'wall':
+      return '벽';
+    case 'floor':
+      return '바닥';
+    case 'ceiling':
+      return '천장';
+    case 'table':
+      return '테이블';
+    case 'seat':
+      return '의자';
+    case 'window':
+      return '창문';
+    case 'door':
+      return '문';
+    case 'unknown':
+      return '미분류';
+    default:
+      return '기타';
+  }
+}
+
+/** 평면 분류별 개수 → '벽 3 · 바닥 1 · 문 1' (많은 순) */
+export function planeClassesSummary(counts: Record<string, number> | null | undefined): string {
+  if (!counts || typeof counts !== 'object') return '';
+  return Object.entries(counts)
+    .filter(([, n]) => typeof n === 'number' && Number.isFinite(n) && n > 0)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([k, n]) => `${planeClassLabel(k)} ${n}`)
+    .join(' · ');
+}

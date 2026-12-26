@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   SPLAT_JOBS_URL,
   SPLAT_VIEWER_URL,
+  TORCH_BLINK_INTERVAL_MS,
   WALK_HINTS,
   WALK_MAX_FRAMES,
   WALK_MIN_FRAMES,
@@ -20,13 +21,17 @@ import {
   formatWalkDistance,
   isValidSplatJobId,
   measureSegments,
+  nextTorchMode,
   parseSplatJobStatus,
+  planeClassLabel,
+  planeClassesSummary,
   splatErrorText,
   splatJobStatusUrl,
   splatResultUrl,
   splatStageLabel,
   splatStatusText,
   splatViewerUrl,
+  torchModeLabel,
   viewerErrorText,
   walkCaptureSummary,
   walkHintText,
@@ -267,4 +272,32 @@ test('안내 문구: 초광각·줌(ar_paused) 힌트가 있고 AR 일시 중지
   assert.ok(WALK_HINTS.ar_paused.length > 4);
   assert.match(walkHintText('ar_paused'), /AR 추적/);
   assert.match(walkHintText('ar_paused'), /1×/);
+});
+
+test('손전등(빌드 22): 끔 → 켬 → 깜빡임 → 끔 순환 · 간격 0.2~1초 · 버튼 이름', () => {
+  assert.equal(nextTorchMode('off'), 'on');
+  assert.equal(nextTorchMode('on'), 'blink');
+  assert.equal(nextTorchMode('blink'), 'off');
+  assert.ok(TORCH_BLINK_INTERVAL_MS >= 200 && TORCH_BLINK_INTERVAL_MS <= 1000);
+  assert.equal(torchModeLabel('off'), '손전등');
+  assert.equal(torchModeLabel('on'), '손전등 켬');
+  assert.equal(torchModeLabel('blink'), '깜빡임');
+});
+
+test('AR 평면(빌드 22): 분류 한국어 이름 · 분류별 개수 요약', () => {
+  assert.equal(planeClassLabel('wall'), '벽');
+  assert.equal(planeClassLabel('floor'), '바닥');
+  assert.equal(planeClassLabel('ceiling'), '천장');
+  assert.equal(planeClassLabel('door'), '문');
+  assert.equal(planeClassLabel('window'), '창문');
+  assert.equal(planeClassLabel('unknown'), '미분류');
+  assert.equal(planeClassLabel('mystery'), '기타');
+  assert.equal(planeClassLabel(null), '기타');
+
+  assert.equal(planeClassesSummary({ wall: 3, floor: 1, unknown: 2 }), '벽 3 · 미분류 2 · 바닥 1');
+  assert.equal(planeClassesSummary({ door: 1 }), '문 1');
+  assert.equal(planeClassesSummary({}), '');
+  assert.equal(planeClassesSummary(null), '');
+  // 0·음수는 빼고, 같은 개수면 키 이름 순 (ceiling < floor)
+  assert.equal(planeClassesSummary({ wall: 0, floor: 1, ceiling: 1 }), '천장 1 · 바닥 1');
 });

@@ -32,6 +32,8 @@ export interface WalkLensCapability {
   minZoom: number;
   /** 이 렌즈의 상대 배율 최대 — 5.0 이하, 실제 배율(광학 × 상대)도 5.0 이하 */
   maxZoom: number;
+  /** 이 렌즈 포맷의 기본 화각(도) — 서버에서 초점거리 환산용 (빌드 22) */
+  fovDegrees?: number;
   /** 이 렌즈를 AR 추적과 함께 쓸 수 있는지 */
   arCapable: boolean;
 }
@@ -115,6 +117,22 @@ export interface WalkStopResult {
   /** LiDAR 메시(mesh.json)를 저장했는지 */
   mesh?: boolean;
   meshFile?: string;
+  /** AR 평면(ARPlaneAnchor → planes.json: 벽·바닥·천장·문·창 분류)을 저장했는지 (빌드 22) */
+  planes?: boolean;
+  planesFile?: string;
+  planeCount?: number;
+  /** 평면 분류별 개수 — { wall: 3, floor: 1, door: 1, unknown: 2 } */
+  planeClasses?: Record<string, number>;
+}
+
+/** 손전등(후면 카메라 토치) 결과 (빌드 22) */
+export interface WalkTorchResult {
+  ok: boolean;
+  on: boolean;
+  /** 이 기기에 손전등(후면 카메라 토치)이 있는지 */
+  available: boolean;
+  /** no_torch · unavailable · lock_failed · unsupported(빌드 22 이전 바이너리) */
+  reason?: string;
 }
 
 export interface MeasurePointResult {
@@ -198,6 +216,7 @@ export function getWalkCameraCapabilities(): WalkCameraCapabilities {
             opticalFactor: Number.isFinite(optical) && optical > 0 ? optical : 1,
             minZoom: Number.isFinite(minZoom) && minZoom > 0 ? minZoom : 1,
             maxZoom: Number.isFinite(maxZoom) && maxZoom >= 1 ? maxZoom : 1,
+            fovDegrees: Number.isFinite(Number(l.fovDegrees)) && Number(l.fovDegrees) > 0 ? Number(l.fovDegrees) : undefined,
             arCapable: !!l.arCapable,
           };
         });
@@ -216,6 +235,51 @@ export function getWalkCameraCapabilities(): WalkCameraCapabilities {
 }
 
 let cachedView: React.ComponentType<WalkCaptureViewProps> | null = null;
+
+function toTorchResult(raw: any): WalkTorchResult {
+  if (raw && typeof raw === 'object') {
+    return {
+      ok: !!raw.ok,
+      on: !!raw.on,
+      available: !!raw.available,
+      reason: typeof raw.reason === 'string' ? raw.reason : undefined,
+    };
+  }
+  // 빌드 22 이전 바이너리에는 setTorch 가 없어 조용히 unsupported 를 돌려준다
+  return { ok: false, on: false, available: false, reason: 'unsupported' };
+}
+
+/** 이 바이너리(LaimWalk 빌드 22+)에 손전등 제어가 들어 있는지 */
+export function isWalkTorchAvailable(): boolean {
+  try {
+    return !!(Native && typeof Native.setTorch === 'function');
+  } catch {
+    return false;
+  }
+}
+
+/** 지금 손전등 상태 — { ok, on, available } */
+export function getWalkTorchState(): WalkTorchResult {
+  try {
+    const raw = Native && typeof Native.getTorchState === 'function' ? Native.getTorchState() : null;
+    return toTorchResult(raw);
+  } catch {
+    return { ok: false, on: false, available: false, reason: 'unsupported' };
+  }
+}
+
+/**
+ * 손전등(후면 카메라 LED 토치) 켜기/끄기 — 카메라 세션·AR 세션과 별개로 동작한다.
+ * 깜빡임은 화면(JS)에서 이 함수를 일정 간격으로 번갈아 호출해 만든다.
+ */
+export function setWalkTorch(on: boolean): WalkTorchResult {
+  try {
+    const raw = Native && typeof Native.setTorch === 'function' ? Native.setTorch(!!on) : null;
+    return toTorchResult(raw);
+  } catch {
+    return { ok: false, on: false, available: false, reason: 'unsupported' };
+  }
+}
 
 /** 네이티브 뷰 컴포넌트. 모듈이 없는 빌드에서는 null */
 export function getWalkCaptureView(): React.ComponentType<WalkCaptureViewProps> | null {

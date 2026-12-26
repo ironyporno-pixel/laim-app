@@ -1,5 +1,51 @@
 import ExpoModulesCore
 import ARKit
+import AVFoundation
+
+/**
+ * LaimTorch — 손전등(후면 카메라 LED 토치) 켜기/끄기 (빌드 22)
+ *
+ *  · 카메라 세션(ARKit·AVCaptureSession)과 별개로 AVCaptureDevice.default(for: .video) 의
+ *    torchMode 를 켜고 끈다. 세션이 없어도 동작한다.
+ *  · 깜빡임(켜기/끄기 반복)은 JS 타이머가 이 함수를 번갈아 호출한다 (네이티브 타이머 없음).
+ */
+private enum LaimTorch {
+  static func result(ok: Bool, on: Bool, available: Bool, reason: String? = nil) -> [String: Any] {
+    var out: [String: Any] = ["ok": ok, "on": on, "available": available]
+    if let reason = reason {
+      out["reason"] = reason
+    }
+    return out
+  }
+
+  static func state() -> [String: Any] {
+    guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else {
+      return result(ok: false, on: false, available: false, reason: "no_torch")
+    }
+    return result(ok: true, on: device.torchMode == .on, available: device.isTorchAvailable)
+  }
+
+  static func set(on: Bool) -> [String: Any] {
+    guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else {
+      return result(ok: false, on: false, available: false, reason: "no_torch")
+    }
+    do {
+      try device.lockForConfiguration()
+      defer { device.unlockForConfiguration() }
+      if on {
+        guard device.isTorchAvailable else {
+          return result(ok: false, on: device.torchMode == .on, available: false, reason: "unavailable")
+        }
+        try device.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel)
+        return result(ok: true, on: device.torchMode == .on, available: true)
+      }
+      device.torchMode = .off
+      return result(ok: true, on: device.torchMode == .on, available: device.isTorchAvailable)
+    } catch {
+      return result(ok: false, on: device.torchMode == .on, available: device.isTorchAvailable, reason: "lock_failed")
+    }
+  }
+}
 
 /**
  * LaimWalk — 라임 걷기 스캔 자동 캡처 · AR 두 점 측정 (로컬 Expo 모듈, 빌드 22: 초광각·수동 줌)
@@ -27,9 +73,19 @@ public class LaimWalkModule: Module {
     }
 
     // 이 기기의 후면 렌즈 목록과 줌 범위 (동기).
-    //  { arSupported, arUltraWideSupported, maxEffectiveZoom, lenses: [{ id, chipLabel, opticalFactor, minZoom, maxZoom, arCapable }] }
+    //  { arSupported, arUltraWideSupported, maxEffectiveZoom, lenses: [{ id, chipLabel, opticalFactor, minZoom, maxZoom, fovDegrees, arCapable }] }
     Function("getCameraCapabilities") { () -> [String: Any] in
       return WalkCaptureView.cameraCapabilities()
+    }
+
+    // 손전등(후면 카메라 토치) — 카메라 세션과 별개로 켜고 끈다 (빌드 22)
+    //  { ok, on, available, reason? }
+    Function("setTorch") { (on: Bool) -> [String: Any] in
+      return LaimTorch.set(on: on)
+    }
+
+    Function("getTorchState") { () -> [String: Any] in
+      return LaimTorch.state()
     }
 
     View(WalkCaptureView.self) {

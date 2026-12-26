@@ -7,6 +7,7 @@ import CoreMedia
 import CoreImage
 import ImageIO
 import QuartzCore
+import Metal
 import simd
 
 /// 걷기 스캔에서 고를 수 있는 후면 카메라 렌즈 (빌드 22)
@@ -95,12 +96,13 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       return 1.0
     case .telephoto:
       guard let wide = WalkCaptureView.lensDevices[.wide], let tele = WalkCaptureView.lensDevices[.telephoto] else { return 2.0 }
-      let wideFov = wide.activeFormat.videoFieldOfView
-      let teleFov = tele.activeFormat.videoFieldOfView
+      // videoFieldOfView 는 Float — Double 로 올려 계산하고 CGFloat 로 되돌린다
+      let wideFov = Double(wide.activeFormat.videoFieldOfView)
+      let teleFov = Double(tele.activeFormat.videoFieldOfView)
       guard wideFov > 0, teleFov > 0, teleFov < wideFov else { return 2.0 }
       let ratio = tan(wideFov * .pi / 360.0) / tan(teleFov * .pi / 360.0)
       guard ratio.isFinite, ratio > 1.0 else { return 2.0 }
-      return (ratio * 10.0).rounded() / 10.0
+      return CGFloat((ratio * 10.0).rounded() / 10.0)
     }
   }
 
@@ -133,6 +135,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         "opticalFactor": Double(WalkCaptureView.opticalFactor(for: lens)),
         "minZoom": Double(WalkCaptureView.minZoom(for: device)),
         "maxZoom": Double(WalkCaptureView.maxZoom(for: lens, device: device)),
+        "fovDegrees": Double(device.activeFormat.videoFieldOfView),
         "arCapable": arCapable,
       ])
     }
@@ -195,6 +198,10 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   private var meshRequested = false
   private var meshCaptureActive = false
   private var meshAnchors: [UUID: ARMeshAnchor] = [:]
+
+  // AR 평면(ARPlaneAnchor) — 걷기 스캔의 AR 엔진이면 항상 모은다 (벽·바닥·천장·문·창 분류 → planes.json)
+  private var planeCaptureActive = false
+  private var planeAnchors: [UUID: ARPlaneAnchor] = [:]
 
   // 걷기 캡처 상태
   private var walkRunning = false
@@ -457,6 +464,9 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       config.sceneReconstruction = .mesh
       meshCaptureActive = true
     }
+    // AR 평면 — planeDetection(.horizontal/.vertical)으로 ARKit 이 찾은 평면을 함께 모은다
+    planeAnchors.removeAll()
+    planeCaptureActive = mode == "walk"
     var activeLens: WalkLens = .wide
     if lens == .ultraWide, let format = WalkCaptureView.arUltraWideVideoFormat {
       config.videoFormat = format
@@ -858,6 +868,9 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         "py": Double(pos.y),
         "pz": Double(pos.z),
         "m": matrixArray(frame.camera.transform),
+        "intrinsics": matrix3Array(frame.camera.intrinsics),
+        "imageWidth": Double(frame.camera.imageResolution.width),
+        "imageHeight": Double(frame.camera.imageResolution.height),
         "lens": arActiveLens.rawValue,
         "zoom": 1.0,
       ]
@@ -874,23 +887,39 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   // MARK: - LiDAR 메시 앵커 (ARMeshAnchor)
 
   func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
-    guard meshCaptureActive else { return }
-    for case let mesh as ARMeshAnchor in anchors {
-      meshAnchors[mesh.identifier] = mesh
+    if meshCaptureActive {
+      for case let mesh as ARMeshAnchor in anchors {
+        meshAnchors[mesh.identifier] = mesh
+      }
+    }
+    if planeCaptureActive {
+      for case let plane as ARPlaneAnchor in anchors {
+        planeAnchors[plane.identifier] = plane
+      }
     }
   }
 
   func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
-    guard meshCaptureActive else { return }
-    for case let mesh as ARMeshAnchor in anchors {
-      meshAnchors[mesh.identifier] = mesh
+    if meshCaptureActive {
+      for case let mesh as ARMeshAnchor in anchors {
+        meshAnchors[mesh.identifier] = mesh
+      }
+    }
+    if planeCaptureActive {
+      for case let plane as ARPlaneAnchor in anchors {
+        planeAnchors[plane.identifier] = plane
+      }
     }
   }
 
   func session(_ session: ARSession, didRemove anchors: [ARAnchor]) {
-    guard meshCaptureActive else { return }
     for anchor in anchors {
-      meshAnchors.removeValue(forKey: anchor.identifier)
+      if meshCaptureActive {
+        meshAnchors.removeValue(forKey: anchor.identifier)
+      }
+      if planeCaptureActive {
+        planeAnchors.removeValue(forKey: anchor.identifier)
+      }
     }
   }
 
@@ -900,14 +929,17 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     var items: [[String: Any]] = []
     for anchor in anchors {
       let geo = anchor.geometry
-      let vCount = geo.vertices.count
+      // ARGeometrySource(vertices)는 subscript 가 없다 — 버퍼를 offset·stride 로 직접 읽는다 (Apple 예제 방식)
+      let vertices = geo.vertices
+      let vCount = vertices.count
       var verts = [Double]()
       verts.reserveCapacity(vCount * 3)
+      let vBase = vertices.buffer.contents()
       for i in 0..<vCount {
-        let v = geo.vertices[Int32(i)]
-        verts.append(Double(v.0))
-        verts.append(Double(v.1))
-        verts.append(Double(v.2))
+        let v = vBase.advanced(by: vertices.offset + vertices.stride * i).assumingMemoryBound(to: Float.self)
+        verts.append(Double(v[0]))
+        verts.append(Double(v[1]))
+        verts.append(Double(v[2]))
       }
       let fCount = geo.faces.count
       var faces = [Int]()
@@ -940,6 +972,83 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     }
   }
 
+  // MARK: - AR 평면 (ARPlaneAnchor → planes.json)
+
+  private func planeArea(_ plane: ARPlaneAnchor) -> Float {
+    let e = plane.planeExtent
+    return max(0, e.width) * max(0, e.height)
+  }
+
+  /// 큰 평면부터 최대 64개 (벽·바닥 같은 큰 면이 우선 · 아주 작은 조각은 생략)
+  private func sortedPlanes(_ planes: [ARPlaneAnchor]) -> [ARPlaneAnchor] {
+    let sorted = planes.sorted { planeArea($0) > planeArea($1) }
+    return Array(sorted.prefix(64))
+  }
+
+  /// ARPlaneAnchor.Classification → 문자열 (.none 은 연관값이 있어 default 로 처리)
+  private func planeClassName(_ plane: ARPlaneAnchor) -> String {
+    switch plane.classification {
+    case .wall:
+      return "wall"
+    case .floor:
+      return "floor"
+    case .ceiling:
+      return "ceiling"
+    case .table:
+      return "table"
+    case .seat:
+      return "seat"
+    case .window:
+      return "window"
+    case .door:
+      return "door"
+    default:
+      return "unknown"
+    }
+  }
+
+  private func planeClassCounts(_ planes: [ARPlaneAnchor]) -> [String: Int] {
+    var counts: [String: Int] = [:]
+    for plane in planes {
+      let name = planeClassName(plane)
+      counts[name] = (counts[name] ?? 0) + 1
+    }
+    return counts
+  }
+
+  /// 이번 세션의 ARPlaneAnchor 를 planes.json 으로 저장 (ARKit 월드 좌표, 미터 · width/height/rotationOnYAxis)
+  private func writePlanesFile(dir: URL?, planes: [ARPlaneAnchor]) {
+    guard let dir = dir, !planes.isEmpty else { return }
+    var items: [[String: Any]] = []
+    for plane in planes {
+      let e = plane.planeExtent
+      items.append([
+        "id": plane.identifier.uuidString,
+        "alignment": plane.alignment == .vertical ? "vertical" : "horizontal",
+        "classification": planeClassName(plane),
+        "transform": matrixArray(plane.transform),
+        "center": [Double(plane.center.x), Double(plane.center.y), Double(plane.center.z)],
+        "width": Double(e.width),
+        "height": Double(e.height),
+        "rotationOnYAxis": Double(e.rotationOnYAxis),
+        "areaSqm": Double(max(0, e.width) * max(0, e.height)),
+      ])
+    }
+    let payload: [String: Any] = [
+      "version": 1,
+      "unit": "m",
+      "coordinateSpace": "arkit_world",
+      "planeCount": items.count,
+      "planes": items,
+      "createdAt": ISO8601DateFormatter().string(from: Date()),
+    ]
+    saveQueue.async {
+      if let data = try? JSONSerialization.data(withJSONObject: payload, options: []) {
+        try? data.write(to: dir.appendingPathComponent("planes.json"), options: .atomic)
+      }
+    }
+  }
+
   func session(_ session: ARSession, didFailWithError error: Error) {
     DispatchQueue.main.async { [weak self] in
       guard let self = self, self.active else { return }
@@ -964,13 +1073,17 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     captureLastTime = now
     saving = true
     let index = capturedCount + 1
-    let entry: [String: Any] = [
+    var entry: [String: Any] = [
       "i": index,
       "t": Double(now - walkStartTime),
       "cameraOnly": true,
       "lens": (cameraLens ?? selectedLens).rawValue,
       "zoom": Double(zoomFactor),
     ]
+    // 이 렌즈 포맷의 기본 화각(도) — 실제 화각은 zoom 으로 나눠 추정 (서버에서 초점거리 환산용)
+    if let device = cameraDevice {
+      entry["fov"] = Double(device.activeFormat.videoFieldOfView)
+    }
     captureFrameBuffer(pixelBuffer, index: index, entry: entry, hint: arPausedForLens ? "ar_paused" : "camera_mode")
   }
 
@@ -1120,6 +1233,14 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       writeMeshFile(dir: dir, anchors: meshList)
     }
 
+    // AR 평면 — ARKit 이 찾은 벽·바닥·천장·문·창 (planes.json · 분류 포함)
+    let planeList = sortedPlanes(Array(planeAnchors.values))
+    let planesSaved = planeCaptureActive && !planeList.isEmpty
+    if planesSaved {
+      writePlanesFile(dir: dir, planes: planeList)
+    }
+    let planeClasses = planeClassCounts(planeList)
+
     let resolveWithMap: (Bool) -> Void = { [weak self] worldMapSaved in
       guard let self = self else { return }
       let payload: [String: Any] = [
@@ -1131,6 +1252,10 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         "worldMap": worldMapSaved,
         "mesh": meshSaved,
         "meshFile": meshSaved ? (dir?.appendingPathComponent("mesh.json").absoluteString ?? "") : "",
+        "planes": planesSaved,
+        "planesFile": planesSaved ? (dir?.appendingPathComponent("planes.json").absoluteString ?? "") : "",
+        "planeCount": planeList.count,
+        "planeClasses": planeClasses,
         "mode": self.captureModeName(),
         "lens": self.selectedLens.rawValue,
         "zoom": Double(self.zoomFactor),
@@ -1216,6 +1341,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       "arPausedAtEnd": arPausedForLens,
       "meshCapture": meshCaptureActive,
       "meshAnchors": meshAnchors.count,
+      "planeCapture": planeCaptureActive,
+      "planeAnchors": planeAnchors.count,
       "hasPoses": arFrameCount > 0,
       "createdAt": ISO8601DateFormatter().string(from: Date()),
     ]
@@ -1278,6 +1405,16 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       Double(c.1.x), Double(c.1.y), Double(c.1.z), Double(c.1.w),
       Double(c.2.x), Double(c.2.y), Double(c.2.z), Double(c.2.w),
       Double(c.3.x), Double(c.3.y), Double(c.3.z), Double(c.3.w),
+    ]
+  }
+
+  /// ARCamera.intrinsics (3×3 · 열 우선으로 9개) — 행렬 [[fx, 0, cx], [0, fy, cy], [0, 0, 1]] 의 열 순서 값
+  private func matrix3Array(_ m: simd_float3x3) -> [Double] {
+    let c = m.columns
+    return [
+      Double(c.0.x), Double(c.0.y), Double(c.0.z),
+      Double(c.1.x), Double(c.1.y), Double(c.1.z),
+      Double(c.2.x), Double(c.2.y), Double(c.2.z),
     ]
   }
 

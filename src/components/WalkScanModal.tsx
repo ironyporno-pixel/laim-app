@@ -9,6 +9,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { SplatViewerModal } from '@/components/SplatViewerModal';
 import type { RoomPlanSummary } from '@/domain/roomplan';
 import {
+  TORCH_BLINK_INTERVAL_MS,
   WALK_MIN_FRAMES,
   WALK_PRESETS,
   WALK_QUALITY_KEYS,
@@ -18,14 +19,18 @@ import {
   formatEffectiveZoom,
   formatElapsed,
   formatWalkDistance,
+  nextTorchMode,
+  planeClassesSummary,
   splatErrorText,
   splatStatusText,
+  torchModeLabel,
   walkCaptureSummary,
   walkHintText,
   zoomForSliderFraction,
   zoomSliderFraction,
   type SplatJobStatus,
   type SplatQuality,
+  type TorchMode,
   type ViewerDim,
   type WalkLensId,
 } from '@/domain/walkScan';
@@ -35,6 +40,8 @@ import {
   getWalkCaptureView,
   isArWorldTrackingSupported,
   isWalkNativeAvailable,
+  isWalkTorchAvailable,
+  setWalkTorch,
   type WalkCameraCapabilities,
   type WalkCaptureRef,
   type WalkLensCapability,
@@ -94,6 +101,9 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   const [lensEvent, setLensEvent] = useState<WalkLensEvent | null>(null);
   // LiDAR 메시(ARMeshAnchor → mesh.json)도 저장 — LiDAR 지원 기기(아이폰 프로)에서만 보인다
   const [meshCapture, setMeshCapture] = useState(true);
+  // 빌드 22: 손전등(후면 카메라 토치) — 끔 → 켬 → 깜빡임 → 끔 (AVCaptureDevice.torchMode)
+  const [torchMode, setTorchMode] = useState<TorchMode>('off');
+  const torchAvailable = useMemo(() => isWalkTorchAvailable(), []);
 
   const arSupported = useMemo(() => isArWorldTrackingSupported(), []);
   const nativeAvailable = useMemo(() => isWalkNativeAvailable(), []);
@@ -127,6 +137,36 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
       alive = false;
     };
   }, []);
+
+  // 손전등 — 끔은 끄기, 켬은 켜기, 깜빡임은 일정 간격(350ms)으로 켜고 끄기를 반복한다
+  useEffect(() => {
+    if (!torchAvailable) return;
+    if (torchMode === 'off') {
+      setWalkTorch(false);
+      return;
+    }
+    if (torchMode === 'on') {
+      setWalkTorch(true);
+      return;
+    }
+    let lit = true;
+    setWalkTorch(true);
+    const timer = setInterval(() => {
+      lit = !lit;
+      setWalkTorch(lit);
+    }, TORCH_BLINK_INTERVAL_MS);
+    return () => {
+      clearInterval(timer);
+      setWalkTorch(false);
+    };
+  }, [torchMode, torchAvailable]);
+
+  // 이 화면이 사라지면(모달 닫힘) 손전등은 꺼 둔다
+  useEffect(() => {
+    return () => {
+      if (torchAvailable) setWalkTorch(false);
+    };
+  }, [torchAvailable]);
 
   const onNativeStatus = useCallback((e: { nativeEvent: WalkStatusEvent }) => {
     setStatus(e.nativeEvent);
@@ -203,6 +243,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
     const ref = viewRef.current;
     if (!ref) return;
     setPhase('stopping');
+    setTorchMode('off');
     try {
       const res = await ref.stopWalk();
       setStopResult(res);
@@ -221,6 +262,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   }, [phase, progress?.state, finishScan]);
 
   const retake = useCallback(() => {
+    setTorchMode('off');
     setStopResult(null);
     setJobId(null);
     setJob(null);
@@ -414,6 +456,23 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                 걸어 다니면 카메라가 프레임을 알아서 모아요
               </Text>
             </View>
+            {torchAvailable ? (
+              <PressableScale
+                onPress={() => setTorchMode((m) => nextTorchMode(m))}
+                style={[styles.torchBtn, torchMode !== 'off' && styles.torchBtnOn]}
+                haptic="selection"
+                accessibilityRole="button"
+                accessibilityLabel={`손전등 — ${torchModeLabel(torchMode)}`}>
+                <Ionicons
+                  name={torchMode === 'off' ? 'flashlight-outline' : 'flashlight'}
+                  size={15}
+                  color={torchMode !== 'off' ? colors.onLime : '#fff'}
+                />
+                <Text style={[styles.torchBtnText, torchMode !== 'off' && styles.torchBtnTextOn]}>
+                  {torchModeLabel(torchMode)}
+                </Text>
+              </PressableScale>
+            ) : null}
           </View>
         </SafeAreaView>
 
@@ -564,6 +623,13 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
               </Text>
               {stopResult.mesh ? (
                 <Text style={styles.coverSub}>LiDAR 메시(mesh.json)도 AR 위치와 같은 좌표로 저장했어요.</Text>
+              ) : null}
+              {stopResult.planes && (stopResult.planeCount ?? 0) > 0 ? (
+                <Text style={styles.coverSub}>
+                  AR 평면 {stopResult.planeCount}개
+                  {stopResult.planeClasses ? `(${planeClassesSummary(stopResult.planeClasses)})` : ''}도 저장했어요 — 벽·바닥·천장
+                  면 나누기에 써요.
+                </Text>
               ) : null}
 
               {tooFew ? (
@@ -1027,5 +1093,21 @@ const styles = themedStyles(() =>
       borderColor: '#0E0F10',
     },
     zoomValue: { minWidth: 48, textAlign: 'right', fontSize: 14, fontWeight: '800', color: colors.limeInk },
+
+    // 빌드 22: 손전등 버튼 (끔 → 켬 → 깜빡임)
+    torchBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      height: 40,
+      paddingHorizontal: 11,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(14,15,16,0.74)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.18)',
+    },
+    torchBtnOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    torchBtnText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
+    torchBtnTextOn: { color: colors.onLime },
   }),
 );
