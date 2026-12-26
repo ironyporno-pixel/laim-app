@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { MappingTool } from '@/components/MappingTool';
 import { PressableScale } from '@/components/PressableScale';
 import { RoomPlanDiagram } from '@/components/RoomPlanDiagram';
 import { ScanPhotoViewer } from '@/components/ScanPhotoViewer';
@@ -61,7 +62,7 @@ import {
 import { pickScanImages } from '@/utils/scanPhotoPicker';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
-type ToolKey = 'pay' | 'scan' | 'unit' | 'stair' | 'tile' | 'calc';
+type ToolKey = 'pay' | 'scan' | 'unit' | 'stair' | 'tile' | 'calc' | 'mapping';
 
 /** 이 길이(700mm) 미만 벽은 짧은 조각 벽으로 보고 목록 표에서 접어 둔다 */
 const SHORT_WALL_M = 0.7;
@@ -70,7 +71,7 @@ const SHORT_WALL_COLLAPSE_MIN = 4;
 
 /** 홈 등 다른 화면에서 `?tool=` 로 넘어온 값 확인용 */
 function isToolKey(v: unknown): v is ToolKey {
-  return v === 'pay' || v === 'scan' || v === 'unit' || v === 'stair' || v === 'tile' || v === 'calc';
+  return v === 'pay' || v === 'scan' || v === 'unit' || v === 'stair' || v === 'tile' || v === 'calc' || v === 'mapping';
 }
 type TaxMode = 'none' | '33' | 'vat';
 type UnitMode = 'area' | 'vol' | 'both';
@@ -85,6 +86,7 @@ const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeo
   { key: 'stair', label: '계단·경사', icon: 'trending-up-outline' },
   { key: 'tile', label: '타일 분할', icon: 'grid-outline' },
   { key: 'calc', label: '물량 계산', icon: 'calculator-outline' },
+  { key: 'mapping', label: '매핑', icon: 'videocam-outline' },
 ];
 
 const CHO = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
@@ -234,6 +236,7 @@ export default function ToolsScreen() {
         {active === 'stair' && <StairTool />}
         {active === 'tile' && <TileTool />}
         {active === 'calc' && <CalcTool seed={calcSeed} onClearSeed={() => setCalcSeed(null)} />}
+        {active === 'mapping' && <MappingTool />}
       </ScrollView>
     </SafeAreaView>
   );
