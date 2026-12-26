@@ -365,9 +365,9 @@ export default function StudFinderScreen() {
       useNativeDriver: true,
     }).start(() => {
       try {
-        router.dismissTo('/home');
+        router.dismissTo('/(tabs)/tools');
       } catch {
-        router.replace('/home' as never);
+        router.replace('/(tabs)/tools' as never);
       }
     });
   }, [router, slideAnim]);

@@ -75,8 +75,11 @@ export default function ToolScreen() {
   const id = isToolId(params.id) ? params.id : null;
 
   const close = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace('/(tabs)/tools' as never);
+    try {
+      router.dismissTo('/(tabs)/tools');
+    } catch {
+      router.replace('/(tabs)/tools' as never);
+    }
   };
 
   if (!id || getTool(id).open !== 'sheet') {
