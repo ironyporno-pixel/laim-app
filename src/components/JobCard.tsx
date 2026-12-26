@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from './PressableScale';
-import { processIcon } from './ProcessIcon';
+import { processIcon, processTint } from './ProcessIcon';
 import { ApplicationStatusChip, MineBadge, ProcessBadge, RoleBadges, UrgentBadge } from './Badges';
 import { JOB_IMAGES } from '@/data/images';
 import { formatPay, startInLabel, timeAgo } from '@/domain/format';
@@ -23,6 +23,7 @@ interface Props {
 /** 홈 피드 작업 카드 — 사진 · 배지 · 제목 15.5 Bold · 일당 15.5 Bold · 거리/시작일 · 찜 */
 export function JobCard({ item, favorite, onPress, onToggleFavorite, applicationStatus }: Props) {
   const { job, distanceKm } = item;
+  const tint = processTint(job.process);
 
   return (
     <PressableScale onPress={onPress} style={styles.card} accessibilityRole="button" accessibilityLabel={job.title}>
@@ -34,9 +35,15 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
           transition={120}
         />
       ) : (
-        <View style={[styles.thumb, styles.thumbEmpty]} accessibilityLabel="현장 사진 없음">
-          <Ionicons name={processIcon(job.process)} size={26} color={colors.ink3} />
-          <Text style={styles.thumbEmptyText}>{job.process}</Text>
+        <View
+          style={[styles.thumb, styles.thumbEmpty, { backgroundColor: tint.bg, borderRightColor: tint.border }]}
+          accessibilityLabel={`${job.process} 공정 · 현장 사진 없음`}>
+          <View style={[styles.thumbGlyph, { backgroundColor: tint.chip, borderColor: tint.border }]}>
+            <Ionicons name={processIcon(job.process)} size={24} color={tint.icon} />
+          </View>
+          <Text style={[styles.thumbEmptyText, { color: tint.label }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+            {job.process}
+          </Text>
         </View>
       )}
       <View style={styles.body}>
@@ -47,7 +54,7 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
           {job.mine ? <MineBadge /> : null}
           {applicationStatus ? <ApplicationStatusChip status={applicationStatus} /> : null}
         </View>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text style={styles.title} numberOfLines={2} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">
           {job.title}
         </Text>
         <Text style={styles.pay} numberOfLines={1}>
@@ -102,14 +109,24 @@ const styles = themedStyles(() => StyleSheet.create({
   thumbEmpty: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 7,
+    borderRightWidth: 1,
+  },
+  thumbGlyph: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: colors.cardBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   thumbEmptyText: {
     ...type.small,
-    color: colors.ink3,
+    fontSize: 12.5,
+    lineHeight: 16,
+    color: colors.ink2,
     fontWeight: '700',
+    letterSpacing: -0.1,
   },
   body: {
     flex: 1,

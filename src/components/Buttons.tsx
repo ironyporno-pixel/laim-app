@@ -87,11 +87,11 @@ export function FilterChip({
       pressedScale={0.95}
       style={[
         styles.chip,
-        compact && { minHeight: 36, paddingHorizontal: 12 },
+        compact && { minHeight: 36, paddingHorizontal: 10, gap: 4 },
         active && { backgroundColor: colors.lime, borderColor: 'transparent' },
       ]}>
-      {icon ? <Ionicons name={icon} size={15} color={active ? colors.onLime : colors.ink3} /> : null}
-      <Text style={[styles.chipText, compact && { fontSize: 13.5 }, { color }]} numberOfLines={1}>
+      {icon ? <Ionicons name={icon} size={compact ? 14 : 15} color={active ? colors.onLime : colors.ink3} /> : null}
+      <Text style={[styles.chipText, compact && { fontSize: 13 }, { color }]} numberOfLines={1}>
         {label}
       </Text>
     </PressableScale>

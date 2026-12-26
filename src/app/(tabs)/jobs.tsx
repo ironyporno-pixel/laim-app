@@ -38,6 +38,7 @@ export default function JobsScreen() {
     mode,
     refresh,
     setProcess,
+    setRole,
     setUrgentOnly,
     setSortMode,
     setDateFilter,
@@ -50,11 +51,18 @@ export default function JobsScreen() {
   const [locOpen, setLocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // 공정 '전체' 타일을 눌러 '공정 선택' 패널이 펼쳐진 동안 — 우하단 + 등록 버튼을 숨긴다
+  const [processOpen, setProcessOpen] = useState(false);
 
   // 홈 '더보기' → /jobs?board=jobs|seekers 로 들어오면 그 보드로 연다 (t 는 같은 값으로 다시 눌러도 반영되게 하는 nonce)
   useEffect(() => {
     if (params.board === 'jobs' || params.board === 'seekers') setBoard(params.board);
   }, [params.board, params.t]);
+
+  // 보드를 바꾸면 펼쳐 둔 공정 패널은 닫는다
+  useEffect(() => {
+    setProcessOpen(false);
+  }, [board]);
 
   // 당겨서 새로고침 — 실서버 모드면 서버에서 다시 받아 온다
   const onPullRefresh = useCallback(async () => {
@@ -77,8 +85,10 @@ export default function JobsScreen() {
   const items = useMemo(() => filteredJobItems(state), [state]);
   const seekerItems = useMemo(() => sortedSeekerPosts(state, seekerSort), [state, seekerSort]);
 
+  // 필터가 실제로 걸렸을 때만 '필터 초기화'를 보여 준다 (공정 · 급구만 · 날짜 · 기본(가까운 순)이 아닌 정렬 · 검색어 · 역할)
   const hasFilter =
     state.process !== '전체' ||
+    state.role !== '전체' ||
     state.urgentOnly ||
     state.dateFilter !== '전체' ||
     state.sortMode !== '가까운 순' ||
@@ -86,16 +96,20 @@ export default function JobsScreen() {
 
   const resetFilters = () => {
     setProcess('전체');
+    setRole('전체');
     setUrgentOnly(false);
     setDateFilter('전체');
     setSortMode('가까운 순');
     setQuery('');
   };
 
-  const hasSeekerFilter = state.process !== '전체' || state.query.trim().length > 0;
+  // 구직은 공정 · 검색어 · 기본(추천순)이 아닌 정렬이 걸렸을 때만 필터 초기화를 보여 준다
+  const hasSeekerFilter =
+    state.process !== '전체' || state.query.trim().length > 0 || seekerSort !== '추천순';
   const resetSeekerFilters = () => {
     setProcess('전체');
     setQuery('');
+    setSeekerSort('추천순');
   };
 
   return (
@@ -174,10 +188,15 @@ export default function JobsScreen() {
           {board === 'jobs' ? (
             <>
               {/* 공정 바 — 1줄 가로 스크롤 + 오른쪽 ▾ 누르면 전체 공정 펼침 */}
-              <ProcessBar value={state.process} onChange={setProcess} />
+              <ProcessBar value={state.process} onChange={setProcess} onExpandedChange={setProcessOpen} />
 
-              {/* 필터 */}
-              <View style={styles.filterRow}>
+              {/* 정렬 필터 — 한 줄 가로 스크롤(칩이 두 줄로 밀리지 않게) */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.filterScroll}
+                contentContainerStyle={styles.filterRow}
+                keyboardShouldPersistTaps="handled">
                 <FilterChip
                   label="추천순"
                   icon="sparkles-outline"
@@ -206,7 +225,7 @@ export default function JobsScreen() {
                   onPress={() => setUrgentOnly(!state.urgentOnly)}
                   compact
                 />
-              </View>
+              </ScrollView>
 
               {/* 섹션 헤드 */}
               <View style={styles.secHead}>
@@ -256,10 +275,15 @@ export default function JobsScreen() {
             </>
           ) : (
             <>
-              <ProcessBar value={state.process} onChange={setProcess} />
+              <ProcessBar value={state.process} onChange={setProcess} onExpandedChange={setProcessOpen} />
 
-              {/* 구직 정렬 — 추천순(기본) · 신뢰도 순 · 경력 순 · 날짜 순 */}
-              <View style={styles.filterRow}>
+              {/* 구직 정렬 — 추천순(기본) · 신뢰도 순 · 경력 순 · 날짜 순 (한 줄 가로 스크롤) */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.filterScroll}
+                contentContainerStyle={styles.filterRow}
+                keyboardShouldPersistTaps="handled">
                 {SEEKER_SORTS.map((s) => (
                   <FilterChip
                     key={s.key}
@@ -270,7 +294,7 @@ export default function JobsScreen() {
                     compact
                   />
                 ))}
-              </View>
+              </ScrollView>
 
               <View style={{ gap: 12 }}>
                 <View style={styles.secHead}>
@@ -303,7 +327,7 @@ export default function JobsScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      <RegisterFab />
+      {processOpen ? null : <RegisterFab />}
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
     </View>
   );
@@ -397,11 +421,16 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingVertical: 10,
     fontSize: 15,
   },
+  filterScroll: {
+    marginTop: 14,
+    marginHorizontal: -16,
+  },
   filterRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 14,
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 16,
+    paddingRight: 20,
   },
   secHead: {
     flexDirection: 'row',
