@@ -5,6 +5,9 @@ import SceneKit
 import AVFoundation
 import CoreMedia
 import CoreImage
+import ImageIO
+import QuartzCore
+import simd
 
 /**
  * WalkCaptureView — 걷기 스캔 자동 캡처 + AR 두 점 측정 뷰
