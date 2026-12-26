@@ -61,6 +61,10 @@ function RootNavigator() {
         <Stack.Screen name="regulars" />
         <Stack.Screen name="ledger" />
         <Stack.Screen name="safety" />
+        <Stack.Screen
+          name="stud-finder"
+          options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom', gestureEnabled: false }}
+        />
       </Stack>
       {skin === 'laser' ? <LaserLevel /> : null}
     </>

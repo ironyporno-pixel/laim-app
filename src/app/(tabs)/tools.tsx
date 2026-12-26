@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ExportType, ScanStatus, useRoomPlan } from 'expo-roomplan';
 import * as WebBrowser from 'expo-web-browser';
 import {
@@ -86,6 +86,9 @@ function loadWalkScanModal(): WalkScanModalComponent | null {
 }
 
 type ToolKey = 'pay' | 'scan' | 'ruler' | 'unit' | 'stair' | 'tile' | 'calc' | 'mapping';
+/** 전용 전체화면 라우트로 여는 도구 — 도구 탭이 아니라 화면을 따로 띄운다 (예: /stud-finder) */
+type ToolRouteKey = 'stud';
+type ToolTabKey = ToolKey | ToolRouteKey;
 
 /** 이 길이(700mm) 미만 벽은 짧은 조각 벽으로 보고 목록 표에서 접어 둔다 */
 const SHORT_WALL_M = 0.7;
@@ -102,7 +105,7 @@ type InputUnit = 'mm' | 'cm' | 'm';
 type LossRate = 5 | 10 | 15;
 type DictCat = '전체' | '공통' | '철거' | '목공' | '타일' | '설비' | '전기' | '도장';
 
-const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
+const TOOL_TABS: { key: ToolTabKey; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
   { key: 'pay', label: '일당·정산', icon: 'cash-outline' },
   { key: 'scan', label: '3D 스캔', icon: 'scan-outline' },
   { key: 'ruler', label: 'AR 줄자', icon: 'scan-circle-outline' },
@@ -111,6 +114,7 @@ const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeo
   { key: 'tile', label: '타일 분할', icon: 'grid-outline' },
   { key: 'calc', label: '물량 계산', icon: 'calculator-outline' },
   { key: 'mapping', label: '매핑', icon: 'videocam-outline' },
+  { key: 'stud', label: '벽 속 각재 찾기', icon: 'magnet-outline' },
 ];
 
 const CHO = ['ㄱ','ㄲ','ㄴ','ㄷ','ㄸ','ㄹ','ㅁ','ㅂ','ㅃ','ㅅ','ㅆ','ㅇ','ㅈ','ㅉ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
@@ -199,6 +203,7 @@ function tapHaptic() {
 
 export default function ToolsScreen() {
   useThemeVersion();
+  const router = useRouter();
   const params = useLocalSearchParams<{ tool?: string; t?: string }>();
   const [active, setActive] = useState<ToolKey>(() => (isToolKey(params.tool) ? params.tool : 'pay'));
   const [calcSeed, setCalcSeed] = useState<CalcSeed | null>(null);
@@ -233,6 +238,11 @@ export default function ToolsScreen() {
               key={t.key}
               onPress={() => {
                 tapHaptic();
+                // 각재 찾기는 탭 안이 아니라 전용 전체화면 라우트(/stud-finder)로 연다
+                if (t.key === 'stud') {
+                  router.push('/stud-finder' as never);
+                  return;
+                }
                 setActive(t.key);
               }}
               style={[styles.tabPill, on && styles.tabPillOn]}
