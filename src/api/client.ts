@@ -213,6 +213,45 @@ export interface VerifyRequestListResponse {
   requests: VerifyRequest[];
 }
 
+/** 현장 정보(/api/info) 한 건 — 현장에 도움 되는 소식·교육·자격 등 외부에서 모은 헤드라인 */
+export interface InfoItem {
+  id: string;
+  title: string;
+  summary: string;
+  category: string;
+  source: string;
+  url: string;
+  /** 원문 게시일 (없을 수 있음) */
+  publishedAt: string | null;
+  /** 서버에 수집된 시각 */
+  createdAt: string;
+}
+
+export interface InfoListResponse {
+  ok: true;
+  items: InfoItem[];
+}
+
+/** 홈 대시보드 섹션 키 — 현장 정보 · 도구 · 구인구직 · 커뮤니티 */
+export type HomeSectionKey = 'info' | 'tools' | 'jobs' | 'community';
+
+/** 홈 섹션 하나의 배치 설정 — 서버가 내려 주는 순서가 곧 화면 순서다 */
+export interface HomeSectionConfig {
+  key: HomeSectionKey;
+  visible: boolean;
+  /** 그 섹션에 보여 줄 개수 (1~10) */
+  count: number;
+}
+
+export interface HomeConfig {
+  sections: HomeSectionConfig[];
+}
+
+export interface HomeConfigResponse {
+  ok: true;
+  config: HomeConfig;
+}
+
 export interface HealthResponse {
   ok: boolean;
   name?: string;
@@ -261,6 +300,17 @@ export function apiHealth(): Promise<HealthResponse> {
 /** GET /api/config — 공개 설정 (현재 스킨: black-lime | white-lime) */
 export function apiConfig(): Promise<PublicConfigResponse> {
   return request('/config', { timeoutMs: 6000 });
+}
+
+/** GET /api/info — 현장 정보(헤드라인) 목록 (로그인 없이 조회, limit 기본 20 · 최대 50) */
+export function apiGetInfo(limit?: number): Promise<InfoListResponse> {
+  const q = limit && limit > 0 ? `?limit=${Math.min(50, Math.round(limit))}` : '';
+  return request<InfoListResponse>(`/info${q}`, { timeoutMs: 8000 });
+}
+
+/** GET /api/home-config — 관리자 콘솔에서 정한 홈 대시보드 섹션 순서 · 표시 여부 · 개수 (로그인 없이 조회) */
+export function apiGetHomeConfig(): Promise<HomeConfigResponse> {
+  return request<HomeConfigResponse>('/home-config', { timeoutMs: 6000 });
 }
 
 export function apiRegister(input: { phone: string; name: string; pin: string }): Promise<{ token: string; profile: Profile }> {

@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { useLocalSearchParams } from 'expo-router';
 import { ExportType, ScanStatus, useRoomPlan } from 'expo-roomplan';
 import {
   Platform,
@@ -17,6 +18,11 @@ import { PressableScale } from '@/components/PressableScale';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
 type ToolKey = 'pay' | 'scan' | 'unit' | 'stair' | 'tile' | 'calc';
+
+/** 홈 등 다른 화면에서 `?tool=` 로 넘어온 값 확인용 */
+function isToolKey(v: unknown): v is ToolKey {
+  return v === 'pay' || v === 'scan' || v === 'unit' || v === 'stair' || v === 'tile' || v === 'calc';
+}
 type TaxMode = 'none' | '33' | 'vat';
 type UnitMode = 'area' | 'vol' | 'both';
 type InputUnit = 'mm' | 'cm' | 'm';
@@ -120,7 +126,18 @@ function tapHaptic() {
 
 export default function ToolsScreen() {
   useThemeVersion();
-  const [active, setActive] = useState<ToolKey>('pay');
+  const params = useLocalSearchParams<{ tool?: string; t?: string }>();
+  const [active, setActive] = useState<ToolKey>(() => (isToolKey(params.tool) ? params.tool : 'pay'));
+  const handledNavRef = useRef<string | null>(null);
+
+  // 홈 '이거 사용해 보세요' → /tools?tool=scan&t=… 로 들어오면 그 도구를 바로 연다
+  // (탭 버튼으로 다시 들어올 때는 예전 파라미터가 남아 있어도 사용자가 고른 도구를 그대로 둔다)
+  useEffect(() => {
+    if (!isToolKey(params.tool) || !params.t) return;
+    if (handledNavRef.current === params.t) return;
+    handledNavRef.current = params.t;
+    setActive(params.tool);
+  }, [params.tool, params.t]);
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
