@@ -28,6 +28,7 @@ import {
   buildQuoteStudioUrl,
   buildSummaryText,
   fmtMm,
+  heightSpreadNote,
   parseRoomPlanExport,
   type CalcSeed,
   type FloorPlanModel,
@@ -38,7 +39,8 @@ import {
   exportModeLabel,
   formatScanDate,
   sanitizeFloorTag,
-  scanSpecLine,
+  scanPhotoSpec,
+  scanSpecPieces,
   type ScanExportMode,
   type ScanFloorValue,
   type ScanPhoto,
@@ -60,6 +62,11 @@ import { pickScanImages } from '@/utils/scanPhotoPicker';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
 type ToolKey = 'pay' | 'scan' | 'unit' | 'stair' | 'tile' | 'calc';
+
+/** 이 길이(700mm) 미만 벽은 짧은 조각 벽으로 보고 목록 표에서 접어 둔다 */
+const SHORT_WALL_M = 0.7;
+/** 짧은 조각 벽이 이만큼(4개) 이상일 때만 접기 버튼을 띄운다 */
+const SHORT_WALL_COLLAPSE_MIN = 4;
 
 /** 홈 등 다른 화면에서 `?tool=` 로 넘어온 값 확인용 */
 function isToolKey(v: unknown): v is ToolKey {
@@ -330,6 +337,8 @@ function ScanTool({
   const [editFloor, setEditFloor] = useState<ScanFloorValue>('');
   const [shareOpenId, setShareOpenId] = useState<string | null>(null);
   const [viewer, setViewer] = useState<{ scanId: string; photo: ScanPhoto } | null>(null);
+  // 벽 목록 표: 700mm 미만 짧은 조각 벽이 많을 때 접어 두고 펼쳐서 본다
+  const [shortWallsOpen, setShortWallsOpen] = useState(false);
   const autoSavedRef = useRef<string | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -486,6 +495,7 @@ function ScanTool({
     tapHaptic();
     setEditingId(null);
     setShareOpenId(null);
+    setShortWallsOpen(false);
     setParseError(null);
     setSelectedId(scan.id);
     onRequestScrollTop?.();
@@ -494,6 +504,7 @@ function ScanTool({
   const closeSavedScan = () => {
     tapHaptic();
     setSelectedId(null);
+    setShortWallsOpen(false);
     setParsed(null);
     setParseError(null);
   };
@@ -624,6 +635,12 @@ function ScanTool({
     const studioUrl = buildQuoteStudioUrl(sum);
     const scanFileOk = storedFileExists(v.scanUrl);
     const jsonFileOk = storedFileExists(v.jsonUrl);
+    const heightNote = heightSpreadNote(sum);
+    const shortWallCount = sum.walls.filter((w) => w.widthM < SHORT_WALL_M).length;
+    const longWallCount = sum.walls.length - shortWallCount;
+    // 700mm 미만 조각 벽이 4개 이상이면 기본은 접어 두고 버튼으로 펼친다
+    const collapsibleWalls = shortWallCount >= SHORT_WALL_COLLAPSE_MIN && longWallCount > 0;
+    const visibleWalls = collapsibleWalls && !shortWallsOpen ? sum.walls.filter((w) => w.widthM >= SHORT_WALL_M) : sum.walls;
     return (
       <View style={styles.scanDoneWrap}>
         {v.record ? (
@@ -671,6 +688,8 @@ function ScanTool({
           ) : null}
         </View>
 
+        {heightNote ? <Text style={styles.scanHeightNote}>{heightNote}</Text> : null}
+
         {/* 2D 평면도 — 스캔한 벽·문·창문을 위에서 본 도면 (RN View 절대 위치 + 회전) */}
         <View style={styles.planBox}>
           <View style={styles.planHeadRow}>
@@ -691,15 +710,33 @@ function ScanTool({
 
         {sum.walls.length > 0 ? (
           <View style={styles.scanTable}>
-            {sum.walls.map((w, idx) => (
+            {visibleWalls.map((w, idx) => (
               <ResultRow
                 key={w.id}
                 name={w.id}
                 note={`가로 ${fmtMm(w.widthM)} × 높이 ${fmtMm(w.heightM)}`}
                 val={`${w.areaSqm.toFixed(1)}㎡`}
-                last={idx === sum.walls.length - 1}
+                last={idx === visibleWalls.length - 1}
               />
             ))}
+            {collapsibleWalls ? (
+              <PressableScale
+                onPress={() => {
+                  tapHaptic();
+                  setShortWallsOpen((open) => !open);
+                }}
+                style={styles.shortWallToggle}
+                haptic="light"
+                accessibilityLabel="짧은 조각 벽 펼치기"
+              >
+                <Text style={styles.shortWallToggleText}>
+                  {shortWallsOpen
+                    ? `짧은 조각 벽 ${shortWallCount}개 접기`
+                    : `짧은 조각 벽 ${shortWallCount}개 포함 · 펼쳐서 보기`}
+                </Text>
+                <Ionicons name={shortWallsOpen ? 'chevron-up' : 'chevron-down'} size={14} color={colors.ink2} />
+              </PressableScale>
+            ) : null}
           </View>
         ) : null}
 
@@ -914,14 +951,15 @@ function ScanTool({
                       </View>
                     </View>
                     <Text style={styles.savedDate}>{formatScanDate(scan.createdAt)}</Text>
-                    <Text style={styles.savedMeta}>
-                      {scanSpecLine(scan.summary)}
-                      {(scan.photos ?? []).length > 0
-                        ? ` · 사진 ${(scan.photos ?? []).length}${
-                            (scan.photos ?? []).some((p) => p.kind === 'pano') ? ' (360°)' : ''
-                          }`
-                        : ''}
-                    </Text>
+                    <View style={styles.savedMetaRow}>
+                      {[...scanSpecPieces(scan.summary), scanPhotoSpec(scan.photos)]
+                        .filter((piece): piece is string => !!piece)
+                        .map((piece, i) => (
+                          <Text key={`meta-${i}`} style={styles.savedMetaPiece}>
+                            {i === 0 ? piece : `·\u00a0${piece}`}
+                          </Text>
+                        ))}
+                    </View>
                   </View>
                   <Ionicons name={active ? 'chevron-up' : 'chevron-forward'} size={16} color={colors.ink3} />
                 </PressableScale>
@@ -1741,6 +1779,25 @@ const styles = themedStyles(() =>
     },
     scanMetaText: { ...type.small, fontWeight: '700', color: colors.ink2 },
     scanMetaDot: { ...type.small, color: colors.ink4 },
+    scanHeightNote: {
+      ...type.small,
+      fontSize: 12,
+      lineHeight: 17,
+      fontWeight: '600',
+      color: colors.ink2,
+      textAlign: 'center',
+      marginTop: 2,
+    },
+    shortWallToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      minHeight: 42,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.line,
+    },
+    shortWallToggleText: { ...type.small, fontSize: 12.5, fontWeight: '700', color: colors.ink2 },
     scanTable: {
       paddingHorizontal: sp.md,
       borderRadius: radius.lg,
@@ -1864,7 +1921,8 @@ const styles = themedStyles(() =>
     },
     savedFloorTagText: { fontSize: 11.5, fontWeight: '800', color: colors.limeInk },
     savedDate: { ...type.small, fontSize: 11.5, marginTop: 2 },
-    savedMeta: { ...type.small, fontSize: 12.5, fontWeight: '600', color: colors.ink2, marginTop: 3 },
+    savedMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, rowGap: 2, marginTop: 3 },
+    savedMetaPiece: { ...type.small, fontSize: 12.5, fontWeight: '600', color: colors.ink2 },
     savedActions: {
       flexDirection: 'row',
       borderTopWidth: StyleSheet.hairlineWidth,

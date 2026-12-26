@@ -47,6 +47,8 @@ export type RoomPlanSummary = {
   openingAreaSqm: number;
   perimeterM: number;
   avgHeightM: number;
+  /** 벽 높이 중앙값(median) — 이상치가 섞여 평균이 튈 때 참고용. 예전 저장 항목에는 없을 수 있다 */
+  medianHeightM?: number;
   walls: WallSummary[];
   doors: OpeningSummary[];
   windows: OpeningSummary[];
@@ -244,6 +246,7 @@ function parseCollection(col: SurfaceCollection): { summary: RoomPlanSummary; pl
   const perimeterM = walls.reduce((acc, w) => acc + w.widthM, 0);
   const wallTotalSqm = walls.reduce((acc, w) => acc + w.areaSqm, 0);
   const avgHeightM = walls.length > 0 ? walls.reduce((acc, w) => acc + w.heightM, 0) / walls.length : 0;
+  const medianHeightM = medianOf(walls.map((w) => w.heightM));
   const openingAreaSqm = [...doors, ...windows, ...openings].reduce((acc, o) => acc + o.widthM * o.heightM, 0);
 
   // 바닥 면적: 1) floors 폴리곤 2) floors dimensions(큰 두 값) 3) 벽 중심 좌표 bounding box 추정
@@ -303,6 +306,7 @@ function parseCollection(col: SurfaceCollection): { summary: RoomPlanSummary; pl
     openingAreaSqm,
     perimeterM,
     avgHeightM,
+    medianHeightM,
     walls: walls.map((w) => ({ id: w.id, widthM: w.widthM, heightM: w.heightM, areaSqm: w.areaSqm })),
     doors,
     windows,
@@ -396,6 +400,36 @@ export function fmtMm(m: number): string {
   return `${Math.round(m * 1000).toLocaleString()}mm`;
 }
 
+/** 숫자 배열의 중앙값 — 비었으면 0, 짝수 개면 가운데 두 값의 평균 */
+export function medianOf(values: number[]): number {
+  const list = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+  if (list.length === 0) return 0;
+  const mid = Math.floor(list.length / 2);
+  return list.length % 2 === 1 ? list[mid] : (list[mid - 1] + list[mid]) / 2;
+}
+
+/** 벽 높이 편차가 이만큼(0.6m) 이상이면 "높이가 벽마다 크게 달라요" 안내를 띄운다 */
+export const HEIGHT_SPREAD_WARN_M = 0.6;
+
+export type HeightSpread = { minM: number; maxM: number; medianM: number; spreadM: number };
+
+/** 벽 높이의 최저·최고·중앙값 — 벽 목록(원본)에서 바로 계산하므로 예전 저장 스캔에도 쓸 수 있다 */
+export function heightSpread(sum: RoomPlanSummary): HeightSpread | null {
+  const heights = sum.walls.map((w) => w.heightM).filter((h) => h > 0);
+  if (heights.length === 0) return null;
+  const minM = Math.min(...heights);
+  const maxM = Math.max(...heights);
+  const medianM = sum.medianHeightM && sum.medianHeightM > 0 ? sum.medianHeightM : medianOf(heights);
+  return { minM, maxM, medianM, spreadM: maxM - minM };
+}
+
+/** 높이 편차가 클 때 요약 아래 한 줄 안내. 편차가 작으면 null */
+export function heightSpreadNote(sum: RoomPlanSummary): string | null {
+  const sp = heightSpread(sum);
+  if (!sp || sp.spreadM < HEIGHT_SPREAD_WARN_M) return null;
+  return `높이가 벽마다 크게 달라요(최저 ${sp.minM.toFixed(2)}m~최고 ${sp.maxM.toFixed(2)}m · 중앙값 ${sp.medianM.toFixed(2)}m)`;
+}
+
 function fmtM2(n: number): string {
   return `${n.toFixed(1)}㎡`;
 }
@@ -410,6 +444,12 @@ export function buildSummaryText(sum: RoomPlanSummary): string {
   lines.push(`둘레 합계: ${sum.perimeterM.toFixed(2)}m`);
   lines.push(`총 벽 면적: ${fmtM2(sum.wallTotalSqm)}`);
   if (sum.avgHeightM > 0) lines.push(`평균 천장고: ${sum.avgHeightM.toFixed(2)}m (${fmtMm(sum.avgHeightM)})`);
+  const spread = heightSpread(sum);
+  if (spread && spread.spreadM >= HEIGHT_SPREAD_WARN_M) {
+    lines.push(
+      `천장고 편차 큼: 최저 ${spread.minM.toFixed(2)}m ~ 최고 ${spread.maxM.toFixed(2)}m · 중앙값 ${spread.medianM.toFixed(2)}m`,
+    );
+  }
   if (sum.walls.length > 0) {
     lines.push('', '벽별 치수:');
     sum.walls.forEach((w) => {
@@ -444,6 +484,8 @@ export type PlanScreenSegment = {
   dimText: string;
   labelLeft: number;
   labelTop: number;
+  /** 너무 짧거나 다른 라벨·면적 문구와 겹쳐서 치수 라벨을 숨겼는지 (벽 자체는 그대로 그린다) */
+  labelHidden: boolean;
 };
 
 export type PlanLayout = {
@@ -471,6 +513,119 @@ export type PlanLayoutOptions = {
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
+}
+
+/* ---------- 2D 평면도: 일직선으로 이어진 벽 조각 합치기 ---------- */
+
+/** 이 각도(°) 이내로 기울어진 두 벽만 같은 직선으로 본다 */
+export const WALL_MERGE_MAX_ANGLE_DEG = 10;
+/** 이 거리(m) 이내로 끝점이 맞닿아야 이어진 벽으로 본다 */
+export const WALL_MERGE_MAX_GAP_M = 0.25;
+/** 직선에서 옆으로 이만큼(m) 이상 벗어나면 같은 직선이 아니다 */
+export const WALL_MERGE_MAX_OFFSET_M = 0.25;
+/** 치수 라벨을 숨기는 벽 길이 기준 — 700mm 미만 또는 화면 44px 미만 */
+export const WALL_LABEL_MIN_LENGTH_M = 0.7;
+export const WALL_LABEL_MIN_PX = 44;
+const LABEL_W = 44;
+const LABEL_H = 14;
+const AREA_LABEL_W = 68;
+const AREA_LABEL_H = 20;
+
+type LabelBox = { x0: number; y0: number; x1: number; y1: number };
+
+function boxesOverlap(a: LabelBox, b: LabelBox): boolean {
+  return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+}
+
+function dirAngleDiffDeg(ax: number, az: number, bx: number, bz: number): number {
+  const la = Math.hypot(ax, az);
+  const lb = Math.hypot(bx, bz);
+  if (!(la > 1e-9) || !(lb > 1e-9)) return 180;
+  const cos = Math.min(1, Math.abs((ax * bx + az * bz) / (la * lb)));
+  return (Math.acos(cos) * 180) / Math.PI;
+}
+
+/** 두 벽 조각이 같은 직선 위에서 맞닿으면 하나로 합친 세그먼트를 돌려준다. 아니면 null */
+function tryMergeWalls(a: PlanSegment, b: PlanSegment): PlanSegment | null {
+  if (a.kind !== 'wall' || b.kind !== 'wall') return null;
+  const adx = a.x2 - a.x1;
+  const adz = a.z2 - a.z1;
+  const bdx = b.x2 - b.x1;
+  const bdz = b.z2 - b.z1;
+  const la = Math.hypot(adx, adz);
+  const lb = Math.hypot(bdx, bdz);
+  if (!(la > 1e-6) || !(lb > 1e-6)) return null;
+  if (dirAngleDiffDeg(adx, adz, bdx, bdz) > WALL_MERGE_MAX_ANGLE_DEG) return null;
+  const ux = adx / la;
+  const uz = adz / la;
+  // B 의 두 끝점이 A 의 직선에서 옆으로 벗어난 거리
+  const offset = (x: number, z: number) => Math.abs((x - a.x1) * uz - (z - a.z1) * ux);
+  if (offset(b.x1, b.z1) > WALL_MERGE_MAX_OFFSET_M || offset(b.x2, b.z2) > WALL_MERGE_MAX_OFFSET_M) return null;
+  // 가장 가까운 끝점끼리의 거리
+  const gap = Math.min(
+    Math.hypot(a.x1 - b.x1, a.z1 - b.z1),
+    Math.hypot(a.x1 - b.x2, a.z1 - b.z2),
+    Math.hypot(a.x2 - b.x1, a.z2 - b.z1),
+    Math.hypot(a.x2 - b.x2, a.z2 - b.z2),
+  );
+  if (gap > WALL_MERGE_MAX_GAP_M) return null;
+  // A 방향으로 투영한 B 구간이 A 구간과 겹치면(중복·교차) 합치지 않는다
+  const proj = (x: number, z: number) => (x - a.x1) * ux + (z - a.z1) * uz;
+  const pb1 = proj(b.x1, b.z1);
+  const pb2 = proj(b.x2, b.z2);
+  const overlap = Math.min(la, Math.max(pb1, pb2)) - Math.max(0, Math.min(pb1, pb2));
+  if (overlap > 0.05) return null;
+
+  const pts: [number, number, number][] = [
+    [a.x1, a.z1, proj(a.x1, a.z1)],
+    [a.x2, a.z2, proj(a.x2, a.z2)],
+    [b.x1, b.z1, pb1],
+    [b.x2, b.z2, pb2],
+  ];
+  let lo = pts[0];
+  let hi = pts[0];
+  for (const p of pts) {
+    if (p[2] < lo[2]) lo = p;
+    if (p[2] > hi[2]) hi = p;
+  }
+  const lengthM = Math.hypot(hi[0] - lo[0], hi[1] - lo[1]);
+  if (!(lengthM > 0)) return null;
+  const heightM = (a.heightM * la + b.heightM * lb) / (la + lb);
+  return {
+    kind: 'wall',
+    index: Math.min(a.index, b.index),
+    x1: lo[0],
+    z1: lo[1],
+    x2: hi[0],
+    z2: hi[1],
+    lengthM,
+    heightM,
+  };
+}
+
+/**
+ * 가구·기둥 때문에 잘게 쪼개진 벽 조각을 도면용으로 하나로 합친다.
+ *  · 각도 차 ≤ 10°, 직선 이탈 ≤ 0.25m, 끝점 간격 ≤ 0.25m, 겹침 없음 일 때만 합친다.
+ *  · 원본 summary.walls / plan.walls 데이터는 그대로 두고, layoutFloorPlan 이 그릴 때만 쓴다.
+ */
+export function mergeCollinearWalls(walls: PlanSegment[]): PlanSegment[] {
+  const out = walls.map((w) => ({ ...w }));
+  let mergedAny = true;
+  while (mergedAny) {
+    mergedAny = false;
+    outer: for (let i = 0; i < out.length; i += 1) {
+      for (let j = i + 1; j < out.length; j += 1) {
+        const merged = tryMergeWalls(out[i], out[j]);
+        if (merged) {
+          out[i] = merged;
+          out.splice(j, 1);
+          mergedAny = true;
+          break outer;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /** 바닥 평면 모델을 width×height 화면에 꽉 차게 배치한다. 벽이 없으면 null */
@@ -514,10 +669,13 @@ export function layoutFloorPlan(model: FloorPlanModel, opts: PlanLayoutOptions):
       dimText: Math.round(s.lengthM * 1000).toLocaleString(),
       labelLeft: 0,
       labelTop: 0,
+      labelHidden: false,
     };
   };
 
-  const walls = model.walls.map((s) => toScreen(s, wallStroke));
+  // 도면 계산용: 일직선으로 이어진 벽 조각을 하나로 합쳐 긴 벽으로 그린다 (원본 데이터는 그대로)
+  const displayWalls = mergeCollinearWalls(model.walls);
+  const walls = displayWalls.map((s) => toScreen(s, wallStroke));
   const openings = model.openings.map((s) => toScreen(s, openingStroke));
   const floors = model.floorPolygons.map((poly) => poly.map((p) => ({ x: px(p.x), y: py(p.z) })));
 
@@ -552,8 +710,6 @@ export function layoutFloorPlan(model: FloorPlanModel, opts: PlanLayoutOptions):
   }
 
   // 치수 라벨: 벽 중점에서 방 가운데 쪽으로 살짝 들어온 자리 (방 밖으로 나가지 않게)
-  const LABEL_W = 44;
-  const LABEL_H = 14;
   if (centroid) {
     for (const w of walls) {
       let dx = centroid.x - w.cx;
@@ -561,7 +717,8 @@ export function layoutFloorPlan(model: FloorPlanModel, opts: PlanLayoutOptions):
       const len = Math.hypot(dx, dy) || 1;
       dx /= len;
       dy /= len;
-      const inset = wallStroke / 2 + 11;
+      // 라벨 너비(44px)의 절반 + 벽 두께 절반 + 2px 여유 — 글자가 벽 선을 덮지 않게
+      const inset = wallStroke / 2 + LABEL_W / 2 + 2;
       const lx = w.cx + dx * inset;
       const ly = w.cy + dy * inset;
       w.labelLeft = clamp(lx - LABEL_W / 2, 1, width - LABEL_W - 1);
@@ -573,10 +730,43 @@ export function layoutFloorPlan(model: FloorPlanModel, opts: PlanLayoutOptions):
   if (opts.areaText && centroid) {
     areaLabel = {
       text: opts.areaText,
-      left: clamp(centroid.x - 34, 1, width - 70),
-      top: clamp(centroid.y - 9, 1, height - 20),
+      left: clamp(centroid.x - AREA_LABEL_W / 2, 1, width - AREA_LABEL_W - 1),
+      top: clamp(centroid.y - AREA_LABEL_H / 2 + 1, 1, height - AREA_LABEL_H - 1),
     };
   }
+
+  // 치수 라벨 충돌 회피 — 면적 문구(맨 위) 자리를 먼저 잡고,
+  //  ① 700mm 미만 또는 화면 44px 미만인 짧은 벽,
+  //  ② 면적 문구·먼저 자리 잡은 다른 치수 라벨과 겹치는 라벨은 숨긴다 (긴 벽 라벨부터 우선)
+  const hiddenLabels = new Set<PlanScreenSegment>();
+  const placedBoxes: LabelBox[] = [];
+  if (areaLabel) {
+    placedBoxes.push({
+      x0: areaLabel.left - 2,
+      y0: areaLabel.top - 2,
+      x1: areaLabel.left + AREA_LABEL_W + 2,
+      y1: areaLabel.top + AREA_LABEL_H + 2,
+    });
+  }
+  const labelOrder = [...walls].sort((a, b) => b.widthPx - a.widthPx || a.index - b.index);
+  for (const w of labelOrder) {
+    if (w.lengthM < WALL_LABEL_MIN_LENGTH_M || w.widthPx < WALL_LABEL_MIN_PX) {
+      hiddenLabels.add(w);
+      continue;
+    }
+    const box: LabelBox = {
+      x0: w.labelLeft - 2,
+      y0: w.labelTop - 2,
+      x1: w.labelLeft + LABEL_W + 2,
+      y1: w.labelTop + LABEL_H + 2,
+    };
+    if (placedBoxes.some((p) => boxesOverlap(box, p))) {
+      hiddenLabels.add(w);
+      continue;
+    }
+    placedBoxes.push({ x0: w.labelLeft, y0: w.labelTop, x1: w.labelLeft + LABEL_W, y1: w.labelTop + LABEL_H });
+  }
+  for (const w of walls) w.labelHidden = hiddenLabels.has(w);
 
   return {
     width,

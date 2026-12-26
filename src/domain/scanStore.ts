@@ -9,7 +9,7 @@
  * USDZ·JSON 파일은 expo-file-system 으로 문서 폴더(laim-scans/)에 복사해 둔다.
  */
 
-import { PYEONG, type FloorPlanModel, type RoomPlanSummary } from './roomplan.ts';
+import { HEIGHT_SPREAD_WARN_M, PYEONG, heightSpread, type FloorPlanModel, type RoomPlanSummary } from './roomplan.ts';
 
 export const SCAN_STORE_KEY = 'laim:scans:v1';
 export const SCAN_STORE_VERSION = 1;
@@ -266,7 +266,7 @@ export function removeScan(
   return { list: list.filter((s) => s.id !== id), removed };
 }
 
-/** 목록 카드 둘째 줄: "4.6평 · 15.1㎡ · 벽 4면 · 천장 2.40m" */
+/** 목록 카드 둘째 줄: "4.6평 · 15.1㎡ · 벽 4면 · 천장 2.40m" (높이 편차가 크면 중앙값을 천장고로) */
 export function scanSpecPieces(summary: RoomPlanSummary): string[] {
   const parts: string[] = [];
   if (summary.floorSqm !== null) {
@@ -274,12 +274,28 @@ export function scanSpecPieces(summary: RoomPlanSummary): string[] {
     parts.push(`${summary.floorEstimated ? '≈' : ''}${summary.floorSqm.toFixed(1)}㎡`);
   }
   parts.push(`벽 ${summary.walls.length}면`);
-  if (summary.avgHeightM > 0) parts.push(`천장 ${summary.avgHeightM.toFixed(2)}m`);
+  if (summary.avgHeightM > 0) {
+    const spread = heightSpread(summary);
+    // 벽마다 높이가 크게 다르면 평균 대신 중앙값을 쓴다 (예전 저장 스캔도 walls 로 계산 가능)
+    const heightM = spread && spread.spreadM >= HEIGHT_SPREAD_WARN_M ? spread.medianM : summary.avgHeightM;
+    parts.push(`천장 ${heightM.toFixed(2)}m`);
+  }
   return parts;
 }
 
 export function scanSpecLine(summary: RoomPlanSummary): string {
   return scanSpecPieces(summary).join(' · ');
+}
+
+/**
+ * 목록 카드의 사진 수 문구 — '사진'과 숫자(와 360° 표시)를 줄바꿈하지 않는 공백(NBSP)으로 묶어
+ * "사진"과 "1"이 서로 다른 줄로 쪼개지지 않게 한다. 예: "사진\u00a02\u00a0(360°)"
+ */
+export function scanPhotoSpec(photos: Pick<ScanPhoto, 'kind'>[] | undefined | null): string | null {
+  const list = photos ?? [];
+  if (list.length === 0) return null;
+  const pano = list.some((p) => p.kind === 'pano');
+  return `사진\u00a0${list.length}${pano ? '\u00a0(360°)' : ''}`;
 }
 
 /** 스캔에 현장 사진 추가 (같은 id·uri 는 중복 저장하지 않고, 최대 SCAN_MAX_PHOTOS 장) */

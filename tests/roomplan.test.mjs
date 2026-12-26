@@ -12,6 +12,12 @@ import {
   buildQuoteStudioQuery,
   buildQuoteStudioUrl,
   polygonAreaLocal,
+  mergeCollinearWalls,
+  heightSpread,
+  heightSpreadNote,
+  medianOf,
+  HEIGHT_SPREAD_WARN_M,
+  WALL_LABEL_MIN_LENGTH_M,
 } from '../src/domain/roomplan.ts';
 
 /** Y 축 기준 회전 θ(라디안) + 이동을 적용한 rigid transform (열 우선 4x4, 16 floats) */
@@ -420,4 +426,222 @@ test('샘플 스캔 JSON 파일(tests/sample-room-scan.json) — CapturedStructu
   assert.ok(NEAR(seed.rectW, 5.4, 0.01));
   assert.ok(NEAR(seed.rectD, 3.8, 0.01));
   assert.ok(NEAR(seed.heightM, 2.45, 1e-9));
+});
+
+/* ============================================================
+   실사용 회귀: 12면 조각 벽 · 천장고 이상치(3.0~4.54m) · 3.4평 라벨 겹침
+   (2026-12-26 아이폰 화면 녹화: 3.4평 · 11.2㎡ · 벽 12면 · 둘레 12.46m · 평균 천장고 4.01m)
+   ============================================================ */
+
+/** 끝점 두 개로 벽 하나(가로 len × 높이 h)를 만든다 */
+function wallBetween(id, len, h, x1, z1, x2, z2) {
+  const angle = Math.atan2(z2 - z1, x2 - x1);
+  return surface(id, [len, h, 0], (x1 + x2) / 2, (z1 + z2) / 2, angle);
+}
+
+/**
+ * 영상 속 실제 스캔과 유사한 12면 조각 벽 방 — 4.617m × 2.43m = 11.22㎡(3.4평), 둘레 12.46m
+ *  북: 2,110 + 723 + 576 + 516 (일직선 4조각 → 3,925)
+ *  동: 676 + 485 + 396 + 289 (일직선 4조각 → 1,846)
+ *  남: 2,072 + 1,275 + 1,270 (일직선 3조각 → 4,617)
+ *  서: 2,072 (1면)
+ *  높이: 4,545mm(벽 5면) / 3,440mm(6면) / 3,016mm(1면) → 평균 3.87m · 중앙값 3.44m · 편차 1.53m
+ */
+function fragmentedRoom() {
+  const X = 4.617;
+  const Z = 2.43;
+  const H_HIGH = 4.545;
+  const H_MID = 3.44;
+  const H_LOW = 3.016;
+  const walls = [
+    wallBetween('w1', 2.11, H_HIGH, 0.346, 0, 2.456, 0),
+    wallBetween('w2', 0.723, H_HIGH, 2.456, 0, 3.179, 0),
+    wallBetween('w3', 0.576, H_HIGH, 3.179, 0, 3.755, 0),
+    wallBetween('w4', 0.516, H_HIGH, 3.755, 0, 4.271, 0),
+    wallBetween('w5', 0.676, H_MID, X, 0.292, X, 0.968),
+    wallBetween('w6', 0.485, H_MID, X, 0.968, X, 1.453),
+    wallBetween('w7', 0.396, H_MID, X, 1.453, X, 1.849),
+    wallBetween('w8', 0.289, H_LOW, X, 1.849, X, 2.138),
+    wallBetween('w9', 2.072, H_HIGH, X, Z, 2.545, Z),
+    wallBetween('w10', 1.275, H_MID, 2.545, Z, 1.27, Z),
+    wallBetween('w11', 1.27, H_MID, 1.27, Z, 0, Z),
+    wallBetween('w12', 2.072, H_MID, 0, 2.251, 0, 0.179),
+  ];
+  const floors = [
+    {
+      identifier: 'f-1',
+      dimensions: [X, Z, 0],
+      transform: rigid(X / 2, Z / 2, 0, 0),
+      polygonCorners: [
+        [-X / 2, 0, -Z / 2],
+        [X / 2, 0, -Z / 2],
+        [X / 2, 0, Z / 2],
+        [-X / 2, 0, Z / 2],
+      ],
+    },
+  ];
+  return {
+    version: 1,
+    identifier: 'struct-frag',
+    walls,
+    doors: [],
+    windows: [],
+    openings: [],
+    objects: [{ category: { sofa: {} } }, { category: { chair: {} } }],
+    floors,
+    rooms: [{ identifier: 'room-1', walls, doors: [], windows: [], openings: [], objects: [], floors }],
+  };
+}
+
+test('12면 조각 벽 회귀: 원본 summary.walls 12면 보존 + 중앙값·편차 안내(평균 3.87m · 중앙값 3.44m)', () => {
+  const res = parseRoomPlanExport(JSON.stringify(fragmentedRoom()));
+  assert.ok(res);
+  const { summary, plan } = res;
+  assert.equal(summary.walls.length, 12, '원본 벽 목록은 12면 그대로 보존');
+  assert.ok(NEAR(summary.perimeterM, 12.46, 1e-3), `perimeterM=${summary.perimeterM}`);
+  assert.ok(NEAR(summary.floorSqm, 4.617 * 2.43, 1e-4));
+  assert.equal((summary.floorSqm / PYEONG).toFixed(1), '3.4');
+  assert.ok(NEAR(summary.avgHeightM, 3.865, 1e-3), `avgHeightM=${summary.avgHeightM}`);
+  assert.equal(medianOf([3.016, 3.44, 4.545, 3.44]), 3.44);
+  assert.ok(NEAR(summary.medianHeightM, 3.44, 1e-9), `medianHeightM=${summary.medianHeightM}`);
+  const sp = heightSpread(summary);
+  assert.ok(sp);
+  assert.ok(NEAR(sp.minM, 3.016, 1e-9) && NEAR(sp.maxM, 4.545, 1e-9) && NEAR(sp.spreadM, 1.529, 1e-9));
+  const note = heightSpreadNote(summary);
+  assert.equal(note, '높이가 벽마다 크게 달라요(최저 3.02m~최고 4.54m · 중앙값 3.44m)');
+  // 치수 요약 문구에도 편차 안내가 들어간다
+  assert.match(buildSummaryText(summary), /천장고 편차 큼: 최저 3\.02m ~ 최고 4\.54m · 중앙값 3\.44m/);
+  // 2D 평면 세그먼트도 원본 12면 그대로
+  assert.equal(plan.walls.length, 12);
+});
+
+test('heightSpread/heightSpreadNote: 높이가 고르면(편차 < 0.6m) 안내 없음 · medianHeightM 없는 예전 스캔도 walls 로 계산', () => {
+  const { structure } = rectStructure();
+  const sum = parseRoomPlanJson(JSON.stringify(structure));
+  assert.ok(NEAR(sum.medianHeightM, 2.4, 1e-9));
+  assert.equal(heightSpreadNote(sum), null);
+  // 예전 저장 스캔처럼 medianHeightM 이 없어도 walls 의 높이로 계산한다
+  const legacy = { ...sum, medianHeightM: undefined };
+  assert.equal(heightSpreadNote(legacy), null);
+  const frag = parseRoomPlanJson(JSON.stringify(fragmentedRoom()));
+  const legacyFrag = { ...frag, medianHeightM: undefined };
+  assert.equal(heightSpreadNote(legacyFrag), '높이가 벽마다 크게 달라요(최저 3.02m~최고 4.54m · 중앙값 3.44m)');
+  assert.equal(HEIGHT_SPREAD_WARN_M, 0.6);
+  assert.equal(heightSpreadNote({ ...sum, walls: [] }), null);
+});
+
+test('mergeCollinearWalls: 12면 조각 벽 → 일직선 4면(3,925 / 1,846 / 4,617 / 2,072)으로 합쳐진다', () => {
+  const res = parseRoomPlanExport(JSON.stringify(fragmentedRoom()));
+  assert.ok(res);
+  const merged = mergeCollinearWalls(res.plan.walls);
+  assert.equal(merged.length, 4);
+  const lens = merged.map((w) => Math.round(w.lengthM * 1000)).sort((a, b) => a - b);
+  assert.deepEqual(lens, [1846, 2072, 3925, 4617]);
+  // 원본 배열은 건드리지 않는다
+  assert.equal(res.plan.walls.length, 12);
+  // 높이는 길이 가중 평균(북쪽 4면은 모두 4.545)
+  const north = merged.find((w) => Math.abs(w.lengthM - 3.925) < 1e-6);
+  assert.ok(north);
+  assert.ok(NEAR(north.heightM, 4.545, 1e-6));
+  // 인덱스는 조각 중 가장 앞 번호
+  assert.equal(north.index, 1);
+});
+
+test('mergeCollinearWalls: 각도 10° 초과 · 간격 0.25m 초과 · 겹치는 직선은 합치지 않는다', () => {
+  const mk = (idx, x1, z1, x2, z2, h = 2.4) => ({
+    kind: 'wall',
+    index: idx,
+    x1,
+    z1,
+    x2,
+    z2,
+    lengthM: Math.hypot(x2 - x1, z2 - z1),
+    heightM: h,
+  });
+  // 맞닿은 일직선 두 조각 → 합침 (높이는 길이 가중 평균)
+  const joined = mergeCollinearWalls([mk(1, 0, 0, 1, 0, 4.5), mk(2, 1, 0, 1.5, 0, 3.4)]);
+  assert.equal(joined.length, 1);
+  assert.ok(NEAR(joined[0].lengthM, 1.5, 1e-9));
+  assert.ok(NEAR(joined[0].heightM, (4.5 * 1 + 3.4 * 0.5) / 1.5, 1e-9));
+  assert.equal(joined[0].index, 1);
+  // 15° 꺾이면 합치지 않는다
+  const deg15 = (15 * Math.PI) / 180;
+  const bent = mergeCollinearWalls([mk(1, 0, 0, 1, 0), mk(2, 1, 0, 1 + Math.cos(deg15), Math.sin(deg15))]);
+  assert.equal(bent.length, 2);
+  // 끝점 간격 0.4m → 합치지 않는다
+  const gapped = mergeCollinearWalls([mk(1, 0, 0, 1, 0), mk(2, 1.4, 0, 2, 0)]);
+  assert.equal(gapped.length, 2);
+  // 같은 직선 위에서 겹치면(중복·교차) 합치지 않는다
+  const overlapping = mergeCollinearWalls([mk(1, 0, 0, 2, 0), mk(2, 1, 0, 2.5, 0)]);
+  assert.equal(overlapping.length, 2);
+  // 직각으로 만나면 합치지 않는다
+  const corner = mergeCollinearWalls([mk(1, 0, 0, 1, 0), mk(2, 1, 0, 1, 1)]);
+  assert.equal(corner.length, 2);
+});
+
+test('layoutFloorPlan(12면 조각 벽): 4면으로 그려지고 치수 라벨은 3.4평·서로 겹치지 않는다', () => {
+  const res = parseRoomPlanExport(JSON.stringify(fragmentedRoom()));
+  assert.ok(res);
+  const W = 318;
+  const H = 272;
+  const lay = layoutFloorPlan(res.plan, { width: W, height: H, padding: 36, areaText: '3.4평' });
+  assert.ok(lay);
+  assert.equal(lay.walls.length, 4, '도면에는 합친 벽 4면만 그린다');
+  const shown = lay.walls.filter((w) => !w.labelHidden);
+  assert.equal(shown.length, 4, `보이는 치수 라벨: ${shown.map((w) => w.dimText).join(', ')}`);
+  assert.deepEqual(shown.map((w) => w.dimText).sort(), ['1,846', '2,072', '3,925', '4,617']);
+  // 면적 문구 상자
+  assert.ok(lay.areaLabel && lay.areaLabel.text === '3.4평');
+  const areaBox = { x0: lay.areaLabel.left, y0: lay.areaLabel.top, x1: lay.areaLabel.left + 68, y1: lay.areaLabel.top + 20 };
+  const boxes = shown.map((w) => ({ x0: w.labelLeft, y0: w.labelTop, x1: w.labelLeft + 44, y1: w.labelTop + 14, text: w.dimText }));
+  const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  for (const b of boxes) {
+    assert.equal(hit(b, areaBox), false, `${b.text} 라벨이 3.4평 문구와 겹침`);
+  }
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      assert.equal(hit(boxes[i], boxes[j]), false, `${boxes[i].text} 와 ${boxes[j].text} 라벨이 겹침`);
+    }
+  }
+  // 모든 라벨은 도면 상자 안
+  for (const w of lay.walls) {
+    assert.ok(w.labelLeft >= 0 && w.labelLeft + 44 <= W + 1e-9);
+    assert.ok(w.labelTop >= 0 && w.labelTop + 14 <= H + 1e-9);
+  }
+});
+
+test('layoutFloorPlan: 700mm 미만 짧은 벽·44px 미만 짧은 벽·면적 문구와 겹치는 라벨은 숨긴다', () => {
+  // 4.617×2.43 방 + 북쪽에 붙은 500mm 돌출 벽(합쳐지지 않는 직각)
+  const res = parseRoomPlanExport(JSON.stringify(fragmentedRoom()));
+  assert.ok(res);
+  const plan = {
+    ...res.plan,
+    walls: [
+      ...res.plan.walls,
+      { kind: 'wall', index: 13, x1: 0.5, z1: 0, x2: 0.5, z2: 0.5, lengthM: 0.5, heightM: 3.44 },
+    ],
+    minZ: 0,
+    maxX: 4.617,
+    maxZ: 2.43,
+  };
+  const lay = layoutFloorPlan(plan, { width: 318, height: 272, padding: 36, areaText: '3.4평' });
+  assert.ok(lay);
+  const stub = lay.walls.find((w) => Math.abs(w.lengthM - 0.5) < 1e-6);
+  assert.ok(stub, '500mm 벽은 그려지되');
+  assert.equal(stub.labelHidden, true, '700mm 미만 벽의 치수 라벨은 숨김');
+  assert.equal(WALL_LABEL_MIN_LENGTH_M, 0.7);
+  // 아주 작은 상자에서는 44px 미만이 되어 라벨이 숨는다
+  const tiny = layoutFloorPlan(res.plan, { width: 120, height: 120, padding: 34, areaText: '3.4평' });
+  assert.ok(tiny);
+  for (const w of tiny.walls) {
+    if (w.lengthM < WALL_LABEL_MIN_LENGTH_M || w.widthPx < 44) assert.equal(w.labelHidden, true);
+  }
+  // 작은 상자에서 눈에 보이는 라벨끼리도 겹치지 않는다
+  const areaBox = { x0: tiny.areaLabel.left, y0: tiny.areaLabel.top, x1: tiny.areaLabel.left + 68, y1: tiny.areaLabel.top + 20 };
+  const vis = tiny.walls.filter((w) => !w.labelHidden);
+  const boxes = vis.map((w) => ({ x0: w.labelLeft, y0: w.labelTop, x1: w.labelLeft + 44, y1: w.labelTop + 14 }));
+  const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  for (const b of boxes) assert.equal(hit(b, areaBox), false, '작은 상자에서도 면적 문구와 겹치는 라벨 없음');
+  for (let i = 0; i < boxes.length; i += 1)
+    for (let j = i + 1; j < boxes.length; j += 1) assert.equal(hit(boxes[i], boxes[j]), false);
 });

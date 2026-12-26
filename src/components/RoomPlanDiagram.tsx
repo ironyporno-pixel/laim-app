@@ -63,15 +63,17 @@ export function RoomPlanDiagram({ plan, areaText, height = DEFAULT_HEIGHT }: Pro
               <OpeningBar key={`${o.kind}-${o.index}`} seg={o} />
             ))}
 
-            {layout.walls.map((w) => (
-              <Text
-                key={`dim-${w.index}`}
-                numberOfLines={1}
-                style={[styles.dimText, { left: w.labelLeft, top: w.labelTop }]}
-              >
-                {w.dimText}
-              </Text>
-            ))}
+            {layout.walls.map((w) =>
+              w.labelHidden ? null : (
+                <Text
+                  key={`dim-${w.index}`}
+                  numberOfLines={1}
+                  style={[styles.dimText, { left: w.labelLeft, top: w.labelTop }]}
+                >
+                  {w.dimText}
+                </Text>
+              ),
+            )}
 
             {layout.areaLabel ? (
               <Text style={[styles.areaText, { left: layout.areaLabel.left, top: layout.areaLabel.top }]}>
@@ -165,11 +167,17 @@ const styles = themedStyles(() =>
     areaText: {
       position: 'absolute',
       width: 68,
+      height: 20,
       textAlign: 'center',
       fontSize: 16,
       lineHeight: 18,
       fontWeight: '800',
       color: colors.limeInk,
+      backgroundColor: colors.inset,
+      borderRadius: 6,
+      paddingVertical: 1,
+      zIndex: 10,
+      elevation: 10,
     },
     emptyText: {
       ...type.small,

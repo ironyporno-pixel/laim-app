@@ -30,6 +30,7 @@ import {
   sanitizePhotoKind,
   scanSpecLine,
   scanSpecPieces,
+  scanPhotoSpec,
   serializeScanSettings,
   serializeScans,
   sortScans,
@@ -213,6 +214,45 @@ test('scanSpecLine: "6.2평 · 20.5㎡ · 벽 4면 · 천장 2.45m" / 추정·�
   assert.equal(scanSpecLine(est), '6.2평 · ≈20.5㎡ · 벽 4면 · 천장 2.45m');
   const noFloor = { ...sample.summary, floorSqm: null, avgHeightM: 0 };
   assert.equal(scanSpecLine(noFloor), '벽 4면');
+});
+
+test('scanSpecPieces: 벽 높이 편차가 크면(>=0.6m) 천장은 중앙값 — 12면 조각 벽 스캔(평균 3.87m → 중앙값 3.44m)', () => {
+  const heights = [4.545, 4.545, 4.545, 4.545, 3.44, 3.44, 3.44, 3.016, 4.545, 3.44, 3.44, 3.44];
+  const widths = [2.11, 0.723, 0.576, 0.516, 0.676, 0.485, 0.396, 0.289, 2.072, 1.275, 1.27, 2.072];
+  const walls = heights.map((h, i) => ({ id: `벽 ${i + 1}`, widthM: widths[i], heightM: h, areaSqm: widths[i] * h }));
+  const avg = walls.reduce((a, w) => a + w.heightM, 0) / 12;
+  const sum = {
+    floorSqm: 11.219,
+    floorEstimated: false,
+    wallTotalSqm: walls.reduce((a, w) => a + w.areaSqm, 0),
+    openingAreaSqm: 0,
+    perimeterM: 12.46,
+    avgHeightM: avg,
+    medianHeightM: 3.44,
+    walls,
+    doors: [],
+    windows: [],
+    openings: [],
+    objectCount: 0,
+    roomCount: 1,
+  };
+  assert.deepEqual(scanSpecPieces(sum), ['3.4평', '11.2㎡', '벽 12면', '천장 3.44m']);
+  // medianHeightM 이 없는 예전 저장 스캔도 walls 높이로 중앙값을 구한다
+  const legacy = { ...sum, medianHeightM: undefined };
+  assert.deepEqual(scanSpecPieces(legacy), ['3.4평', '11.2㎡', '벽 12면', '천장 3.44m']);
+  // 높이가 고른 스캔은 그대로 평균 = 중앙값
+  assert.deepEqual(scanSpecPieces(sample.summary), ['6.2평', '20.5㎡', '벽 4면', '천장 2.45m']);
+});
+
+test('scanPhotoSpec: 사진 수 문구는 NBSP 로 묶여 "사진"과 숫자가 다른 줄로 쪼개지지 않는다', () => {
+  assert.equal(scanPhotoSpec(undefined), null);
+  assert.equal(scanPhotoSpec([]), null);
+  assert.equal(scanPhotoSpec([{ kind: 'photo' }]), '사진\u00a01');
+  const two = scanPhotoSpec([{ kind: 'photo' }, { kind: 'pano' }]);
+  assert.equal(two, '사진\u00a02\u00a0(360°)');
+  // '사진' 과 숫자 사이에 일반 공백(줄바꿈 가능)이 없어야 한다
+  assert.equal(/사진 /.test(two), false);
+  assert.equal(two.replace(/\u00a0/g, '').includes(' '), false);
 });
 
 test('serializeScans → deserializeScans: 그대로 복원 (요약·평면도·이름·층수·주소)', () => {
