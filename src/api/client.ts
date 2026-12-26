@@ -188,6 +188,31 @@ export interface MyReport {
   createdAt: number;
 }
 
+/** 인증 서류 종류 — 사업자등록증(biz) · 자격증(license) */
+export type VerifyKind = 'biz' | 'license';
+
+/** 인증 신청 심사 상태 — 대기 · 승인 · 반려 */
+export type VerifyStatus = '대기' | '승인' | '반려';
+
+/** GET /api/me/verify-request 응답의 인증 신청 한 건 */
+export interface VerifyRequest {
+  id: string;
+  kind: VerifyKind;
+  kindLabel: string;
+  note: string;
+  status: VerifyStatus;
+  /** 운영진 심사 메모 (POST 직후 응답에는 없을 수 있다) */
+  adminNote?: string;
+  createdAt: number;
+  reviewedAt?: number | null;
+}
+
+export interface VerifyRequestListResponse {
+  ok: true;
+  latest: VerifyRequest | null;
+  requests: VerifyRequest[];
+}
+
 export interface HealthResponse {
   ok: boolean;
   name?: string;
@@ -353,6 +378,19 @@ export function apiCreateReport(token: string, payload: NewReportPayload): Promi
 /** GET /api/reports — 내가 접수한 신고 내역 */
 export function apiMyReports(token: string): Promise<{ reports: MyReport[] }> {
   return request('/reports', { token });
+}
+
+/** GET /api/me/verify-request — 내 사업자 · 자격 인증 서류 신청 현황 (최신 5건) */
+export function apiGetVerifyRequests(token: string): Promise<VerifyRequestListResponse> {
+  return request<VerifyRequestListResponse>('/me/verify-request', { token });
+}
+
+/** POST /api/me/verify-request — 사업자 · 자격 인증 서류 접수 (진행 중인 '대기' 신청이 있으면 409) */
+export function apiSubmitVerifyRequest(
+  token: string,
+  payload: { kind: VerifyKind; docDataUrl: string; note?: string },
+): Promise<{ ok: true; request: VerifyRequest }> {
+  return request('/me/verify-request', { method: 'POST', token, body: payload, timeoutMs: 30000 });
 }
 
 export function apiRegisterPushToken(

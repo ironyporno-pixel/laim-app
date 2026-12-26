@@ -1,23 +1,94 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import {
+  ApiClientError,
+  apiGetVerifyRequests,
+  apiSubmitVerifyRequest,
+  getStoredToken,
+} from '@/api/client';
+import type { VerifyKind, VerifyRequest } from '@/api/client';
 import { CircleIconButton, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import { useApp } from '@/store/AppStore';
+import { pickImages } from '@/utils/photoPicker';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 type Mode = 'phone' | 'biz';
 
 const DEMO_CODE = '123456';
+/** 서버가 받는 서류 사진 데이터 URL 최대 길이 */
+const MAX_DOC_CHARS = 3_000_000;
+const MAX_NOTE_CHARS = 500;
+
+const VERIFY_KINDS: { value: VerifyKind; label: string }[] = [
+  { value: 'biz', label: '사업자등록증' },
+  { value: 'license', label: '자격증' },
+];
+
+function dateTime(ms: number): string {
+  const d = new Date(ms);
+  const p = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+  return `${d.getFullYear()}. ${p(d.getMonth() + 1)}. ${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** 최신 인증 신청 한 건의 상태 카드 (대기 · 승인 · 반려) */
+function StatusBanner({ item }: { item: VerifyRequest }) {
+  const isPending = item.status === '대기';
+  const isApproved = item.status === '승인';
+  const icon = isPending ? 'hourglass-outline' : isApproved ? 'checkmark-circle' : 'alert-circle';
+  const iconColor = isPending ? colors.gold : isApproved ? colors.limeInk : colors.danger;
+  const title = isPending
+    ? `${item.kindLabel} 심사 중`
+    : isApproved
+      ? `${item.kindLabel} 인증 완료`
+      : `${item.kindLabel} 신청이 반려됐어요`;
+  const body = isPending
+    ? '운영진이 서류를 확인하고 있어요. 결과가 나오면 앱 알림으로 알려드려요.'
+    : isApproved
+      ? '인증이 승인됐어요. 프로필에 사업자 인증 배지가 표시돼요.'
+      : item.adminNote || '서류를 확인할 수 없어 반려됐어요. 아래에서 서류를 다시 올려 신청해 주세요.';
+
+  return (
+    <View
+      style={[
+        styles.statusBox,
+        isPending ? styles.statusPending : isApproved ? styles.statusApproved : styles.statusRejected,
+      ]}>
+      <View style={styles.statusHead}>
+        <Ionicons name={icon} size={18} color={iconColor} />
+        <Text style={styles.statusTitle}>{title}</Text>
+      </View>
+      <Text style={styles.statusBody}>{body}</Text>
+      {!isPending && !isApproved && item.adminNote ? (
+        <Text style={styles.statusBody}>아래에서 서류를 다시 올려 신청할 수 있어요.</Text>
+      ) : null}
+      <Text style={styles.statusDate}>
+        {dateTime(item.createdAt)} 접수
+        {item.reviewedAt ? ` · ${dateTime(item.reviewedAt)} 심사` : ''}
+      </Text>
+    </View>
+  );
+}
 
 export default function VerifyScreen() {
   const router = useRouter();
-  const { state, notify, updateProfile, mode } = useApp();
+  const { state, notify, updateProfile, mode, refresh } = useApp();
   const me = state.me;
 
   const [open, setOpen] = useState<Mode | null>(null);
@@ -28,13 +99,72 @@ export default function VerifyScreen() {
   const [code, setCode] = useState('');
   const [phoneError, setPhoneError] = useState('');
 
-  // 사업자 인증 상태
+  // 사업자 인증 상태 (체험 모드)
   const [bizNo, setBizNo] = useState('');
   const [bizChecking, setBizChecking] = useState(false);
   const [bizError, setBizError] = useState('');
 
+  // 사업자 · 자격 인증 서류 신청 상태 (실서버)
+  const [verifyRequests, setVerifyRequests] = useState<VerifyRequest[]>([]);
+  const [verifyLoading, setVerifyLoading] = useState(false);
+  const [verifyLoadError, setVerifyLoadError] = useState('');
+  const [verifyKind, setVerifyKind] = useState<VerifyKind>('biz');
+  const [docDataUrl, setDocDataUrl] = useState<string | null>(null);
+  const [docPicking, setDocPicking] = useState(false);
+  const [note, setNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+
+  const aliveRef = useRef(true);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+    };
+  }, []);
+
   const phoneDigits = phone.replace(/[^0-9]/g, '');
   const bizDigits = bizNo.replace(/[^0-9]/g, '');
+
+  const latest = verifyRequests[0] ?? null;
+  const pendingRequest = verifyRequests.find((r) => r.status === '대기') ?? null;
+  const approvedRequest = verifyRequests.find((r) => r.status === '승인') ?? null;
+  const olderRequests = verifyRequests.slice(1);
+  const bizApproved = me.verifiedBiz || !!approvedRequest;
+
+  /** 실서버에서 인증 신청 현황을 불러온다 (실서버 로그인 상태일 때만) */
+  const loadVerifyRequests = useCallback(async () => {
+    const token = getStoredToken();
+    if (!token) return;
+    setVerifyLoading(true);
+    try {
+      const res = await apiGetVerifyRequests(token);
+      if (!aliveRef.current) return;
+      const list = res.requests ?? [];
+      setVerifyRequests(list);
+      setVerifyLoadError('');
+      // 승인된 신청이 있으면 프로필의 인증 배지(verifiedBiz)도 바로 맞춰 준다
+      if (list.some((r) => r.status === '승인')) refresh().catch(() => {});
+    } catch (err) {
+      if (!aliveRef.current) return;
+      setVerifyLoadError(err instanceof Error ? err.message : '인증 현황을 불러오지 못했어요.');
+    } finally {
+      if (aliveRef.current) setVerifyLoading(false);
+    }
+  }, [refresh]);
+
+  useEffect(() => {
+    if (mode === 'live') {
+      void loadVerifyRequests();
+      return;
+    }
+    // 체험 모드로 돌아가면 실서버 신청 상태는 비운다
+    setVerifyRequests([]);
+    setVerifyLoadError('');
+    setSubmitError('');
+    setDocDataUrl(null);
+    setNote('');
+  }, [mode, loadVerifyRequests]);
 
   const sendCode = () => {
     if (mode === 'live') {
@@ -92,11 +222,86 @@ export default function VerifyScreen() {
     }, 900);
   };
 
+  /** 서류 사진 고르기 — 카메라 촬영 / 사진 보관함 (1280px 이하 JPEG 데이터 URL 로 줄여 돌려받는다) */
+  const pickDoc = async () => {
+    if (docPicking || submitting) return;
+    setDocPicking(true);
+    setSubmitError('');
+    try {
+      const urls = await pickImages(1);
+      const url = urls[0];
+      if (url) {
+        if (url.length > MAX_DOC_CHARS) {
+          setSubmitError('서류 사진이 너무 커요. 한 장만, 조금 작게 줄여 주세요.');
+        } else {
+          setDocDataUrl(url);
+        }
+      }
+    } catch {
+      setSubmitError('사진을 불러오지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      setDocPicking(false);
+    }
+  };
+
+  /** 인증 서류 접수 (실서버) */
+  const submitVerify = async () => {
+    if (submitting) return;
+    if (!docDataUrl) {
+      setSubmitError('서류 사진을 먼저 올려 주세요.');
+      return;
+    }
+    const token = getStoredToken();
+    if (!token) {
+      setSubmitError('로그인이 필요해요. 다시 로그인해 주세요.');
+      return;
+    }
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      const res = await apiSubmitVerifyRequest(token, {
+        kind: verifyKind,
+        docDataUrl,
+        note: note.trim(),
+      });
+      if (!aliveRef.current) return;
+      // 접수 성공 — 바로 '대기' 상태로 보여 주고 서버 현황도 다시 불러온다
+      setVerifyRequests((prev) => [res.request, ...prev.filter((r) => r.id !== res.request.id)]);
+      setDocDataUrl(null);
+      setNote('');
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+      notify('인증 서류를 접수했어요. 운영진 확인 후 결과를 알려드려요.');
+      await loadVerifyRequests();
+    } catch (err) {
+      if (!aliveRef.current) return;
+      if (err instanceof ApiClientError && err.status === 409) {
+        setSubmitError(err.message || '이미 심사 중인 인증 신청이 있어요. 결과를 기다려 주세요.');
+        // 심사 중인 신청이 있다는 뜻이니 현황을 다시 불러와 화면을 맞춘다
+        void loadVerifyRequests();
+      } else if (err instanceof Error && err.message) {
+        setSubmitError(err.message);
+      } else {
+        setSubmitError('인증 서류를 접수하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      }
+      if (Platform.OS !== 'web') {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(() => {});
+      }
+    } finally {
+      if (aliveRef.current) setSubmitting(false);
+    }
+  };
+
   return (
     <SwipeBack>
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled">
           <View style={styles.headRow}>
             <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" size={40} />
             <Text style={styles.title}>인증 센터</Text>
@@ -108,7 +313,7 @@ export default function VerifyScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.introTitle}>인증하면 일이 더 잘 붙어요</Text>
               <Text style={styles.introText}>
-                휴대폰 인증과 사업자 인증을 마치면 프로필에 배지가 달리고,{'\n'}
+                {mode === 'live' ? '휴대폰 인증과 사업자 · 자격 인증을 마치면 프로필에 배지가 달리고,\n' : '휴대폰 인증과 사업자 인증을 마치면 프로필에 배지가 달리고,\n'}
                 구인을 올리거나 지원할 때 상대에게 신뢰를 더 줄 수 있어요.
               </Text>
             </View>
@@ -129,6 +334,11 @@ export default function VerifyScreen() {
                   <Ionicons name="checkmark" size={13} color={colors.onLime} />
                   <Text style={styles.doneText}>인증 완료</Text>
                 </View>
+              ) : mode === 'live' ? (
+                <View style={styles.infoPill}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={12} color={colors.ink2} />
+                  <Text style={styles.infoPillText}>문자 인증</Text>
+                </View>
               ) : (
                 <PressableScale
                   onPress={() => setOpen(open === 'phone' ? null : 'phone')}
@@ -142,6 +352,11 @@ export default function VerifyScreen() {
 
             {me.verifiedPhone ? (
               <Text style={styles.note}>휴대폰 인증 배지가 프로필에 표시되고 있어요.</Text>
+            ) : mode === 'live' ? (
+              <Text style={styles.note}>
+                로그인할 때 휴대폰으로 받은 문자 인증번호로 본인 확인을 해요.{'\n'}
+                휴대폰 인증 배지는 운영진이 확인해 부여해요.
+              </Text>
             ) : open === 'phone' ? (
               <View style={styles.form}>
                 <Text style={styles.label}>휴대폰 번호</Text>
@@ -187,17 +402,39 @@ export default function VerifyScreen() {
             )}
           </View>
 
-          {/* 사업자 인증 */}
+          {/* 사업자 · 자격 인증 */}
           <View style={styles.card}>
             <View style={styles.cardHead}>
               <View style={styles.iconWrap}>
-                <Ionicons name="business-outline" size={20} color={colors.limeInk} />
+                <Ionicons
+                  name={mode === 'live' ? 'shield-checkmark-outline' : 'business-outline'}
+                  size={20}
+                  color={colors.limeInk}
+                />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>사업자 인증</Text>
-                <Text style={styles.cardSub}>사업자등록번호로 확인해요</Text>
+                <Text style={styles.cardTitle}>{mode === 'live' ? '사업자 · 자격 인증' : '사업자 인증'}</Text>
+                <Text style={styles.cardSub}>
+                  {mode === 'live' ? '서류를 올리면 운영진이 확인해요' : '사업자등록번호로 확인해요'}
+                </Text>
               </View>
-              {me.verifiedBiz ? (
+              {mode === 'live' ? (
+                pendingRequest ? (
+                  <View style={styles.waitPill}>
+                    <Ionicons name="hourglass-outline" size={12} color={colors.goldInk} />
+                    <Text style={styles.waitText}>심사 중</Text>
+                  </View>
+                ) : bizApproved ? (
+                  <View style={styles.donePill}>
+                    <Ionicons name="checkmark" size={13} color={colors.onLime} />
+                    <Text style={styles.doneText}>인증 완료</Text>
+                  </View>
+                ) : latest?.status === '반려' ? (
+                  <View style={styles.rejectPill}>
+                    <Text style={styles.rejectText}>반려</Text>
+                  </View>
+                ) : null
+              ) : me.verifiedBiz ? (
                 <View style={styles.donePill}>
                   <Ionicons name="checkmark" size={13} color={colors.onLime} />
                   <Text style={styles.doneText}>인증 완료</Text>
@@ -213,7 +450,178 @@ export default function VerifyScreen() {
               )}
             </View>
 
-            {me.verifiedBiz ? (
+            {mode === 'live' ? (
+              verifyLoading && verifyRequests.length === 0 ? (
+                <View style={styles.loadingRow}>
+                  <ActivityIndicator size="small" color={colors.limeInk} />
+                  <Text style={styles.note}>인증 현황을 불러오는 중이에요...</Text>
+                </View>
+              ) : (
+                <>
+                  {verifyLoadError ? (
+                    <View style={styles.errorBox}>
+                      <Text style={styles.error}>{verifyLoadError}</Text>
+                      <GhostButton
+                        label="다시 불러오기"
+                        small
+                        onPress={() => void loadVerifyRequests()}
+                        style={{ alignSelf: 'flex-start' }}
+                      />
+                    </View>
+                  ) : null}
+
+                  {latest ? (
+                    <StatusBanner item={latest} />
+                  ) : !verifyLoadError ? (
+                    <Text style={styles.note}>
+                      아직 인증 신청 내역이 없어요. 아래에서 사업자등록증이나 자격증 사진을 올려 신청해 보세요.
+                    </Text>
+                  ) : null}
+
+                  {olderRequests.length > 0 ? (
+                    <View style={styles.history}>
+                      <Text style={styles.label}>지난 신청 내역</Text>
+                      {olderRequests.map((r) => (
+                        <View key={r.id} style={styles.historyRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.historyTitle}>{r.kindLabel}</Text>
+                            <Text style={styles.historySub}>
+                              {dateTime(r.createdAt)} 접수
+                              {r.reviewedAt ? ` · ${dateTime(r.reviewedAt)} 심사` : ''}
+                            </Text>
+                            {r.adminNote ? <Text style={styles.historyNote}>{r.adminNote}</Text> : null}
+                          </View>
+                          <View
+                            style={[
+                              styles.miniPill,
+                              r.status === '승인'
+                                ? styles.miniApproved
+                                : r.status === '반려'
+                                  ? styles.miniRejected
+                                  : styles.miniPending,
+                            ]}>
+                            <Text
+                              style={[
+                                styles.miniPillText,
+                                {
+                                  color:
+                                    r.status === '승인'
+                                      ? colors.onLime
+                                      : r.status === '반려'
+                                        ? colors.danger
+                                        : colors.ink2,
+                                },
+                              ]}>
+                              {r.status}
+                            </Text>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  {pendingRequest ? (
+                    <Text style={styles.note}>
+                      심사 중에는 새로 신청할 수 없어요. 결과가 나오면 앱 알림으로 알려드려요.
+                    </Text>
+                  ) : (
+                    <View style={styles.form}>
+                      <Text style={styles.label}>신청할 서류</Text>
+                      <View style={styles.segment}>
+                        {VERIFY_KINDS.map((k) => (
+                          <PressableScale
+                            key={k.value}
+                            onPress={() => {
+                              setVerifyKind(k.value);
+                              setSubmitError('');
+                            }}
+                            style={[styles.segmentBtn, verifyKind === k.value && styles.segmentBtnOn]}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: verifyKind === k.value }}>
+                            <Text style={[styles.segmentText, verifyKind === k.value && styles.segmentTextOn]}>
+                              {k.label}
+                            </Text>
+                          </PressableScale>
+                        ))}
+                      </View>
+
+                      <Text style={styles.label}>서류 사진</Text>
+                      {docDataUrl ? (
+                        <>
+                          <View style={styles.docPreviewWrap}>
+                            <Image
+                              source={{ uri: docDataUrl }}
+                              style={styles.docPreview}
+                              contentFit="contain"
+                              transition={120}
+                            />
+                            <PressableScale
+                              onPress={() => setDocDataUrl(null)}
+                              style={styles.docRemove}
+                              hitSlop={8}
+                              disabled={submitting}
+                              accessibilityRole="button"
+                              accessibilityLabel="서류 사진 지우기">
+                              <Ionicons name="close" size={16} color="#FFFFFF" />
+                            </PressableScale>
+                          </View>
+                          <View style={styles.docBtnRow}>
+                            <GhostButton
+                              label={docPicking ? '불러오는 중...' : '사진 바꾸기'}
+                              icon="camera-outline"
+                              small
+                              onPress={pickDoc}
+                              disabled={docPicking || submitting}
+                            />
+                          </View>
+                        </>
+                      ) : (
+                        <PressableScale
+                          onPress={pickDoc}
+                          disabled={docPicking || submitting}
+                          style={styles.docAdd}
+                          accessibilityRole="button"
+                          accessibilityLabel="서류 사진 올리기">
+                          <Ionicons name="camera-outline" size={24} color={colors.ink3} />
+                          <Text style={styles.docAddTitle}>
+                            {docPicking ? '사진 불러오는 중...' : '서류 사진 올리기'}
+                          </Text>
+                          <Text style={styles.docAddSub}>카메라로 찍거나 사진 보관함에서 골라요</Text>
+                        </PressableScale>
+                      )}
+
+                      <Text style={styles.label}>
+                        메모 <Text style={styles.labelOptional}>(선택)</Text>
+                      </Text>
+                      <TextInput
+                        value={note}
+                        onChangeText={(v) => setNote(v.slice(0, MAX_NOTE_CHARS))}
+                        style={[styles.input, styles.memoInput]}
+                        placeholder="예: 목공 기능사 자격증 · 2024년 취득"
+                        placeholderTextColor={colors.ink4}
+                        multiline
+                        maxLength={MAX_NOTE_CHARS}
+                        editable={!submitting}
+                      />
+                      <Text style={styles.charCount}>
+                        {note.length}/{MAX_NOTE_CHARS}
+                      </Text>
+
+                      {submitError ? <Text style={styles.error}>{submitError}</Text> : null}
+
+                      <PrimaryButton
+                        label={submitting ? '접수 중...' : '인증 서류 접수'}
+                        onPress={submitVerify}
+                        disabled={submitting || !docDataUrl}
+                      />
+                      <Text style={styles.demoHint}>
+                        서류는 인증 심사 목적으로만 사용돼요. 주민등록번호처럼 꼭 필요한 곳 외의 번호가 보이면 가려서 찍어 주세요.
+                      </Text>
+                    </View>
+                  )}
+                </>
+              )
+            ) : me.verifiedBiz ? (
               <Text style={styles.note}>사업자 인증 배지가 프로필과 구인글에 표시돼요.</Text>
             ) : open === 'biz' ? (
               <View style={styles.form}>
@@ -242,6 +650,7 @@ export default function VerifyScreen() {
             )}
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
     </SwipeBack>
@@ -307,9 +716,39 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.lime,
   },
   doneText: { ...type.small, color: colors.onLime, fontWeight: '800' },
+  waitPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.gold,
+  },
+  waitText: { ...type.small, color: colors.goldInk, fontWeight: '800' },
+  rejectPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.dangerDim,
+  },
+  rejectText: { ...type.small, color: colors.danger, fontWeight: '800' },
+  infoPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+  },
+  infoPillText: { ...type.small, color: colors.ink2, fontWeight: '700' },
   note: { ...type.sub, color: colors.ink3, lineHeight: 20 },
   form: { gap: 8 },
   label: { ...type.small, color: colors.ink3, fontWeight: '700' },
+  labelOptional: { ...type.small, color: colors.ink4, fontWeight: '500' },
   inputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   input: {
     minHeight: 48,
@@ -321,6 +760,98 @@ const styles = themedStyles(() => StyleSheet.create({
     ...type.body,
     color: colors.ink,
   },
-  demoHint: { ...type.small, color: colors.ink4 },
+  memoInput: {
+    minHeight: 84,
+    textAlignVertical: 'top',
+    lineHeight: 22,
+    paddingTop: 12,
+  },
+  charCount: { ...type.small, color: colors.ink4, textAlign: 'right' },
+  demoHint: { ...type.small, color: colors.ink4, lineHeight: 17 },
   error: { ...type.small, color: colors.danger },
+  errorBox: { gap: 6 },
+  loadingRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  statusBox: {
+    borderRadius: radius.md,
+    padding: 12,
+    gap: 4,
+    borderWidth: 1,
+  },
+  statusPending: { backgroundColor: colors.surface2, borderColor: colors.cardBorder2 },
+  statusApproved: { backgroundColor: colors.limeDim, borderColor: colors.cardAccent },
+  statusRejected: { backgroundColor: colors.dangerDim, borderColor: 'transparent' },
+  statusHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  statusTitle: { ...type.bodyBold, fontSize: 15.5, color: colors.ink },
+  statusBody: { ...type.sub, color: colors.ink2, lineHeight: 19 },
+  statusDate: { ...type.small, color: colors.ink4, marginTop: 2 },
+  history: { gap: 4, paddingTop: 2 },
+  historyRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  historyTitle: { ...type.chip, color: colors.ink },
+  historySub: { ...type.small, color: colors.ink3, marginTop: 2 },
+  historyNote: { ...type.small, color: colors.ink2, marginTop: 4, lineHeight: 17 },
+  miniPill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill },
+  miniPending: { backgroundColor: colors.surface3 },
+  miniApproved: { backgroundColor: colors.lime },
+  miniRejected: { backgroundColor: colors.dangerDim },
+  miniPillText: { ...type.badge, fontWeight: '800' },
+  segment: {
+    flexDirection: 'row',
+    backgroundColor: colors.surface2,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    padding: 4,
+    gap: 4,
+  },
+  segmentBtn: {
+    flex: 1,
+    minHeight: 40,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentBtnOn: { backgroundColor: colors.lime },
+  segmentText: { ...type.chip, fontSize: 14.5, color: colors.ink2 },
+  segmentTextOn: { color: colors.onLime, fontWeight: '700' },
+  docAdd: {
+    minHeight: 120,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    paddingHorizontal: 14,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.cardBorder2,
+    borderStyle: 'dashed',
+  },
+  docAddTitle: { ...type.chip, color: colors.ink2, fontWeight: '700' },
+  docAddSub: { ...type.small, color: colors.ink4 },
+  docPreviewWrap: {
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.cardBorder2,
+  },
+  docPreview: { width: '100%', height: 190 },
+  docRemove: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(14,15,16,0.72)',
+  },
+  docBtnRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
 }));
