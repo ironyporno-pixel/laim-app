@@ -245,7 +245,44 @@ export interface ChatMessage {
   createdAt: number;
   confirm?: ConfirmCard;
   review?: ReviewCard;
+  /** 사진 메시지의 사진들 — 1600px 내외 JPEG data URL (최대 3장) */
+  images?: string[];
+  /** 영상 메시지 — 서버 영상은 url 이 /api/chat-media/<id> 에서 시작한다 */
+  video?: ChatVideo;
+  /** 앱에서만 쓰는 전송 상태 (tmp- 메시지 전용 · 서버 DTO 에는 없다) */
+  pending?: ChatMessagePending;
+  /** 영상 업로드 진행률 0~1 (pending === 'uploading' 일 때) */
+  uploadRatio?: number;
+  /** 전송 실패 안내 문구 */
+  pendingError?: string;
+  /** 실패한 사진·영상 메시지를 다시 보낼 때 쓰는 로컬 영상 파일 */
+  localVideo?: PendingChatVideo;
 }
+
+/** 아직 서버로 보내지 않은(업로드 전) 영상 파일 정보 */
+export interface PendingChatVideo {
+  /** 기기 안의 파일 주소 (file://… · 웹은 blob:) */
+  uri: string;
+  mime: string;
+  durationMs: number;
+  width: number;
+  height: number;
+  fileSize?: number;
+}
+
+/** 영상 메시지 참조 — 서버 DTO 와 같다 */
+export interface ChatVideo {
+  id: string;
+  /** /api/chat-media/<id> 또는 (보내는 중) 기기 안의 로컬 주소 */
+  url: string;
+  durationMs?: number;
+  width?: number;
+  height?: number;
+  size?: number;
+  mime?: string;
+}
+
+export type ChatMessagePending = 'uploading' | 'sending' | 'failed';
 
 export type RoomStatus = '지원완료' | '채팅중' | '작업확정' | '작업완료';
 

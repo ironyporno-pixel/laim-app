@@ -44,6 +44,7 @@ import type {
   MarketCategory,
   MyApplication,
   MyApplicationStatus,
+  PendingChatVideo,
   SeekerPost,
   PayType,
   Process,
@@ -71,7 +72,7 @@ import {
   removeComment,
 } from '@/domain/community';
 import { localReportBlockReason } from '@/domain/reports';
-import * as api from '@/api/client';
+import { CHAT_MAX_PHOTOS, chatMessageFingerprint, demoReplyForMedia } from '@/domain/chatMedia';import * as api from '@/api/client';
 import { publishCallSignal } from '@/call/callSignals';
 import { registerPushTokenForSession, unregisterPushTokenForSession } from '@/utils/push';
 import type { SyncResponse } from '@/api/client';
@@ -290,8 +291,11 @@ function mergeServerRoom(prevRoom: ChatRoom | undefined, serverRoom: ChatRoom): 
   if (!prevRoom) return serverRoom;
   const pending = prevRoom.messages.filter((m) => m.id.startsWith('tmp-'));
   if (!pending.length) return serverRoom;
-  const mineTexts = new Set(serverRoom.messages.filter((m) => m.from === 'me').map((m) => m.text));
-  const keep = pending.filter((m) => !mineTexts.has(m.text));
+  // 글 · 사진 · 영상 지문으로 맞춘다 — 사진·영상 메시지는 글(text)이 비어 있어도 서로 구분된다
+  const confirmed = new Set(
+    serverRoom.messages.filter((m) => m.from === 'me').map((m) => chatMessageFingerprint(m)),
+  );
+  const keep = pending.filter((m) => !confirmed.has(chatMessageFingerprint(m)));
   if (!keep.length) return serverRoom;
   return {
     ...serverRoom,
@@ -552,6 +556,8 @@ interface AppContextValue {
   openRegularChat: (regularId: string) => Promise<string | null>;
   /** 실시간 채팅(WebSocket) 연결 상태 — 'open' 이면 폴링 대신 즉시 푸시로 갱신된다 */
   realtime: RealtimeState;
+  /** 채팅 영상 보내기 가능 여부 — 서버 /api/config 의 chatVideo (R2 CHAT_MEDIA 바인딩이 켜지면 true) */
+  chatVideoEnabled: boolean;
   toast: { id: number; text: string } | null;
   notify: (text: string) => void;
   /** 휴대폰 번호 + PIN 로그인 → 실서버 모드로 전환 */
@@ -612,7 +618,11 @@ interface AppContextValue {
   confirmJob: (roomId: string, card: ConfirmCard) => Promise<void>;
   completeJob: (roomId: string) => Promise<void>;
   submitReview: (roomId: string, tags: string[], note?: string) => Promise<void>;
-  sendMessage: (roomId: string, text: string) => void;
+  sendMessage: (roomId: string, text: string, media?: { images?: string[]; video?: PendingChatVideo }) => void;
+  /** 전송 실패한 사진·영상 메시지를 다시 보낸다 (tmp- 메시지 id) */
+  retryMessage: (roomId: string, messageId: string) => void;
+  /** 전송 실패한 tmp- 메시지를 목록에서 지운다 */
+  discardMessage: (roomId: string, messageId: string) => void;
   setActiveRoom: (roomId: string | null) => void;
   markRoomRead: (roomId: string) => void;
   updateProfile: (patch: Partial<Profile>) => void;
@@ -737,6 +747,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [realtime, setRealtime] = useState<RealtimeState>('offline');
   const [themeSkin, setThemeSkin] = useState<ThemeSkin>(() => getThemeSkin());
+  const [chatVideoEnabled, setChatVideoEnabled] = useState(false);
   const [regulars, setRegulars] = useState<RegularWorker[]>(() => loadLocal(LS_KEYS.regulars, defaultRegulars()));
   const [ledger, setLedger] = useState<LedgerEntry[]>(() => loadLocal(LS_KEYS.ledger, defaultLedger()));
   const [blocked, setBlocked] = useState<BlockedUser[]>(() => loadLocal(LS_KEYS.blocked, defaultBlocked()));
@@ -810,6 +821,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (cancelled) return;
         const applied = applyThemeSkin(cfg.themeSkin);
         setThemeSkin(applied);
+        setChatVideoEnabled(cfg.chatVideo === true);
       } catch {
         /* 서버에 닿지 않으면 기본 스킨(black-lime) 유지 */
       }
@@ -2031,14 +2043,102 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [notify, refresh],
   );
 
+  /** 낙관적(tmp-) 사진·영상 메시지를 서버로 보낸다 — 실패하면 tmp 메시지를 'failed' 로 남겨 다시 보낼 수 있게 한다 */
+  const deliverTempMessage = useCallback(
+    async (
+      token: string,
+      roomId: string,
+      tempId: string,
+      payload: { text: string; images: string[]; video?: PendingChatVideo },
+    ) => {
+      const setPending = (patch: Partial<ChatMessage>) => {
+        setState((prev) => ({
+          ...prev,
+          rooms: prev.rooms.map((r) =>
+            r.id === roomId
+              ? { ...r, messages: r.messages.map((m) => (m.id === tempId ? { ...m, ...patch } : m)) }
+              : r,
+          ),
+        }));
+      };
+      try {
+        let videoMediaId: string | undefined;
+        if (payload.video) {
+          setPending({ pending: 'uploading', pendingError: undefined, uploadRatio: 0 });
+          const uploaded = await api.apiUploadChatVideo(token, roomId, {
+            ...payload.video,
+            onProgress: (ratio) => {
+              setState((prev) => ({
+                ...prev,
+                rooms: prev.rooms.map((r) =>
+                  r.id === roomId
+                    ? { ...r, messages: r.messages.map((m) => (m.id === tempId ? { ...m, uploadRatio: ratio } : m)) }
+                    : r,
+                ),
+              }));
+            },
+          });
+          videoMediaId = uploaded.id;
+          setPending({
+            pending: 'sending',
+            uploadRatio: 1,
+            video: {
+              id: uploaded.id,
+              url: uploaded.url,
+              durationMs: uploaded.durationMs,
+              width: uploaded.width,
+              height: uploaded.height,
+              size: uploaded.size,
+              mime: uploaded.mime,
+            },
+          });
+        } else {
+          setPending({ pending: 'sending' });
+        }
+        const res = await api.apiSendMessage(token, roomId, {
+          text: payload.text || undefined,
+          images: payload.images.length ? payload.images : undefined,
+          videoMediaId,
+        });
+        setState((prev) => ({
+          ...prev,
+          rooms: prev.rooms.map((r) => {
+            if (r.id !== roomId) return r;
+            const merged = mergeServerRoom(r, res.room);
+            // 서버 확인본이 들어왔으니 tmp- 는 지운다
+            return { ...merged, messages: merged.messages.filter((m) => m.id !== tempId) };
+          }),
+        }));
+      } catch (err) {
+        const hasImages = payload.images.length > 0;
+        const fallback = payload.video
+          ? '영상을 보내지 못했어요. 다시 시도해 주세요.'
+          : hasImages
+            ? '사진을 보내지 못했어요. 다시 시도해 주세요.'
+            : '메시지를 보내지 못했어요.';
+        const message = err instanceof Error && err.message ? err.message : fallback;
+        setPending({ pending: 'failed', pendingError: message });
+        notify(message);
+      }
+    },
+    [notify],
+  );
+
+  /**
+   * 메시지 보내기 — 글만(text) 또는 사진(data URL 배열)·영상(로컬 파일) 첨부까지.
+   *  · live: 낙관적 tmp- 메시지를 먼저 띄우고, 영상이면 업로드 → 메시지 전송 (실패 시 tmp 를 'failed' 로 남김)
+   *  · demo: 체험 데이터에 바로 붙이고 사진·영상이면 맞춤 자동 답장
+   */
   const sendMessage = useCallback(
-    (roomId: string, text: string) => {
+    (roomId: string, text: string, media?: { images?: string[]; video?: PendingChatVideo }) => {
       const body = text.trim();
-      if (!body) return;
+      const images = (media?.images ?? []).filter(Boolean).slice(0, CHAT_MAX_PHOTOS);
+      const video = media?.video;
+      if (!body && images.length === 0 && !video) return;
       const token = tokenRef.current;
       if (modeRef.current === 'live' && token) {
         const now = Date.now();
-        const tempId = `tmp-${now}`;
+        const tempId = `tmp-${now}-${Math.random().toString(36).slice(2, 6)}`;
         setState((prev) => {
           const room = prev.rooms.find((r) => r.id === roomId);
           if (!room) return prev;
@@ -2049,6 +2149,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             text: body,
             time: clockLabel(new Date(now)),
             createdAt: now,
+            ...(images.length ? { images } : {}),
+            ...(video
+              ? {
+                  video: {
+                    id: 'tmp-local',
+                    url: video.uri,
+                    durationMs: video.durationMs,
+                    width: video.width,
+                    height: video.height,
+                    mime: video.mime,
+                  },
+                  localVideo: video,
+                  pending: 'uploading' as const,
+                  uploadRatio: 0,
+                }
+              : { pending: 'sending' as const }),
           };
           const nextStatus: RoomStatus = room.status === '지원완료' ? '채팅중' : room.status;
           return {
@@ -2074,60 +2190,108 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               : prev.myApplications,
           };
         });
-        api
-          .apiSendMessage(token, roomId, body)
-          .then((res) => {
-            setState((prev) => ({
-              ...prev,
-              rooms: prev.rooms.map((r) => (r.id === roomId ? mergeServerRoom(r, res.room) : r)),
-            }));
-          })
-          .catch((err) => {
-            notify(err instanceof Error ? err.message : '메시지를 보내지 못했어요.');
-            refreshRoom(roomId).catch(() => {});
-          });
+        void deliverTempMessage(token, roomId, tempId, { text: body, images, video });
         return;
       }
       const now = Date.now();
       setState((prev) => {
         const room = prev.rooms.find((r) => r.id === roomId);
         if (!room) return prev;
-      const msg: ChatMessage = {
-        id: uid('msg'),
-        from: 'me',
-        kind: 'text',
-        text: body,
-        time: clockLabel(new Date(now)),
-        createdAt: now,
-      };
-      const nextStatus: RoomStatus = room.status === '지원완료' ? '채팅중' : room.status;
-      return {
+        const msg: ChatMessage = {
+          id: uid('msg'),
+          from: 'me',
+          kind: 'text',
+          text: body,
+          time: clockLabel(new Date(now)),
+          createdAt: now,
+          ...(images.length ? { images } : {}),
+          ...(video
+            ? {
+                video: {
+                  id: `local-${now}`,
+                  url: video.uri,
+                  durationMs: video.durationMs,
+                  width: video.width,
+                  height: video.height,
+                  mime: video.mime,
+                },
+              }
+            : {}),
+        };
+        const nextStatus: RoomStatus = room.status === '지원완료' ? '채팅중' : room.status;
+        return {
+          ...prev,
+          rooms: prev.rooms.map((r) =>
+            r.id === roomId ? { ...r, status: nextStatus, messages: [...r.messages, msg], updatedAt: now } : r,
+          ),
+          applicants: room.applicantId
+            ? prev.applicants.map((a) =>
+                a.id === room.applicantId && a.status === '지원완료'
+                  ? { ...a, status: '채팅중' as ApplicantStatus }
+                  : a,
+              )
+            : prev.applicants,
+          myApplications: room.myApplicationId
+            ? prev.myApplications.map((a) =>
+                a.id === room.myApplicationId && a.status === '지원완료'
+                  ? { ...a, status: '채팅중' as MyApplicationStatus }
+                  : a,
+              )
+            : prev.myApplications,
+        };
+      });
+      const mediaReply = demoReplyForMedia(!!video, images.length);
+      setTimeout(() => {
+        setState((prev) => appendAutoReply(prev, roomId, undefined, activeRoomRef.current, mediaReply ?? undefined));
+      }, 900 + Math.round(Math.random() * 500));
+    },
+    [deliverTempMessage],
+  );
+
+  /** 실패한 사진·영상(tmp-) 메시지 다시 보내기 */
+  const retryMessage = useCallback(
+    (roomId: string, messageId: string) => {
+      const room = stateRef.current.rooms.find((r) => r.id === roomId);
+      const msg = room?.messages.find((m) => m.id === messageId);
+      const token = tokenRef.current;
+      if (!msg || !token || modeRef.current !== 'live' || msg.pending !== 'failed') return;
+      const payload = { text: msg.text, images: msg.images ?? [], video: msg.localVideo };
+      if (!payload.text && payload.images.length === 0 && !payload.video) return;
+      setState((prev) => ({
         ...prev,
         rooms: prev.rooms.map((r) =>
-          r.id === roomId ? { ...r, status: nextStatus, messages: [...r.messages, msg], updatedAt: now } : r,
+          r.id === roomId
+            ? {
+                ...r,
+                messages: r.messages.map((m) =>
+                  m.id === messageId
+                    ? {
+                        ...m,
+                        pending: payload.video ? ('uploading' as const) : ('sending' as const),
+                        pendingError: undefined,
+                        uploadRatio: 0,
+                      }
+                    : m,
+                ),
+              }
+            : r,
         ),
-        applicants: room.applicantId
-          ? prev.applicants.map((a) =>
-              a.id === room.applicantId && a.status === '지원완료'
-                ? { ...a, status: '채팅중' as ApplicantStatus }
-                : a,
-            )
-          : prev.applicants,
-        myApplications: room.myApplicationId
-          ? prev.myApplications.map((a) =>
-              a.id === room.myApplicationId && a.status === '지원완료'
-                ? { ...a, status: '채팅중' as MyApplicationStatus }
-                : a,
-            )
-          : prev.myApplications,
-      };
-    });
-    setTimeout(() => {
-      setState((prev) => appendAutoReply(prev, roomId, undefined, activeRoomRef.current));
-    }, 900 + Math.round(Math.random() * 500));
+      }));
+      void deliverTempMessage(token, roomId, messageId, payload);
     },
-    [notify, refreshRoom],
+    [deliverTempMessage],
   );
+
+  /** 실패한 tmp- 메시지를 목록에서 지운다 */
+  const discardMessage = useCallback((roomId: string, messageId: string) => {
+    if (!messageId.startsWith('tmp-')) return;
+    setState((prev) => ({
+      ...prev,
+      rooms: prev.rooms.map((r) =>
+        r.id === roomId ? { ...r, messages: r.messages.filter((m) => m.id !== messageId) } : r,
+      ),
+    }));
+  }, []);
 
   const markRoomRead = useCallback((roomId: string) => {
     setState((prev) =>
@@ -2798,6 +2962,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completeJob,
       submitReview,
       sendMessage,
+      retryMessage,
+      discardMessage,
+      chatVideoEnabled,
       setActiveRoom,
       markRoomRead,
       updateProfile,
@@ -2874,6 +3041,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completeJob,
       submitReview,
       sendMessage,
+      retryMessage,
+      discardMessage,
+      chatVideoEnabled,
       setActiveRoom,
       markRoomRead,
       updateProfile,
@@ -2917,13 +3087,14 @@ function appendAutoReply(
   roomId: string,
   poolKey: keyof typeof AUTO_REPLIES | undefined,
   activeRoom: string | null,
+  replyText?: string,
 ): AppState {
   const room = prev.rooms.find((r) => r.id === roomId);
   if (!room) return prev;
   const key: keyof typeof AUTO_REPLIES =
     poolKey ?? (room.status === '작업확정' ? 'confirmed' : room.status === '작업완료' ? 'completed' : 'open');
   const pool = AUTO_REPLIES[key];
-  const text = pool[room.messages.length % pool.length];
+  const text = replyText ?? pool[room.messages.length % pool.length];
   const now = Date.now();
   const msg: ChatMessage = {
     id: uid('msg'),

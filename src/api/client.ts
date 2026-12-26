@@ -8,7 +8,9 @@
 
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { File as ExpoFile, UploadType } from 'expo-file-system';
 
+import { resolveMediaUrl } from '@/domain/chatMedia';
 import type { HomeConfig } from '@/domain/homeConfig';
 import type { CallServerDto } from '@/domain/call';
 import type { SiteDetail, SiteMember, SiteRole, SiteStatus, SiteSummary } from '@/domain/sites';
@@ -181,7 +183,9 @@ export interface SyncResponse {
 
 export interface PublicConfigResponse {
   ok: true;
-  themeSkin: 'black-lime' | 'white-lime';
+  themeSkin: 'black-lime' | 'white-lime' | 'laser';
+  /** 채팅 영상 업로드 가능 여부 — R2(CHAT_MEDIA) 바인딩이 켜져 있을 때만 true */
+  chatVideo?: boolean;
 }
 
 export interface NewReportPayload {
@@ -458,8 +462,133 @@ export function apiGetRoom(token: string, roomId: string): Promise<{ room: ChatR
   return request(`/rooms/${encodeURIComponent(roomId)}`, { token });
 }
 
-export function apiSendMessage(token: string, roomId: string, text: string): Promise<{ room: ChatRoom }> {
-  return request(`/rooms/${encodeURIComponent(roomId)}/messages`, { method: 'POST', token, body: { text } });
+/** 채팅 메시지 본문 — 글 · 사진 data URL 배열 · 영상(업로드 후 받은 mediaId) */
+export interface ChatMessageInput {
+  text?: string;
+  images?: string[];
+  videoMediaId?: string;
+}
+
+/** POST /api/rooms/:roomId/messages — 글만(문자열) 또는 사진·영상 첨부까지 */
+export function apiSendMessage(
+  token: string,
+  roomId: string,
+  input: string | ChatMessageInput,
+): Promise<{ room: ChatRoom }> {
+  const payload: Record<string, unknown> =
+    typeof input === 'string'
+      ? { text: input }
+      : {
+          ...(input.text ? { text: input.text } : {}),
+          ...(input.images && input.images.length ? { images: input.images } : {}),
+          ...(input.videoMediaId ? { video: { mediaId: input.videoMediaId } } : {}),
+        };
+  // 사진 3장이면 본문이 1.5MB 안팎 — 기본 15초보다 넉넉히 기다린다
+  return request(`/rooms/${encodeURIComponent(roomId)}/messages`, { method: 'POST', token, body: payload, timeoutMs: 45000 });
+}
+
+/* ───────────── 채팅 사진·영상 첨부 ───────────── */
+
+/** 채팅 영상 재생 주소 — 서버 DTO 의 /api/chat-media/<id> 를 API 주소 기준 절대 주소로 */
+export function absoluteMediaUrl(url: string): string {
+  return resolveMediaUrl(url, apiBaseUrl());
+}
+
+export interface UploadedChatVideo {
+  id: string;
+  kind: 'video';
+  url: string;
+  durationMs: number;
+  width: number;
+  height: number;
+  size: number;
+  mime: string;
+}
+
+function apiErrorFromResponse(status: number, text: string): ApiClientError {
+  let payload: Record<string, unknown> | null = null;
+  try {
+    payload = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+  } catch {
+    payload = null;
+  }
+  const code = typeof payload?.code === 'string' ? payload.code : `http_${status}`;
+  const message =
+    typeof payload?.error === 'string'
+      ? payload.error
+      : status >= 500
+        ? '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.'
+        : `요청을 처리하지 못했어요 (${status})`;
+  return new ApiClientError(status, code, message);
+}
+
+/**
+ * POST /api/rooms/:roomId/media — 채팅 영상 올리기 (본문 = 영상 원본 바이트 · ≤ 30MB)
+ *  · 네이티브: expo-file-system File.upload (BINARY_CONTENT, 진행률 콜백)
+ *  · 웹: blob fetch → POST
+ *  · 서버 R2(CHAT_MEDIA) 바인딩이 꺼져 있으면 503 media_not_configured
+ */
+export async function apiUploadChatVideo(
+  token: string,
+  roomId: string,
+  input: {
+    uri: string;
+    mime: string;
+    durationMs: number;
+    width: number;
+    height: number;
+    onProgress?: (ratio: number) => void;
+  },
+): Promise<UploadedChatVideo> {
+  const mime = input.mime || 'video/mp4';
+  const qs =
+    `?durationMs=${Math.max(0, Math.round(input.durationMs || 0))}` +
+    `&width=${Math.max(0, Math.round(input.width || 0))}` +
+    `&height=${Math.max(0, Math.round(input.height || 0))}`;
+  const url = `${apiBaseUrl()}/rooms/${encodeURIComponent(roomId)}/media${qs}`;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${token}`,
+    'Content-Type': mime,
+    Accept: 'application/json',
+  };
+
+  let status = 0;
+  let text = '';
+  try {
+    if (Platform.OS === 'web') {
+      const blobRes = await fetch(input.uri);
+      const blob = await blobRes.blob();
+      const res = await fetch(url, { method: 'POST', headers, body: blob });
+      status = res.status;
+      text = await res.text();
+      input.onProgress?.(1);
+    } else {
+      const file = new ExpoFile(input.uri);
+      const result = await file.upload(url, {
+        httpMethod: 'POST',
+        uploadType: UploadType.BINARY_CONTENT,
+        headers,
+        mimeType: mime,
+        onProgress: ({ bytesSent, totalBytes }) => {
+          if (totalBytes > 0) input.onProgress?.(Math.min(1, bytesSent / totalBytes));
+        },
+      });
+      status = result.status;
+      text = result.body;
+    }
+  } catch {
+    throw new ApiClientError(0, 'network_error', '서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.');
+  }
+
+  if (status < 200 || status >= 300) throw apiErrorFromResponse(status, text);
+  let payload: { media?: UploadedChatVideo } | null = null;
+  try {
+    payload = text ? (JSON.parse(text) as { media?: UploadedChatVideo }) : null;
+  } catch {
+    payload = null;
+  }
+  if (!payload?.media?.id) throw new ApiClientError(0, 'bad_response', '영상을 올리지 못했어요. 다시 시도해 주세요.');
+  return payload.media;
 }
 
 export function apiConfirmRoom(token: string, roomId: string, card: ConfirmCard): Promise<{ room: ChatRoom }> {

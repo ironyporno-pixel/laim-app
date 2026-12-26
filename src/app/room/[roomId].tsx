@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -24,6 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LevelBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
+import { ChatMediaViewer, type ChatMediaViewerState } from '@/components/ChatMediaViewer';
 import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
@@ -31,9 +34,18 @@ import { useCall } from '@/call/CallProvider';
 import {
 } from '@/data/seed';
 import { dateLabelFromToday, formatPay, splitRoles } from '@/domain/format';
+import {
+  CHAT_MAX_PHOTOS,
+  canSendChatMessage,
+  chatVideoProblem,
+  formatVideoDuration,
+  remainingPhotoSlots,
+  uploadProgressLabel,
+} from '@/domain/chatMedia';
 import { REHIRE_TAG, REVIEW_TAGS, reviewDelta } from '@/domain/levels';
 import { suggestReplies } from '@/domain/replies';
-import type { ChatMessage, ChatRoom, ConfirmCard, Job, ReviewCard } from '@/domain/types';
+import type { ChatMessage, ChatRoom, ChatVideo, ConfirmCard, Job, PendingChatVideo, ReviewCard } from '@/domain/types';
+import { pickChatPhotos, pickChatVideo } from '@/utils/photoPicker';
 import { getJob, getRoom, useApp } from '@/store/AppStore';
 import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
@@ -66,6 +78,9 @@ export default function RoomScreen() {
     regulars,
     addRegular,
     removeRegular,
+    chatVideoEnabled,
+    retryMessage,
+    discardMessage,
   } = useApp();
 
   const room = getRoom(state, params.roomId);
@@ -78,6 +93,11 @@ export default function RoomScreen() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [demoReadAt, setDemoReadAt] = useState(0);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  // 보내기 전 사진 · 영상 미리보기
+  const [pendingImages, setPendingImages] = useState<string[]>([]);
+  const [pendingVideo, setPendingVideo] = useState<PendingChatVideo | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [mediaViewer, setMediaViewer] = useState<ChatMediaViewerState>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   const messages = room?.messages ?? EMPTY_MESSAGES;
@@ -182,11 +202,112 @@ export default function RoomScreen() {
     return peerReadAt >= m.createdAt ? '읽음' : '전송됨';
   };
 
-  const send = (body?: string) => {
-    const value = (body ?? text).trim();
+  const canSend = canSendChatMessage(text, pendingImages.length, !!pendingVideo);
+
+  /** 글만 보내기 — 퀵 답장 · 현장 도착 · 완료 보고 버튼 */
+  const sendText = (body: string) => {
+    const value = body.trim();
     if (!value || !room) return;
     sendMessage(room.id, value);
+  };
+
+  /** 입력줄의 글 + (있으면) 사진 · 영상 미리보기를 한 번에 보낸다 */
+  const send = () => {
+    if (!room || !canSend) return;
+    sendMessage(room.id, text, {
+      images: pendingImages.length ? pendingImages : undefined,
+      video: pendingVideo ?? undefined,
+    });
     setText('');
+    setPendingImages([]);
+    setPendingVideo(null);
+  };
+
+  const showNotice = (title: string, message: string) => {
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined') window.alert(`${title}\n${message}`);
+      return;
+    }
+    Alert.alert(title, message);
+  };
+
+  /** 사진 고르기 — source: 카메라 / 앨범 (권한 거부·용량 초과 안내 포함) */
+  const addPhotos = async (source: 'camera' | 'library') => {
+    const slots = remainingPhotoSlots(pendingImages.length);
+    if (slots <= 0) {
+      notify(`사진은 최대 ${CHAT_MAX_PHOTOS}장까지 보낼 수 있어요.`);
+      return;
+    }
+    setPicking(true);
+    try {
+      const res = await pickChatPhotos(source, slots);
+      if (res.denied) {
+        showNotice(
+          source === 'camera' ? '카메라 권한이 필요해요' : '사진 접근 권한이 필요해요',
+          source === 'camera'
+            ? '아이폰 설정 > 라임에서 카메라 사용을 허용해 주세요.'
+            : '아이폰 설정 > 라임에서 사진 접근을 허용해 주세요.',
+        );
+        return;
+      }
+      if (res.photos.length) setPendingImages((prev) => [...prev, ...res.photos].slice(0, CHAT_MAX_PHOTOS));
+      if (res.skipped > 0) notify('사진 한 장이 너무 커서 건너뛰었어요.');
+    } catch {
+      notify('사진을 가져오지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      setPicking(false);
+    }
+  };
+
+  /** 영상 고르기 — R2(CHAT_MEDIA)가 켜져 있을 때만 안내한다. 60초 · 30MB 한도 검사 */
+  const addVideo = async (source: 'camera' | 'library') => {
+    if (!chatVideoEnabled) {
+      notify('영상 보내기는 아직 준비 중이에요. 사진으로 보내 주세요.');
+      return;
+    }
+    setPicking(true);
+    try {
+      const res = await pickChatVideo(source);
+      if (res.denied) {
+        showNotice(
+          source === 'camera' ? '카메라 권한이 필요해요' : '사진 접근 권한이 필요해요',
+          source === 'camera'
+            ? '아이폰 설정 > 라임에서 카메라 사용을 허용해 주세요.'
+            : '아이폰 설정 > 라임에서 사진 접근을 허용해 주세요.',
+        );
+        return;
+      }
+      if (!res.video) return;
+      const problem = chatVideoProblem(res.video);
+      if (problem) {
+        showNotice('영상을 보낼 수 없어요', problem);
+        return;
+      }
+      setPendingVideo(res.video);
+    } catch {
+      notify('영상을 가져오지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      setPicking(false);
+    }
+  };
+
+  /** 입력줄 왼쪽 첨부 버튼 — 카메라 · 앨범 사진, (영상이 켜지면) 영상 찍기 · 고르기 */
+  const openAttachMenu = () => {
+    if (room?.status === '작업완료') return;
+    if (Platform.OS === 'web') {
+      void addPhotos('library');
+      return;
+    }
+    const buttons: { text: string; onPress?: () => void; style?: 'cancel' | 'destructive' }[] = [
+      { text: '사진 찍기', onPress: () => void addPhotos('camera') },
+      { text: '앨범에서 사진 고르기', onPress: () => void addPhotos('library') },
+    ];
+    if (chatVideoEnabled) {
+      buttons.push({ text: '영상 찍기 (최대 60초)', onPress: () => void addVideo('camera') });
+      buttons.push({ text: '앨범에서 영상 고르기 (최대 60초)', onPress: () => void addVideo('library') });
+    }
+    buttons.push({ text: '취소', style: 'cancel' });
+    Alert.alert('사진 보내기', '사진은 최대 3장까지 보낼 수 있어요.', buttons, { cancelable: true });
   };
 
   const onComplete = () => {
@@ -355,7 +476,10 @@ export default function RoomScreen() {
               showStatus={m.id === lastMineText?.id}
               delivery={deliveryOf(m)}
               onAddSite={addToSiteNote}
-            />
+              onOpenPhoto={(images, index) => setMediaViewer({ kind: 'photos', images, index })}
+              onOpenVideo={(video) => setMediaViewer({ kind: 'video', video })}
+              onRetry={() => retryMessage(room.id, m.id)}
+              onDiscard={() => discardMessage(room.id, m.id)}            />
           ))}
         </ScrollView>
 
@@ -364,7 +488,7 @@ export default function RoomScreen() {
           {room.status !== '작업완료' ? (
             <View style={styles.checkRow}>
               <PressableScale
-                onPress={() => send(ARRIVAL_MESSAGE)}
+                onPress={() => sendText(ARRIVAL_MESSAGE)}
                 style={styles.checkChip}
                 accessibilityRole="button"
                 accessibilityLabel="현장 도착">
@@ -372,7 +496,7 @@ export default function RoomScreen() {
                 <Text style={styles.checkChipText}>현장 도착</Text>
               </PressableScale>
               <PressableScale
-                onPress={() => send(COMPLETION_MESSAGE)}
+                onPress={() => sendText(COMPLETION_MESSAGE)}
                 style={styles.checkChip}
                 accessibilityRole="button"
                 accessibilityLabel="완료 보고">
@@ -383,15 +507,73 @@ export default function RoomScreen() {
           ) : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickRow} keyboardShouldPersistTaps="handled">
             {quickReplies.map((q) => (
-              <PressableScale key={q} onPress={() => send(q)} style={styles.quickChip} accessibilityRole="button">
+              <PressableScale key={q} onPress={() => sendText(q)} style={styles.quickChip} accessibilityRole="button">
                 <Text style={styles.quickText}>{q}</Text>
               </PressableScale>
             ))}
           </ScrollView>
         </View>
 
-        {/* 입력 바 */}
+        {/* 보내기 전 사진 · 영상 미리보기 — 빼기 버튼으로 한 장씩 지운다 */}
+        {pendingImages.length > 0 || pendingVideo ? (
+          <View style={styles.pendingRow}>
+            {pendingImages.map((uri, i) => (
+              <View key={`${i}-${uri.slice(-16)}`} style={styles.pendingThumbWrap}>
+                <Image source={{ uri }} style={styles.pendingThumb} contentFit="cover" transition={80} />
+                <PressableScale
+                  onPress={() => setPendingImages((prev) => prev.filter((_, idx) => idx !== i))}
+                  style={styles.pendingRemove}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`사진 ${i + 1} 빼기`}>
+                  <Ionicons name="close" size={14} color={colors.onLime} />
+                </PressableScale>
+              </View>
+            ))}
+            {pendingVideo ? (
+              <View style={[styles.pendingThumbWrap, styles.pendingVideoWrap]}>
+                <Ionicons name="videocam" size={22} color={colors.ink2} />
+                <Text style={styles.pendingVideoText}>{formatVideoDuration(pendingVideo.durationMs)}</Text>
+                <PressableScale
+                  onPress={() => setPendingVideo(null)}
+                  style={styles.pendingRemove}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="영상 빼기">
+                  <Ionicons name="close" size={14} color={colors.onLime} />
+                </PressableScale>
+              </View>
+            ) : null}
+            <Text style={styles.pendingHint}>
+              {pendingImages.length > 0 ? `사진 ${pendingImages.length}/${CHAT_MAX_PHOTOS}` : '영상 1개'}
+            </Text>
+          </View>
+        ) : null}
+
+        {/* 입력 바 — 왼쪽 사진 첨부 버튼 · 보내기 */}
         <View style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+          <PressableScale
+            onPress={openAttachMenu}
+            disabled={picking || room.status === '작업완료'}
+            style={[styles.attachBtn, (picking || room.status === '작업완료') && { opacity: 0.4 }]}
+            accessibilityRole="button"
+            accessibilityLabel="사진 보내기">
+            {picking ? (
+              <ActivityIndicator size="small" color={colors.limeInk} />
+            ) : (
+              <Ionicons name="camera-outline" size={25} color={colors.limeInk} />
+            )}
+          </PressableScale>
+          {Platform.OS === 'web' && chatVideoEnabled ? (
+            <PressableScale
+              onPress={() => void addVideo('library')}
+              disabled={picking || room.status === '작업완료'}
+              style={[styles.attachBtn, (picking || room.status === '작업완료') && { opacity: 0.4 }]}
+              accessibilityRole="button"
+              accessibilityLabel="영상 보내기">
+              <Ionicons name="videocam-outline" size={25} color={colors.limeInk} />
+            </PressableScale>
+          ) : null}
           <TextInput
             value={text}
             onChangeText={setText}
@@ -403,15 +585,18 @@ export default function RoomScreen() {
             returnKeyType="default"
           />
           <PressableScale
-            onPress={() => send()}
-            disabled={!text.trim()}
-            style={[styles.sendBtn, !text.trim() && { opacity: 0.4 }]}
+            onPress={send}
+            disabled={!canSend}
+            style={[styles.sendBtn, !canSend && { opacity: 0.4 }]}
             accessibilityRole="button"
             accessibilityLabel="메시지 보내기">
             <Ionicons name="arrow-up" size={22} color={colors.onLime} />
           </PressableScale>
         </View>
       </KeyboardAvoidingView>
+
+      {/* 사진 · 영상 전체 화면 보기 */}
+      <ChatMediaViewer state={mediaViewer} onClose={() => setMediaViewer(null)} />
 
       {/* 작업 확정 시트 */}
       <RoomConfirmSheet
@@ -470,14 +655,20 @@ function MessageRow({
   showStatus = false,
   delivery = '전송됨',
   onAddSite,
-}: {
+  onOpenPhoto,
+  onOpenVideo,
+  onRetry,
+  onDiscard,}: {
   message: ChatMessage;
   room: ChatRoom;
   fresh?: FreshKind;
   showStatus?: boolean;
   delivery?: DeliveryState;
   onAddSite?: (address: string) => void;
-}) {
+  onOpenPhoto: (images: string[], index: number) => void;
+  onOpenVideo: (video: ChatVideo) => void;
+  onRetry: () => void;
+  onDiscard: () => void;}) {
   // 새 말풍선 등장 모션 — 아래에서 톡 올라오며 0.92 → 1로 팝
   const enter = useSharedValue(fresh === 'none' ? 1 : 0);
   useEffect(() => {
@@ -550,6 +741,10 @@ function MessageRow({
   }
 
   const mine = m.from === 'me';
+  const images = m.images ?? [];
+  const video = m.video;
+  const hasMedia = images.length > 0 || !!video;
+  const failed = m.pending === 'failed';
   return (
     <Animated.View
       testID="msg-row"
@@ -557,14 +752,122 @@ function MessageRow({
       {mine ? (
         <View style={styles.metaCol}>
           <Text style={styles.msgTime}>{m.time}</Text>
-          {showStatus ? <DeliveryStatus status={delivery} popOnMount={fresh !== 'none'} /> : null}
+          {failed ? (
+            <View style={styles.failedBox}>
+              <Text style={styles.failedText}>전송 실패</Text>
+              <PressableScale onPress={onRetry} style={styles.retryBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel="다시 보내기">
+                <Ionicons name="refresh" size={12} color={colors.danger} />
+                <Text style={styles.retryText}>다시 보내기</Text>
+              </PressableScale>
+              <PressableScale onPress={onDiscard} style={styles.discardBtn} hitSlop={6} accessibilityRole="button" accessibilityLabel="실패한 메시지 지우기">
+                <Text style={styles.discardText}>지우기</Text>
+              </PressableScale>
+            </View>
+          ) : showStatus ? (
+            <DeliveryStatus status={delivery} popOnMount={fresh !== 'none'} />
+          ) : null}
         </View>
       ) : null}
-      <View style={[styles.bubble, mine ? styles.bubbleMe : styles.bubbleThem]}>
-        <Text style={[styles.bubbleText, mine ? styles.bubbleTextMe : styles.bubbleTextThem]}>{m.text}</Text>
+      <View style={[styles.bubble, mine ? styles.bubbleMe : styles.bubbleThem, hasMedia && styles.bubbleMedia]}>
+        {images.length > 0 ? (
+          <ChatPhotoGrid images={images} onOpen={(i) => onOpenPhoto(images, i)} />
+        ) : null}
+        {video ? (
+          <ChatVideoTile
+            video={video}
+            onOpen={() => onOpenVideo(video)}
+            uploading={m.pending === 'uploading'}
+            progress={m.uploadRatio ?? 0}
+          />
+        ) : null}
+        {m.text ? (
+          <Text
+            style={[
+              styles.bubbleText,
+              mine ? styles.bubbleTextMe : styles.bubbleTextThem,
+              hasMedia && styles.bubbleCaption,
+            ]}>
+            {m.text}
+          </Text>
+        ) : null}
       </View>
       {!mine ? <Text style={styles.msgTime}>{m.time}</Text> : null}
     </Animated.View>
+  );
+}
+
+/** 채팅 사진 격자 — 1장은 크게, 2~3장은 작은 네모로 나열. 탭하면 전체 화면 보기 */
+function ChatPhotoGrid({ images, onOpen }: { images: string[]; onOpen: (index: number) => void }) {
+  const shown = images.slice(0, CHAT_MAX_PHOTOS);
+  const size = shown.length === 1 ? 210 : shown.length === 2 ? 130 : 92;
+  return (
+    <View style={styles.photoGrid}>
+      {shown.map((uri, i) => (
+        <PressableScale
+          key={`${i}-${uri.slice(-16)}`}
+          onPress={() => onOpen(i)}
+          style={[styles.photoCell, { width: size, height: size }]}
+          accessibilityRole="button"
+          accessibilityLabel={`사진 ${i + 1} 크게 보기`}>
+          <ChatPhoto uri={uri} />
+        </PressableScale>
+      ))}
+    </View>
+  );
+}
+
+/** 사진 한 장 — 불러오는 동안 스피너 (expo-image) */
+function ChatPhoto({ uri }: { uri: string }) {
+  const [loading, setLoading] = useState(true);
+  return (
+    <View style={styles.photoBg}>
+      <Image
+        source={{ uri }}
+        style={styles.photoImg}
+        contentFit="cover"
+        transition={120}
+        onLoadStart={() => setLoading(true)}
+        onLoadEnd={() => setLoading(false)}
+      />
+      {loading ? (
+        <ActivityIndicator size="small" color={colors.ink3} style={StyleSheet.absoluteFill} />
+      ) : null}
+    </View>
+  );
+}
+
+/** 영상 말풍선 — 재생 버튼 타일 + 길이 표시, 올리는 중이면 진행률 오버레이 */
+function ChatVideoTile({
+  video,
+  onOpen,
+  uploading = false,
+  progress = 0,
+}: {
+  video: ChatVideo;
+  onOpen: () => void;
+  uploading?: boolean;
+  progress?: number;
+}) {
+  return (
+    <PressableScale
+      onPress={onOpen}
+      disabled={uploading}
+      style={styles.videoTile}
+      accessibilityRole="button"
+      accessibilityLabel={`영상 ${formatVideoDuration(video.durationMs ?? 0)} 보기`}>
+      <View style={styles.videoPlay}>
+        <Ionicons name="play" size={26} color={colors.onLime} />
+      </View>
+      <View style={styles.videoDuration}>
+        <Text style={styles.videoDurationText}>{formatVideoDuration(video.durationMs ?? 0)}</Text>
+      </View>
+      {uploading ? (
+        <View style={styles.videoOverlay}>
+          <ActivityIndicator color={colors.lime} />
+          <Text style={styles.videoOverlayText}>{uploadProgressLabel(progress)}</Text>
+        </View>
+      ) : null}
+    </PressableScale>
   );
 }
 
@@ -1155,6 +1458,177 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.lime,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  attachBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface2,
+  },
+  /* ── 사진 · 영상 미리보기 (입력줄 위) ── */
+  pendingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+    backgroundColor: colors.bg,
+  },
+  pendingThumbWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    overflow: 'visible',
+  },
+  pendingThumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    backgroundColor: colors.surface3,
+  },
+  pendingVideoWrap: {
+    backgroundColor: colors.surface3,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    borderRadius: 14,
+  },
+  pendingVideoText: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: colors.ink2,
+  },
+  pendingRemove: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: colors.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingHint: {
+    ...type.small,
+    fontSize: 12.5,
+    color: colors.ink3,
+    marginLeft: 4,
+  },
+  /* ── 말풍선 안의 사진 · 영상 ── */
+  bubbleMedia: {
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    gap: 6,
+  },
+  bubbleCaption: {
+    paddingHorizontal: 8,
+    paddingBottom: 4,
+  },
+  photoGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  photoCell: {
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: colors.surface3,
+  },
+  photoBg: {
+    flex: 1,
+    backgroundColor: colors.surface3,
+  },
+  photoImg: {
+    width: '100%',
+    height: '100%',
+  },
+  videoTile: {
+    width: 216,
+    height: 136,
+    borderRadius: 14,
+    backgroundColor: '#101214',
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  videoPlay: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.lime,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  videoDuration: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+  },
+  videoDurationText: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  videoOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  videoOverlayText: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  /* ── 전송 실패 · 다시 보내기 ── */
+  failedBox: {
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  failedText: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    fontWeight: '700',
+    color: colors.danger,
+  },
+  retryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    minHeight: 28,
+    paddingHorizontal: 4,
+  },
+  retryText: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '700',
+    color: colors.danger,
+  },
+  discardBtn: {
+    minHeight: 26,
+    paddingHorizontal: 4,
+    justifyContent: 'center',
+  },
+  discardText: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: '600',
+    color: colors.ink3,
   },
   notFound: {
     marginTop: 80,
