@@ -1,0 +1,15 @@
+diff --git a/node_modules/expo-audio/ios/AudioStream.swift b/node_modules/expo-audio/ios/AudioStream.swift
+--- a/node_modules/expo-audio/ios/AudioStream.swift
++++ b/node_modules/expo-audio/ios/AudioStream.swift
+@@ -39,7 +39,10 @@
+         try? session.setActive(false)
+       }
+     }
+-    try session.setCategory(.record, mode: .measurement)
++    // 라임(LAIM) 통화: 이미 playAndRecord(재생+녹음) 세션이면 그대로 유지한다 — 스피커 재생과 마이크 녹음을 함께 쓴다.
++    if session.category != .playAndRecord {
++      try session.setCategory(.record, mode: .measurement)
++    }
+     try session.setPreferredSampleRate(requestedSampleRate)
+     try session.setActive(true)
+ 

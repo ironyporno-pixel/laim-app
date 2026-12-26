@@ -61,6 +61,7 @@ import {
 } from '@/domain/levels';
 import { clockLabel, formatNumber, formatPay, haversineKm, splitRoles } from '@/domain/format';
 import * as api from '@/api/client';
+import { publishCallSignal } from '@/call/callSignals';
 import { registerPushTokenForSession, unregisterPushTokenForSession } from '@/utils/push';
 import type { SyncResponse } from '@/api/client';
 import { applyThemeSkin, colors, getThemeSkin, radius, shadow, sp, type, themedStyles, useThemeVersion } from '@/theme/tokens';
@@ -933,6 +934,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const msg = data as { type?: string };
         if (msg.type === 'room') applyRealtimeRoom(data as RealtimeRoomEvent);
         else if (msg.type === 'sync') scheduleRefresh();
+        // 앱 내 1:1 통화 신호(invite · accept · reject · cancel · end) — CallProvider 가 구독해 처리한다
+        else if (msg.type === 'call') publishCallSignal(data);
       };
       socket.onclose = () => {
         if (ws === socket) ws = null;

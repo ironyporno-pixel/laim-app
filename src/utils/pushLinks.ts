@@ -4,6 +4,7 @@
  *  서버(laim-web)가 Expo 푸시에 붙이는 data 모양:
  *    · 채팅 메시지      { type: 'chat', roomId }        → /room/[roomId]
  *    · 지원·확정·완료·취소 { type: 'apply'|'confirm'|'complete'|'cancel', roomId, … } → /room/[roomId]
+ *    · 앱 내 통화       { type: 'call', action: 'invite', callId, roomId } → /room/[roomId] (방에서 벨을 따라잡는다)
  *    · 공지·인증·신고    { type: 'notice'|'verification'|'report', … } → /notifications
  *  방 번호가 있으면 채팅·지원 등 종류와 상관없이 그 채팅방을 바로 연다.
  */
@@ -21,7 +22,14 @@ export function routeForNotificationData(data: unknown): string | null {
   }
 
   const type = typeof d.type === 'string' ? d.type : '';
-  if (type === 'chat' || type === 'apply' || type === 'confirm' || type === 'complete' || type === 'cancel') {
+  if (
+    type === 'chat' ||
+    type === 'apply' ||
+    type === 'confirm' ||
+    type === 'complete' ||
+    type === 'cancel' ||
+    type === 'call'
+  ) {
     // 방 번호가 빠진 알림 — 채팅 목록으로 보낸다
     return '/chats';
   }

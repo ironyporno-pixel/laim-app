@@ -8,6 +8,8 @@ import { StatusBar } from 'expo-status-bar';
 import { Platform } from 'react-native';
 
 import { LaserLevel } from '@/components/LaserLevel';
+import { CallOverlay } from '@/call/CallOverlay';
+import { CallProvider } from '@/call/CallProvider';
 import { AppProvider, useApp } from '@/store/AppStore';
 import { colors, getThemeSkin, useThemeVersion } from '@/theme/tokens';
 import { badgeCountForUnread, routeForNotificationData } from '@/utils/pushLinks';
@@ -27,7 +29,11 @@ export default function RootLayout() {
 
   return (
     <AppProvider>
-      <RootNavigator />
+      <CallProvider>
+        <RootNavigator />
+        {/* 앱 내 1:1 음성 통화 화면 — 수신 벨은 어느 화면에 있어도 이 오버레이로 뜬다 */}
+        <CallOverlay />
+      </CallProvider>
     </AppProvider>
   );
 }

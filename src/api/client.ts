@@ -10,6 +10,7 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { HomeConfig } from '@/domain/homeConfig';
+import type { CallServerDto } from '@/domain/call';
 import type {
   AppNotice,
   Applicant,
@@ -402,6 +403,57 @@ export function apiReviewRoom(
 
 export function apiReadRoom(token: string, roomId: string): Promise<{ room: ChatRoom }> {
   return request(`/rooms/${encodeURIComponent(roomId)}/read`, { method: 'POST', token });
+}
+
+/* ───────────── 앱 내 1:1 음성 통화 ───────────── */
+
+/** POST /api/rooms/:roomId/call 본문 — invite 는 callId 없이, 나머지는 기존 통화 callId 를 붙인다 */
+export type CallSignalPayload =
+  | { action: 'invite' }
+  | { action: 'accept' | 'reject' | 'end'; callId: string }
+  | { action: 'cancel'; callId: string; reason?: 'timeout' };
+
+export interface CallSignalResponse {
+  ok: true;
+  call: CallServerDto;
+  room?: ChatRoom;
+}
+
+/** GET /api/rooms/:roomId/call — 이 방에 지금 걸려 있거나 통화 중인 통화 하나 (없으면 null) */
+export function apiCallState(token: string, roomId: string): Promise<{ ok: true; call: CallServerDto | null }> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/call`, { token, timeoutMs: 8000 });
+}
+
+/** POST /api/rooms/:roomId/call — 통화 신호 (invite · accept · reject · cancel · end) */
+export function apiCallSignal(token: string, roomId: string, payload: CallSignalPayload): Promise<CallSignalResponse> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/call`, {
+    method: 'POST',
+    token,
+    body: payload,
+    timeoutMs: 10000,
+  });
+}
+
+/**
+ * 통화 오디오 WebSocket 입구 후보(티켓·callId 제외) — apiWsEndpointBases 와 같은 순서.
+ * 1순위: 같은 주소 `/api/call-ws` (Cloudflare Pages Function → RoomHub DO `call:<callId>`)
+ * 2순위: `laim-ws` Worker 직접 주소 (같은 티켓을 Worker 가 D1 에서 직접 검증)
+ */
+export function apiCallWsEndpointBases(): string[] {
+  const base = apiBaseUrl();
+  const same = `${base.replace(/^http/i, 'ws')}/call-ws`;
+  const bases = [same];
+  let isLocal = /localhost|127\.0\.0\.1/.test(base);
+  try {
+    if (typeof window !== 'undefined' && window.location) {
+      const host = window.location.hostname;
+      if (host === 'localhost' || host === '127.0.0.1') isLocal = true;
+    }
+  } catch {
+    /* 무시 */
+  }
+  if (!isLocal) bases.push('wss://laim-ws.km9008.workers.dev/api/call-ws');
+  return bases;
 }
 
 export function apiCreateSeeker(token: string, payload: NewSeekerPayload): Promise<{ post: SeekerPost }> {

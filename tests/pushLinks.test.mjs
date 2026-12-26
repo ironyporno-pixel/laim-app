@@ -12,6 +12,12 @@ test('푸시 알림 탭 경로: 채팅·지원·확정·완료는 그 채팅방�
   assert.equal(routeForNotificationData({ type: 'cancel', kind: 'job', roomId: 'r-1' }), '/room/r-1');
   // room_id 스네이크 표기도 받는다
   assert.equal(routeForNotificationData({ type: 'chat', room_id: 'room_1' }), '/room/room_1');
+  // 앱 내 통화 알림 — 방 번호가 있으면 그 방으로 (방에서 놓친 벨을 따라잡는다)
+  assert.equal(
+    routeForNotificationData({ type: 'call', action: 'invite', callId: 'call_abcdefgh', roomId: 'room_abc-123' }),
+    '/room/room_abc-123',
+  );
+  assert.equal(routeForNotificationData({ type: 'call', action: 'invite' }), '/chats');
 });
 
 test('푸시 알림 탭 경로: 공지·인증·신고와 모르는 알림은 알림함으로', () => {
