@@ -1,10 +1,23 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Linking, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Linking,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { HomeSectionConfig } from '@/api/client';
+import type { HomeHeroBanner, HomeMenuVisuals, HomeSectionConfig } from '@/api/client';
 import { ago } from '@/components/CommunityCard';
 import { HomeNews } from '@/components/HomeNews';
 import { LocationSheet } from '@/components/LocationSheet';
@@ -13,7 +26,9 @@ import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet
 import { PressableScale } from '@/components/PressableScale';
 import { RegisterFab } from '@/components/RegisterFab';
 import { formatPay, formatRadiusLabel, startInLabel, timeAgo } from '@/domain/format';
+import { safeCtaTarget } from '@/domain/homeConfig';
 import type { CommunityKind, CommunityPost, Job, SeekerPost } from '@/domain/types';
+import { heroImageSource, toolImageSource } from '@/data/homeImages';
 import { filteredJobItems, getDong, sortedSeekerPosts, useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 import { useHomeConfig } from '@/utils/useHomeConfig';
@@ -30,6 +45,15 @@ type ToolPick = {
   title: string;
   benefit: string;
 };
+
+type HomeImageSource = NonNullable<ReturnType<typeof toolImageSource>>;
+
+/** 모션(등장 스태거 · LIVE 점 호흡)은 네이티브 드라이버로 — 웹에서는 JS 드라이버 */
+const NATIVE_DRIVER = Platform.OS !== 'web';
+const REVEAL_DURATION_MS = 340;
+const REVEAL_STAGGER_MS = 70;
+/** 히어로는 항상 어두운 일러스트 위라 스킨과 무관하게 쓰는 라임 포인트 */
+const HERO_LIME = '#C8FF3E';
 
 /**
  * 이거 사용해 보세요 — tools.tsx 의 실제 도구들 중 앞에서부터 골라 보여 준다.
@@ -53,6 +77,12 @@ const TOOL_PICKS: ToolPick[] = [
     icon: 'calculator-outline',
     title: '자재 물량 계산기',
     benefit: '도배지 · 타일 · 마루 · 페인트 필요 수량을 한 번에',
+  },
+  {
+    key: 'mapping',
+    icon: 'videocam-outline',
+    title: '프로젝터 매핑',
+    benefit: '프로젝터 화면을 벽면에 맞추는 매핑 · AI 코칭',
   },
   {
     key: 'unit',
@@ -88,8 +118,12 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
 
-  // 홈 배치 설정(관리자 콘솔 /api/home-config) — 못 받으면 기본 배치로 조용히 폴백
-  const { sections, reload: reloadConfig } = useHomeConfig();
+  // 홈 구성(관리자 콘솔 /api/home-config) — 못 받으면 기본 배치 · 기본 배너로 조용히 폴백
+  const { config, reload: reloadConfig } = useHomeConfig();
+  const { sections, heroBanner, menuVisuals, toolImages } = config;
+  // 모션 = 관리자 콘솔 모션 ON && 기기 '동작 줄이기' 꺼져 있음
+  const reduceMotion = useReduceMotion();
+  const motion = config.motionEnabled && !reduceMotion;
   const infoCount = sections.find((s) => s.key === 'info')?.count ?? 3;
   const { items: infoItems, reload: reloadInfo } = useInfoFeed(Math.min(50, Math.max(1, infoCount)));
 
@@ -175,6 +209,21 @@ export default function HomeScreen() {
     }
   };
 
+  // 히어로 배너 CTA — 앱 내부 경로('/…')는 라우터로, https 주소는 외부 브라우저로
+  const goHeroCta = () => {
+    const target = safeCtaTarget(heroBanner.ctaRoute);
+    if (!target) return;
+    if (target.kind === 'external') {
+      Linking.openURL(target.url).catch(() => {});
+      return;
+    }
+    try {
+      router.push(target.path as never);
+    } catch {
+      goTools();
+    }
+  };
+
   const renderSection = (sec: HomeSectionConfig) => {
     switch (sec.key) {
       case 'info':
@@ -184,7 +233,15 @@ export default function HomeScreen() {
           <HomeNews key="info" items={infoItems} count={sec.count} onMore={() => router.push('/info' as never)} />
         );
       case 'tools':
-        return <ToolSection key="tools" count={sec.count} onOpen={goTools} />;
+        return (
+          <ToolSection
+            key="tools"
+            count={sec.count}
+            onOpen={goTools}
+            visuals={menuVisuals}
+            toolImages={toolImages}
+          />
+        );
       case 'jobs':
         return (
           <JobsSection
@@ -250,8 +307,20 @@ export default function HomeScreen() {
             <NotificationBell />
           </View>
 
-          {/* 대시보드 섹션 — 순서 · 표시 여부 · 개수는 관리자 콘솔(/api/home-config) 설정을 따른다 */}
-          {sections.filter((s) => s.visible).map((sec) => renderSection(sec))}
+          {/* 대시보드 섹션 — 순서 · 표시 여부 · 개수 · 모션 · 배너 · 메뉴 비주얼은 관리자 콘솔(/api/home-config) 설정을 따른다 */}
+          {heroBanner.enabled ? (
+            <Reveal enabled={motion} index={0}>
+              <HeroBanner banner={heroBanner} motion={motion} onPressCta={goHeroCta} />
+            </Reveal>
+          ) : null}
+
+          {sections
+            .filter((s) => s.visible)
+            .map((sec, i) => (
+              <Reveal key={sec.key} enabled={motion} index={(heroBanner.enabled ? 1 : 0) + i}>
+                {renderSection(sec)}
+              </Reveal>
+            ))}
 
           <BrandFoot />
         </ScrollView>
@@ -266,39 +335,315 @@ export default function HomeScreen() {
 
 /* ───────────── 섹션: 이거 사용해 보세요 (도구) ───────────── */
 
-function ToolSection({ count, onOpen }: { count: number; onOpen: (tool?: string) => void }) {
+function ToolSection({
+  count,
+  onOpen,
+  visuals,
+  toolImages,
+}: {
+  count: number;
+  onOpen: (tool?: string) => void;
+  visuals: HomeMenuVisuals;
+  toolImages: Record<string, string>;
+}) {
   const picks = TOOL_PICKS.slice(0, Math.max(0, count));
   if (picks.length === 0) return null;
+  const showImages = visuals.showImages;
+  const visualStyle = visuals.style;
+
   return (
     <View>
       <SectionHead title="이거 사용해 보세요" sub="현장에서 바로 쓰는 라임 도구">
         <MoreLink label="도구 전체" onPress={() => onOpen()} a11y="도구 전체 보기" />
       </SectionHead>
 
-      <View style={styles.groupCard}>
-        {picks.map((t, i) => (
+      {/* photo(사진 강조): 일러스트를 크게 깔고 아래 어두운 그라데이션 위에 제목 · 설명 */}
+      {showImages && visualStyle === 'photo' ? (
+        <View style={styles.photoList}>
+          {picks.map((t) => {
+            const src = toolImageSource(t.key, toolImages);
+            return src ? (
+              <PhotoToolCard key={t.key} tool={t} source={src} onPress={() => onOpen(t.key)} />
+            ) : (
+              <View key={t.key} style={styles.photoFallback}>
+                <IconToolRow tool={t} onPress={() => onOpen(t.key)} divider={false} />
+              </View>
+            );
+          })}
+        </View>
+      ) : (
+        <View style={styles.groupCard}>
+          {picks.map((t, i) => {
+            const src = showImages ? toolImageSource(t.key, toolImages) : null;
+            return (
+              <PressableScale
+                key={t.key}
+                onPress={() => onOpen(t.key)}
+                style={[styles.compactRow, i < picks.length - 1 && styles.rowDivider]}
+                accessibilityRole="button"
+                accessibilityLabel={`${t.title} — ${t.benefit}`}>
+                {src ? (
+                  visualStyle === 'minimal' ? (
+                    <View style={styles.toolThumbMinimal}>
+                      <Image source={src} style={styles.toolThumbImage} contentFit="cover" transition={180} />
+                    </View>
+                  ) : (
+                    <View style={styles.toolThumbGlowWrap}>
+                      <View style={styles.toolThumbGlowClip}>
+                        <Image source={src} style={styles.toolThumbImage} contentFit="cover" transition={180} />
+                        <LinearGradient
+                          colors={['rgba(200,255,62,0.22)', 'rgba(13,15,12,0.02)']}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 1, y: 1 }}
+                          style={styles.toolThumbOverlay}
+                          pointerEvents="none"
+                        />
+                      </View>
+                    </View>
+                  )
+                ) : (
+                  <View style={styles.toolIcon}>
+                    <Ionicons name={t.icon} size={20} color={colors.limeInk} />
+                  </View>
+                )}
+                <View style={styles.compactBody}>
+                  <Text style={styles.compactTitle} numberOfLines={1}>
+                    {t.title}
+                  </Text>
+                  <Text style={styles.compactMetaWrap} numberOfLines={2}>
+                    {t.benefit}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.ink4} />
+              </PressableScale>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** 이미지가 없는 도구용 줄 (photo 스타일에서 일러스트가 없을 때만) */
+function IconToolRow({ tool, onPress, divider }: { tool: ToolPick; onPress: () => void; divider: boolean }) {
+  return (
+    <PressableScale
+      onPress={onPress}
+      style={[styles.compactRow, divider && styles.rowDivider]}
+      accessibilityRole="button"
+      accessibilityLabel={`${tool.title} — ${tool.benefit}`}>
+      <View style={styles.toolIcon}>
+        <Ionicons name={tool.icon} size={20} color={colors.limeInk} />
+      </View>
+      <View style={styles.compactBody}>
+        <Text style={styles.compactTitle} numberOfLines={1}>
+          {tool.title}
+        </Text>
+        <Text style={styles.compactMetaWrap} numberOfLines={2}>
+          {tool.benefit}
+        </Text>
+      </View>
+      <Ionicons name="chevron-forward" size={16} color={colors.ink4} />
+    </PressableScale>
+  );
+}
+
+/** photo(사진 강조) 스타일 도구 카드 — 일러스트 배경 + 아래 어두운 그라데이션 + 제목/설명 */
+function PhotoToolCard({
+  tool,
+  source,
+  onPress,
+}: {
+  tool: ToolPick;
+  source: HomeImageSource;
+  onPress: () => void;
+}) {
+  return (
+    <PressableScale
+      onPress={onPress}
+      style={styles.photoCard}
+      accessibilityRole="button"
+      accessibilityLabel={`${tool.title} — ${tool.benefit}`}>
+      <Image source={source} style={StyleSheet.absoluteFill} contentFit="cover" transition={220} />
+      <LinearGradient
+        colors={['rgba(7,9,7,0.04)', 'rgba(7,9,7,0.5)', 'rgba(7,9,7,0.95)']}
+        locations={[0, 0.45, 1]}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+      <View style={styles.photoBody}>
+        <View style={styles.photoTitleRow}>
+          <View style={styles.photoIconChip}>
+            <Ionicons name={tool.icon} size={15} color={HERO_LIME} />
+          </View>
+          <Text style={styles.photoTitle} numberOfLines={1}>
+            {tool.title}
+          </Text>
+        </View>
+        <Text style={styles.photoBenefit} numberOfLines={2}>
+          {tool.benefit}
+        </Text>
+      </View>
+      <View style={styles.photoChevron}>
+        <Ionicons name="chevron-forward" size={16} color="#FFFFFF" />
+      </View>
+    </PressableScale>
+  );
+}
+
+/* ───────────── 홈 히어로 배너 ───────────── */
+
+function HeroBanner({
+  banner,
+  motion,
+  onPressCta,
+}: {
+  banner: HomeHeroBanner;
+  motion: boolean;
+  onPressCta: () => void;
+}) {
+  // LIVE 점의 잔잔한 호흡 (모션 켜졌을 때만)
+  const dot = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!motion) {
+      dot.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(dot, {
+          toValue: 0.2,
+          duration: 850,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: NATIVE_DRIVER,
+        }),
+        Animated.timing(dot, {
+          toValue: 1,
+          duration: 850,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: NATIVE_DRIVER,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [motion, dot]);
+
+  const showCta = !!banner.ctaLabel && !!safeCtaTarget(banner.ctaRoute);
+
+  return (
+    <View style={styles.hero}>
+      <Image
+        source={heroImageSource(banner.imageUrl)}
+        style={StyleSheet.absoluteFill}
+        contentFit="cover"
+        transition={motion ? 420 : 0}
+      />
+      <LinearGradient
+        colors={['rgba(7,9,7,0.1)', 'rgba(7,9,7,0.58)', 'rgba(7,9,7,0.95)']}
+        locations={[0, 0.46, 1]}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+      <View style={styles.heroBody}>
+        {banner.badge ? (
+          <View style={styles.heroBadge}>
+            <Animated.View style={[styles.heroLiveDot, { opacity: dot }]} />
+            <Text style={styles.heroBadgeText} numberOfLines={1}>
+              {banner.badge}
+            </Text>
+          </View>
+        ) : null}
+        <Text style={styles.heroTitle} numberOfLines={3}>
+          {banner.title}
+        </Text>
+        {banner.subtitle ? (
+          <Text style={styles.heroSub} numberOfLines={2}>
+            {banner.subtitle}
+          </Text>
+        ) : null}
+        {showCta ? (
           <PressableScale
-            key={t.key}
-            onPress={() => onOpen(t.key)}
-            style={[styles.compactRow, i < picks.length - 1 && styles.rowDivider]}
+            onPress={onPressCta}
+            haptic="medium"
+            pressedScale={0.96}
+            style={styles.heroCta}
             accessibilityRole="button"
-            accessibilityLabel={`${t.title} — ${t.benefit}`}>
-            <View style={styles.toolIcon}>
-              <Ionicons name={t.icon} size={20} color={colors.limeInk} />
-            </View>
-            <View style={styles.compactBody}>
-              <Text style={styles.compactTitle} numberOfLines={1}>
-                {t.title}
-              </Text>
-              <Text style={styles.compactMetaWrap} numberOfLines={2}>
-                {t.benefit}
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={colors.ink4} />
+            accessibilityLabel={banner.ctaLabel}>
+            <Text style={styles.heroCtaText}>{banner.ctaLabel}</Text>
+            <Ionicons name="arrow-forward" size={16} color={colors.onLime} />
           </PressableScale>
-        ))}
+        ) : null}
       </View>
     </View>
+  );
+}
+
+/* ───────────── 모션 ───────────── */
+
+/** 기기 '동작 줄이기' 설정을 존중한다 (설정이 바뀌면 즉시 따라간다) */
+function useReduceMotion(): boolean {
+  const [reduce, setReduce] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((v) => {
+        if (alive) setReduce(!!v);
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => setReduce(!!v));
+    return () => {
+      alive = false;
+      try {
+        sub?.remove?.();
+      } catch {
+        /* 구버전 RN 대비 */
+      }
+    };
+  }, []);
+  return reduce;
+}
+
+/**
+ * 섹션 등장 모션 — 부드러운 fade + 살짝 위로 rise, 섹션마다 index * 70ms 스태거 (340ms)
+ * · motion 이 꺼져 있거나 '동작 줄이기'면 애니메이션 없이 그대로 그린다
+ */
+function Reveal({ enabled, index, children }: { enabled: boolean; index: number; children: React.ReactNode }) {
+  const progress = useRef(new Animated.Value(enabled ? 0 : 1)).current;
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    if (!enabled) {
+      progress.setValue(1);
+      return;
+    }
+    if (startedRef.current) return;
+    startedRef.current = true;
+    const anim = Animated.timing(progress, {
+      toValue: 1,
+      duration: REVEAL_DURATION_MS,
+      delay: Math.min(8, index) * REVEAL_STAGGER_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: NATIVE_DRIVER,
+    });
+    anim.start();
+    return () => anim.stop();
+  }, [enabled, index, progress]);
+
+  if (!enabled) return <View>{children}</View>;
+  return (
+    <Animated.View
+      style={{
+        opacity: progress,
+        transform: [
+          {
+            translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }),
+          },
+        ],
+      }}>
+      {children}
+    </Animated.View>
   );
 }
 
@@ -571,6 +916,79 @@ const styles = themedStyles(() =>
       paddingTop: 4,
       paddingBottom: 120,
     },
+    /* ── 히어로 배너 ── */
+    hero: {
+      marginTop: 8,
+      borderRadius: radius.xl,
+      overflow: 'hidden',
+      backgroundColor: '#0D0F0C',
+      borderWidth: 1,
+      borderColor: colors.cardAccent,
+      minHeight: 236,
+      justifyContent: 'flex-end',
+    },
+    heroBody: {
+      paddingHorizontal: 18,
+      paddingTop: 24,
+      paddingBottom: 18,
+      alignItems: 'flex-start',
+    },
+    heroBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(7,9,7,0.55)',
+      borderWidth: 1,
+      borderColor: 'rgba(200,255,62,0.5)',
+      marginBottom: 12,
+    },
+    heroLiveDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 4,
+      backgroundColor: HERO_LIME,
+    },
+    heroBadgeText: {
+      fontSize: 11.5,
+      lineHeight: 15,
+      fontWeight: '800',
+      letterSpacing: 0.4,
+      color: HERO_LIME,
+    },
+    heroTitle: {
+      fontSize: 27,
+      lineHeight: 34,
+      fontWeight: '900',
+      letterSpacing: -0.9,
+      color: '#FFFFFF',
+    },
+    heroSub: {
+      fontSize: 13.5,
+      lineHeight: 19,
+      fontWeight: '600',
+      color: 'rgba(255,255,255,0.82)',
+      marginTop: 7,
+    },
+    heroCta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      minHeight: 42,
+      paddingHorizontal: 18,
+      borderRadius: radius.pill,
+      backgroundColor: colors.lime,
+      marginTop: 14,
+    },
+    heroCtaText: {
+      fontSize: 14.5,
+      lineHeight: 19,
+      fontWeight: '800',
+      letterSpacing: -0.2,
+      color: colors.onLime,
+    },
     topBar: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -707,6 +1125,98 @@ const styles = themedStyles(() =>
       backgroundColor: colors.limeDim,
       borderWidth: 1,
       borderColor: colors.cardAccent,
+    },
+    /* lime-glow(라임 글로우): 썸네일 둘레에 은은한 라임 글로우 */
+    toolThumbGlowWrap: {
+      width: 60,
+      height: 60,
+      borderRadius: 15,
+      shadowColor: HERO_LIME,
+      shadowOpacity: 0.42,
+      shadowRadius: 9,
+      shadowOffset: { width: 0, height: 0 },
+      elevation: 5,
+    },
+    toolThumbGlowClip: {
+      flex: 1,
+      borderRadius: 15,
+      overflow: 'hidden',
+      backgroundColor: '#0D0F0C',
+      borderWidth: 1,
+      borderColor: colors.cardAccent,
+    },
+    toolThumbOverlay: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      borderRadius: 15,
+    },
+    /* minimal(미니멀): 작고 납작한 썸네일 — 글로우 · 장식 없음 */
+    toolThumbMinimal: {
+      width: 44,
+      height: 44,
+      borderRadius: 10,
+      overflow: 'hidden',
+      backgroundColor: '#0D0F0C',
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    toolThumbImage: { width: '100%', height: '100%' },
+    /* photo(사진 강조): 일러스트를 크게 깔은 카드 */
+    photoList: { gap: 10 },
+    photoCard: {
+      height: 128,
+      borderRadius: radius.xl,
+      overflow: 'hidden',
+      backgroundColor: '#0D0F0C',
+      borderWidth: 1,
+      borderColor: colors.cardAccent,
+      justifyContent: 'flex-end',
+    },
+    photoFallback: {
+      borderRadius: radius.xl,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      overflow: 'hidden',
+    },
+    photoBody: {
+      paddingHorizontal: 16,
+      paddingBottom: 12,
+      paddingRight: 40,
+    },
+    photoTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    photoIconChip: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(7,9,7,0.6)',
+      borderWidth: 1,
+      borderColor: 'rgba(200,255,62,0.5)',
+    },
+    photoTitle: {
+      flexShrink: 1,
+      color: '#FFFFFF',
+      fontSize: 17,
+      lineHeight: 23,
+      fontWeight: '900',
+      letterSpacing: -0.4,
+    },
+    photoBenefit: {
+      color: 'rgba(255,255,255,0.8)',
+      fontSize: 13,
+      lineHeight: 18,
+      fontWeight: '500',
+      marginTop: 4,
+    },
+    photoChevron: {
+      position: 'absolute',
+      right: 14,
+      bottom: 14,
     },
     kindTag: {
       height: 26,

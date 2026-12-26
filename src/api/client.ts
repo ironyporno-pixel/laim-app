@@ -9,6 +9,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import type { HomeConfig } from '@/domain/homeConfig';
 import type {
   AppNotice,
   Applicant,
@@ -232,20 +233,15 @@ export interface InfoListResponse {
   items: InfoItem[];
 }
 
-/** 홈 대시보드 섹션 키 — 현장 정보 · 도구 · 구인구직 · 커뮤니티 */
-export type HomeSectionKey = 'info' | 'tools' | 'jobs' | 'community';
-
-/** 홈 섹션 하나의 배치 설정 — 서버가 내려 주는 순서가 곧 화면 순서다 */
-export interface HomeSectionConfig {
-  key: HomeSectionKey;
-  visible: boolean;
-  /** 그 섹션에 보여 줄 개수 (1~10) */
-  count: number;
-}
-
-export interface HomeConfig {
-  sections: HomeSectionConfig[];
-}
+/** 홈 대시보드 설정 타입 — 실제 파싱·기본값은 src/domain/homeConfig.ts (순수 모듈, 단위 테스트 대상) */
+export type {
+  HomeConfig,
+  HomeHeroBanner,
+  HomeMenuVisuals,
+  HomeSectionConfig,
+  HomeSectionKey,
+  HomeVisualStyle,
+} from '@/domain/homeConfig';
 
 export interface HomeConfigResponse {
   ok: true;
@@ -308,7 +304,7 @@ export function apiGetInfo(limit?: number): Promise<InfoListResponse> {
   return request<InfoListResponse>(`/info${q}`, { timeoutMs: 8000 });
 }
 
-/** GET /api/home-config — 관리자 콘솔에서 정한 홈 대시보드 섹션 순서 · 표시 여부 · 개수 (로그인 없이 조회) */
+/** GET /api/home-config — 관리자 콘솔에서 정한 홈 구성 (섹션 순서·개수 + 모션·히어로 배너·메뉴 비주얼·도구 이미지, 로그인 없이 조회) */
 export function apiGetHomeConfig(): Promise<HomeConfigResponse> {
   return request<HomeConfigResponse>('/home-config', { timeoutMs: 6000 });
 }
