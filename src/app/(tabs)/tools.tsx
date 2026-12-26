@@ -3,7 +3,9 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams } from 'expo-router';
 import { ExportType, ScanStatus, useRoomPlan } from 'expo-roomplan';
+import * as WebBrowser from 'expo-web-browser';
 import {
+  Linking,
   Platform,
   ScrollView,
   Share,
@@ -15,6 +17,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
+import { RoomPlanDiagram } from '@/components/RoomPlanDiagram';
+import {
+  PYEONG,
+  buildCalcSeed,
+  buildQuoteStudioUrl,
+  buildSummaryText,
+  fmtMm,
+  parseRoomPlanExport,
+  type CalcSeed,
+  type FloorPlanModel,
+  type RoomPlanSummary,
+} from '@/domain/roomplan';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
 type ToolKey = 'pay' | 'scan' | 'unit' | 'stair' | 'tile' | 'calc';
@@ -28,8 +42,6 @@ type UnitMode = 'area' | 'vol' | 'both';
 type InputUnit = 'mm' | 'cm' | 'm';
 type LossRate = 5 | 10 | 15;
 type DictCat = '전체' | '공통' | '철거' | '목공' | '타일' | '설비' | '전기' | '도장';
-
-const PYEONG = 3.305785;
 
 const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
   { key: 'pay', label: '일당·정산', icon: 'cash-outline' },
@@ -128,6 +140,7 @@ export default function ToolsScreen() {
   useThemeVersion();
   const params = useLocalSearchParams<{ tool?: string; t?: string }>();
   const [active, setActive] = useState<ToolKey>(() => (isToolKey(params.tool) ? params.tool : 'pay'));
+  const [calcSeed, setCalcSeed] = useState<CalcSeed | null>(null);
   const handledNavRef = useRef<string | null>(null);
 
   // 홈 '이거 사용해 보세요' → /tools?tool=scan&t=… 로 들어오면 그 도구를 바로 연다
@@ -172,11 +185,18 @@ export default function ToolsScreen() {
 
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
         {active === 'pay' && <PayTool />}
-        {active === 'scan' && <ScanTool />}
+        {active === 'scan' && (
+          <ScanTool
+            onSendToCalc={(seed) => {
+              setCalcSeed(seed);
+              setActive('calc');
+            }}
+          />
+        )}
         {active === 'unit' && <UnitTool />}
         {active === 'stair' && <StairTool />}
         {active === 'tile' && <TileTool />}
-        {active === 'calc' && <CalcTool />}
+        {active === 'calc' && <CalcTool seed={calcSeed} onClearSeed={() => setCalcSeed(null)} />}
       </ScrollView>
     </SafeAreaView>
   );
@@ -249,192 +269,19 @@ function PayTool() {
   );
 }
 
-/* 2. 3D 공간 스캔 (iPhone Pro LiDAR · Apple RoomPlan) */
-type RoomSurface = {
-  dimensions?: number[];
-  transform?: number[];
-  polygonCorners?: number[][];
-};
-
-type RoomPlanSummary = {
-  floorSqm: number | null;
-  floorEstimated: boolean;
-  wallTotalSqm: number;
-  perimeterM: number;
-  avgHeightM: number;
-  walls: { id: string; widthM: number; heightM: number; areaSqm: number }[];
-  doors: { widthM: number; heightM: number }[];
-  windows: { widthM: number; heightM: number }[];
-  openings: { widthM: number; heightM: number }[];
-  objectCount: number;
-};
-
-function polygonArea2D(points: number[][]): number {
-  if (points.length < 3) return 0;
-  let sum = 0;
-  for (let k = 0; k < points.length; k++) {
-    const a = points[k];
-    const b = points[(k + 1) % points.length];
-    const ax = Number(a?.[0] ?? 0);
-    const az = Number(a?.[2] ?? a?.[1] ?? 0);
-    const bx = Number(b?.[0] ?? 0);
-    const bz = Number(b?.[2] ?? b?.[1] ?? 0);
-    sum += ax * bz - bx * az;
-  }
-  return Math.abs(sum) / 2;
-}
-
-function parseRoomPlanJson(raw: string): RoomPlanSummary | null {
-  try {
-    const data = JSON.parse(raw) as {
-      walls?: RoomSurface[];
-      doors?: RoomSurface[];
-      windows?: RoomSurface[];
-      openings?: RoomSurface[];
-      floors?: RoomSurface[];
-      objects?: unknown[];
-    };
-
-    const wallsRaw = Array.isArray(data.walls) ? data.walls : [];
-    const doorsRaw = Array.isArray(data.doors) ? data.doors : [];
-    const windowsRaw = Array.isArray(data.windows) ? data.windows : [];
-    const openingsRaw = Array.isArray(data.openings) ? data.openings : [];
-    const floorsRaw = Array.isArray(data.floors) ? data.floors : [];
-    const objectsRaw = Array.isArray(data.objects) ? data.objects : [];
-
-    const walls = wallsRaw
-      .map((w, idx) => {
-        const d = w.dimensions ?? [];
-        const widthM = Math.max(0, Number(d[0] ?? 0));
-        const heightM = Math.max(0, Number(d[1] ?? 0));
-        return {
-          id: `벽 ${idx + 1}`,
-          widthM,
-          heightM,
-          areaSqm: widthM * heightM,
-        };
-      })
-      .filter((w) => w.widthM > 0 && w.heightM > 0);
-
-    const mapOpening = (arr: RoomSurface[]) =>
-      arr
-        .map((o) => {
-          const d = o.dimensions ?? [];
-          return {
-            widthM: Math.max(0, Number(d[0] ?? 0)),
-            heightM: Math.max(0, Number(d[1] ?? 0)),
-          };
-        })
-        .filter((o) => o.widthM > 0 && o.heightM > 0);
-
-    const doors = mapOpening(doorsRaw);
-    const windows = mapOpening(windowsRaw);
-    const openings = mapOpening(openingsRaw);
-
-    const perimeterM = walls.reduce((acc, w) => acc + w.widthM, 0);
-    const wallTotalSqm = walls.reduce((acc, w) => acc + w.areaSqm, 0);
-    const avgHeightM = walls.length > 0 ? walls.reduce((acc, w) => acc + w.heightM, 0) / walls.length : 0;
-
-    // 바닥 면적: 1) floors polygonCorners 2) floors dimensions 3) 벽 중심 좌표 bounding box 추정
-    let floorSqm: number | null = null;
-    let floorEstimated = false;
-
-    if (floorsRaw.length > 0) {
-      let total = 0;
-      for (const fl of floorsRaw) {
-        if (Array.isArray(fl.polygonCorners) && fl.polygonCorners.length >= 3) {
-          total += polygonArea2D(fl.polygonCorners);
-        } else if (Array.isArray(fl.dimensions) && fl.dimensions.length >= 2) {
-          const sorted = fl.dimensions
-            .map((n) => Math.abs(Number(n ?? 0)))
-            .filter((n) => n > 0)
-            .sort((a, b) => b - a);
-          if (sorted.length >= 2) total += sorted[0] * sorted[1];
-        }
-      }
-      if (total > 0) floorSqm = total;
-    }
-
-    if (floorSqm === null && wallsRaw.length >= 2) {
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minZ = Infinity;
-      let maxZ = -Infinity;
-      for (const w of wallsRaw) {
-        const t = w.transform;
-        if (Array.isArray(t) && t.length >= 15) {
-          const x = Number(t[12]);
-          const z = Number(t[14]);
-          if (Number.isFinite(x) && Number.isFinite(z)) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (z < minZ) minZ = z;
-            if (z > maxZ) maxZ = z;
-          }
-        }
-      }
-      if (Number.isFinite(minX) && maxX > minX && maxZ > minZ) {
-        floorSqm = (maxX - minX) * (maxZ - minZ);
-        floorEstimated = true;
-      }
-    }
-
-    return {
-      floorSqm,
-      floorEstimated,
-      wallTotalSqm,
-      perimeterM,
-      avgHeightM,
-      walls,
-      doors,
-      windows,
-      openings,
-      objectCount: objectsRaw.length,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function fmtMm(m: number) {
-  return `${Math.round(m * 1000).toLocaleString()}mm`;
-}
-
-function buildSummaryText(sum: RoomPlanSummary): string {
-  const lines: string[] = ['[라임 3D 스캔 치수 요약]'];
-  if (sum.floorSqm !== null) {
-    lines.push(
-      `${sum.floorEstimated ? '추정 바닥 면적' : '바닥 면적'}: ${sum.floorSqm.toFixed(1)}㎡ (${(sum.floorSqm / PYEONG).toFixed(1)}평)`,
-    );
-  }
-  lines.push(`둘레 합계: ${sum.perimeterM.toFixed(2)}m`);
-  lines.push(`총 벽 면적: ${sum.wallTotalSqm.toFixed(1)}㎡`);
-  if (sum.avgHeightM > 0) lines.push(`평균 천장고: ${sum.avgHeightM.toFixed(2)}m (${fmtMm(sum.avgHeightM)})`);
-  if (sum.walls.length > 0) {
-    lines.push('', '벽별 치수:');
-    sum.walls.forEach((w) => {
-      lines.push(`- ${w.id}: ${w.widthM.toFixed(2)}m × ${w.heightM.toFixed(2)}m (${w.areaSqm.toFixed(1)}㎡)`);
-    });
-  }
-  const openParts: string[] = [];
-  if (sum.doors.length > 0) openParts.push(`문 ${sum.doors.length}개`);
-  if (sum.windows.length > 0) openParts.push(`창문 ${sum.windows.length}개`);
-  if (sum.openings.length > 0) openParts.push(`개구부 ${sum.openings.length}개`);
-  if (openParts.length > 0) lines.push('', openParts.join(' · '));
-  return lines.join('\n');
-}
-
-function ScanTool() {
+/* 2. 3D 공간 스캔 (iPhone Pro LiDAR · Apple RoomPlan) — 파서·요약·2D 평면도 변환은 src/domain/roomplan.ts */
+function ScanTool({ onSendToCalc }: { onSendToCalc: (seed: CalcSeed) => void }) {
   const { startRoomPlan, roomScanStatus, scanUrl, jsonUrl, errorMessage } = useRoomPlan({
     exportType: ExportType.Parametric,
     sendFileLoc: true,
   });
   const [starting, setStarting] = useState(false);
-  const [summary, setSummary] = useState<RoomPlanSummary | null>(null);
+  const [parsed, setParsed] = useState<{ summary: RoomPlanSummary; plan: FloorPlanModel } | null>(null);
   const [parseError, setParseError] = useState<string | null>(null);
   const [readingJson, setReadingJson] = useState(false);
 
   const done = roomScanStatus === ScanStatus.OK;
+  const summary = parsed?.summary ?? null;
 
   useEffect(() => {
     let alive = true;
@@ -445,17 +292,17 @@ function ScanTool() {
       .then((res) => res.text())
       .then((txt) => {
         if (!alive) return;
-        const parsed = parseRoomPlanJson(txt);
-        if (parsed) {
-          setSummary(parsed);
+        const result = parseRoomPlanExport(txt);
+        if (result) {
+          setParsed(result);
         } else {
-          setSummary(null);
+          setParsed(null);
           setParseError('치수 JSON을 읽지 못했어요. 아래 JSON 공유 버튼으로 파일을 확인해 보세요.');
         }
       })
       .catch(() => {
         if (!alive) return;
-        setSummary(null);
+        setParsed(null);
         setParseError('저장된 치수 파일을 불러오지 못했어요. JSON 공유 버튼으로 열어 보세요.');
       })
       .finally(() => {
@@ -469,7 +316,7 @@ function ScanTool() {
   const start = async () => {
     tapHaptic();
     setStarting(true);
-    setSummary(null);
+    setParsed(null);
     setParseError(null);
     try {
       await startRoomPlan(`라임_현장스캔_${Date.now()}`);
@@ -500,6 +347,16 @@ function ScanTool() {
     }
   };
 
+  const openQuoteStudio = async (url: string) => {
+    tapHaptic();
+    try {
+      // 앱 안 브라우저 시트로 열면 완료 후 앱으로 돌아온다 (실패 시 시스템 브라우저)
+      await WebBrowser.openBrowserAsync(url);
+    } catch {
+      Linking.openURL(url).catch(() => {});
+    }
+  };
+
   if (Platform.OS !== 'ios') {
     return (
       <View style={styles.card}>
@@ -508,6 +365,9 @@ function ScanTool() {
       </View>
     );
   }
+
+  const calcSeed = summary ? buildCalcSeed(summary) : null;
+  const studioUrl = summary ? buildQuoteStudioUrl(summary) : null;
 
   return (
     <View style={styles.card}>
@@ -530,7 +390,7 @@ function ScanTool() {
               <Text style={styles.bigLabel}>스캔 완료</Text>
               <Text style={styles.bigNote}>치수를 정리하는 중…</Text>
             </View>
-          ) : summary ? (
+          ) : summary && parsed ? (
             <>
               <View style={styles.sumBox}>
                 <SumCell
@@ -562,6 +422,24 @@ function ScanTool() {
                     <Text style={styles.scanMetaText}>개구부 {summary.openings.length}</Text>
                   </>
                 ) : null}
+              </View>
+
+              {/* 2D 평면도 — 스캔한 벽·문·창문을 위에서 본 도면 (RN View 절대 위치 + 회전) */}
+              <View style={styles.planBox}>
+                <View style={styles.planHeadRow}>
+                  <Text style={styles.planTitle}>2D 평면도</Text>
+                  <Text style={styles.planCap}>
+                    위에서 본 벽 구조 · 치수 mm{parsed.plan.roomCount > 1 ? ` · 방 ${parsed.plan.roomCount}개` : ''}
+                  </Text>
+                </View>
+                <RoomPlanDiagram
+                  plan={parsed.plan}
+                  areaText={
+                    summary.floorSqm !== null
+                      ? `${summary.floorEstimated ? '≈' : ''}${(summary.floorSqm / PYEONG).toFixed(1)}평`
+                      : ''
+                  }
+                />
               </View>
 
               {summary.walls.length > 0 ? (
@@ -598,6 +476,39 @@ function ScanTool() {
                       last={idx === summary.windows.length - 1}
                     />
                   ))}
+                </View>
+              ) : null}
+
+              {/* 후속 3종 — 물량 계산기 자동 입력 · (위) 2D 평면도 · 수공간 견적 스튜디오 연동 */}
+              {(calcSeed || studioUrl) ? (
+                <View style={styles.scanBridgeBox}>
+                  {calcSeed ? (
+                    <PressableScale
+                      onPress={() => {
+                        tapHaptic();
+                        onSendToCalc(calcSeed);
+                      }}
+                      style={[styles.scanSubBtnFull, styles.scanBridgeBtn, styles.scanSubBtnPrimary]}
+                      haptic="light"
+                    >
+                      <Ionicons name="calculator-outline" size={16} color={colors.limeInk} />
+                      <Text style={styles.scanSubBtnTextPrimary}>물량 계산기로 보내기</Text>
+                    </PressableScale>
+                  ) : null}
+                  {studioUrl ? (
+                    <PressableScale
+                      onPress={() => openQuoteStudio(studioUrl)}
+                      style={[styles.scanSubBtnFull, styles.scanBridgeBtn, styles.scanSubBtnPrimary]}
+                      haptic="light"
+                    >
+                      <Ionicons name="document-text-outline" size={16} color={colors.limeInk} />
+                      <Text style={styles.scanSubBtnTextPrimary}>수공간 견적 스튜디오로 보내기</Text>
+                    </PressableScale>
+                  ) : null}
+                  <Text style={styles.hintText}>
+                    물량 계산기는 스캔의 바닥·벽 면적을 그대로 써요. 견적 스튜디오에는 바닥·벽·천장고·문·창문 요약이
+                    넘어가요.
+                  </Text>
                 </View>
               ) : null}
             </>
@@ -909,20 +820,33 @@ function TileTool() {
   );
 }
 
-/* 6. 자재 물량 계산기 */
-function CalcTool() {
+/* 6. 자재 물량 계산기 — 직접 입력(가로×세로×천장고) 또는 3D 스캔 값(바닥·벽 면적) 그대로 */
+function CalcTool({ seed, onClearSeed }: { seed: CalcSeed | null; onClearSeed: () => void }) {
   const [w, setW] = useState('4.5');
   const [d, setD] = useState('3.6');
   const [h, setH] = useState('2.35');
   const [loss, setLoss] = useState<LossRate>(10);
+  const [mode, setMode] = useState<'dims' | 'scan'>('dims');
+
+  // 스캔에서 넘어오면 입력칸을 등가 직사각형으로 채워 두고 '스캔 면적' 모드로 연다
+  useEffect(() => {
+    if (!seed) return;
+    setW(String(seed.rectW));
+    setD(String(seed.rectD));
+    setH(String(seed.heightM > 0 ? seed.heightM : 2.35));
+    setMode('scan');
+  }, [seed]);
+
+  const useScan = !!(seed && mode === 'scan');
 
   const out = useMemo(() => {
+    const f = 1 + loss / 100;
+    const hm = useScan && seed ? seed.heightM : Math.max(1.8, parseNum(h, 2.35));
     const wm = Math.max(0.5, parseNum(w, 4.5));
     const dm = Math.max(0.5, parseNum(d, 3.6));
-    const hm = Math.max(1.8, parseNum(h, 2.35));
-    const f = 1 + loss / 100;
-    const fm = wm * dm;
-    const wall = 2 * (wm + dm) * hm;
+    // 스캔 면적 모드: 바닥·벽 면적을 스캔 값 그대로 (문·창문 면적을 빼지 않은 겉면적)
+    const fm = useScan && seed ? seed.floorSqm : wm * dm;
+    const wall = useScan && seed ? seed.wallSqm : 2 * (wm + dm) * hm;
     return {
       py: fm / PYEONG,
       fm,
@@ -933,16 +857,68 @@ function CalcTool() {
       paint: Math.ceil((wall * f) / 18),
       gypsum: Math.ceil((wall * f) / 1.62),
     };
-  }, [w, d, h, loss]);
+  }, [w, d, h, loss, seed, useScan]);
 
   return (
     <View style={styles.card}>
       <Text style={styles.cardTitle}>자재 물량 계산기 (m)</Text>
-      <View style={styles.row3}>
-        <Field label="가로 (m)" value={w} onChange={setW} />
-        <Field label="세로 (m)" value={d} onChange={setD} />
-        <Field label="천장고 (m)" value={h} onChange={setH} />
-      </View>
+
+      {seed ? (
+        <>
+          <View style={styles.seedBox}>
+            <Ionicons name="scan-outline" size={16} color={colors.limeInk} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.seedTitle}>3D 스캔 치수로 채웠어요</Text>
+              <Text style={styles.seedText}>
+                {seed.floorEstimated ? '추정 ' : ''}바닥 {seed.floorSqm.toFixed(1)}㎡ ({(seed.floorSqm / PYEONG).toFixed(1)}
+                평) · 벽면 {seed.wallSqm.toFixed(1)}㎡ · 평균 천장고 {seed.heightM.toFixed(2)}m
+              </Text>
+            </View>
+            <PressableScale
+              onPress={() => {
+                tapHaptic();
+                setMode('dims');
+                onClearSeed();
+              }}
+              style={styles.seedClear}
+              haptic="light"
+            >
+              <Text style={styles.seedClearText}>지우기</Text>
+            </PressableScale>
+          </View>
+
+          <Text style={styles.fieldLabel}>입력 방식</Text>
+          <View style={styles.chipRow}>
+            <Chip label="스캔 면적 그대로" active={mode === 'scan'} onPress={() => setMode('scan')} />
+            <Chip label="가로×세로 직접" active={mode === 'dims'} onPress={() => setMode('dims')} />
+          </View>
+        </>
+      ) : null}
+
+      {useScan && seed ? (
+        <View style={styles.seedGrid}>
+          <View style={styles.seedCell}>
+            <Text style={styles.seedCellVal}>{seed.floorSqm.toFixed(1)}㎡</Text>
+            <Text style={styles.seedCellLabel}>바닥 · {(seed.floorSqm / PYEONG).toFixed(1)}평</Text>
+          </View>
+          <View style={styles.sumDiv} />
+          <View style={styles.seedCell}>
+            <Text style={styles.seedCellVal}>{seed.wallSqm.toFixed(1)}㎡</Text>
+            <Text style={styles.seedCellLabel}>벽면 전체 · 벽 {seed.wallCount}면</Text>
+          </View>
+          <View style={styles.sumDiv} />
+          <View style={styles.seedCell}>
+            <Text style={styles.seedCellVal}>{seed.heightM > 0 ? `${seed.heightM.toFixed(2)}m` : '-'}</Text>
+            <Text style={styles.seedCellLabel}>평균 천장고 · 둘레 {seed.perimeterM.toFixed(1)}m</Text>
+          </View>
+        </View>
+      ) : (
+        <View style={styles.row3}>
+          <Field label="가로 (m)" value={w} onChange={setW} />
+          <Field label="세로 (m)" value={d} onChange={setD} />
+          <Field label="천장고 (m)" value={h} onChange={setH} />
+        </View>
+      )}
 
       <Text style={styles.fieldLabel}>로스율</Text>
       <View style={styles.chipRow}>
@@ -954,8 +930,16 @@ function CalcTool() {
       <View style={styles.sumBox}>
         <SumCell val={`${out.py.toFixed(1)}평`} label={`바닥 ${out.fm.toFixed(1)}㎡`} />
         <View style={styles.sumDiv} />
-        <SumCell val={`${out.wall.toFixed(1)}㎡`} label="벽면 전체" />
+        <SumCell val={`${out.wall.toFixed(1)}㎡`} label={useScan ? '벽면 전체 (스캔)' : '벽면 전체'} />
       </View>
+
+      {useScan && seed ? (
+        <Text style={styles.hintText}>
+          벽면은 문·창문 면적을 빼지 않은 스캔 겉면적이에요
+          {seed.openingAreaSqm > 0 ? ` (문·창문·개구부 ${seed.openingAreaSqm.toFixed(1)}㎡)` : ''}.
+          {seed.floorEstimated ? ' 바닥 면적은 벽 위치로 추정한 값이에요.' : ''}
+        </Text>
+      ) : null}
 
       <ResultRow name="실크 도배지 (벽+천장)" note="1롤 ≈ 15㎡" val={`${out.wallpaper}롤`} />
       <ResultRow name="600×600 타일 (바닥)" note="1박스 4장 · 1.44㎡" val={`${out.tile}박스`} />
@@ -1180,5 +1164,49 @@ const styles = themedStyles(() =>
     },
     scanSubBtnText: { ...type.small, fontSize: 13.5, fontWeight: '700', color: colors.ink2 },
     scanSubBtnTextPrimary: { ...type.small, fontSize: 13.5, fontWeight: '800', color: colors.limeInk },
+    planBox: { gap: sp.sm },
+    planHeadRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: sp.sm },
+    planTitle: { ...type.chip, fontSize: 14, color: colors.ink },
+    planCap: { ...type.small, fontSize: 11.5, color: colors.ink3, flexShrink: 1, textAlign: 'right' },
+    scanBridgeBox: { gap: sp.sm, marginTop: 4 },
+    scanBridgeBtn: { minHeight: 46 },
+    seedBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: sp.sm,
+      marginTop: sp.md,
+      paddingVertical: 10,
+      paddingHorizontal: sp.md,
+      borderRadius: radius.lg,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    seedTitle: { ...type.small, fontSize: 13, fontWeight: '800', color: colors.limeInk },
+    seedText: { ...type.small, fontSize: 12, color: colors.ink2, marginTop: 2, lineHeight: 17 },
+    seedClear: {
+      minHeight: 34,
+      paddingHorizontal: 10,
+      borderRadius: radius.sm,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    seedClearText: { ...type.small, fontSize: 12, fontWeight: '700', color: colors.ink2 },
+    seedGrid: {
+      marginTop: sp.md,
+      paddingVertical: sp.md,
+      borderRadius: radius.lg,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    seedCell: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+    seedCellVal: { fontSize: 17, lineHeight: 23, fontWeight: '800', color: colors.ink },
+    seedCellLabel: { ...type.small, fontSize: 11, marginTop: 2, textAlign: 'center' },
   }),
 );

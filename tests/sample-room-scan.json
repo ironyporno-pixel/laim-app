@@ -1,0 +1,731 @@
+{
+  "version": 2,
+  "identifier": "7B5A0E9D-1111-4A11-9C01-000000000001",
+  "sections": [
+    {
+      "label": {
+        "livingRoom": {}
+      },
+      "story": 0
+    }
+  ],
+  "rooms": [
+    {
+      "identifier": "7B5A0E9D-2222-4A11-9C01-000000000001",
+      "story": 0,
+      "version": 2,
+      "walls": [
+        {
+          "identifier": "6F0D0B4C-0001-4C11-9A01-000000000001",
+          "category": {},
+          "confidence": {
+            "high": {}
+          },
+          "dimensions": [
+            5.4,
+            2.45,
+            0
+          ],
+          "transform": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            2.7,
+            1.2,
+            0,
+            1
+          ],
+          "polygonCorners": []
+        },
+        {
+          "identifier": "6F0D0B4C-0001-4C11-9A01-000000000002",
+          "category": {},
+          "confidence": {
+            "high": {}
+          },
+          "dimensions": [
+            5.4,
+            2.45,
+            0
+          ],
+          "transform": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            2.7,
+            1.2,
+            3.8,
+            1
+          ],
+          "polygonCorners": []
+        },
+        {
+          "identifier": "6F0D0B4C-0001-4C11-9A01-000000000003",
+          "category": {},
+          "confidence": {
+            "high": {}
+          },
+          "dimensions": [
+            3.8,
+            2.45,
+            0
+          ],
+          "transform": [
+            6.123233995736766e-17,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            -1,
+            0,
+            6.123233995736766e-17,
+            0,
+            5.4,
+            1.2,
+            1.9,
+            1
+          ],
+          "polygonCorners": []
+        },
+        {
+          "identifier": "6F0D0B4C-0001-4C11-9A01-000000000004",
+          "category": {},
+          "confidence": {
+            "high": {}
+          },
+          "dimensions": [
+            3.8,
+            2.45,
+            0
+          ],
+          "transform": [
+            6.123233995736766e-17,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            -1,
+            0,
+            6.123233995736766e-17,
+            0,
+            0,
+            1.2,
+            1.9,
+            1
+          ],
+          "polygonCorners": []
+        }
+      ],
+      "doors": [
+        {
+          "identifier": "6F0D0B4C-0002-4C11-9A01-000000000001",
+          "category": {
+            "door": {
+              "isOpen": false
+            }
+          },
+          "confidence": {
+            "high": {}
+          },
+          "dimensions": [
+            0.95,
+            2.1,
+            0
+          ],
+          "transform": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1.1,
+            1.2,
+            0,
+            1
+          ],
+          "polygonCorners": [],
+          "parentIdentifier": "6F0D0B4C-0001-4C11-9A01-000000000001"
+        }
+      ],
+      "windows": [
+        {
+          "identifier": "6F0D0B4C-0003-4C11-9A01-000000000001",
+          "category": {
+            "window": {}
+          },
+          "confidence": {
+            "high": {}
+          },
+          "dimensions": [
+            2.4,
+            1.5,
+            0
+          ],
+          "transform": [
+            6.123233995736766e-17,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            -1,
+            0,
+            6.123233995736766e-17,
+            0,
+            5.4,
+            1.2,
+            1.9,
+            1
+          ],
+          "polygonCorners": [],
+          "parentIdentifier": "6F0D0B4C-0001-4C11-9A01-000000000003"
+        }
+      ],
+      "openings": [
+        {
+          "identifier": "6F0D0B4C-0004-4C11-9A01-000000000001",
+          "category": {
+            "opening": {}
+          },
+          "confidence": {
+            "high": {}
+          },
+          "dimensions": [
+            1.6,
+            2.2,
+            0
+          ],
+          "transform": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            4,
+            1.2,
+            3.8,
+            1
+          ],
+          "polygonCorners": [],
+          "parentIdentifier": "6F0D0B4C-0001-4C11-9A01-000000000002"
+        }
+      ],
+      "objects": [
+        {
+          "identifier": "o1",
+          "category": {
+            "sofa": {}
+          },
+          "dimensions": [
+            2.1,
+            0.85,
+            0.9
+          ],
+          "transform": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            2.7,
+            1.2,
+            0.6,
+            1
+          ]
+        },
+        {
+          "identifier": "o2",
+          "category": {
+            "table": {}
+          },
+          "dimensions": [
+            1.2,
+            0.45,
+            0.7
+          ],
+          "transform": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            2.9,
+            1.2,
+            2.2,
+            1
+          ]
+        }
+      ],
+      "floors": [
+        {
+          "identifier": "6F0D0B4C-0005-4C11-9A01-000000000001",
+          "category": {
+            "floor": {}
+          },
+          "dimensions": [
+            5.4,
+            3.8,
+            0
+          ],
+          "transform": [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            2.7,
+            0,
+            1.9,
+            1
+          ],
+          "polygonCorners": [
+            [
+              -2.7,
+              0,
+              -1.9
+            ],
+            [
+              2.7,
+              0,
+              -1.9
+            ],
+            [
+              2.7,
+              0,
+              1.9
+            ],
+            [
+              -2.7,
+              0,
+              1.9
+            ]
+          ],
+          "confidence": {
+            "high": {}
+          }
+        }
+      ],
+      "sections": [
+        {
+          "label": {
+            "livingRoom": {}
+          },
+          "story": 0
+        }
+      ]
+    }
+  ],
+  "walls": [
+    {
+      "identifier": "6F0D0B4C-0001-4C11-9A01-000000000001",
+      "category": {},
+      "confidence": {
+        "high": {}
+      },
+      "dimensions": [
+        5.4,
+        2.45,
+        0
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        2.7,
+        1.2,
+        0,
+        1
+      ],
+      "polygonCorners": []
+    },
+    {
+      "identifier": "6F0D0B4C-0001-4C11-9A01-000000000002",
+      "category": {},
+      "confidence": {
+        "high": {}
+      },
+      "dimensions": [
+        5.4,
+        2.45,
+        0
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        2.7,
+        1.2,
+        3.8,
+        1
+      ],
+      "polygonCorners": []
+    },
+    {
+      "identifier": "6F0D0B4C-0001-4C11-9A01-000000000003",
+      "category": {},
+      "confidence": {
+        "high": {}
+      },
+      "dimensions": [
+        3.8,
+        2.45,
+        0
+      ],
+      "transform": [
+        6.123233995736766e-17,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -1,
+        0,
+        6.123233995736766e-17,
+        0,
+        5.4,
+        1.2,
+        1.9,
+        1
+      ],
+      "polygonCorners": []
+    },
+    {
+      "identifier": "6F0D0B4C-0001-4C11-9A01-000000000004",
+      "category": {},
+      "confidence": {
+        "high": {}
+      },
+      "dimensions": [
+        3.8,
+        2.45,
+        0
+      ],
+      "transform": [
+        6.123233995736766e-17,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -1,
+        0,
+        6.123233995736766e-17,
+        0,
+        0,
+        1.2,
+        1.9,
+        1
+      ],
+      "polygonCorners": []
+    }
+  ],
+  "doors": [
+    {
+      "identifier": "6F0D0B4C-0002-4C11-9A01-000000000001",
+      "category": {
+        "door": {
+          "isOpen": false
+        }
+      },
+      "confidence": {
+        "high": {}
+      },
+      "dimensions": [
+        0.95,
+        2.1,
+        0
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1.1,
+        1.2,
+        0,
+        1
+      ],
+      "polygonCorners": [],
+      "parentIdentifier": "6F0D0B4C-0001-4C11-9A01-000000000001"
+    }
+  ],
+  "windows": [
+    {
+      "identifier": "6F0D0B4C-0003-4C11-9A01-000000000001",
+      "category": {
+        "window": {}
+      },
+      "confidence": {
+        "high": {}
+      },
+      "dimensions": [
+        2.4,
+        1.5,
+        0
+      ],
+      "transform": [
+        6.123233995736766e-17,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        -1,
+        0,
+        6.123233995736766e-17,
+        0,
+        5.4,
+        1.2,
+        1.9,
+        1
+      ],
+      "polygonCorners": [],
+      "parentIdentifier": "6F0D0B4C-0001-4C11-9A01-000000000003"
+    }
+  ],
+  "openings": [
+    {
+      "identifier": "6F0D0B4C-0004-4C11-9A01-000000000001",
+      "category": {
+        "opening": {}
+      },
+      "confidence": {
+        "high": {}
+      },
+      "dimensions": [
+        1.6,
+        2.2,
+        0
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        4,
+        1.2,
+        3.8,
+        1
+      ],
+      "polygonCorners": [],
+      "parentIdentifier": "6F0D0B4C-0001-4C11-9A01-000000000002"
+    }
+  ],
+  "objects": [
+    {
+      "identifier": "o1",
+      "category": {
+        "sofa": {}
+      },
+      "dimensions": [
+        2.1,
+        0.85,
+        0.9
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        2.7,
+        1.2,
+        0.6,
+        1
+      ]
+    },
+    {
+      "identifier": "o2",
+      "category": {
+        "table": {}
+      },
+      "dimensions": [
+        1.2,
+        0.45,
+        0.7
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        2.9,
+        1.2,
+        2.2,
+        1
+      ]
+    }
+  ],
+  "floors": [
+    {
+      "identifier": "6F0D0B4C-0005-4C11-9A01-000000000001",
+      "category": {
+        "floor": {}
+      },
+      "dimensions": [
+        5.4,
+        3.8,
+        0
+      ],
+      "transform": [
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        2.7,
+        0,
+        1.9,
+        1
+      ],
+      "polygonCorners": [
+        [
+          -2.7,
+          0,
+          -1.9
+        ],
+        [
+          2.7,
+          0,
+          -1.9
+        ],
+        [
+          2.7,
+          0,
+          1.9
+        ],
+        [
+          -2.7,
+          0,
+          1.9
+        ]
+      ],
+      "confidence": {
+        "high": {}
+      }
+    }
+  ]
+}

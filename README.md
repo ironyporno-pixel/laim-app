@@ -166,3 +166,15 @@ projects/laim-app/
 - **커뮤니티 개편** — 상단 슬라이딩 탭 4개(`작업후기 · 기술공유 · 중고장터 · 셀프홍보`), 공정 선택 바텀시트(`전체 · 공정 선택 ▾`), 중고장터 분류 필터(`전체 · 남은 자재 · 중고 공구 · 기타`), 탭별 글쓰기 바텀시트(서버 변경 없이 `AppStore` 로컬 상태에 즉시 반영), 커뮤니티 검색(제목·내용·작성자·공정 + 지우기 ×).
 - **검색** — 홈 검색어가 `구직` 탭(이름·제목·본문·공정·역할·동네)에도 적용되고 검색창에 지우기(×) 버튼 추가.
 - **마이** — `개인정보처리방침`(`/terms/privacy`) 메뉴·문서 추가, `회원 탈퇴` 확인 시트(체험 모드는 초기화, 실서버 모드는 계정 삭제 API가 아직 없어 안내 + 로그아웃).
+
+---
+
+## 9. 2026-12-26 — 3D 스캔 후속 3종 (물량 계산기 · 2D 평면도 · 견적 스튜디오 연동)
+
+- **순수 함수 분리** — `src/domain/roomplan.ts`: RoomPlan JSON(CapturedRoom iOS16 · CapturedStructure iOS17+) 파서 `parseRoomPlanExport`/`parseRoomPlanJson`, 요약 문구 `buildSummaryText`, 2D 세그먼트 `buildFloorPlan`(파서 내부), 화면 배치 `layoutFloorPlan`, 물량 계산기 시드 `buildCalcSeed`, 견적 스튜디오 주소 `buildQuoteStudioUrl`.
+  - 벽은 `transform`(열 우선 4×4) 의 local X 축(열 0)과 `dimensions[0]`(가로)로 바닥 평면(XZ) 선분을 만든다. RoomPlan 의 벽 두께(`dimensions[2]`)는 0 이라 도면 벽 두께는 축척 기준 120mm 로 그린다.
+  - 바닥 폴리곤(`polygonCorners`)은 평면의 두 축을 골라 shoelace 로 면적을 내고(좌표계가 `[x,0,z]` 든 `[x,y,0]` 이든 동일), `transform` 으로 월드 XZ 로 옮긴다. floors 가 없으면(예: iOS 16) 벽 중심 bounding box 로 추정(`floorEstimated`).
+  - 샘플: `tests/sample-room-scan.json`(RoomPlan 형식의 5.4×3.8×2.45m 거실, 문·창문·개구부 각 1). 테스트: `node --test tests/roomplan.test.mjs` (14개).
+- **2D 평면도** — `src/components/RoomPlanDiagram.tsx`: RN View 절대 위치 + `rotate`(추가 라이브러리 없음). 벽(흰/잉크 막대) · 문(라임) · 창문(골드) · 개구부(회색), 벽 가로 치수(mm) 라벨, 방 가운데 면적(평), 범례. 스캔 결과 카드의 "2D 평면도" 상자에 표시.
+- **물량 계산기 자동 입력** — 스캔 결과의 "물량 계산기로 보내기" → 물량 계산 탭이 스캔 값으로 열린다. `입력 방식: 스캔 면적 그대로 / 가로×세로 직접` 칩이 생기고, 스캔 모드에서는 바닥 ㎡·벽면 ㎡(문·창문 미공제 겉면적)·평균 천장고·둘레·벽 면 수를 그대로 쓰며, 직접 모드에는 같은 면적·같은 둘레를 갖는 등가 직사각형(5.4×3.8 등)을 채워 결과가 일치한다. 스캔 값을 지우면 기존 기본값(4.5/3.6/2.35)으로 돌아간다.
+- **수공간 견적 스튜디오 연동** — 스캔 결과의 "수공간 견적 스튜디오로 보내기" → `https://laim.co.kr/quote/?scan=1&fa=<바닥㎡>&wa=<벽㎡>&ch=<천장고m>&pm=<둘레m>&dn=<문>&wn=<창문>&on=<개구부>&wl=<벽 수>&rm=<방 수>[&fe=1]` 를 앱 안 브라우저 시트(`expo-web-browser`)로 연다. 받는 쪽(`laim-web/quote/index.html` 4b·SCAN 블록)은 요약만 검증해 `localStorage['iqp_scan_import']` 에 두고 주소에서 파라미터를 지운다 → 관리자 스튜디오 상단 "3D 스캔" 바(이 치수로 새 견적 시작 / 치수만으로 견적 다듬기 / 지우기) → `parseConsultation(text, { scan })` 가 상담 메모에 평형이 없을 때 스캔 면적으로 평형·면적·평당 추정을 채우고, 견적 초안에 `scan` 이 붙어 견적 다듬기(STEP 2) 카드에 치수와 "평형에 넣기/빼기"가 보인다.
