@@ -725,6 +725,14 @@ export const WALK_LAST_SCAN_VERSION = 1;
 /** 이보다 오래된 프레임은 이어하기를 권하지 않는다(캐시 정리 가능) */
 export const WALK_SAVED_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 
+/** 360° 가이드 커버리지 요약 (빌드 23) — 네이티브 stopWalk.coverage 와 같은 모양 */
+export interface WalkScanCoverage {
+  cellsVisited?: number;
+  cellsComplete?: number;
+  sectorsFilled?: number;
+  sectorsTotal?: number;
+}
+
 /** 모은 프레임 요약 — 네이티브 stopWalk 결과 중 화면·재시도에 쓰는 필드 */
 export interface WalkScanSnapshot {
   dir: string;
@@ -742,6 +750,8 @@ export interface WalkScanSnapshot {
   planes?: boolean;
   planeCount?: number;
   planeClasses?: Record<string, number>;
+  /** 빌드 23: 360° 가이드 커버리지 요약 */
+  coverage?: WalkScanCoverage;
 }
 
 export interface WalkSavedScan {
@@ -771,6 +781,7 @@ export function walkSnapshotFromStop(stop: WalkScanSnapshot): WalkScanSnapshot {
     planes: stop.planes,
     planeCount: stop.planeCount,
     planeClasses: stop.planeClasses,
+    coverage: stop.coverage,
   };
 }
 
@@ -809,6 +820,17 @@ export function deserializeWalkSavedScan(raw: string | null | undefined, now: nu
           ),
         )
       : undefined;
+  const rawCoverage = rawScan.coverage && typeof rawScan.coverage === 'object' ? (rawScan.coverage as Record<string, unknown>) : null;
+  const coverageNum = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : undefined;
+  const coverage: WalkScanCoverage | undefined = rawCoverage
+    ? {
+        cellsVisited: coverageNum(rawCoverage.cellsVisited),
+        cellsComplete: coverageNum(rawCoverage.cellsComplete),
+        sectorsFilled: coverageNum(rawCoverage.sectorsFilled),
+        sectorsTotal: coverageNum(rawCoverage.sectorsTotal),
+      }
+    : undefined;
   const jobId = typeof p.jobId === 'string' && /^[0-9a-f]{24}$/.test(p.jobId) ? p.jobId : null;
   return {
     v: WALK_LAST_SCAN_VERSION,
@@ -831,6 +853,7 @@ export function deserializeWalkSavedScan(raw: string | null | undefined, now: nu
       planes: rawScan.planes === true,
       planeCount: typeof rawScan.planeCount === 'number' ? rawScan.planeCount : undefined,
       planeClasses,
+      coverage,
     },
   };
 }
