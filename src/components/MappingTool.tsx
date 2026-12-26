@@ -10,17 +10,22 @@
  *  · ② 엣지 블렌딩 — 해상도 · 배치 · 겹침% · 감마 · 커브 → 캔버스/Input Rect · 밝기 곡선 미니 그래프.
  *  · ③ 가운데 정렬 — 고정 A·조정 B 다이어그램 + 증상별 진단 카드 6종 + 5단계 인터랙티브 체크리스트.
  *  · ④ 패턴 · 가이드 — 4모서리 마커 + 중앙 십자선 패턴 전체화면 미리보기 + 현장 사용 순서 3단계.
- *
- * AI 카메라 진단 · 음성 안내는 다음 빌드(19)에서 별도로 연결한다 — 여기서는 어떤 AI 호출도 하지 않는다.
+ *  · 🤖 AI 카메라 진단 · 음성 코치 — 사진을 한 장 찍거나 앨범에서 고르면 라임 서버(Gemini Vision)가
+ *     매드매퍼 보정 상태를 진단해 한국어 음성(expo-speech)으로 읽어 준다.
+ *  · 🎥 실시간 AI 코칭 — 셔터 없이 카메라를 계속 비추면 4~6초마다 프레임을 잡아 자동으로 진단·음성 코칭.
+ *     서버 레이트 리밋을 위해 1세션 최대 10회, 거의 맞으면(aligned) 말하고 자동 일시정지.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Haptics from 'expo-haptics';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
+import * as Speech from 'expo-speech';
 import {
+  ActivityIndicator,
   Modal,
   PanResponder,
   Platform,
@@ -43,6 +48,16 @@ import {
   BLEND_OVERLAP_MAX,
   BLEND_OVERLAP_MIN,
   CORNER_KEYS,
+  DIAGNOSE_STATUS_LABELS,
+  LIVE_COACH_AFTER_SPEECH_MS,
+  LIVE_COACH_ALIGNED_MESSAGE,
+  LIVE_COACH_ERROR_RETRY_MS,
+  LIVE_COACH_FRAME_MAX_SIDE,
+  LIVE_COACH_FRAME_QUALITY,
+  LIVE_COACH_MAX_DIAGNOSES,
+  LIVE_COACH_MIN_INTERVAL_MS,
+  LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS,
+  MappingDiagnoseError,
   CORNER_LABELS,
   CORNER_NAMES_KO,
   DEFAULT_BLEND_SETTINGS,
@@ -52,6 +67,7 @@ import {
   arrangementLabel,
   blendSideLabel,
   buildBlendShareText,
+  buildDiagnoseContext,
   buildMappingJsonText,
   buildMaskSvg,
   buildOscScript,
@@ -60,7 +76,12 @@ import {
   clamp,
   clamp01,
   createDefaultQuad,
+  diagnoseMappingPhoto,
+  estimateSpeechMs,
   formatBlendRect,
+  liveCoachNextDelayMs,
+  liveCoachResumeRemaining,
+  liveCoachStepAfterResult,
   quadHealth,
   quadToPixels,
   resolutionByKey,
@@ -70,6 +91,8 @@ import {
   type BlendProjector,
   type BlendSettings,
   type CornerKey,
+  type DiagnoseResult,
+  type DiagnoseStatus,
   type EdgeBlendResult,
   type MappingSituation,
   type MappingSubTabKey,
@@ -77,6 +100,7 @@ import {
   type Pt,
   type Quad,
 } from '@/domain/projectionMapping';
+import { compressPhotoForDiagnose } from '@/utils/mappingPhoto';
 import { pickScanImages } from '@/utils/scanPhotoPicker';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
@@ -115,6 +139,8 @@ type StoredMapping = {
   curve: BlendCurveKey;
   steps: string[];
   situation: MappingSituation;
+  /** 자동 음성 안내 (기본 ON) */
+  voiceOn: boolean;
 };
 
 function defaultStored(): StoredMapping {
@@ -126,6 +152,7 @@ function defaultStored(): StoredMapping {
     curve: DEFAULT_BLEND_SETTINGS.curve,
     steps: [],
     situation: EMPTY_SITUATION,
+    voiceOn: true,
   };
 }
 
@@ -152,7 +179,7 @@ function parseStored(raw: string | null): StoredMapping {
       wall: wl === 'flat' || wl === 'corner' || wl === 'curved' ? wl : null,
       state: st === 'fresh' || st === 'center' || st === 'brightness' ? st : null,
     };
-    return { outKey, arrangement, overlapPercent, gamma, curve, steps, situation };
+    return { outKey, arrangement, overlapPercent, gamma, curve, steps, situation, voiceOn: o.voiceOn !== false };
   } catch {
     return base;
   }
@@ -212,6 +239,41 @@ async function shareText(text: string, title: string): Promise<'text' | 'clipboa
   }
 }
 
+/** AI 진단 상태 배지 색 — aligned 초록(라임) · needs_adjust 앰버(gold) · retake 주황(danger) */
+function diagnoseStatusTone(status: DiagnoseStatus): {
+  label: string;
+  icon: React.ComponentProps<typeof Ionicons>['name'];
+  fg: string;
+  bg: string;
+  border: string;
+} {
+  if (status === 'aligned') {
+    return {
+      label: DIAGNOSE_STATUS_LABELS.aligned,
+      icon: 'checkmark-circle',
+      fg: colors.limeInk,
+      bg: colors.limeDim,
+      border: colors.limeLine,
+    };
+  }
+  if (status === 'retake') {
+    return {
+      label: DIAGNOSE_STATUS_LABELS.retake,
+      icon: 'camera-reverse-outline',
+      fg: colors.danger,
+      bg: colors.dangerDim,
+      border: colors.danger,
+    };
+  }
+  return {
+    label: DIAGNOSE_STATUS_LABELS.needs_adjust,
+    icon: 'construct-outline',
+    fg: colors.gold,
+    bg: colors.inset,
+    border: colors.gold,
+  };
+}
+
 export function MappingTool() {
   useThemeVersion();
 
@@ -239,6 +301,40 @@ export function MappingTool() {
   // ── 가운데 정렬 코치 ──
   const [symptomId, setSymptomId] = useState<string | null>(null);
 
+  // ── AI 카메라 진단 · 음성 코치 ──
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [diagPlace, setDiagPlace] = useState<'situation' | 'fix' | 'coach' | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagError, setDiagError] = useState<string | null>(null);
+  const [diagResult, setDiagResult] = useState<DiagnoseResult | null>(null);
+  const [diagSource, setDiagSource] = useState<'camera' | 'library' | null>(null);
+  const diagBusyRef = useRef(false);
+  const voiceOnRef = useRef(voiceOn);
+  voiceOnRef.current = voiceOn;
+
+  // ── 실시간 카메라 코칭 ──
+  const [camPerm, requestCamPerm] = useCameraPermissions();
+  const [liveOpen, setLiveOpen] = useState(false);
+  const [livePaused, setLivePaused] = useState(false);
+  const [liveLimitHit, setLiveLimitHit] = useState(false);
+  const [liveAlignedPause, setLiveAlignedPause] = useState(false);
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [liveRemaining, setLiveRemaining] = useState(LIVE_COACH_MAX_DIAGNOSES);
+  const [liveResult, setLiveResult] = useState<DiagnoseResult | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const cameraRef = useRef<CameraView>(null);
+  const liveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveSpeechTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveStateRef = useRef({
+    alive: 0,
+    open: false,
+    paused: false,
+    busy: false,
+    remaining: LIVE_COACH_MAX_DIAGNOSES,
+    limitHit: false,
+    cameraReady: false,
+  });
+
   // ── 패턴 전체화면 ──
   const [patternOpen, setPatternOpen] = useState(false);
   const { width: winW, height: winH } = useWindowDimensions();
@@ -256,6 +352,13 @@ export function MappingTool() {
   useEffect(() => {
     return () => {
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      if (liveTimerRef.current) clearTimeout(liveTimerRef.current);
+      if (liveSpeechTimerRef.current) clearTimeout(liveSpeechTimerRef.current);
+      try {
+        Speech.stop().catch(() => {});
+      } catch {
+        // 무시
+      }
     };
   }, []);
 
@@ -273,6 +376,7 @@ export function MappingTool() {
         setCurve(s.curve);
         setCheckedSteps(s.steps);
         setSituation(s.situation);
+        setVoiceOn(s.voiceOn);
         loadedRef.current = true;
       })
       .catch(() => {
@@ -294,9 +398,10 @@ export function MappingTool() {
       curve,
       steps: checkedSteps,
       situation,
+      voiceOn,
     };
     AsyncStorage.setItem(MAPPING_STORE_KEY, JSON.stringify(payload)).catch(() => {});
-  }, [outKey, arrangement, overlapPercent, gamma, curve, checkedSteps, situation]);
+  }, [outKey, arrangement, overlapPercent, gamma, curve, checkedSteps, situation, voiceOn]);
 
   const res = resolutionByKey(outKey);
 
@@ -399,6 +504,300 @@ export function MappingTool() {
     setCheckedSteps((list) => (list.includes(id) ? list.filter((it) => it !== id) : [...list, id].slice(0, MAX_SAVED_STEPS)));
   };
 
+  // ── 음성 안내 (expo-speech · ko-KR) ──
+  const stopSpeech = () => {
+    try {
+      void Promise.resolve(Speech.stop()).catch(() => {});
+    } catch {
+      // 무시
+    }
+  };
+
+  const speak = (text: string, onDone?: () => void) => {
+    const clean = (text ?? '').trim();
+    if (!clean) {
+      onDone?.();
+      return;
+    }
+    try {
+      void Promise.resolve(Speech.stop()).catch(() => {});
+      Speech.speak(clean, { language: 'ko-KR', rate: 0.98, onDone, onError: onDone });
+    } catch {
+      onDone?.();
+    }
+  };
+
+  // ── AI 카메라 진단 (사진 1장 · 음성 코치) ──
+  const buildAiContext = (note: string) => {
+    const stateSymptom =
+      situation.state === 'center'
+        ? '가운데 선·각도가 안 맞아 보여요'
+        : situation.state === 'brightness'
+          ? '가운데 겹침 구간 밝기가 이상해 보여요'
+          : situation.state === 'fresh'
+            ? '처음 세팅이라 전체를 맞춰야 해요'
+            : undefined;
+    const symptom = selectedSymptom?.title ?? stateSymptom;
+    return buildDiagnoseContext(situation, { overlapPercent, gamma }, { symptom, note });
+  };
+
+  const runDiagnose = async (source: 'camera' | 'library', place: 'situation' | 'fix' | 'coach') => {
+    if (diagBusyRef.current) return;
+    tapHaptic();
+    stopSpeech();
+    try {
+      const picks = await pickScanImages(source, { multiple: false, selectionLimit: 1 });
+      if (picks.length === 0) return;
+      const p = picks[0];
+      const rawW = p.width && p.width > 0 ? p.width : 0;
+      const rawH = p.height && p.height > 0 ? p.height : 0;
+      const w = rawW > 0 ? rawW : 16;
+      const h = rawH > 0 ? rawH : 9;
+      setPhoto({ uri: p.uri, width: w, height: h });
+      setQuad(createDefaultQuad());
+      setPinActive(null);
+      diagBusyRef.current = true;
+      setDiagPlace(place);
+      setDiagLoading(true);
+      setDiagError(null);
+      setDiagResult(null);
+      setDiagSource(source);
+      try {
+        const compressed = await compressPhotoForDiagnose(p.uri, rawW || null, rawH || null);
+        const context = buildAiContext(
+          source === 'camera' ? 'MadMapper 프로젝터 매핑 현장 — 방금 촬영한 사진' : 'MadMapper 프로젝터 매핑 현장 — 앨범 사진',
+        );
+        const result = await diagnoseMappingPhoto({ imageBase64: compressed.dataUrl, mimeType: compressed.mimeType, context });
+        setDiagResult(result);
+        if (voiceOnRef.current) speak(result.speech);
+      } catch (err) {
+        const msg = err instanceof MappingDiagnoseError ? err.message : '사진을 진단하지 못했어요. 잠시 후 다시 시도해 주세요.';
+        setDiagError(msg);
+        setDiagResult(null);
+      } finally {
+        diagBusyRef.current = false;
+        setDiagLoading(false);
+      }
+    } catch {
+      // 권한 거부 · 취소 · 웹 미리보기
+      diagBusyRef.current = false;
+      setDiagLoading(false);
+    }
+  };
+
+  const toggleVoice = () => {
+    tapHaptic();
+    const next = !voiceOn;
+    if (!next) stopSpeech();
+    setVoiceOn(next);
+  };
+
+  // ── 실시간 카메라 코칭 (셔터 없이 프레임 자동 진단 · 음성 코치) ──
+  const liveClearTimers = () => {
+    if (liveTimerRef.current) {
+      clearTimeout(liveTimerRef.current);
+      liveTimerRef.current = null;
+    }
+    if (liveSpeechTimerRef.current) {
+      clearTimeout(liveSpeechTimerRef.current);
+      liveSpeechTimerRef.current = null;
+    }
+  };
+
+  const livePause = (opts?: { limitHit?: boolean; aligned?: boolean }) => {
+    liveClearTimers();
+    const st = liveStateRef.current;
+    st.paused = true;
+    st.busy = false;
+    if (opts?.limitHit) st.limitHit = true;
+    setLivePaused(true);
+    setLiveBusy(false);
+    if (opts?.limitHit) setLiveLimitHit(true);
+    if (opts?.aligned) setLiveAlignedPause(true);
+  };
+
+  const liveScheduleNext = (delayMs: number) => {
+    liveClearTimers();
+    const st = liveStateRef.current;
+    if (!st.open || st.paused) return;
+    liveTimerRef.current = setTimeout(() => {
+      liveTimerRef.current = null;
+      void liveRunFrame();
+    }, Math.max(0, delayMs));
+  };
+
+  const liveRunFrame = async () => {
+    const st = liveStateRef.current;
+    if (!st.open || st.paused || st.busy) return;
+    if (st.remaining <= 0) {
+      livePause({ limitHit: true });
+      return;
+    }
+    const cam = cameraRef.current;
+    if (!cam || !st.cameraReady) {
+      liveScheduleNext(1200);
+      return;
+    }
+    const session = st.alive;
+    st.busy = true;
+    setLiveBusy(true);
+    let counted = false;
+    try {
+      const shot = await cam.takePictureAsync({
+        quality: LIVE_COACH_FRAME_QUALITY,
+        base64: true,
+        skipProcessing: true,
+        shutterSound: false,
+      });
+      if (session !== liveStateRef.current.alive || !liveStateRef.current.open || liveStateRef.current.paused) return;
+      if (!shot?.uri) throw new Error('no_frame');
+      // 프레임 → 긴 변 1024px 이하 JPEG (EXIF 회전도 여기서 바로춤힌다)
+      const compressed = await compressPhotoForDiagnose(shot.uri, shot.width, shot.height, {
+        maxSide: LIVE_COACH_FRAME_MAX_SIDE,
+        quality: LIVE_COACH_FRAME_QUALITY,
+      });
+      if (session !== liveStateRef.current.alive || !liveStateRef.current.open || liveStateRef.current.paused) return;
+      st.remaining -= 1;
+      counted = true;
+      setLiveRemaining(st.remaining);
+      const context = buildAiContext('실시간 카메라 코칭 — 셔터 없이 카메라로 비추는 프레임');
+      const res = await diagnoseMappingPhoto({ imageBase64: compressed.dataUrl, mimeType: compressed.mimeType, context });
+      if (session !== liveStateRef.current.alive || !liveStateRef.current.open) return;
+      st.busy = false;
+      setLiveBusy(false);
+      setLiveError(null);
+      setLiveResult(res);
+      const step = liveCoachStepAfterResult(res.status, st.remaining);
+      if (step === 'pause_aligned') {
+        livePause({ aligned: true });
+        if (voiceOnRef.current) speak(LIVE_COACH_ALIGNED_MESSAGE);
+        return;
+      }
+      if (step === 'pause_limit') {
+        // 마지막 음성은 끝까지 들려 주고 멈춘다
+        if (voiceOnRef.current) {
+          let finished = false;
+          const finish = () => {
+            if (finished) return;
+            finished = true;
+            livePause({ limitHit: true });
+          };
+          speak(res.speech, finish);
+          liveSpeechTimerRef.current = setTimeout(finish, liveCoachNextDelayMs(res.speech, true) + LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS);
+        } else {
+          livePause({ limitHit: true });
+        }
+        return;
+      }
+      if (voiceOnRef.current) {
+        // 음성 재생이 끝나면(onDone) 1.5초 뒤 다음 프레임 · onDone 이 안 와도 예상 시간 뒤 재개
+        speak(res.speech, () => {
+          if (session !== liveStateRef.current.alive) return;
+          liveScheduleNext(LIVE_COACH_AFTER_SPEECH_MS);
+        });
+        liveSpeechTimerRef.current = setTimeout(() => {
+          if (session !== liveStateRef.current.alive) return;
+          liveScheduleNext(0);
+        }, liveCoachNextDelayMs(res.speech, true));
+      } else {
+        liveScheduleNext(LIVE_COACH_MIN_INTERVAL_MS);
+      }
+    } catch (err) {
+      if (session !== liveStateRef.current.alive) return;
+      st.busy = false;
+      setLiveBusy(false);
+      const msg = err instanceof MappingDiagnoseError ? err.message : '프레임을 읽지 못했어요. 잠시 후 다시 시도할게요.';
+      setLiveError(msg);
+      if (st.remaining <= 0 && counted) {
+        livePause({ limitHit: true });
+      } else {
+        liveScheduleNext(LIVE_COACH_ERROR_RETRY_MS);
+      }
+    }
+  };
+
+  const onLiveCameraReady = () => {
+    liveStateRef.current.cameraReady = true;
+    const st = liveStateRef.current;
+    if (st.open && !st.paused && !liveTimerRef.current && !st.busy) {
+      liveScheduleNext(400);
+    }
+  };
+
+  const startLiveCoach = async () => {
+    tapHaptic();
+    stopSpeech();
+    try {
+      if (!camPerm?.granted) {
+        const perm = await requestCamPerm();
+        if (!perm.granted) {
+          showNotice('실시간 코칭에는 카메라 권한이 필요해요');
+          return;
+        }
+      }
+    } catch {
+      showNotice('카메라 권한을 확인하지 못했어요');
+      return;
+    }
+    liveClearTimers();
+    const st = liveStateRef.current;
+    st.alive += 1;
+    st.open = true;
+    st.paused = false;
+    st.busy = false;
+    st.remaining = LIVE_COACH_MAX_DIAGNOSES;
+    st.limitHit = false;
+    st.cameraReady = false;
+    setLiveRemaining(LIVE_COACH_MAX_DIAGNOSES);
+    setLivePaused(false);
+    setLiveLimitHit(false);
+    setLiveAlignedPause(false);
+    setLiveBusy(false);
+    setLiveResult(null);
+    setLiveError(null);
+    setLiveOpen(true);
+  };
+
+  const toggleLivePause = () => {
+    tapHaptic();
+    const st = liveStateRef.current;
+    if (st.paused) {
+      st.paused = false;
+      if (st.limitHit) {
+        st.remaining = liveCoachResumeRemaining(st.remaining, true);
+        st.limitHit = false;
+        setLiveRemaining(st.remaining);
+        setLiveLimitHit(false);
+      }
+      setLivePaused(false);
+      setLiveAlignedPause(false);
+      liveScheduleNext(400);
+    } else {
+      livePause();
+      stopSpeech();
+    }
+  };
+
+  const closeLiveCoach = () => {
+    tapHaptic();
+    const st = liveStateRef.current;
+    st.open = false;
+    st.paused = false;
+    st.busy = false;
+    st.alive += 1;
+    liveClearTimers();
+    stopSpeech();
+    setLiveOpen(false);
+    setLivePaused(false);
+    setLiveBusy(false);
+  };
+
+  const replayLiveSpeech = () => {
+    tapHaptic();
+    const text = liveResult?.speech ?? (liveAlignedPause ? LIVE_COACH_ALIGNED_MESSAGE : '');
+    if (text) speak(text);
+  };
+
   // ── 내보내기 ──
   const shareSvg = async () => {
     tapHaptic();
@@ -438,11 +837,152 @@ export function MappingTool() {
 
   const checkedCount = ALIGNMENT_STEPS.filter((s) => checkedSteps.includes(s.id)).length;
   const activePlanTab = plan ? SUB_TABS.find((t) => t.key === plan.tab) : null;
+  const liveTone = liveResult ? diagnoseStatusTone(liveResult.status) : null;
+
+  /* ─────────────────────────── AI 카메라 진단 버튼 · 결과 카드 ─────────────────────────── */
+
+  const renderAiButtons = (place: 'situation' | 'fix' | 'coach') => (
+    <View style={styles.aiBtnWrap}>
+      <PressableScale
+        onPress={() => void runDiagnose('camera', place)}
+        style={[styles.aiPrimaryBtn, diagLoading && styles.aiBtnDisabled]}
+        haptic="medium"
+        disabled={diagLoading}
+      >
+        <Text style={styles.aiPrimaryBtnText}>📸 카메라 찍고 AI 진단 듣기</Text>
+      </PressableScale>
+      <PressableScale
+        onPress={() => void runDiagnose('library', place)}
+        style={[styles.aiSecondaryBtn, diagLoading && styles.aiBtnDisabled]}
+        haptic="light"
+        disabled={diagLoading}
+      >
+        <Ionicons name="images-outline" size={15} color={colors.limeInk} />
+        <Text style={styles.aiSecondaryBtnText}>앨범 사진으로 AI 진단</Text>
+      </PressableScale>
+      <PressableScale onPress={() => void startLiveCoach()} style={[styles.aiLiveBtn, diagLoading && styles.aiBtnDisabled]} haptic="medium" disabled={diagLoading}>
+        <Ionicons name="videocam-outline" size={17} color={colors.limeInk} />
+        <Text style={styles.aiLiveBtnText}>🎥 실시간 AI 코칭 시작</Text>
+      </PressableScale>
+    </View>
+  );
+
+  const renderAiOutput = (place: 'situation' | 'fix' | 'coach') => {
+    if (diagPlace !== place) return null;
+    if (diagLoading) {
+      return (
+        <View style={styles.aiLoadingBox}>
+          <ActivityIndicator size="small" color={colors.limeInk} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.aiLoadingTitle}>사진을 분석하고 있어요… 약 3~5초</Text>
+            <Text style={styles.aiLoadingSub}>AI가 어긋난 곳과 움직일 코너를 찾고 있어요.</Text>
+          </View>
+        </View>
+      );
+    }
+    if (diagError) {
+      return (
+        <View style={styles.warnRow}>
+          <Ionicons name="alert-circle-outline" size={14} color={colors.danger} />
+          <Text style={styles.warnText}>{diagError}</Text>
+        </View>
+      );
+    }
+    if (!diagResult) return null;
+    const tone = diagnoseStatusTone(diagResult.status);
+    return (
+      <View style={styles.aiResultBox}>
+        <View style={styles.headRow}>
+          <Text style={styles.cardTitle}>AI 진단 결과</Text>
+          <View style={[styles.aiStatusBadge, { backgroundColor: tone.bg, borderColor: tone.border }]}>
+            <Ionicons name={tone.icon} size={13} color={tone.fg} />
+            <Text style={[styles.aiStatusText, { color: tone.fg }]}>{tone.label}</Text>
+          </View>
+        </View>
+        <Text style={styles.aiSummary}>{diagResult.summary}</Text>
+
+        <View style={styles.aiSpeechBox}>
+          <View style={styles.aiSpeechHead}>
+            <Ionicons name="volume-high-outline" size={15} color={colors.limeInk} />
+            <Text style={styles.aiSpeechLabel}>AI 음성 멘트</Text>
+          </View>
+          <Text style={styles.aiSpeechText}>{diagResult.speech}</Text>
+          <View style={styles.row2}>
+            <PressableScale
+              onPress={() => {
+                tapHaptic();
+                speak(diagResult.speech);
+              }}
+              style={[styles.halfBtn, styles.halfBtnPrimary]}
+              haptic="light"
+            >
+              <Ionicons name="volume-medium-outline" size={15} color={colors.limeInk} />
+              <Text style={styles.halfBtnTextPrimary}>🔊 다시 듣기</Text>
+            </PressableScale>
+            <PressableScale onPress={toggleVoice} style={[styles.halfBtn, voiceOn && styles.halfBtnPrimary]} haptic="light">
+              <Ionicons
+                name={voiceOn ? 'volume-high-outline' : 'volume-mute-outline'}
+                size={15}
+                color={voiceOn ? colors.limeInk : colors.ink2}
+              />
+              <Text style={voiceOn ? styles.halfBtnTextPrimary : styles.halfBtnText}>
+                자동 음성 안내 {voiceOn ? 'ON' : 'OFF'}
+              </Text>
+            </PressableScale>
+          </View>
+        </View>
+
+        {diagResult.steps.length > 0 ? (
+          <>
+            <Text style={styles.fieldLabel}>이렇게 움직여 보세요</Text>
+            {diagResult.steps.map((st, i) => (
+              <View key={`${st.target}-${i}`} style={styles.aiStepRow}>
+                <View style={styles.aiStepNo}>
+                  <Text style={styles.aiStepNoText}>{i + 1}</Text>
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  {st.target ? (
+                    <View style={styles.aiTargetPill}>
+                      <Text style={styles.aiTargetText}>{st.target}</Text>
+                    </View>
+                  ) : null}
+                  {st.action ? <Text style={styles.aiActionText}>{st.action}</Text> : null}
+                  {st.reason ? <Text style={styles.aiReasonText}>{st.reason}</Text> : null}
+                </View>
+              </View>
+            ))}
+          </>
+        ) : null}
+
+        {diagResult.blendTip ? (
+          <View style={styles.aiTipRow}>
+            <Ionicons name="bulb-outline" size={14} color={colors.limeInk} />
+            <Text style={styles.aiTipText}>{diagResult.blendTip}</Text>
+          </View>
+        ) : null}
+
+        <Text style={styles.aiMetaText}>
+          {diagResult.model ? `모델 ${diagResult.model}` : 'AI 진단'}
+          {typeof diagResult.latencyMs === 'number' ? ` · ${(diagResult.latencyMs / 1000).toFixed(1)}초` : ''}
+          {diagSource ? ` · ${diagSource === 'camera' ? '카메라 촬영' : '앨범 사진'}` : ''}
+        </Text>
+      </View>
+    );
+  };
 
   /* ─────────────────────────── ① 보정 · 4점 ─────────────────────────── */
 
   const renderFix = () => (
     <>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>AI 카메라 진단 · 음성 코치</Text>
+        <Text style={styles.cardSub}>
+          찍은 사진을 AI가 보고 매드매퍼에서 어느 코너를 어떻게 움직일지 바로 말해 줘요. 사진은 4점 핀 보정에도 그대로 쓰여요.
+        </Text>
+        {renderAiButtons('fix')}
+        {renderAiOutput('fix')}
+      </View>
+
       <View style={styles.card}>
         <Text style={styles.cardTitle}>4모서리 보정 · 촬영</Text>
         <Text style={styles.cardSub}>
@@ -597,7 +1137,7 @@ export function MappingTool() {
         </View>
         <Text style={styles.hintText}>
           SVG = 흰색이 투사 영역인 흑백 마스크 · JSON = 매드매퍼 Quad 좌표(정규화·px·y-up·OSC 주소) · OSC = python-osc 로
-          핸들 좌표를 보내는 참고 스크립트예요. 실제 카메라 자동 4점 검출은 다음 빌드(19) AI 진단에서 연결돼요.
+          핸들 좌표를 보내는 참고 스크립트예요. 카메라 AI 진단(📸)으로 찍으면 AI가 무엇을 얼마나 움직일지 음성으로 안내해요.
         </Text>
       </View>
     </>
@@ -728,6 +1268,15 @@ export function MappingTool() {
 
   const renderCoach = () => (
     <>
+      <View style={styles.card}>
+        <Text style={styles.cardTitle}>AI 카메라 진단 · 음성 코치</Text>
+        <Text style={styles.cardSub}>
+          가운데가 어떻게 어긋났는지 사진 한 장 또는 실시간 카메라로 AI에게 물어보세요. A는 고정, B만 움직이게 알려 줘요.
+        </Text>
+        {renderAiButtons('coach')}
+        {renderAiOutput('coach')}
+      </View>
+
       <View style={styles.card}>
         <View style={styles.headRow}>
           <Text style={styles.cardTitle}>고정 A · 조정 B 다이어그램</Text>
@@ -894,9 +1443,9 @@ export function MappingTool() {
           },
           {
             no: 2,
-            title: '폰으로 찍기',
+            title: '폰으로 찍기 — AI가 바로 진단',
             detail:
-              '① 보정 · 4점에서 화면을 카메라로 찍거나 앨범에서 불러와요. 정면에 가깝게, 네 모서리가 다 들어오게 찍어요.',
+              '① 보정 · 4점의 「📸 카메라 찍고 AI 진단 듣기」를 누르면 사진을 찍고 AI가 매드매퍼 보정 상태를 한국어 음성으로 알려 줘요. 셔터 없이 계속 비추며 듣고 싶으면 「🎥 실시간 AI 코칭 시작」을 누르세요.',
           },
           {
             no: 3,
@@ -921,23 +1470,23 @@ export function MappingTool() {
 
   return (
     <View style={{ gap: sp.md }}>
-      {/* 맨 위 안내 + AI 예정 배지 */}
+      {/* 맨 위 안내 + AI 활성 배지 */}
       <View style={styles.card}>
         <View style={styles.headRow}>
           <Text style={styles.cardTitle}>프로젝터 매핑</Text>
-          <View style={styles.aiBadge}>
-            <Ionicons name="sparkles-outline" size={11} color={colors.ink3} />
-            <Text style={styles.aiBadgeText}>AI 코치 예정 · 빌드 19</Text>
+          <View style={styles.aiBadgeOn}>
+            <Ionicons name="sparkles" size={11} color={colors.limeInk} />
+            <Text style={styles.aiBadgeOnText}>AI 카메라 진단 · 음성 코치</Text>
           </View>
         </View>
         <Text style={styles.cardSub}>
-          매드매퍼 프로젝터 보정 · 2대 엣지 블렌딩 · 가운데 정렬 코치. 전부 폰 안에서 계산해요.
+          매드매퍼 프로젝터 보정 · 2대 엣지 블렌딩 · 가운데 정렬 코치. AI가 사진을 보고 무엇을 움직일지 한국어로 말해 줘요.
         </Text>
         <View style={styles.aiNote}>
           <Ionicons name="sparkles-outline" size={13} color={colors.limeInk} />
           <Text style={styles.aiNoteText}>
-            AI 카메라 진단 · 음성 코치는 다음 업데이트(빌드 19)에서 연결 예정이에요. 지금은 직접 고르는 진단과 계산만
-            동작해요.
+            📸 사진을 한 장 찍어 진단받거나, 🎥 실시간 AI 코칭을 켜면 셔터 없이 카메라로 비추는 동안 4~6초마다 자동으로
+            진단하고 음성으로 알려 줘요. (인터넷 필요)
           </Text>
         </View>
       </View>
@@ -949,8 +1498,11 @@ export function MappingTool() {
           <Text style={styles.countText}>{plan ? '맞춤 안내 준비됨' : '3개만 고르면 돼요'}</Text>
         </View>
         <Text style={styles.cardSub}>
-          지금 현장에 맞게 고르면 — 먼저 볼 화면과 1단계부터 따라 할 순서를 바로 알려 줘요.
+          지금 현장에 맞게 고르면 — 먼저 볼 화면과 1단계부터 따라 할 순서를 바로 알려 줘요. 아래 버튼으로 바로 AI 진단도 받을 수 있어요.
         </Text>
+
+        {renderAiButtons('situation')}
+        {renderAiOutput('situation')}
 
         {SITUATION_OPTIONS.map((group) => (
           <View key={group.key}>
@@ -1050,6 +1602,91 @@ export function MappingTool() {
             ① 패턴 쏘기 → ② 폰으로 찍기 → ③ 4점 맞추고 좌표 · 마스크 보내기
           </Text>
         </SafeAreaView>
+      </Modal>
+
+      {/* 실시간 AI 코칭 모달 — 셔터 없이 카메라를 비추면 자동으로 프레임을 진단한다 */}
+      <Modal
+        visible={liveOpen}
+        animationType="fade"
+        onRequestClose={closeLiveCoach}
+        presentationStyle="overFullScreen"
+        statusBarTranslucent
+      >
+        <View style={styles.liveRoot}>
+          {camPerm?.granted ? (
+            <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" onCameraReady={onLiveCameraReady} />
+          ) : null}
+          <SafeAreaView style={styles.liveSafe} edges={['top', 'bottom']} pointerEvents="box-none">
+            <View style={styles.liveTopBar}>
+              <View style={styles.liveTopPill}>
+                <Ionicons name={livePaused ? 'pause-circle' : 'videocam'} size={14} color="#FFFFFF" />
+                <Text style={styles.liveTopText}>
+                  실시간 AI 코칭 · {livePaused ? '일시정지' : liveBusy ? '분석 중' : '비추는 중'}
+                </Text>
+              </View>
+              <PressableScale onPress={closeLiveCoach} style={styles.liveCloseBtn} haptic="light">
+                <Ionicons name="close" size={16} color="#FFFFFF" />
+                <Text style={styles.liveCloseText}>닫기</Text>
+              </PressableScale>
+            </View>
+
+            <View style={styles.liveStage} pointerEvents="none">
+              <View style={styles.liveFrameGuide} />
+            </View>
+
+            <View style={styles.liveBottom}>
+              {liveResult && liveTone ? (
+                <>
+                  <View style={styles.liveStatusRow}>
+                    <View style={[styles.aiStatusBadge, { backgroundColor: liveTone.bg, borderColor: liveTone.border }]}>
+                      <Ionicons name={liveTone.icon} size={13} color={liveTone.fg} />
+                      <Text style={[styles.aiStatusText, { color: liveTone.fg }]}>{liveTone.label}</Text>
+                    </View>
+                    <Text style={styles.liveRemainText}>남은 자동 진단 {liveRemaining}회</Text>
+                  </View>
+                  <Text style={styles.liveSummary} numberOfLines={3}>
+                    {liveResult.summary}
+                  </Text>
+                  {liveResult.steps[0] ? (
+                    <Text style={styles.liveStep} numberOfLines={2}>
+                      {liveResult.steps[0].target ? `${liveResult.steps[0].target} · ` : ''}
+                      {liveResult.steps[0].action}
+                    </Text>
+                  ) : null}
+                </>
+              ) : (
+                <Text style={styles.liveWaiting}>
+                  {liveError
+                    ? liveError
+                    : livePaused
+                      ? '일시정지했어요'
+                      : liveBusy
+                        ? '프레임을 살펴보고 있어요…'
+                        : '카메라를 프로젝터 화면에 비춰 주세요'}
+                </Text>
+              )}
+              {liveResult && liveError ? <Text style={styles.liveErrorText}>{liveError}</Text> : null}
+              {liveAlignedPause ? <Text style={styles.liveHint}>{LIVE_COACH_ALIGNED_MESSAGE}</Text> : null}
+              {liveLimitHit ? (
+                <Text style={styles.liveHint}>
+                  자동 진단 {LIVE_COACH_MAX_DIAGNOSES}회를 다 썼어요. 계속하려면 「계속하기」를 눌러 주세요.
+                </Text>
+              ) : null}
+              <View style={styles.liveBtnRow}>
+                <PressableScale onPress={toggleLivePause} style={[styles.liveBtn, styles.liveBtnPrimary]} haptic="medium">
+                  <Ionicons name={livePaused ? 'play' : 'pause'} size={16} color={colors.onLime} />
+                  <Text style={styles.liveBtnPrimaryText}>
+                    {livePaused ? (liveLimitHit ? '계속하기' : '계속') : '일시정지'}
+                  </Text>
+                </PressableScale>
+                <PressableScale onPress={replayLiveSpeech} style={styles.liveBtn} haptic="light">
+                  <Ionicons name="volume-medium-outline" size={16} color="#FFFFFF" />
+                  <Text style={styles.liveBtnText}>음성 다시 듣기</Text>
+                </PressableScale>
+              </View>
+            </View>
+          </SafeAreaView>
+        </View>
       </Modal>
     </View>
   );
@@ -1709,6 +2346,18 @@ const styles = themedStyles(() =>
       borderColor: colors.cardBorder2,
     },
     aiBadgeText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.ink3 },
+    aiBadgeOn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    aiBadgeOnText: { fontSize: 10.5, lineHeight: 14, fontWeight: '800', color: colors.limeInk },
     aiNote: {
       flexDirection: 'row',
       alignItems: 'flex-start',
@@ -1722,6 +2371,203 @@ const styles = themedStyles(() =>
       borderColor: colors.limeLine,
     },
     aiNoteText: { flex: 1, ...type.small, fontSize: 11.5, lineHeight: 16, color: colors.ink2 },
+
+    /* AI 카메라 진단 · 음성 코치 */
+    aiBtnWrap: { gap: sp.sm, marginTop: sp.md },
+    aiPrimaryBtn: {
+      minHeight: 56,
+      borderRadius: radius.lg,
+      backgroundColor: colors.lime,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: 12,
+    },
+    aiPrimaryBtnText: { fontSize: 16.5, fontWeight: '800', color: colors.onLime },
+    aiBtnDisabled: { opacity: 0.5 },
+    aiSecondaryBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 46,
+      borderRadius: radius.md,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+      paddingHorizontal: 10,
+    },
+    aiSecondaryBtnText: { ...type.small, fontSize: 13.5, fontWeight: '800', color: colors.limeInk },
+    aiLiveBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 50,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1.5,
+      borderColor: colors.limeLine,
+      paddingHorizontal: 10,
+    },
+    aiLiveBtnText: { fontSize: 14.5, fontWeight: '800', color: colors.limeInk },
+
+    aiLoadingBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginTop: sp.sm,
+      padding: sp.md,
+      borderRadius: radius.lg,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    aiLoadingTitle: { ...type.bodyBold, fontSize: 14, color: colors.limeInk },
+    aiLoadingSub: { ...type.small, fontSize: 11.5, marginTop: 2, lineHeight: 16 },
+
+    aiResultBox: {
+      marginTop: sp.md,
+      padding: sp.md,
+      borderRadius: radius.lg,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    aiStatusBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+    },
+    aiStatusText: { fontSize: 11.5, lineHeight: 15, fontWeight: '800' },
+    aiSummary: { ...type.bodyBold, fontSize: 17, lineHeight: 23, color: colors.ink, marginTop: 8 },
+
+    aiSpeechBox: {
+      marginTop: sp.md,
+      padding: sp.md,
+      borderRadius: radius.md,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    aiSpeechHead: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    aiSpeechLabel: { ...type.small, fontSize: 11.5, fontWeight: '800', color: colors.limeInk },
+    aiSpeechText: { fontSize: 15, lineHeight: 22, fontWeight: '700', color: colors.ink, marginTop: 5 },
+
+    aiStepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, marginTop: sp.sm },
+    aiStepNo: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      backgroundColor: colors.lime,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 1,
+    },
+    aiStepNoText: { fontSize: 12, fontWeight: '800', color: colors.onLime },
+    aiTargetPill: {
+      alignSelf: 'flex-start',
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: radius.sm,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    aiTargetText: { fontSize: 11.5, lineHeight: 15, fontWeight: '800', color: colors.limeInk },
+    aiActionText: { ...type.bodyBold, fontSize: 14.5, lineHeight: 20, color: colors.ink },
+    aiReasonText: { ...type.small, fontSize: 12, lineHeight: 17 },
+
+    aiTipRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 6,
+      marginTop: sp.md,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: radius.md,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    aiTipText: { flex: 1, ...type.small, fontSize: 12.5, lineHeight: 18, fontWeight: '600', color: colors.ink2 },
+    aiMetaText: { ...type.small, fontSize: 10.5, lineHeight: 14, color: colors.ink3, marginTop: sp.sm },
+
+    /* 실시간 AI 코칭 모달 (카메라 위 오버레이 · 항상 어두운 배경 기준) */
+    liveRoot: { flex: 1, backgroundColor: '#000000' },
+    liveSafe: { flex: 1 },
+    liveTopBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: sp.lg,
+      paddingVertical: sp.sm,
+      gap: sp.sm,
+    },
+    liveTopPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(0,0,0,0.55)',
+    },
+    liveTopText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
+    liveCloseBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 12,
+      minHeight: 38,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(0,0,0,0.55)',
+    },
+    liveCloseText: { fontSize: 13, fontWeight: '800', color: '#FFFFFF' },
+    liveStage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    liveFrameGuide: {
+      width: '86%',
+      aspectRatio: 16 / 9,
+      borderRadius: radius.lg,
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: 'rgba(255,255,255,0.55)',
+    },
+    liveBottom: {
+      marginHorizontal: sp.md,
+      marginBottom: sp.sm,
+      padding: sp.md,
+      borderRadius: radius.xl,
+      backgroundColor: 'rgba(14,15,16,0.82)',
+      borderWidth: 1,
+      borderColor: 'rgba(200,255,62,0.45)',
+      gap: 7,
+    },
+    liveStatusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: sp.sm },
+    liveRemainText: { fontSize: 11.5, fontWeight: '700', color: 'rgba(255,255,255,0.78)' },
+    liveSummary: { fontSize: 17, lineHeight: 23, fontWeight: '800', color: '#FFFFFF' },
+    liveStep: { fontSize: 13.5, lineHeight: 19, fontWeight: '600', color: '#D9DDE1' },
+    liveWaiting: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: '#FFFFFF' },
+    liveErrorText: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: '#FF8072' },
+    liveHint: { fontSize: 12.5, lineHeight: 18, fontWeight: '700', color: '#C8FF3E' },
+    liveBtnRow: { flexDirection: 'row', gap: sp.sm, marginTop: 2 },
+    liveBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 48,
+      borderRadius: radius.md,
+      backgroundColor: 'rgba(255,255,255,0.14)',
+      paddingHorizontal: 8,
+    },
+    liveBtnPrimary: { backgroundColor: colors.lime },
+    liveBtnPrimaryText: { fontSize: 14.5, fontWeight: '800', color: colors.onLime },
+    liveBtnText: { fontSize: 13.5, fontWeight: '800', color: '#FFFFFF' },
 
     fieldLabel: { ...type.small, fontWeight: '600', color: colors.ink3, marginTop: sp.md, marginBottom: 6 },
 

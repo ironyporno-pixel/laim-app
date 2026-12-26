@@ -954,3 +954,289 @@ export function buildSituationPlan(s: MappingSituation): SituationPlan | null {
     warnings,
   };
 }
+
+/* ─────────────────────────── AI 카메라 진단 · 음성 코치 (POST /api/mapping/diagnose) ─────────────────────────── */
+
+/** 라임 웹(claim-web)의 AI 매핑 진단 엔드포인트 — Gemini Vision(gemini-3.5-flash-lite) */
+export const DIAGNOSE_ENDPOINT = 'https://laim.co.kr/api/mapping/diagnose';
+/** 진단 요청 대기 시간 (ms) */
+export const DIAGNOSE_TIMEOUT_MS = 30_000;
+/** 업로드 전 사진 긴 변 최대 px · JPEG 품질 (보통 100~300KB) */
+export const DIAGNOSE_PHOTO_MAX_SIDE = 1280;
+export const DIAGNOSE_PHOTO_QUALITY = 0.75;
+/** 서버가 받는 base64 문자 수 상한 — 6MB */
+export const DIAGNOSE_MAX_BASE64_CHARS = 6 * 1024 * 1024;
+
+export type DiagnoseStatus = 'aligned' | 'needs_adjust' | 'retake';
+export type DiagnoseMime = 'image/jpeg' | 'image/png' | 'image/webp';
+export type DiagnoseStep = { target: string; action: string; reason: string };
+
+export const DIAGNOSE_STATUS_LABELS: Record<DiagnoseStatus, string> = {
+  aligned: '정렬 완료',
+  needs_adjust: '조정 필요',
+  retake: '다시 찍기',
+};
+
+/** 서버(context)로 보내는 현장 정보 — 보낼 수 있는 값만 담는다 */
+export type DiagnoseContext = {
+  /** '1' | '2h' | '2v' (1대 / 2대 가로 / 2대 세로) */
+  projectors?: '1' | '2h' | '2v';
+  wallType?: WallType;
+  symptom?: string;
+  overlapPct?: number;
+  gamma?: number;
+  note?: string;
+};
+
+export type DiagnoseRequest = {
+  imageBase64: string;
+  mimeType: DiagnoseMime;
+  context?: DiagnoseContext;
+};
+
+export type DiagnoseResult = {
+  status: DiagnoseStatus;
+  summary: string;
+  speech: string;
+  steps: DiagnoseStep[];
+  blendTip: string;
+  model?: string;
+  latencyMs?: number;
+};
+
+/** 진단 실패를 화면·음성 안내용 한국어 문구와 함께 던진다 */
+export class MappingDiagnoseError extends Error {
+  /** HTTP 상태 (네트워크 실패 · 타임아웃은 0) */
+  status: number;
+  code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = 'MappingDiagnoseError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+function cleanText(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+
+/**
+ * 앱의 현장 상황 + 엣지 블렌딩 세팅 → 서버 context.
+ *   projectors: one → '1' · two-h → '2h' · two-v → '2v'
+ *   overlapPct 는 0~60, gamma 는 1~3.2 로 자르고, symptom ≤200자 · note ≤300자
+ */
+export function buildDiagnoseContext(
+  situation: MappingSituation,
+  blend: { overlapPercent: number; gamma: number },
+  extra?: { symptom?: string | null; note?: string | null },
+): DiagnoseContext {
+  const ctx: DiagnoseContext = {};
+  if (situation.projectors === 'one') ctx.projectors = '1';
+  else if (situation.projectors === 'two-h') ctx.projectors = '2h';
+  else if (situation.projectors === 'two-v') ctx.projectors = '2v';
+  if (situation.wall) ctx.wallType = situation.wall;
+  const ov = Number(blend.overlapPercent);
+  if (Number.isFinite(ov)) ctx.overlapPct = Math.round(clamp(ov, 0, 60) * 10) / 10;
+  const gm = Number(blend.gamma);
+  if (Number.isFinite(gm)) ctx.gamma = Math.round(clamp(gm, 1, 3.2) * 100) / 100;
+  const symptom = (extra?.symptom ?? '').trim().slice(0, 200);
+  if (symptom) ctx.symptom = symptom;
+  const note = (extra?.note ?? '').trim().slice(0, 300);
+  if (note) ctx.note = note;
+  return ctx;
+}
+
+/** data URL 이 아니면 `data:<mime>;base64,` 를 붙여 서버가 바로 읽게 한다 */
+export function buildDiagnoseRequest(input: {
+  imageBase64: string;
+  mimeType?: DiagnoseMime;
+  context?: DiagnoseContext;
+}): DiagnoseRequest {
+  const mimeType: DiagnoseMime = input.mimeType ?? 'image/jpeg';
+  const raw = (input.imageBase64 ?? '').trim();
+  const imageBase64 = /^data:/i.test(raw) ? raw : `data:${mimeType};base64,${raw}`;
+  const req: DiagnoseRequest = { imageBase64, mimeType };
+  if (input.context) req.context = input.context;
+  return req;
+}
+
+/** 사진 긴 변이 maxSide 보다 크면 줄이는 resize 액션 (expo-image-manipulator). 이미 작으면 null */
+export type PhotoResizeAction = { resize: { width: number } } | { resize: { height: number } } | null;
+
+export function photoResizeAction(width: number, height: number, maxSide = DIAGNOSE_PHOTO_MAX_SIDE): PhotoResizeAction {
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0) return null;
+  const limit = Math.max(1, Math.round(maxSide));
+  if (Math.max(w, h) <= limit) return null;
+  return w >= h ? { resize: { width: limit } } : { resize: { height: limit } };
+}
+
+/** HTTP 상태 · 서버 code → 현장에서 바로 읽을 수 있는 한국어 안내 문구 */
+export function mappingDiagnoseErrorMessage(status: number, code?: string, serverMessage?: string): string {
+  if (status === 400) return '사진 정보를 읽지 못했어요. 사진을 다시 골라 주세요.';
+  if (status === 413) return '사진이 너무 커요. 조금 더 작게 줄여서 다시 보내 주세요.';
+  if (status === 429) return '진단 요청이 너무 잦아요. 10분쯤 뒤에 다시 시도해 주세요.';
+  if (status === 503) return 'AI 진단이 아직 준비 중이에요. 잠시 후 다시 시도해 주세요.';
+  if (status === 502) {
+    switch (code) {
+      case 'ai_timeout':
+        return 'AI 진단이 시간 안에 끝나지 않았어요. 잠시 후 다시 시도해 주세요.';
+      case 'ai_rate_limited':
+        return 'AI 사용량이 잠시 한도에 닿았어요. 잠시 후 다시 시도해 주세요.';
+      case 'ai_blocked':
+        return '이 사진은 AI가 진단할 수 없는 내용으로 판단했어요. 다른 사진으로 다시 시도해 주세요.';
+      case 'ai_unreachable':
+        return 'AI 진단 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      case 'ai_invalid_response':
+        return 'AI 응답을 해석하지 못했어요. 다시 시도해 주세요.';
+      case 'ai_failed':
+        return 'AI 진단 요청을 처리하지 못했어요. 사진 형식을 확인해 주세요.';
+      default:
+        return 'AI 진단 서비스가 잠시 응답하지 않아요. 잠시 후 다시 시도해 주세요.';
+    }
+  }
+  if (status === 0) {
+    if (code === 'timeout') return '진단이 30초 안에 끝나지 않았어요. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+    return '서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.';
+  }
+  const server = (serverMessage ?? '').trim();
+  if (server && status >= 400 && status < 500) return server;
+  return `진단을 처리하지 못했어요 (${status}). 잠시 후 다시 시도해 주세요.`;
+}
+
+/** 서버 응답(200 JSON) → DiagnoseResult. status 가 이상하면 needs_adjust 로, 빈 summary·speech 면 오류 */
+export function parseDiagnoseResponse(raw: unknown): DiagnoseResult {
+  const rec = asRecord(raw);
+  if (!rec || rec.ok !== true) {
+    throw new MappingDiagnoseError(502, 'ai_invalid_response', mappingDiagnoseErrorMessage(502, 'ai_invalid_response'));
+  }
+  const status: DiagnoseStatus =
+    rec.status === 'aligned' || rec.status === 'needs_adjust' || rec.status === 'retake' ? rec.status : 'needs_adjust';
+  const rawSteps = Array.isArray(rec.steps) ? rec.steps : [];
+  const steps: DiagnoseStep[] = rawSteps
+    .map((s) => asRecord(s))
+    .filter((s): s is Record<string, unknown> => !!s)
+    .map((s) => ({ target: cleanText(s.target, 80), action: cleanText(s.action, 120), reason: cleanText(s.reason, 160) }))
+    .filter((s) => s.target || s.action)
+    .slice(0, 3);
+  const summary = cleanText(rec.summary, 120);
+  const speech = cleanText(rec.speech, 500);
+  const blendTip = cleanText(rec.blendTip, 240);
+  if (!summary && !speech) {
+    throw new MappingDiagnoseError(502, 'ai_invalid_response', mappingDiagnoseErrorMessage(502, 'ai_invalid_response'));
+  }
+  const model = typeof rec.model === 'string' && rec.model.trim() ? rec.model.trim() : undefined;
+  const latencyMs =
+    typeof rec.latencyMs === 'number' && Number.isFinite(rec.latencyMs) && rec.latencyMs >= 0 ? rec.latencyMs : undefined;
+  return { status, summary: summary || speech, speech: speech || summary, steps, blendTip, model, latencyMs };
+}
+
+type DiagnoseFetchResponse = { ok: boolean; status: number; text: () => Promise<string> };
+type DiagnoseFetch = (
+  url: string,
+  init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal },
+) => Promise<DiagnoseFetchResponse>;
+
+/**
+ * 사진(압축한 data URL) + 현장 context 를 라임 AI 매핑 진단 API 로 보내고 결과를 받는다.
+ *  · 실패는 전부 MappingDiagnoseError(한국어 message) 로 던진다
+ *  · 30초 타임아웃 · 네이티브 RN 과 Node 테스트 모두에서 fetch 를 주입해 검증 가능
+ */
+export async function diagnoseMappingPhoto(
+  input: { imageBase64: string; mimeType?: DiagnoseMime; context?: DiagnoseContext },
+  options?: { endpoint?: string; timeoutMs?: number; fetchImpl?: DiagnoseFetch },
+): Promise<DiagnoseResult> {
+  const endpoint = options?.endpoint ?? DIAGNOSE_ENDPOINT;
+  const timeoutMs = options?.timeoutMs ?? DIAGNOSE_TIMEOUT_MS;
+  const fetchImpl = options?.fetchImpl ?? (typeof fetch !== 'undefined' ? (fetch as unknown as DiagnoseFetch) : null);
+  if (!fetchImpl) {
+    throw new MappingDiagnoseError(0, 'network_error', mappingDiagnoseErrorMessage(0, 'network_error'));
+  }
+  const payload = buildDiagnoseRequest(input);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller?.signal,
+    });
+    const text = await res.text().catch(() => '');
+    let body: Record<string, unknown> | null = null;
+    try {
+      body = text ? asRecord(JSON.parse(text)) : null;
+    } catch {
+      body = null;
+    }
+    if (!res.ok || !body || body.ok !== true) {
+      const code = typeof body?.code === 'string' ? body.code : res.ok ? 'ai_invalid_response' : `http_${res.status}`;
+      const serverMsg = typeof body?.error === 'string' ? body.error : undefined;
+      const status = res.ok ? 502 : res.status;
+      throw new MappingDiagnoseError(status, code, mappingDiagnoseErrorMessage(status, code, serverMsg));
+    }
+    return parseDiagnoseResponse(body);
+  } catch (err) {
+    if (err instanceof MappingDiagnoseError) throw err;
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw new MappingDiagnoseError(0, 'timeout', mappingDiagnoseErrorMessage(0, 'timeout'));
+    }
+    throw new MappingDiagnoseError(0, 'network_error', mappingDiagnoseErrorMessage(0, 'network_error'));
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/* ─────────────────────────── 실시간 카메라 코칭 (셔터 없이 자동 프레임 진단) ─────────────────────────── */
+
+/** 1세션 자동 진단 최대 횟수 — 서버 IP 10분 20회 제한을 피하고 현장에서 말이 너무 잦지 않게 */
+export const LIVE_COACH_MAX_DIAGNOSES = 10;
+/** 한도에 걸려 멈춘 뒤 「계속하기」를 누르면 추가되는 횟수 */
+export const LIVE_COACH_RESUME_EXTRA = 5;
+/** 음성이 꺼져 있을 때 이전 응답 후 다음 프레임까지 간격 */
+export const LIVE_COACH_MIN_INTERVAL_MS = 4000;
+/** 음성 재생이 끝난 뒤 다음 프레임까지 간격 */
+export const LIVE_COACH_AFTER_SPEECH_MS = 1500;
+/** 음성 onDone 이 오지 않을 때를 대비한 안전 타이머 여유 */
+export const LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS = 4000;
+/** 진단 실패 후 재시도 간격 */
+export const LIVE_COACH_ERROR_RETRY_MS = 8000;
+/** 실시간 프레임 긴 변 최대 px · JPEG 품질 (일반 진단보다 작고 빠르게) */
+export const LIVE_COACH_FRAME_MAX_SIDE = 1024;
+export const LIVE_COACH_FRAME_QUALITY = 0.45;
+/** status 가 aligned 로 나오면 말하고 자동으로 일시정지 */
+export const LIVE_COACH_ALIGNED_MESSAGE = '완벽하게 맞았어요! 이제 Soft Edge를 켜셔도 됩니다.';
+
+/** 한국어 TTS 대략 재생 시간(ms) — 글자당 190ms + 600ms (음성 onDone 안전 타이머용) */
+export function estimateSpeechMs(text: string | null | undefined): number {
+  const len = (text ?? '').trim().length;
+  if (len === 0) return 0;
+  return 600 + len * 190;
+}
+
+/** 다음 실시간 프레임까지 기다릴 시간 — 음성 중이면 예상 재생 + 4초, 아니면 4초 */
+export function liveCoachNextDelayMs(speechText: string | null | undefined, voiceOn: boolean): number {
+  if (!voiceOn || !speechText) return LIVE_COACH_MIN_INTERVAL_MS;
+  return estimateSpeechMs(speechText) + LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS;
+}
+
+export type LiveCoachNextStep = 'continue' | 'pause_aligned' | 'pause_limit';
+
+/** 진단 결과 뒤에 무엇을 할지 — 거의 맞으면 일시정지, 남은 횟수가 없으면 일시정지, 아니면 계속 */
+export function liveCoachStepAfterResult(status: DiagnoseStatus, remaining: number): LiveCoachNextStep {
+  if (status === 'aligned') return 'pause_aligned';
+  if (remaining <= 0) return 'pause_limit';
+  return 'continue';
+}
+
+/** 「계속하기」를 누를 때 남은 횟수 — 한도에 걸려 멈춘 경우에만 5회 추가 */
+export function liveCoachResumeRemaining(remaining: number, limitHit: boolean): number {
+  return limitHit ? remaining + LIVE_COACH_RESUME_EXTRA : Math.max(0, remaining);
+}
