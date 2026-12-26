@@ -204,3 +204,19 @@ projects/laim-app/
 - **서버(별도 저장소 laim-web)** — `functions/api/rooms/[roomId]/call.ts` · `functions/api/call-ws.ts` · `functions/_lib/calls.ts` · `migrations/0016_calls.sql` · `ws/src/index.js`(RoomHub `call:<callId>` 인스턴스가 두 소켓 사이 바이너리 중계).
 - **테스트** — `node --experimental-strip-types --test tests/call.test.mjs` (18개 — 시간 표시 · 신호 파서 · 상태 전이 · PCM 버퍼 · PCM 변환 · WAV 헤더 · 신호 버스).
 - **아직 안 한 것 / 한계** — ① 통화 녹음 저장(서버 조사상 앱 내 통화는 안내음 없이 조용히 녹음이 가능할 수 있음 — 로컬 저장 옵션은 다음 빌드) ② 앱이 백그라운드→포그라운드로 돌아오며 WS 가 끊겨 있던 동안 걸린 벨은 채팅방에 들어가야 따라잡는다(방 밖 전역 폴링은 없음) ③ 통화 중 전화 수신 등 AVAudioSession 인터럽션 처리 없음 ④ 통화 오디오 소켓은 끊기면 재연결하지 않고 통화를 종료한다 ⑤ 시뮬레이터에서는 마이크·스피커 확인 불가 — 실기기 확인 필요.
+
+## 11. 2026-12-26 밤 — 걷으며 3D 스캔: 3D 서버 자동 켜기 · 이어하기 (빌드 22 OTA)
+
+`도구 → 3D 스캔 → 걸으며 3D 스캔`(`WalkScanModal`)의 3D 복원 흐름을 대표님 원문 대로 이어 붙였다 — **"그냥 3D로 이렇게 하면은 바로 켜져서. 시간 되면은. 알아서 만들고. 그 다음에. 저장 딱 되면서 꺼지게 하자."**
+
+- **흐름** — `[3D로 만들기]` → `POST https://laim.co.kr/api/splat/server/wake` (3D 서버가 꺼져 있으면 SaladCloud GPU 를 자동 start) → 앱이 `GET /api/splat/server` 을 4초마다 폴링하며 "3D 서버를 켜고 있어요 · 보통 4~7분 걸려요 · 지금 m:ss 지났어요 · 약 N분 남았어요" + 진행 막대(`splatWakeProgress`) → `state:'ready'`(게이트웨이 `/health` OK)가 되면 **다시 누르지 않아도 자동으로 업로드**(`POST /api/splat/jobs`) → 잡 상태 폴링 → 완성(`done`) 면 서버가 결과를 영구 보관한 뒤 GPU 를 끄고, 앱은 그대로 뷰어(`SplatViewerModal`)를 연다.
+- **새 phase `waking`** — 기존 `confirm → uploading → processing → viewer/error` 앞에 붙었다. 12분(`SPLAT_WAKE_MAX_WAIT_SEC`)이 지나도 안 켜지면 오류로 안내(모은 프레임은 그대로 남아 [돌아가기] → [3D로 만들기] 재시도). 기동 중 · 변환 중 화면에 `잠시 닫기 (나중에 이어하기)` 버튼.
+- **확인 화면** — 3D 서버 상태에 따라 안내 박스: "3D 서버가 꺼져 있어요. [3D로 만들기]를 누르면 자동으로 켜요 (보통 4~7분)." · 기동 중이면 "켜는 중이에요 — 누르면 준비되는 대로 이어서 올려요."
+- **이어하기 (`src/utils/walkScanStorage.ts` · AsyncStorage `laim:walk:last:v1`)** — `stopWalk` 가 끝나면 모은 프레임 요약(주소 목록 · 장수 · 시간 · 거리 · 품질)을 기기에 저장한다(프레임 JPEG 은 원래 `캐시/laim-walk/walk-…/frames/` 에 남아 있다). 앱이 닫혔다 열리면(또는 화면을 닫고 다시 열면)
+  - 진행 중이던 잡 ID 가 있으면 `processing` 으로 바로 이어서 폴링(완료 → 뷰어, 실패/404 → 프레임으로 다시 만들기),
+  - 잡 ID 가 없으면 `confirm` 화면에 "지난번에 모은 프레임이에요" 안내와 함께 그 프레임으로 다시 [3D로 만들기].
+  - 프레임 파일이 사라졌거나 2주(`WALK_SAVED_MAX_AGE_MS`)가 지난 저장은 건너뛴다. 뷰어를 닫거나 [다시 찍기] 를 누르면 저장을 지운다(다음에 열면 카메라부터).
+- **도메인(`src/domain/walkScan.ts`) 추가** — `SPLAT_SERVER_URL` · `SPLAT_SERVER_WAKE_URL` · `parseSplatServerStatus` · `parseSplatJobsInfo` · `wakeElapsedSec` · `splatWakingTitle` · `splatWakingText` · `splatWakeProgress` · `splatWakeTimedOut` · `splatWakeTimeoutText` · `serializeWalkSavedScan` · `deserializeWalkSavedScan` · `walkSnapshotFromStop` · `splatErrorText` 에 `splat_waking` · `splat_power_unavailable` · `splat_wake_failed` · `parseSplatJobStatus` 에 `stored` · `storage` · `stopped`.
+- **API(`src/utils/splatApi.ts`) 추가** — `fetchSplatJobsInfo` · `fetchSplatServer` · `wakeSplatServer`. `fetchSplatJob` 타임아웃 15초 → 60초(완료 응답은 서버가 결과 보관까지 끝내고 준다) · 서버 상태/기동 요청 25초.
+- **네이티브 모듈 추가 없음** (`expo-file-system` · `@react-native-async-storage/async-storage` 기존 포함분만 사용) → **OTA 가능**. 서버 쪽은 `laim-web` `functions/api/splat/server/*` · `_lib/splatPower.ts` · `_lib/splatStore.ts` (README 3D 항목 참고).
+- **테스트** — `node --experimental-strip-types --test tests/*.test.mjs` 290/290(새 `walkScan` 테스트 10개) · `tsc --noEmit` 0오류 · `npx expo export --platform ios` 성공(.hbc 5.7MB). 실기기 E2E(실제 GPU 켜기)는 배포 승인 뒤에 확인.

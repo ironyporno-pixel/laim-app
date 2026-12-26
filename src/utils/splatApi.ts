@@ -6,12 +6,18 @@
  */
 import {
   SPLAT_JOBS_URL,
+  SPLAT_SERVER_URL,
+  SPLAT_SERVER_WAKE_URL,
   isValidSplatJobId,
+  parseSplatJobsInfo,
   parseSplatJobStatus,
+  parseSplatServerStatus,
   splatErrorText,
   splatJobStatusUrl,
   type SplatJobStatus,
+  type SplatJobsInfo,
   type SplatQuality,
+  type SplatServerStatus,
 } from '@/domain/walkScan';
 
 export class SplatClientError extends Error {
@@ -29,6 +35,10 @@ export class SplatClientError extends Error {
 /** 업로드 최대 대기 — 사진 90~120장(약 15~30MB)을 느린 회선으로 올려도 견디게 */
 const UPLOAD_TIMEOUT_MS = 180000;
 const STATUS_TIMEOUT_MS = 15000;
+/** 잡 상태 조회 — done 응답은 그 자리에서 결과 보관(R2/D1)까지 끝내므로 넉넉하게 */
+const JOB_STATUS_TIMEOUT_MS = 60000;
+/** 서버 상태·기동 요청 — SaladCloud API 왕복 포함 */
+const SERVER_TIMEOUT_MS = 25000;
 
 async function errorFromResponse(res: Response): Promise<SplatClientError> {
   let code = 'unknown';
@@ -44,12 +54,12 @@ async function errorFromResponse(res: Response): Promise<SplatClientError> {
 }
 
 /**
- * 3D 복원 서버가 설정돼 있는지 미리 확인.
- *  · true  → 바로 올릴 수 있음
- *  · false → 서버 측 SPLAT_API_TOKEN / SPLAT_API_URL 미설정 ("준비 중")
- *  · null  → 확인 자체를 못 함 (오프라인 등) — 업로드해 보면 알 수 있음
+ * 3D 복원 서버 준비 정보 — GET /api/splat/jobs
+ *  · configured=false → 서버 측 설정 자체가 없음 ("준비 중" 안내)
+ *  · autoPower=true   → 꺼져 있어도 [3D로 만들기] 를 누르면 자동으로 켜진다
+ *  · null → 확인 자체를 못 함 (오프라인 등)
  */
-export async function fetchSplatReady(): Promise<boolean | null> {
+export async function fetchSplatJobsInfo(): Promise<SplatJobsInfo | null> {
   try {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), STATUS_TIMEOUT_MS) : null;
@@ -59,14 +69,76 @@ export async function fetchSplatReady(): Promise<boolean | null> {
         signal: controller?.signal,
       });
       if (!res.ok) return null;
-      const payload = (await res.json()) as { configured?: unknown };
-      return !!payload?.configured;
+      return parseSplatJobsInfo(await res.json());
     } finally {
       if (timer) clearTimeout(timer);
     }
   } catch {
     return null;
   }
+}
+
+/**
+ * 3D 복원 서버가 설정돼 있는지 미리 확인 (구버전 호출 호환).
+ *  · true  → 바로 올릴 수 있음
+ *  · false → 서버 측 SPLAT_API_TOKEN / SPLAT_API_URL 미설정 ("준비 중")
+ *  · null  → 확인 자체를 못 함 (오프라인 등) — 업로드해 보면 알 수 있음
+ */
+export async function fetchSplatReady(): Promise<boolean | null> {
+  const info = await fetchSplatJobsInfo();
+  return info ? info.configured : null;
+}
+
+/** 3D 서버(GPU) 현재 상태 — GET /api/splat/server (켜지 않는다 · 여는 동안 폴링) */
+export async function fetchSplatServer(): Promise<SplatServerStatus | null> {
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), SERVER_TIMEOUT_MS) : null;
+    try {
+      const res = await fetch(SPLAT_SERVER_URL, {
+        headers: { Accept: 'application/json' },
+        signal: controller?.signal,
+      });
+      if (!res.ok) return null;
+      return parseSplatServerStatus(await res.json());
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 3D 서버 자동 켜기 — POST /api/splat/server/wake (idempotent)
+ *  · state='ready'    → 바로 업로드
+ *  · state='starting' → 폴링하며 기다렸다가 ready 가 되면 자동 업로드
+ */
+export async function wakeSplatServer(): Promise<SplatServerStatus> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), SERVER_TIMEOUT_MS) : null;
+  let res: Response;
+  try {
+    res = await fetch(SPLAT_SERVER_WAKE_URL, {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      signal: controller?.signal,
+    });
+  } catch {
+    throw new SplatClientError(0, 'splat_unreachable', splatErrorText(0, 'splat_unreachable'));
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  if (!res.ok) throw await errorFromResponse(res);
+  let payload: unknown;
+  try {
+    payload = await res.json();
+  } catch {
+    throw new SplatClientError(502, 'splat_invalid_response', splatErrorText(502, 'splat_invalid_response'));
+  }
+  const status = parseSplatServerStatus(payload);
+  if (!status) throw new SplatClientError(502, 'splat_invalid_response', splatErrorText(502, 'splat_invalid_response'));
+  return status;
 }
 
 /** 걷기 스캔 프레임들(로컬 file:// URI)을 한 번에 올리고 job_id 를 받는다 */
@@ -118,7 +190,7 @@ export async function uploadWalkFrames(frames: string[], quality: SplatQuality):
 /** 잡 상태 조회 — 실패하면 SplatClientError */
 export async function fetchSplatJob(jobId: string): Promise<SplatJobStatus> {
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), STATUS_TIMEOUT_MS) : null;
+  const timer = controller ? setTimeout(() => controller.abort(), JOB_STATUS_TIMEOUT_MS) : null;
   let res: Response;
   try {
     res = await fetch(splatJobStatusUrl(jobId), {

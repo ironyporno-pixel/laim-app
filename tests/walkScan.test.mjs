@@ -301,3 +301,184 @@ test('AR 평면(빌드 22): 분류 한국어 이름 · 분류별 개수 요약',
   // 0·음수는 빼고, 같은 개수면 키 이름 순 (ceiling < floor)
   assert.equal(planeClassesSummary({ wall: 0, floor: 1, ceiling: 1 }), '천장 1 · 바닥 1');
 });
+
+/* ───────────────────────── 3D 서버 자동 켜기 · 이어하기 (빌드 22 OTA) ───────────────────────── */
+import {
+  SPLAT_SERVER_URL,
+  SPLAT_SERVER_WAKE_URL,
+  SPLAT_WAKE_ETA_MAX_SEC,
+  SPLAT_WAKE_MAX_WAIT_SEC,
+  WALK_LAST_SCAN_KEY,
+  WALK_LAST_SCAN_VERSION,
+  deserializeWalkSavedScan,
+  parseSplatJobsInfo,
+  parseSplatServerStatus,
+  serializeWalkSavedScan,
+  splatWakeProgress,
+  splatWakeTimedOut,
+  splatWakeTimeoutText,
+  splatWakingText,
+  splatWakingTitle,
+  wakeElapsedSec,
+  walkSnapshotFromStop,
+} from '../src/domain/walkScan.ts';
+
+test('3D 서버 주소 상수 — /api/splat/server 와 /wake', () => {
+  assert.equal(SPLAT_SERVER_URL, 'https://laim.co.kr/api/splat/server');
+  assert.equal(SPLAT_SERVER_WAKE_URL, 'https://laim.co.kr/api/splat/server/wake');
+  assert.equal(SPLAT_WAKE_ETA_MAX_SEC, 420);
+  assert.equal(SPLAT_WAKE_MAX_WAIT_SEC, 720);
+  assert.equal(WALK_LAST_SCAN_KEY, 'laim:walk:last:v1');
+  assert.equal(WALK_LAST_SCAN_VERSION, 1);
+});
+
+test('parseSplatServerStatus — starting/ready/stopped 및 configured:false', () => {
+  const starting = parseSplatServerStatus({
+    ok: true,
+    configured: true,
+    state: 'starting',
+    autoPower: true,
+    elapsedSec: 125,
+    etaMinSec: 240,
+    etaMaxSec: 420,
+    leaseLeftSec: 500,
+    activeJobId: null,
+    storage: 'd1',
+  });
+  assert.equal(starting.state, 'starting');
+  assert.equal(starting.elapsedSec, 125);
+  assert.equal(starting.autoPower, true);
+  assert.equal(starting.storage, 'd1');
+
+  const notConfigured = parseSplatServerStatus({ ok: true, configured: false });
+  assert.equal(notConfigured.state, 'unavailable');
+  assert.equal(notConfigured.autoPower, false);
+
+  const minimal = parseSplatServerStatus({ state: 'ready' });
+  assert.equal(minimal.state, 'ready');
+  assert.equal(minimal.elapsedSec, null);
+  assert.equal(minimal.etaMinSec, 240);
+  assert.equal(minimal.etaMaxSec, 420);
+  assert.equal(minimal.autoPower, false);
+
+  assert.equal(parseSplatServerStatus({ state: 'weird' }), null);
+  assert.equal(parseSplatServerStatus(null), null);
+});
+
+test('parseSplatJobsInfo — configured · autoPower · serverReady · storage', () => {
+  const info = parseSplatJobsInfo({ ok: true, configured: true, autoPower: true, serverReady: false, storage: 'r2' });
+  assert.deepEqual(info, { configured: true, autoPower: true, serverReady: false, storage: 'r2' });
+  assert.deepEqual(parseSplatJobsInfo({ configured: false }), {
+    configured: false,
+    autoPower: false,
+    serverReady: false,
+    storage: null,
+  });
+  assert.equal(parseSplatJobsInfo(null), null);
+});
+
+test('기동 대기 문구 — 4~7분 예상 · 남은 시간 · 오래 걸릴 때', () => {
+  assert.equal(splatWakingTitle(30, 420), '3D 서버를 켜고 있어요');
+  assert.equal(splatWakingTitle(500, 420), '3D 서버가 거의 다 켜졌어요');
+  assert.match(splatWakingText(0), /보통 4~7분 걸려요/);
+  assert.match(splatWakingText(60), /지금 1:00 지났어요/);
+  assert.match(splatWakingText(300), /약 2분 남았어요/);
+  assert.match(splatWakingText(500), /예상보다 조금 오래 걸리고 있어요/);
+});
+
+test('기동 대기 진행 막대(0~1) — 단조 증가 · 7분에 0.9 · 12분에 0.97', () => {
+  const p0 = splatWakeProgress(0);
+  const p420 = splatWakeProgress(420);
+  const p500 = splatWakeProgress(500);
+  const p720 = splatWakeProgress(720);
+  assert.ok(p0 >= 0.05 && p0 < 0.2, `p0=${p0}`);
+  assert.ok(p0 < p420 && p420 < p500 && p500 < p720);
+  assert.ok(Math.abs(p420 - 0.9) < 1e-9);
+  assert.ok(Math.abs(p720 - 0.97) < 1e-9);
+  assert.ok(splatWakeProgress(9999) <= 0.97 + 1e-9);
+});
+
+test('기동 대기 타임아웃 — 12분 이상이면 멈춘다', () => {
+  assert.equal(splatWakeTimedOut(719), false);
+  assert.equal(splatWakeTimedOut(720), true);
+  assert.match(splatWakeTimeoutText(), /12분 안에 켜지지 않았어요/);
+});
+
+test('wakeElapsedSec — 기기 시간과 서버 elapsedSec 중 큰 값', () => {
+  assert.equal(wakeElapsedSec(1000, null, 61000), 60);
+  assert.equal(wakeElapsedSec(1000, 200, 61000), 200);
+  assert.equal(wakeElapsedSec(null, null, 61000), 0);
+  assert.ok(wakeElapsedSec(null, 33, 0) === 33);
+});
+
+test('splatErrorText — splat_waking · splat_power_unavailable · splat_wake_failed 문구', () => {
+  assert.match(splatErrorText(503, 'splat_waking'), /3D 서버를 켜고 있어요/);
+  assert.match(splatErrorText(503, 'splat_power_unavailable'), /자동으로 켤 수 없어요/);
+  assert.match(splatErrorText(502, 'splat_wake_failed'), /3D 서버를 켜지 못했어요/);
+});
+
+test('parseSplatJobStatus — stored · storage · stopped 필드', () => {
+  const s = parseSplatJobStatus(
+    { job_id: JOB, status: 'done', stored: true, storage: 'r2', stopped: true, gaussians: 100 },
+    JOB,
+  );
+  assert.equal(s.stored, true);
+  assert.equal(s.storage, 'r2');
+  assert.equal(s.stopped, true);
+  const old = parseSplatJobStatus({ job_id: JOB, status: 'running' }, JOB);
+  assert.equal(old.stored, false);
+  assert.equal(old.storage, null);
+  assert.equal(old.stopped, false);
+});
+
+test('마지막 스캔 저장 — 직렬화/복원 왕복 · 잘못된 값 거부 · 2주 지나면 버림', () => {
+  const stop = {
+    dir: '/cache/laim-walk/walk-1',
+    frames: ['file:///a.jpg', 'file:///b.jpg', 'file:///c.jpg'],
+    count: 3,
+    elapsed: 42.5,
+    distance: 7.2,
+    mode: 'ar',
+    lens: 'wide',
+    zoom: 1,
+    arFrames: 3,
+    cameraFrames: 0,
+    worldMap: true,
+    mesh: false,
+    planes: true,
+    planeCount: 2,
+    planeClasses: { wall: 2 },
+  };
+  const snap = walkSnapshotFromStop(stop);
+  assert.equal(snap.count, 3);
+  assert.deepEqual(snap.frames, stop.frames);
+
+  const raw = serializeWalkSavedScan({
+    v: 1,
+    savedAt: 1_700_000_000_000,
+    quality: 'quality',
+    jobId: JOB,
+    scan: snap,
+  });
+  const back = deserializeWalkSavedScan(raw, 1_700_000_000_000 + 1000);
+  assert.equal(back.quality, 'quality');
+  assert.equal(back.jobId, JOB);
+  assert.equal(back.scan.count, 3);
+  assert.equal(back.scan.distance, 7.2);
+  assert.equal(back.scan.planeClasses.wall, 2);
+  assert.equal(back.scan.lens, 'wide');
+
+  // 2주가 지난 저장은 버린다
+  assert.equal(deserializeWalkSavedScan(raw, 1_700_000_000_000 + 15 * 24 * 60 * 60 * 1000), null);
+  // 잘못된 버전 · 프레임 없음 · 깨진 JSON
+  assert.equal(deserializeWalkSavedScan(JSON.stringify({ v: 2, savedAt: Date.now(), scan: snap })), null);
+  assert.equal(deserializeWalkSavedScan(JSON.stringify({ v: 1, savedAt: Date.now(), scan: { frames: [] } })), null);
+  assert.equal(deserializeWalkSavedScan('{not json'), null);
+  assert.equal(deserializeWalkSavedScan(null), null);
+  // 잘못된 잡 ID · 알 수 없는 품질은 기본값으로
+  const fixed = deserializeWalkSavedScan(
+    JSON.stringify({ v: 1, savedAt: Date.now(), quality: 'nope', jobId: 'bad', scan: snap }),
+  );
+  assert.equal(fixed.jobId, null);
+  assert.equal(fixed.quality, 'standard');
+});

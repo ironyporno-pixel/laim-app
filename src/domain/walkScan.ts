@@ -11,6 +11,9 @@ import { PYEONG, type RoomPlanSummary } from './roomplan.ts';
 
 export const SPLAT_API_BASE = 'https://laim.co.kr/api/splat';
 export const SPLAT_JOBS_URL = `${SPLAT_API_BASE}/jobs`;
+/** 3D 서버(GPU) 상태 · 자동 켜기 — GET/POST /api/splat/server(/wake) (빌드 22 OTA) */
+export const SPLAT_SERVER_URL = `${SPLAT_API_BASE}/server`;
+export const SPLAT_SERVER_WAKE_URL = `${SPLAT_API_BASE}/server/wake`;
 export const SPLAT_VIEWER_URL = 'https://laim.co.kr/splat/viewer';
 export const SPLAT_VIEWER_VERSION = '1';
 
@@ -137,6 +140,12 @@ export interface SplatJobStatus {
   error: string | null;
   gaussians: number | null;
   resultUrl: string | null;
+  /** 결과가 영구 보관소에 올라갔는지 (GPU 가 꺼져도 뷰어·내려받기 동작) */
+  stored?: boolean;
+  /** 보관소 종류 — 'r2' | 'd1' | null */
+  storage?: string | null;
+  /** 완료 직후 자동으로 GPU 를 껐는지 */
+  stopped?: boolean;
 }
 
 const JOB_STATES: SplatJobState[] = ['queued', 'running', 'done', 'failed'];
@@ -159,6 +168,9 @@ export function parseSplatJobStatus(payload: unknown, jobId?: string): SplatJobS
     error: typeof p.error === 'string' ? p.error : null,
     gaussians: typeof p.gaussians === 'number' ? p.gaussians : null,
     resultUrl: typeof p.result_url === 'string' ? p.result_url : null,
+    stored: p.stored === true,
+    storage: typeof p.storage === 'string' ? p.storage : null,
+    stopped: p.stopped === true,
   };
 }
 
@@ -216,6 +228,12 @@ export function splatErrorText(status: number, code: string, fallback?: string):
       return '스캔을 찾을 수 없어요. 보관 기간(14일)이 지났을 수 있어요.';
     case 'splat_bad_request':
       return fallback || '사진을 3D 복원 서버가 받지 못했어요. 다시 찍어 보세요.';
+    case 'splat_waking':
+      return '3D 서버를 켜고 있어요. 보통 4~7분 걸려요. 준비되면 자동으로 이어서 올려요.';
+    case 'splat_power_unavailable':
+      return '3D 서버가 꺼져 있고 자동으로 켤 수 없어요. 잠시 후 다시 시도해 주세요.';
+    case 'splat_wake_failed':
+      return '3D 서버를 켜지 못했어요. 잠시 후 다시 시도해 주세요.';
   }
   if (status === 413) return '사진이 너무 많거나 커요. 화질을 낮추거나 장수를 줄여 주세요.';
   if (status === 404) return '스캔을 찾을 수 없어요.';
@@ -483,4 +501,272 @@ export function planeClassesSummary(counts: Record<string, number> | null | unde
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([k, n]) => `${planeClassLabel(k)} ${n}`)
     .join(' · ');
+}
+
+/* ───────────────────────── 3D 서버 자동 켜기 · 이어하기 (2026-12-26 빌드 22 OTA) ───────────────────────── */
+
+export type SplatServerState =
+  | 'ready'
+  | 'starting'
+  | 'stopping'
+  | 'stopped'
+  | 'failed'
+  | 'unknown'
+  | 'unavailable';
+
+export interface SplatServerStatus {
+  state: SplatServerState;
+  autoPower: boolean;
+  /** starting 일 때 기동 요청 이후 경과(초) */
+  elapsedSec: number | null;
+  etaMinSec: number;
+  etaMaxSec: number;
+  leaseLeftSec: number;
+  activeJobId: string | null;
+  storage: string | null;
+}
+
+const SERVER_STATES: SplatServerState[] = [
+  'ready',
+  'starting',
+  'stopping',
+  'stopped',
+  'failed',
+  'unknown',
+  'unavailable',
+];
+
+/** 경과(초) */
+export const SPLAT_WAKE_MAX_WAIT_SEC = 12 * 60;
+export const SPLAT_WAKE_ETA_MIN_SEC = 240;
+export const SPLAT_WAKE_ETA_MAX_SEC = 420;
+
+/** GET /api/splat/server · POST /api/splat/server/wake 응답 → 상태 (형식이 아니면 null) */
+export function parseSplatServerStatus(payload: unknown): SplatServerStatus | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  if (p.configured === false) {
+    return {
+      state: 'unavailable',
+      autoPower: false,
+      elapsedSec: null,
+      etaMinSec: SPLAT_WAKE_ETA_MIN_SEC,
+      etaMaxSec: SPLAT_WAKE_ETA_MAX_SEC,
+      leaseLeftSec: 0,
+      activeJobId: null,
+      storage: null,
+    };
+  }
+  const state =
+    typeof p.state === 'string' && (SERVER_STATES as string[]).includes(p.state)
+      ? (p.state as SplatServerState)
+      : null;
+  if (!state) return null;
+  const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+  const elapsed =
+    typeof p.elapsedSec === 'number' && Number.isFinite(p.elapsedSec)
+      ? Math.max(0, Math.floor(p.elapsedSec))
+      : null;
+  return {
+    state,
+    autoPower: p.autoPower === true,
+    elapsedSec: elapsed,
+    etaMinSec: num(p.etaMinSec, SPLAT_WAKE_ETA_MIN_SEC),
+    etaMaxSec: num(p.etaMaxSec, SPLAT_WAKE_ETA_MAX_SEC),
+    leaseLeftSec: num(p.leaseLeftSec, 0),
+    activeJobId: typeof p.activeJobId === 'string' ? p.activeJobId : null,
+    storage: typeof p.storage === 'string' ? p.storage : null,
+  };
+}
+
+export interface SplatJobsInfo {
+  configured: boolean;
+  /** SALAD_API_KEY 가 있어 꺼진 3D 서버를 자동으로 켤 수 있는지 */
+  autoPower: boolean;
+  /** 지금 게이트웨이 /health 가 OK 인지 */
+  serverReady: boolean;
+  storage: string | null;
+}
+
+/** GET /api/splat/jobs 응답 → 준비 정보 (configured=false 면 서버 설정 자체가 없음) */
+export function parseSplatJobsInfo(payload: unknown): SplatJobsInfo | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const p = payload as Record<string, unknown>;
+  return {
+    configured: p.configured === true,
+    autoPower: p.autoPower === true,
+    serverReady: p.serverReady === true,
+    storage: typeof p.storage === 'string' ? p.storage : null,
+  };
+}
+
+/** 기동 대기 경과(초) — 기기에서 잰 시간과 서버 elapsedSec 중 큰 값 */
+export function wakeElapsedSec(localStartedAt: number | null, serverElapsedSec: number | null, now: number): number {
+  const local = localStartedAt ? Math.max(0, Math.floor((now - localStartedAt) / 1000)) : 0;
+  const remote =
+    typeof serverElapsedSec === 'number' && Number.isFinite(serverElapsedSec)
+      ? Math.max(0, Math.floor(serverElapsedSec))
+      : 0;
+  return Math.max(local, remote);
+}
+
+/** 기동 대기 제목 */
+export function splatWakingTitle(elapsedSec: number, etaMaxSec: number = SPLAT_WAKE_ETA_MAX_SEC): string {
+  if (elapsedSec > etaMaxSec) return '3D 서버가 거의 다 켜졌어요';
+  return '3D 서버를 켜고 있어요';
+}
+
+/** 기동 대기 한 줄 안내 (예상 4~7분 · 경과 · 남은 시간) */
+export function splatWakingText(
+  elapsedSec: number,
+  etaMinSec: number = SPLAT_WAKE_ETA_MIN_SEC,
+  etaMaxSec: number = SPLAT_WAKE_ETA_MAX_SEC,
+): string {
+  const el = formatElapsed(elapsedSec);
+  const lo = Math.max(1, Math.round(etaMinSec / 60));
+  const hi = Math.max(lo, Math.round(etaMaxSec / 60));
+  if (elapsedSec < etaMinSec) return `보통 ${lo}~${hi}분 걸려요 · 지금 ${el} 지났어요`;
+  if (elapsedSec < etaMaxSec) {
+    const left = Math.max(1, Math.ceil((etaMaxSec - elapsedSec) / 60));
+    return `보통 ${lo}~${hi}분 걸려요 · 지금 ${el} · 약 ${left}분 남았어요`;
+  }
+  return `예상보다 조금 오래 걸리고 있어요 · 지금 ${el} · 조금만 더 기다려 주세요`;
+}
+
+/** 기동 대기 진행 막대(0~1) — 예상 상한(7분)에서 0.9, 대기 상한(12분)에서 0.97 */
+export function splatWakeProgress(
+  elapsedSec: number,
+  etaMaxSec: number = SPLAT_WAKE_ETA_MAX_SEC,
+): number {
+  const e = Math.max(0, elapsedSec);
+  const cap = Math.max(60, Math.min(SPLAT_WAKE_MAX_WAIT_SEC, etaMaxSec || SPLAT_WAKE_ETA_MAX_SEC));
+  if (e <= cap) return Math.max(0.05, Math.min(0.9, (e / cap) * 0.9));
+  const over = Math.min(1, (e - cap) / Math.max(1, SPLAT_WAKE_MAX_WAIT_SEC - cap));
+  return 0.9 + 0.07 * over;
+}
+
+/** 12분이 넘었으면 true — 앱이 기동 대기를 멈추고 오류로 안내 */
+export function splatWakeTimedOut(elapsedSec: number): boolean {
+  return elapsedSec >= SPLAT_WAKE_MAX_WAIT_SEC;
+}
+
+export function splatWakeTimeoutText(): string {
+  return '3D 서버가 12분 안에 켜지지 않았어요. 잠시 후 다시 시도해 주세요. 모은 프레임은 이 기기에 그대로 있어요.';
+}
+
+/* ───────────────────────── 마지막 스캔 이어하기 (기기에 저장) ───────────────────────── */
+
+export const WALK_LAST_SCAN_KEY = 'laim:walk:last:v1';
+export const WALK_LAST_SCAN_VERSION = 1;
+/** 이보다 오래된 프레임은 이어하기를 권하지 않는다(캐시 정리 가능) */
+export const WALK_SAVED_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** 모은 프레임 요약 — 네이티브 stopWalk 결과 중 화면·재시도에 쓰는 필드 */
+export interface WalkScanSnapshot {
+  dir: string;
+  count: number;
+  frames: string[];
+  elapsed: number;
+  distance: number;
+  mode: string;
+  lens?: WalkLensId;
+  zoom?: number;
+  arFrames?: number;
+  cameraFrames?: number;
+  worldMap?: boolean;
+  mesh?: boolean;
+  planes?: boolean;
+  planeCount?: number;
+  planeClasses?: Record<string, number>;
+}
+
+export interface WalkSavedScan {
+  v: number;
+  savedAt: number;
+  quality: SplatQuality;
+  /** 만든 3D 잡 — 있으면 다시 열었을 때 그 잡을 이어서 본다 */
+  jobId: string | null;
+  scan: WalkScanSnapshot;
+}
+
+/** stopWalk 결과(또는 비슷한 모양) → 저장용 스냅숏 */
+export function walkSnapshotFromStop(stop: WalkScanSnapshot): WalkScanSnapshot {
+  return {
+    dir: typeof stop.dir === 'string' ? stop.dir : '',
+    count: stop.frames.length,
+    frames: stop.frames.slice(0, WALK_MAX_FRAMES),
+    elapsed: Number.isFinite(stop.elapsed) ? stop.elapsed : 0,
+    distance: Number.isFinite(stop.distance) ? stop.distance : 0,
+    mode: stop.mode || 'ar',
+    lens: stop.lens,
+    zoom: stop.zoom,
+    arFrames: stop.arFrames,
+    cameraFrames: stop.cameraFrames,
+    worldMap: stop.worldMap,
+    mesh: stop.mesh,
+    planes: stop.planes,
+    planeCount: stop.planeCount,
+    planeClasses: stop.planeClasses,
+  };
+}
+
+export function serializeWalkSavedScan(saved: WalkSavedScan): string {
+  return JSON.stringify({ ...saved, v: WALK_LAST_SCAN_VERSION });
+}
+
+/** AsyncStorage 에서 읽은 문자열 → 저장 스캔 (형식이 틀리면 null) */
+export function deserializeWalkSavedScan(raw: string | null | undefined, now: number = Date.now()): WalkSavedScan | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const p = parsed as Record<string, unknown>;
+  if (p.v !== WALK_LAST_SCAN_VERSION) return null;
+  const savedAt = typeof p.savedAt === 'number' && Number.isFinite(p.savedAt) ? p.savedAt : 0;
+  if (!savedAt || now - savedAt > WALK_SAVED_MAX_AGE_MS) return null;
+  const quality: SplatQuality = (WALK_QUALITY_KEYS as string[]).includes(String(p.quality))
+    ? (p.quality as SplatQuality)
+    : 'standard';
+  const rawScan = p.scan && typeof p.scan === 'object' ? (p.scan as Record<string, unknown>) : null;
+  if (!rawScan) return null;
+  const frames = Array.isArray(rawScan.frames) ? rawScan.frames.filter((f): f is string => typeof f === 'string' && f.length > 0) : [];
+  if (frames.length === 0) return null;
+  const lens: WalkLensId | undefined =
+    rawScan.lens === 'ultraWide' || rawScan.lens === 'wide' || rawScan.lens === 'telephoto' ? rawScan.lens : undefined;
+  const planeClasses: Record<string, number> | undefined =
+    rawScan.planeClasses && typeof rawScan.planeClasses === 'object'
+      ? Object.fromEntries(
+          Object.entries(rawScan.planeClasses as Record<string, unknown>).filter(
+            (entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]),
+          ),
+        )
+      : undefined;
+  const jobId = typeof p.jobId === 'string' && /^[0-9a-f]{24}$/.test(p.jobId) ? p.jobId : null;
+  return {
+    v: WALK_LAST_SCAN_VERSION,
+    savedAt,
+    quality,
+    jobId,
+    scan: {
+      dir: typeof rawScan.dir === 'string' ? rawScan.dir : '',
+      count: frames.length,
+      frames,
+      elapsed: typeof rawScan.elapsed === 'number' ? rawScan.elapsed : 0,
+      distance: typeof rawScan.distance === 'number' ? rawScan.distance : 0,
+      mode: typeof rawScan.mode === 'string' ? rawScan.mode : 'ar',
+      lens,
+      zoom: typeof rawScan.zoom === 'number' ? rawScan.zoom : undefined,
+      arFrames: typeof rawScan.arFrames === 'number' ? rawScan.arFrames : undefined,
+      cameraFrames: typeof rawScan.cameraFrames === 'number' ? rawScan.cameraFrames : undefined,
+      worldMap: rawScan.worldMap === true,
+      mesh: rawScan.mesh === true,
+      planes: rawScan.planes === true,
+      planeCount: typeof rawScan.planeCount === 'number' ? rawScan.planeCount : undefined,
+      planeClasses,
+    },
+  };
 }

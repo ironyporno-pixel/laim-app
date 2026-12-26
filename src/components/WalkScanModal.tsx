@@ -9,6 +9,8 @@ import { PressableScale } from '@/components/PressableScale';
 import { SplatViewerModal } from '@/components/SplatViewerModal';
 import type { RoomPlanSummary } from '@/domain/roomplan';
 import {
+  SPLAT_WAKE_ETA_MAX_SEC,
+  SPLAT_WAKE_ETA_MIN_SEC,
   TORCH_BLINK_INTERVAL_MS,
   WALK_MIN_FRAMES,
   WALK_PRESETS,
@@ -23,18 +25,39 @@ import {
   planeClassesSummary,
   splatErrorText,
   splatStatusText,
+  splatWakeProgress,
+  splatWakeTimedOut,
+  splatWakeTimeoutText,
+  splatWakingText,
+  splatWakingTitle,
   torchModeLabel,
+  wakeElapsedSec,
   walkCaptureSummary,
   walkHintText,
   zoomForSliderFraction,
   zoomSliderFraction,
   type SplatJobStatus,
   type SplatQuality,
+  type SplatServerStatus,
   type TorchMode,
   type ViewerDim,
   type WalkLensId,
+  type WalkScanSnapshot,
 } from '@/domain/walkScan';
-import { SplatClientError, fetchSplatJob, fetchSplatReady, uploadWalkFrames } from '@/utils/splatApi';
+import {
+  SplatClientError,
+  fetchSplatJob,
+  fetchSplatJobsInfo,
+  fetchSplatServer,
+  uploadWalkFrames,
+  wakeSplatServer,
+} from '@/utils/splatApi';
+import {
+  attachJobToLastWalkScan,
+  clearLastWalkScan,
+  loadLastWalkScan,
+  saveLastWalkScan,
+} from '@/utils/walkScanStorage';
 import {
   getWalkCameraCapabilities,
   getWalkCaptureView,
@@ -48,7 +71,6 @@ import {
   type WalkLensEvent,
   type WalkProgressEvent,
   type WalkStatusEvent,
-  type WalkStopResult,
 } from '../../modules/laim-walk';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
@@ -57,17 +79,31 @@ import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme
  *
  *  1) 카메라 프리뷰에서 [스캔 시작] → 걷는 동안 ARKit(LaimWalk) 이 프레임을 알아서 모은다
  *     (문·계단을 지나도 계속 — ARKit 이 안 되면 카메라 단독 캡처로 자동 폴백)
- *  2) [스캔 끝내기] → 모은 프레임을 laim.co.kr/api/splat/jobs 로 올려 Modal GPU 3D 복원 시작
+ *  2) [스캔 끝내기] → 모은 프레임을 laim.co.kr/api/splat/jobs 로 올려 SaladCloud GPU 3D 복원 시작
+ *     · [3D로 만들기] 를 누르면 3D 서버(GPU)가 꺼져 있을 때 자동으로 켠다(보통 4~7분) → 준비되면 다시 누르지 않아도
+ *       알아서 업로드하고, 복원이 끝나면 서버가 결과를 영구 보관한 뒤 알아서 꺼진다 (빌드 22 OTA · 2026-12-26)
+ *     · 모은 프레임은 기기에 저장돼 앱을 닫았다 열어도 이어서 3D를 만들거나 진행 중인 잡을 이어서 본다
  *  3) 상태 폴링 → 완성되면 SplatViewerModal(WebView · WebGL2 가우시안 뷰어)로 "걸어 들어가듯" 보여 준다
  *
  *  ⚠️ 이 파일은 네이티브 모듈이 없는 빌드(빌드 20 이하)에서 OTA 로 내려가도 크래시하지 않는다.
  *     (getWalkCaptureView() 가 null 이면 "새 빌드에서 열려요" 안내만 보여 준다)
  */
 
-type Phase = 'camera' | 'capturing' | 'stopping' | 'confirm' | 'uploading' | 'processing' | 'viewer' | 'error';
+type Phase =
+  | 'camera'
+  | 'capturing'
+  | 'stopping'
+  | 'confirm'
+  | 'waking'
+  | 'uploading'
+  | 'processing'
+  | 'viewer'
+  | 'error';
 
 const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_MS = 25 * 60 * 1000;
+/** 3D 서버(GPU) 기동 대기 폴링 간격 */
+const WAKE_POLL_INTERVAL_MS = 4000;
 
 type Props = {
   /** 열려 있을 때만 렌더한다(도구 탭에서 조건부 렌더) */
@@ -88,11 +124,18 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   const [quality, setQuality] = useState<SplatQuality>('standard');
   const [status, setStatus] = useState<WalkStatusEvent | null>(null);
   const [progress, setProgress] = useState<WalkProgressEvent | null>(null);
-  const [stopResult, setStopResult] = useState<WalkStopResult | null>(null);
+  const [stopResult, setStopResult] = useState<WalkScanSnapshot | null>(null);
   const [splatReady, setSplatReady] = useState<boolean | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<SplatJobStatus | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
+  // 3D 서버 자동 켜기(빌드 22 OTA) — 서버 상태 · 기동 대기 경과/예상 · 마지막 스캔 이어하기
+  const [serverStatus, setServerStatus] = useState<SplatServerStatus | null>(null);
+  const [wakeStartedAt, setWakeStartedAt] = useState<number | null>(null);
+  const [wakeElapsed, setWakeElapsed] = useState(0);
+  const [wakeEta, setWakeEta] = useState({ min: SPLAT_WAKE_ETA_MIN_SEC, max: SPLAT_WAKE_ETA_MAX_SEC });
+  const [restoring, setRestoring] = useState(true);
+  const [resumeNote, setResumeNote] = useState<string | null>(null);
 
   // 빌드 22: 후면 렌즈(0.5×·1×·2×…)와 수동 줌 — 이 기기의 렌즈 목록은 네이티브가 알려 준다
   const [caps, setCaps] = useState<WalkCameraCapabilities>(() => getWalkCameraCapabilities());
@@ -127,12 +170,39 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   const arPausedNote = !!lensEvent && lensEvent.arPaused && lensEvent.engine !== 'ar' && lensEvent.lens === lens;
   const hasUltraWide = caps.lenses.some((l) => l.id === 'ultraWide');
 
-  // 서버 준비 여부 미리 확인 (SPLAT_API_TOKEN 이 아직 없으면 503 대신 configured:false)
+  // 서버 준비 여부 + 마지막 스캔 이어하기 미리 확인
+  //  · SPLAT_API_TOKEN 이 아직 없으면 503 대신 configured:false
+  //  · 기기에 남아 있는 마지막 프레임이 있으면 확인 화면으로, 진행 중인 잡이 있으면 그 잡을 이어서 본다
   useEffect(() => {
     let alive = true;
-    fetchSplatReady().then((ok) => {
-      if (alive) setSplatReady(ok);
-    });
+    (async () => {
+      const info = await fetchSplatJobsInfo();
+      if (!alive) return;
+      if (info) {
+        setSplatReady(info.configured);
+        if (info.configured) {
+          const st = await fetchSplatServer();
+          if (alive && st) setServerStatus(st);
+        }
+      }
+      const saved = await loadLastWalkScan();
+      if (!alive) return;
+      if (saved) {
+        setStopResult(saved.scan);
+        setQuality(saved.quality);
+        if (saved.scan.lens) setLens(saved.scan.lens);
+        if (saved.jobId) {
+          setResumeNote('지난번에 요청한 3D를 이어서 확인하고 있어요.');
+          setJobId(saved.jobId);
+          setJob(null);
+          setPhase('processing');
+        } else {
+          setResumeNote('지난번에 모은 프레임이에요 — 이어서 3D로 만들 수 있어요.');
+          setPhase('confirm');
+        }
+      }
+      setRestoring(false);
+    })();
     return () => {
       alive = false;
     };
@@ -247,12 +317,15 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
     try {
       const res = await ref.stopWalk();
       setStopResult(res);
+      setResumeNote(null);
+      // 모은 프레임을 기기에 기록 — 앱을 닫았다 열어도 다시 3D를 만들거나 진행 중인 잡을 이어 본다
+      void saveLastWalkScan(res, quality, null);
       setPhase('confirm');
     } catch {
       setErrorText('스캔을 마무리하지 못했어요. 다시 시도해 주세요.');
       setPhase('error');
     }
-  }, []);
+  }, [quality]);
 
   // 프레임이 가득 차면 알아서 마무리
   useEffect(() => {
@@ -263,17 +336,43 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
 
   const retake = useCallback(() => {
     setTorchMode('off');
+    void clearLastWalkScan();
     setStopResult(null);
     setJobId(null);
     setJob(null);
     setProgress(null);
     setErrorText(null);
     setStatus(null);
+    setWakeStartedAt(null);
+    setWakeElapsed(0);
+    setResumeNote(null);
     setPhase('camera');
   }, []);
 
-  const makeSplat = useCallback(async () => {
-    if (!stopResult || stopResult.count < WALK_MIN_FRAMES) return;
+  /** 뷰어 닫기 — 본 뒤에는 저장해 둔 '마지막 스캔' 을 지워 다음에 열면 카메라부터 시작한다 */
+  const closeFromViewer = useCallback(() => {
+    void clearLastWalkScan();
+    onClose();
+  }, [onClose]);
+
+  /** 잠시 닫아 두기 — 저장해 둔 마지막 스캔은 남겨 두어 다시 열면 이어서 할 수 있다 */
+  const closeLater = useCallback(() => {
+    onClose();
+  }, [onClose]);
+
+  /** 확인 화면으로 — 진행 중인 잡 연결을 풀고 모은 프레임으로 다시 만들 수 있게 */
+  const backToConfirm = useCallback(() => {
+    if (stopResult && stopResult.frames.length >= WALK_MIN_FRAMES) {
+      void saveLastWalkScan(stopResult, quality, null);
+    }
+    setJobId(null);
+    setJob(null);
+    setPhase('confirm');
+  }, [stopResult, quality]);
+
+  /** 프레임을 GPU 로 올려 3D 복원 시작 (준비된 서버에서만 — 기동 대기 effect 가 ready 일 때 부른다) */
+  const startUpload = useCallback(async () => {
+    if (!stopResult || stopResult.frames.length < WALK_MIN_FRAMES) return;
     setErrorText(null);
     setPhase('uploading');
     try {
@@ -281,12 +380,112 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
       setJobId(id);
       setJob(null);
       setPhase('processing');
+      void attachJobToLastWalkScan(id);
     } catch (err) {
-      const msg = err instanceof SplatClientError ? err.message : splatErrorText(0, 'unknown');
-      setErrorText(msg);
+      if (err instanceof SplatClientError && err.code === 'splat_waking') {
+        // 그 사이 서버가 다시 잠들었을 수 있다 — 기동 대기로 돌아가 다시 폴링
+        setWakeStartedAt(Date.now());
+        setPhase('waking');
+        return;
+      }
+      setErrorText(err instanceof SplatClientError ? err.message : splatErrorText(0, 'unknown'));
       setPhase('error');
     }
   }, [stopResult, quality]);
+
+  /** [3D로 만들기] — 서버가 꺼져 있으면 자동으로 켜는 대기 화면으로 들어간다 */
+  const makeSplat = useCallback(() => {
+    if (!stopResult || stopResult.frames.length < WALK_MIN_FRAMES) return;
+    setErrorText(null);
+    setResumeNote(null);
+    setWakeElapsed(0);
+    setWakeStartedAt(Date.now());
+    setPhase('waking');
+  }, [stopResult]);
+
+  // 3D 서버 자동 켜기 — wake 로 켜고(보통 4~7분) 준비(ready)되면 다시 누르지 않아도 알아서 업로드한다
+  useEffect(() => {
+    if (phase !== 'waking' || !stopResult) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let didWake = false;
+    let lastWakeAt = 0;
+    const startedAt = wakeStartedAt ?? Date.now();
+
+    const tick = async () => {
+      const now = Date.now();
+      if (splatWakeTimedOut(Math.floor((now - startedAt) / 1000))) {
+        if (alive) {
+          setErrorText(splatWakeTimeoutText());
+          setPhase('error');
+        }
+        return;
+      }
+      try {
+        let st: SplatServerStatus | null = null;
+        if (!didWake || now - lastWakeAt > 30000) {
+          // 처음 한 번, 그리고 꺼진 채로 보이면 30초마다 다시 켜기 요청
+          didWake = true;
+          lastWakeAt = now;
+          st = await wakeSplatServer();
+        } else {
+          st = await fetchSplatServer();
+        }
+        if (!alive) return;
+        if (st) {
+          setServerStatus(st);
+          setWakeEta({
+            min: st.etaMinSec > 0 ? st.etaMinSec : SPLAT_WAKE_ETA_MIN_SEC,
+            max: st.etaMaxSec > 0 ? st.etaMaxSec : SPLAT_WAKE_ETA_MAX_SEC,
+          });
+          if (st.state === 'ready') {
+            void startUpload();
+            return;
+          }
+          if (st.state === 'failed') {
+            setErrorText(splatErrorText(0, 'splat_wake_failed'));
+            setPhase('error');
+            return;
+          }
+          if (st.state === 'unavailable') {
+            setErrorText(splatErrorText(0, 'splat_power_unavailable'));
+            setPhase('error');
+            return;
+          }
+          if (st.state === 'stopped') lastWakeAt = 0; // start 가 반영되지 않았다 — 다음 tick 에 다시 wake
+        }
+      } catch (err) {
+        if (!alive) return;
+        if (
+          err instanceof SplatClientError &&
+          (err.code === 'splat_power_unavailable' ||
+            err.code === 'splat_wake_failed' ||
+            err.code === 'splat_not_configured')
+        ) {
+          setErrorText(err.message);
+          setPhase('error');
+          return;
+        }
+        // 일시적 네트워크 오류 — 다음 폴링에서 다시 확인
+      }
+      if (alive) timer = setTimeout(tick, WAKE_POLL_INTERVAL_MS);
+    };
+
+    tick();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [phase, stopResult, wakeStartedAt, startUpload]);
+
+  // 기동 대기 경과 시간 (1초마다)
+  useEffect(() => {
+    if (phase !== 'waking') return;
+    const read = () => setWakeElapsed(wakeElapsedSec(wakeStartedAt, serverStatus?.elapsedSec ?? null, Date.now()));
+    read();
+    const int = setInterval(read, 1000);
+    return () => clearInterval(int);
+  }, [phase, wakeStartedAt, serverStatus?.elapsedSec]);
 
   // 3D 복원 상태 폴링
   useEffect(() => {
@@ -311,10 +510,18 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
         }
       } catch (err) {
         if (!alive) return;
-        // 잡이 사라졌으면(404) 바로 멈추고, 일시적 네트워크 오류는 계속 확인한다
+        // 잡이 사라졌으면(404) — 모은 프레임이 남아 있으면 확인 화면으로 돌려 다시 만들 수 있게
         if (err instanceof SplatClientError && (err.status === 404 || err.code === 'not_found')) {
-          setErrorText(err.message);
-          setPhase('error');
+          if (stopResult && stopResult.frames.length >= WALK_MIN_FRAMES) {
+            setJobId(null);
+            setJob(null);
+            setResumeNote('지난번 요청을 찾지 못했어요 — 모은 프레임으로 다시 만들 수 있어요.');
+            setErrorText(err.message);
+            setPhase('confirm');
+          } else {
+            setErrorText(err.message);
+            setPhase('error');
+          }
           return;
         }
       }
@@ -333,7 +540,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [phase, jobId]);
+  }, [phase, jobId, stopResult]);
 
   /* ── 뷰어 ── */
   if (phase === 'viewer' && jobId) {
@@ -342,11 +549,12 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
         visible
         jobId={jobId}
         dims={dims}
-        onClose={onClose}
+        onClose={closeFromViewer}
         onRetake={retake}
         onGoCalc={
           onGoCalc
             ? () => {
+                void clearLastWalkScan();
                 onClose();
                 onGoCalc();
               }
@@ -380,7 +588,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   const showCamera = phase === 'camera' || phase === 'capturing' || phase === 'stopping';
   const count = stopResult?.count ?? 0;
   const tooFew = count < WALK_MIN_FRAMES;
-  const busy = phase === 'uploading' || phase === 'processing' || phase === 'stopping';
+  const serverAwake = serverStatus?.state === 'ready';
 
   // 오른쪽 세로 렌즈 칩 (0.5× · 1× · 2× — 이 기기에 있는 렌즈만)
   const lensRail =
@@ -595,6 +803,12 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
           <View style={styles.cover}>
             <SafeAreaView style={styles.coverInner} edges={['top', 'bottom']}>
               <Text style={styles.coverTitle}>모은 프레임</Text>
+              {resumeNote ? (
+                <View style={styles.resumeBox}>
+                  <Ionicons name="time-outline" size={16} color={colors.limeInk} />
+                  <Text style={styles.resumeText}>{resumeNote}</Text>
+                </View>
+              ) : null}
               <View style={styles.coverStats}>
                 <View style={styles.coverStat}>
                   <Text style={styles.coverVal}>{count}장</Text>
@@ -645,8 +859,21 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                 <View style={styles.warnBox}>
                   <Ionicons name="cloud-offline-outline" size={17} color={colors.gold} />
                   <Text style={styles.warnText}>
-                    3D 복원 서버가 아직 준비 중이에요. 모은 프레임은 이 기기에 저장돼 있고, 서버가 켜지면 그때 다시 찍어
-                     올릴 수 있어요.
+                    3D 복원 서버가 아직 준비 중이에요. 모은 프레임은 이 기기에 저장돼 있어 서버가 켜진 뒤 다시 열면 그대로
+                    이어서 만들 수 있어요.
+                  </Text>
+                </View>
+              ) : null}
+
+              {splatReady === true && serverStatus && !serverAwake ? (
+                <View style={styles.infoBox}>
+                  <Ionicons name="power-outline" size={16} color={colors.limeInk} />
+                  <Text style={styles.infoText}>
+                    {serverStatus.state === 'starting'
+                      ? '3D 서버를 켜는 중이에요. [3D로 만들기]를 누르면 준비되는 대로 이어서 올려요.'
+                      : serverStatus.autoPower
+                        ? '3D 서버가 꺼져 있어요. [3D로 만들기]를 누르면 자동으로 켜요 (보통 4~7분).'
+                        : '3D 서버가 꺼져 있어요. 잠시 후 다시 시도해 주세요.'}
                   </Text>
                 </View>
               ) : null}
@@ -674,8 +901,8 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
           </View>
         ) : null}
 
-        {/* 4) 업로드 · 변환 · 오류 */}
-        {(phase === 'uploading' || phase === 'processing' || phase === 'error') && busy !== undefined ? (
+        {/* 4) 서버 기동 · 업로드 · 변환 · 오류 */}
+        {phase === 'waking' || phase === 'uploading' || phase === 'processing' || phase === 'error' ? (
           <View style={styles.cover}>
             <SafeAreaView style={styles.coverInner} edges={['top', 'bottom']}>
               <View style={styles.processCard}>
@@ -686,7 +913,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                     <Text style={styles.processText}>{errorText ?? '잠시 후 다시 시도해 주세요.'}</Text>
                     <View style={styles.btnRow}>
                       {stopResult && count >= WALK_MIN_FRAMES ? (
-                        <PressableScale onPress={() => setPhase('confirm')} style={styles.ghostBtn} haptic="light">
+                        <PressableScale onPress={backToConfirm} style={styles.ghostBtn} haptic="light">
                           <Text style={styles.ghostBtnText}>돌아가기</Text>
                         </PressableScale>
                       ) : null}
@@ -697,6 +924,27 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                         <Text style={styles.ghostBtnText}>닫기</Text>
                       </PressableScale>
                     </View>
+                  </>
+                ) : phase === 'waking' ? (
+                  <>
+                    <ActivityIndicator color={colors.limeInk} />
+                    <Text style={styles.processTitle}>{splatWakingTitle(wakeElapsed, wakeEta.max)}</Text>
+                    <Text style={styles.processText}>{splatWakingText(wakeElapsed, wakeEta.min, wakeEta.max)}</Text>
+                    <View style={styles.progressBar}>
+                      <View
+                        style={[
+                          styles.progressFill,
+                          { width: `${Math.max(4, Math.round(splatWakeProgress(wakeElapsed, wakeEta.max) * 100))}%` },
+                        ]}
+                      />
+                    </View>
+                    <Text style={styles.processNote}>
+                      처음 켤 때는 할당·이미지 준비로 보통 4~7분 걸려요. 준비되면 다시 누르지 않아도 사진을 알아서 올려
+                      3D로 만들어요. 이 화면을 닫아도 모은 프레임은 기기에 남아 있어 다시 열면 이어서 할 수 있어요.
+                    </Text>
+                    <PressableScale onPress={closeLater} style={styles.ghostBtn} haptic="light">
+                      <Text style={styles.ghostBtnText}>잠시 닫기 (나중에 이어하기)</Text>
+                    </PressableScale>
                   </>
                 ) : phase === 'uploading' ? (
                   <>
@@ -721,11 +969,24 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                     </View>
                     <Text style={styles.processNote}>
                       걸으며 찍은 사진으로 카메라 위치와 3D를 계산해요. 보통 2~4분, 길게는 10분까지 걸려요. 이 화면을
-                      닫으면 결과를 이어서 볼 수 없으니 잠시만 기다려 주세요.
+                      닫아도 괜찮아요 — 다시 열면 이어서 볼 수 있어요.
                     </Text>
+                    <PressableScale onPress={closeLater} style={styles.ghostBtn} haptic="light">
+                      <Text style={styles.ghostBtnText}>잠시 닫기 (나중에 이어하기)</Text>
+                    </PressableScale>
                   </>
                 )}
               </View>
+            </SafeAreaView>
+          </View>
+        ) : null}
+
+        {/* 마지막 스캔 확인 중 */}
+        {restoring ? (
+          <View style={styles.cover}>
+            <SafeAreaView style={styles.coverInner} edges={['top', 'bottom']}>
+              <ActivityIndicator color={colors.limeInk} />
+              <Text style={styles.processText}>지난 스캔을 확인하고 있어요…</Text>
             </SafeAreaView>
           </View>
         ) : null}
@@ -969,6 +1230,32 @@ const styles = themedStyles(() =>
       borderColor: 'rgba(242,227,166,0.4)',
     },
     warnText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.gold },
+    // 이어하기 안내 · 서버 꺼짐 안내 (빌드 22 OTA)
+    resumeBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      alignSelf: 'stretch',
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: radius.md,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    resumeText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.limeInk },
+    infoBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: radius.md,
+      backgroundColor: 'rgba(255,255,255,0.06)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.16)',
+    },
+    infoText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700', color: '#FFFFFF' },
     btnRow: { flexDirection: 'row', gap: 8, alignSelf: 'stretch' },
     ghostBtn: {
       flex: 1,
