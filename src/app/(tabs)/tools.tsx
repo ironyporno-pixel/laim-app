@@ -20,6 +20,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ArRulerTool } from '@/components/ArRuler';
+import { CameraLaserLevelTool } from '@/components/CameraLaserLevel';
 import { MappingTool } from '@/components/MappingTool';
 import { PressableScale } from '@/components/PressableScale';
 import { RoomPlanDiagram } from '@/components/RoomPlanDiagram';
@@ -85,7 +86,7 @@ function loadWalkScanModal(): WalkScanModalComponent | null {
   }
 }
 
-type ToolKey = 'pay' | 'scan' | 'ruler' | 'unit' | 'stair' | 'tile' | 'calc' | 'mapping';
+type ToolKey = 'pay' | 'scan' | 'ruler' | 'level' | 'unit' | 'stair' | 'tile' | 'calc' | 'mapping';
 
 /** 이 길이(700mm) 미만 벽은 짧은 조각 벽으로 보고 목록 표에서 접어 둔다 */
 const SHORT_WALL_M = 0.7;
@@ -94,7 +95,7 @@ const SHORT_WALL_COLLAPSE_MIN = 4;
 
 /** 홈 등 다른 화면에서 `?tool=` 로 넘어온 값 확인용 */
 function isToolKey(v: unknown): v is ToolKey {
-  return v === 'pay' || v === 'scan' || v === 'ruler' || v === 'unit' || v === 'stair' || v === 'tile' || v === 'calc' || v === 'mapping';
+  return v === 'pay' || v === 'scan' || v === 'ruler' || v === 'level' || v === 'unit' || v === 'stair' || v === 'tile' || v === 'calc' || v === 'mapping';
 }
 type TaxMode = 'none' | '33' | 'vat';
 type UnitMode = 'area' | 'vol' | 'both';
@@ -106,6 +107,7 @@ const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeo
   { key: 'pay', label: '일당·정산', icon: 'cash-outline' },
   { key: 'scan', label: '3D 스캔', icon: 'scan-outline' },
   { key: 'ruler', label: 'AR 줄자', icon: 'scan-circle-outline' },
+  { key: 'level', label: '카메라 레이저 레벨', icon: 'locate-outline' },
   { key: 'unit', label: '평·헤베·루베', icon: 'resize-outline' },
   { key: 'stair', label: '계단·경사', icon: 'trending-up-outline' },
   { key: 'tile', label: '타일 분할', icon: 'grid-outline' },
@@ -204,6 +206,13 @@ export default function ToolsScreen() {
   const [calcSeed, setCalcSeed] = useState<CalcSeed | null>(null);
   const handledNavRef = useRef<string | null>(null);
   const scrollRef = useRef<ScrollViewInstance>(null);
+  /** 카메라 레이저 레벨(풀스크린)을 끄면 돌아갈 이전 도구 탭 */
+  const prevToolRef = useRef<ToolKey>('pay');
+
+  const selectTool = (key: ToolKey) => {
+    if (key !== 'level') prevToolRef.current = key;
+    setActive(key);
+  };
 
   // 홈 '이거 사용해 보세요' → /tools?tool=scan&t=… 로 들어오면 그 도구를 바로 연다
   // (탭 버튼으로 다시 들어올 때는 예전 파라미터가 남아 있어도 사용자가 고른 도구를 그대로 둔다)
@@ -211,6 +220,7 @@ export default function ToolsScreen() {
     if (!isToolKey(params.tool) || !params.t) return;
     if (handledNavRef.current === params.t) return;
     handledNavRef.current = params.t;
+    if (params.tool !== 'level') prevToolRef.current = params.tool;
     setActive(params.tool);
   }, [params.tool, params.t]);
 
@@ -233,7 +243,7 @@ export default function ToolsScreen() {
               key={t.key}
               onPress={() => {
                 tapHaptic();
-                setActive(t.key);
+                selectTool(t.key);
               }}
               style={[styles.tabPill, on && styles.tabPillOn]}
               haptic="light"
@@ -257,6 +267,7 @@ export default function ToolsScreen() {
           />
         )}
         {active === 'ruler' && <ArRulerTool />}
+        {active === 'level' && <CameraLaserLevelTool onClose={() => setActive(prevToolRef.current)} />}
         {active === 'unit' && <UnitTool />}
         {active === 'stair' && <StairTool />}
         {active === 'tile' && <TileTool />}
