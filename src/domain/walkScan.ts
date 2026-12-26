@@ -20,8 +20,6 @@ export interface WalkPreset {
   key: SplatQuality;
   label: string;
   desc: string;
-  /** 최대 프레임(장) — 서버 프리셋의 max_frames 와 맞춘다 */
-  maxFrames: number;
   /** 캡처 최소 간격(ms) */
   intervalMs: number;
   /** 이만큼(미터) 움직였을 때만 다음 프레임 저장 */
@@ -32,12 +30,15 @@ export interface WalkPreset {
   jpegQuality: number;
 }
 
+/**
+ * 화질 프리셋 — 프레임 장수 상한(빌드 23에서 해제)이 아니라
+ * 걷는 동안 얼마나 촘촘하게(간격) · 얼마나 큰 해상도로 모으는지를 고른다.
+ */
 export const WALK_PRESETS: Record<SplatQuality, WalkPreset> = {
   fast: {
     key: 'fast',
     label: '빠르게',
-    desc: '50장 · 약 1~3분',
-    maxFrames: 50,
+    desc: '간격 넓게 · 1280px',
     intervalMs: 800,
     minMoveMeters: 0.18,
     maxEdge: 1280,
@@ -46,8 +47,7 @@ export const WALK_PRESETS: Record<SplatQuality, WalkPreset> = {
   standard: {
     key: 'standard',
     label: '표준',
-    desc: '90장 · 약 2~4분',
-    maxFrames: 90,
+    desc: '보통 간격 · 1440px',
     intervalMs: 800,
     minMoveMeters: 0.15,
     maxEdge: 1440,
@@ -56,8 +56,7 @@ export const WALK_PRESETS: Record<SplatQuality, WalkPreset> = {
   quality: {
     key: 'quality',
     label: '고품질',
-    desc: '120장 · 약 6~10분',
-    maxFrames: 120,
+    desc: '촘촘하게 · 1600px',
     intervalMs: 700,
     minMoveMeters: 0.12,
     maxEdge: 1600,
@@ -69,8 +68,21 @@ export const WALK_QUALITY_KEYS: SplatQuality[] = ['fast', 'standard', 'quality']
 
 /** 3D 복원을 시도할 최소 프레임 수 */
 export const WALK_MIN_FRAMES = 8;
-/** 업로드 최대 프레임 (서버 MAX_IMAGE_COUNT) */
-export const WALK_MAX_FRAMES = 120;
+/**
+ * 프레임 하드 안전 상한(장) — 평소 걷기 스캔은 여기에 닿지 않는다.
+ * 빌드 23: 120장 상한을 풀어 지하부터 위층까지 건물을 한 번에 걸어도 120장에서 자동 종료되지 않는다.
+ * 저장 공간·메모리 보호용 방어선으로만 남긴다(네이티브 WalkCaptureView.swift · 서버 SPLAT_MAX_IMAGES 제안값과 맞춘다).
+ */
+export const WALK_MAX_FRAMES = 1000;
+/** 하드 안전 상한에 이 비율 이상 차면 화면에 "/ 1000" 처럼 남은 한도를 보여 준다 */
+export const WALK_FRAME_CAP_WARN_RATIO = 0.9;
+
+/** 프레임 계수가 하드 안전 상한에 가까워졌는지 — 평소에는 false 라 화면에 상한을 안 보여 준다 */
+export function walkFrameCapVisible(count: number, maxFrames: number = WALK_MAX_FRAMES): boolean {
+  if (!Number.isFinite(maxFrames) || maxFrames <= 0) return false;
+  const c = Number.isFinite(count) ? Math.max(0, count) : 0;
+  return c >= maxFrames * WALK_FRAME_CAP_WARN_RATIO;
+}
 
 /** 네이티브 onWalk 이벤트의 hint 코드 → 화면 안내 문구 */
 export const WALK_HINTS: Record<string, string> = {
@@ -80,7 +92,8 @@ export const WALK_HINTS: Record<string, string> = {
   limited: '추적이 약해요 — 프레임은 계속 모으고 있어요. 벽·바닥을 조금씩 비춰 주세요.',
   camera_mode: '카메라 모드 — 천천히 걸으며 공간을 비춰 주세요.',
   ar_paused: '초광각·줌 모드예요 — AR 추적은 잠시 멈추고 프레임만 모아요. 1×를 누르면 AR 추적을 다시 켜요.',
-  full: '프레임이 가득 찼어요 — 스캔을 끝내 주세요.',
+  // 하드 안전 상한(WALK_MAX_FRAMES)에 닿았을 때만 — 화면은 자동으로 스캔을 마무리한다
+  full: '저장 한도에 닿았어요 — 스캔을 여기서 마무리할게요.',
   // 빌드 23 · 360° 가이드 (각도가 붙는 문구는 walkGuideText 가 만든다)
   turn_right: '여기서 머무르세요 — 오른쪽으로 조금 더 돌아 주세요.',
   turn_left: '여기서 머무르세요 — 왼쪽으로 조금 더 돌아 주세요.',

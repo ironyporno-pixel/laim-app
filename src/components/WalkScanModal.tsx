@@ -11,6 +11,7 @@ import { WalkGuideOverlay } from '@/components/WalkGuideOverlay';
 import type { RoomPlanSummary } from '@/domain/roomplan';
 import {
   TORCH_BLINK_INTERVAL_MS,
+  WALK_MAX_FRAMES,
   WALK_MIN_FRAMES,
   WALK_PRESETS,
   WALK_QUALITY_KEYS,
@@ -27,6 +28,7 @@ import {
   torchModeLabel,
   walkCaptureSummary,
   walkCoverageSummary,
+  walkFrameCapVisible,
   walkHintText,
   zoomForSliderFraction,
   zoomSliderFraction,
@@ -250,7 +252,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
     }
     try {
       const res = await ref.startWalk(
-        preset.maxFrames,
+        WALK_MAX_FRAMES,
         preset.intervalMs,
         preset.minMoveMeters,
         preset.maxEdge,
@@ -263,7 +265,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
       setProgress({
         state: 'started',
         count: 0,
-        maxFrames: preset.maxFrames,
+        maxFrames: WALK_MAX_FRAMES,
         distance: 0,
         elapsed: 0,
         speed: 0,
@@ -295,7 +297,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
     }
   }, []);
 
-  // 프레임이 가득 차면 알아서 마무리
+  // 안전 상한(WALK_MAX_FRAMES, 1000장)에 닿았을 때만 알아서 마무리 — 평소에는 [스캔 끝내기]로 직접 끝낸다
   useEffect(() => {
     if (phase === 'capturing' && progress?.state === 'full') {
       finishScan();
@@ -421,6 +423,9 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
 
   const showCamera = phase === 'camera' || phase === 'capturing' || phase === 'stopping';
   const count = stopResult?.count ?? 0;
+  const frameCount = progress?.count ?? 0;
+  const frameCap = progress?.maxFrames ?? WALK_MAX_FRAMES;
+  const showFrameCap = walkFrameCapVisible(frameCount, frameCap);
   const tooFew = count < WALK_MIN_FRAMES;
   const busy = phase === 'uploading' || phase === 'processing' || phase === 'stopping';
   // 360° 가이드가 지금 이 화면에서 유효한지 (AR 추적이 돌고 + 가이드 켜짐 + 스캔 중 + 방위 옴)
@@ -559,6 +564,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
               <Text style={styles.sheetText}>
                 현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 서서 한 바퀴 돌아도 방향마다
                 프레임이 모여요. 노란 가이드 링이 아직 안 찍은 방향을 알려 주고, 다 찍은 방향은 링이 사라져요.
+                지하부터 위층까지 이어 걸어도 장수 상한 없이 계속 모아요 — 다 찍으면 [스캔 끝내기]를 누르면 돼요.
               </Text>
               {hasUltraWide ? (
                 <Text style={styles.lensHint}>
@@ -571,7 +577,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                   모아요.
                 </Text>
               ) : null}
-              <Text style={styles.label}>화질 (모으는 프레임 수)</Text>
+              <Text style={styles.label}>화질 (모으는 간격 · 해상도)</Text>
               <View style={styles.chipRow}>
                 {WALK_QUALITY_KEYS.map((k) => {
                   const on = quality === k;
@@ -626,8 +632,8 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
               <View style={styles.statRow}>
                 <View style={styles.statPill}>
                   <Text style={styles.statVal}>
-                    {progress?.count ?? 0}
-                    <Text style={styles.statOf}> / {preset.maxFrames}</Text>
+                    {frameCount}
+                    {showFrameCap ? <Text style={styles.statOf}> / {frameCap}</Text> : null}
                   </Text>
                   <Text style={styles.statLabel}>프레임</Text>
                 </View>

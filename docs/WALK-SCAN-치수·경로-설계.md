@@ -8,7 +8,7 @@
 
 | 단계 | 어디서 | 상태 |
 | --- | --- | --- |
-| 걷는 동안 프레임 자동 캡처 (0.8초/0.15m 간격, 최대 50/90/120장) | `modules/laim-walk` (Swift, ARKit + AVCapture 폴백) | 빌드 21에 포함 |
+| 걷는 동안 프레임 자동 캡처 (0.8초/0.15m 간격, 빌드 23에서 120장 상한 해제 — 하드 안전 상한 1000장) | `modules/laim-walk` (Swift, ARKit + AVCapture 폴백) | 빌드 21에 포함 · 빌드 23에서 상한 해제 |
 | 프레임별 ARKit 카메라 자세(월드 좌표 m, 4x4) → `path.json` | 같은 모듈 · 캐시 `laim-walk/<id>/path.json` | 포함 |
 | `ARWorldMap` 저장 → `worldmap.arexperience` | 같은 모듈 (`getCurrentWorldMap` → `NSKeyedArchiver`) | 포함 |
 | 멀티파트 업로드 → Modal 복원 → 상태 폴링 | 앱 `WalkScanModal` → `laim.co.kr/api/splat/jobs`(Pages Functions) → Modal `laim-splat-gpu` | 포함(서버는 미배포) |
@@ -72,7 +72,7 @@ gsplat `simple_trainer` 는 `normalize_world_space`(기본 true) 로 장면을 �
 | 위치 칸 | 2m 격자 (XZ) | `floor(x/2), floor(z/2)` + 층 `level`(1.5m 마다) — 칸마다 섹터 12개를 따로 센다 |
 | 회전 캡처 | yaw 15° 마다, 0.25s 간격 | 제자리에서 돌아도 프레임이 쌓인다 (기존 이동 캡처 0.15m·0.8s 는 그대로) |
 | 머무름 캡처 | 0.8s 간격 | 지금 보는 섹터가 아직 덜 찼으면 같은 방향으로 한 장 더 |
-| 프레임 수 | 최대 120장 | 한 바퀴에 약 24장(15°×24) |
+| 프레임 수 | 하드 안전 상한 1000장 (평소엔 닿지 않음) | 한 바퀴에 약 24장(15°×24) · 지하~위층을 이어 걸어도 자동 종료되지 않는다 |
 
 - ARKit 에서 쓰는 것: 카메라 pose(방위 yaw·위치), ARPlaneAnchor 분류(`.door` → "문 밖으로" 안내), 높이(층).
 - **확장 지점**: ARKit 방 메시(`ARMeshAnchor`)·`ARWorldMap` feature points 로 "안 본 표면 면적"을 재려면

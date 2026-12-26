@@ -294,7 +294,9 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   private var walkStartTime: TimeInterval = 0
   private var walkElapsed: TimeInterval = 0
   private var captureInterval: TimeInterval = 0.8
-  private var captureMaxFrames = 90
+  /// 프레임 하드 안전 상한 — JS WALK_MAX_FRAMES 와 같은 값. 평소 스캔은 여기에 닿지 않는다.
+  private static let walkHardCapFrames = 1000
+  private var captureMaxFrames = 1000
   private var captureMaxEdge: CGFloat = 1280
   private var captureQuality: CGFloat = 0.72
   private var captureMinMove: Float = 0.18
@@ -1541,7 +1543,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
 
     captureDir = dir
     framesDir = fdir
-    captureMaxFrames = max(1, min(120, maxFrames))
+    // 빌드 23: 120장 상한 해제 — 하드 안전 상한(walkHardCapFrames)까지만 허용한다
+    captureMaxFrames = max(1, min(WalkCaptureView.walkHardCapFrames, maxFrames))
     captureInterval = max(0.3, intervalMs / 1000.0)
     captureMinMove = Float(max(0.0, minMoveMeters))
     captureMaxEdge = CGFloat(max(480, min(2000, maxEdge)))

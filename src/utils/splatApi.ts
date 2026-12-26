@@ -26,8 +26,11 @@ export class SplatClientError extends Error {
   }
 }
 
-/** 업로드 최대 대기 — 사진 90~120장(약 15~30MB)을 느린 회선으로 올려도 견디게 */
-const UPLOAD_TIMEOUT_MS = 180000;
+/**
+ * 업로드 최대 대기 — 빌드 23에서 프레임 상한을 풀어 수백 장(수십~수백 MB)을 올릴 수 있으므로 10분으로 늘렸다.
+ * (서버 업로드 용량 상한을 올리기 전에는 120장 이상에서 서버가 413 으로 거절한다)
+ */
+const UPLOAD_TIMEOUT_MS = 600000;
 const STATUS_TIMEOUT_MS = 15000;
 
 async function errorFromResponse(res: Response): Promise<SplatClientError> {

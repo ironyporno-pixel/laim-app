@@ -10,6 +10,7 @@ import {
   WALK_COVERAGE_MIN_FRAMES,
   WALK_COVERAGE_SECTORS,
   WALK_COVERAGE_SECTOR_DEG,
+  WALK_FRAME_CAP_WARN_RATIO,
   WALK_HINTS,
   WALK_MAX_FRAMES,
   WALK_MIN_FRAMES,
@@ -46,6 +47,7 @@ import {
   viewerErrorText,
   walkCaptureSummary,
   walkCoverageSummary,
+  walkFrameCapVisible,
   walkGuideText,
   walkHintText,
   walkLensName,
@@ -56,19 +58,52 @@ import {
 
 const JOB = '0123456789abcdef01234567';
 
-test('프리셋: 빠르게 50장 · 표준 90장 · 고품질 120장, 서버 max_frames(60/90/120) 이내', () => {
+test('프리셋(빌드 23): 화질 3단계 — 장수 상한 대신 간격·해상도가 촘촘해지고, 하드 안전 상한은 1000장', () => {
   assert.deepEqual(WALK_QUALITY_KEYS, ['fast', 'standard', 'quality']);
-  assert.equal(WALK_PRESETS.fast.maxFrames, 50);
-  assert.equal(WALK_PRESETS.standard.maxFrames, 90);
-  assert.equal(WALK_PRESETS.quality.maxFrames, 120);
+  // 120장 상한 해제 — 프리셋마다 장수 상한이 없고, 하드 안전 상한은 현장에서 사실상 안 막히는 큰 값
+  assert.equal(WALK_MAX_FRAMES, 1000);
+  assert.ok(WALK_MAX_FRAMES > 120, '예전 120장 상한보다 충분히 크다');
+  assert.ok(WALK_MIN_FRAMES >= 2 && WALK_MIN_FRAMES < WALK_MAX_FRAMES);
   for (const k of WALK_QUALITY_KEYS) {
     const p = WALK_PRESETS[k];
-    assert.ok(p.maxFrames <= WALK_MAX_FRAMES, `${k} maxFrames`);
-    assert.ok(p.maxFrames >= WALK_MIN_FRAMES);
+    assert.equal('maxFrames' in p, false, `${k} 프리셋에는 장수 상한이 없다`);
     assert.ok(p.intervalMs >= 300);
-    assert.ok(p.maxEdge <= 2000);
+    assert.ok(p.maxEdge >= 1280 && p.maxEdge <= 2000);
     assert.ok(p.jpegQuality > 0.4 && p.jpegQuality <= 0.95);
+    assert.ok(p.desc.length > 0 && !/장/.test(p.desc), 'desc 에 장수 상한 문구가 없다');
   }
+  // 빠르게 → 표준 → 고품질 갈수록 촘촘하게(더 짧은 이동 간격) · 더 높은 해상도
+  assert.ok(WALK_PRESETS.fast.minMoveMeters > WALK_PRESETS.standard.minMoveMeters);
+  assert.ok(WALK_PRESETS.standard.minMoveMeters > WALK_PRESETS.quality.minMoveMeters);
+  assert.ok(WALK_PRESETS.fast.maxEdge < WALK_PRESETS.standard.maxEdge);
+  assert.ok(WALK_PRESETS.standard.maxEdge < WALK_PRESETS.quality.maxEdge);
+});
+
+test('빌드 23 상한 해제: 120장을 넘겨도 계속 모으고, 1000장 근처에서만 남은 한도를 보여 준다', () => {
+  assert.ok(WALK_FRAME_CAP_WARN_RATIO > 0 && WALK_FRAME_CAP_WARN_RATIO < 1);
+  // 예전에는 120장에서 자동 종료(full)였다 — 이제 120장은 평소 진행 중일 뿐이다
+  assert.equal(walkFrameCapVisible(120, WALK_MAX_FRAMES), false);
+  assert.equal(walkFrameCapVisible(0), false);
+  assert.equal(walkFrameCapVisible(500), false);
+  assert.equal(walkFrameCapVisible(899, WALK_MAX_FRAMES), false);
+  // 안전 상한의 90% 부터 " / 1000" 표시
+  assert.equal(walkFrameCapVisible(900, WALK_MAX_FRAMES), true);
+  assert.equal(walkFrameCapVisible(999), true);
+  assert.equal(walkFrameCapVisible(1000), true);
+  assert.equal(walkFrameCapVisible(1200), true);
+  // 이상한 값은 안전하게
+  assert.equal(walkFrameCapVisible(NaN), false);
+  assert.equal(walkFrameCapVisible(-5), false);
+  assert.equal(walkFrameCapVisible(50, 0), false);
+  assert.equal(walkFrameCapVisible(50, NaN), false);
+  assert.equal(walkFrameCapVisible(50, 50), true);
+  assert.equal(walkFrameCapVisible(44, 50), false);
+  assert.equal(walkFrameCapVisible(45, 50), true);
+
+  // 'full' 은 하드 안전 상한에서만 — 안내도 마무리 문구
+  assert.match(WALK_HINTS.full, /한도/);
+  assert.match(WALK_HINTS.full, /마무리/);
+  assert.equal(walkHintText('full'), WALK_HINTS.full);
 });
 
 test('안내 문구: 모든 hint 코드에 한국어 안내가 있고, 모르는 코드는 기본 문구', () => {
