@@ -41,6 +41,8 @@ function renderGlyph(id: ToolId): React.ReactNode {
       return <StudGlyph />;
     case 'mapping':
       return <MappingGlyph />;
+    case 'docscan':
+      return <DocScanGlyph />;
     case 'unit':
       return <UnitGlyph />;
     case 'stair':
@@ -123,6 +125,23 @@ function MappingGlyph() {
         <MaterialCommunityIcons name="projector" size={58} color={colors.lime} />
       </View>
       <View style={glyphStyles.mapStand} />
+    </>
+  );
+}
+
+/* 문서 스캔 — 테두리를 맞춰 편 종이 + 글줄 + 훑는 스캔 선 + 금액(₩) */
+function DocScanGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.docSheet}>
+        <View style={[glyphStyles.docLine, glyphStyles.docLineA]} />
+        <View style={[glyphStyles.docLine, glyphStyles.docLineB]} />
+        <View style={[glyphStyles.docLine, glyphStyles.docLineC]} />
+        <Text style={glyphStyles.docWon}>₩</Text>
+      </View>
+      <View style={glyphStyles.docScanLine} />
+      <View style={[glyphStyles.docCorner, glyphStyles.docCornerTL]} />
+      <View style={[glyphStyles.docCorner, glyphStyles.docCornerBR]} />
     </>
   );
 }
@@ -339,6 +358,52 @@ const glyphStyles = themedStyles(() =>
       backgroundColor: colors.lime,
       opacity: 0.55,
     },
+
+    // 문서 스캔
+    docSheet: {
+      position: 'absolute',
+      left: 15,
+      top: 8,
+      width: 54,
+      height: 68,
+      borderRadius: 7,
+      borderWidth: 3,
+      borderColor: colors.lime,
+      backgroundColor: colors.inset,
+    },
+    docLine: {
+      position: 'absolute',
+      left: 8,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.lime,
+      opacity: 0.8,
+    },
+    docLineA: { top: 10, width: 30 },
+    docLineB: { top: 21, width: 22 },
+    docLineC: { top: 32, width: 26 },
+    docWon: {
+      position: 'absolute',
+      right: 5,
+      bottom: 3,
+      fontSize: 18,
+      lineHeight: 22,
+      fontWeight: '900',
+      color: colors.lime,
+    },
+    docScanLine: {
+      position: 'absolute',
+      left: 8,
+      right: 8,
+      top: 40,
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: colors.lime,
+      opacity: 0.55,
+    },
+    docCorner: { position: 'absolute', width: 14, height: 14, borderColor: colors.lime },
+    docCornerTL: { left: 4, top: 2, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 5 },
+    docCornerBR: { right: 4, bottom: 0, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 5 },
 
     // 평·헤베·루베
     areaMark: {

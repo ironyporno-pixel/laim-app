@@ -42,9 +42,9 @@ const SEED = {
   floorEstimated: false,
 };
 
-test('도구 카탈로그 — 10개 도구, id 중복 없음, 라벨·제목이 있다', () => {
-  assert.equal(TOOL_CATALOG.length, 10);
-  assert.equal(new Set(TOOL_IDS).size, 10);
+test('도구 카탈로그 — 11개 도구, id 중복 없음, 라벨·제목이 있다', () => {
+  assert.equal(TOOL_CATALOG.length, 11);
+  assert.equal(new Set(TOOL_IDS).size, 11);
   for (const t of TOOL_CATALOG) {
     assert.ok(t.label.length > 0 && t.label.length <= 8, `짧은 이름: ${t.label}`);
     assert.ok(t.title.length > 0);
@@ -52,14 +52,14 @@ test('도구 카탈로그 — 10개 도구, id 중복 없음, 라벨·제목이 
   }
 });
 
-test('두 묶음 — 위: 카메라·센서 계기 5개, 아래: 계산·기록 5개', () => {
+test('두 묶음 — 위: 카메라·센서 계기 6개(문서 스캔 포함), 아래: 계산·기록 5개', () => {
   assert.deepEqual(
     TOOL_GROUPS.map((g) => g.id),
     ['sensor', 'calc'],
   );
   const sensor = TOOL_GROUPS.find((g) => g.id === 'sensor');
   const calc = TOOL_GROUPS.find((g) => g.id === 'calc');
-  assert.deepEqual([...sensor.items], ['scan', 'ruler', 'level', 'stud', 'mapping']);
+  assert.deepEqual([...sensor.items], ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan']);
   assert.deepEqual([...calc.items], ['pay', 'unit', 'stair', 'tile', 'calc']);
   // 모든 도구가 정확히 한 묶음에만 들어간다
   const all = [...sensor.items, ...calc.items].sort();
@@ -68,7 +68,7 @@ test('두 묶음 — 위: 카메라·센서 계기 5개, 아래: 계산·기록 
   for (const id of calc.items) assert.equal(isSensorTool(id), false);
 });
 
-test('그리드 줄 나누기 — 2열 기본, 5개 묶음은 2·2·1', () => {
+test('그리드 줄 나누기 — 2열 기본, 카메라·센서 6개는 2·2·2, 계산·기록 5개는 2·2·1', () => {
   assert.equal(TOOL_GRID_COLUMNS, 2);
   assert.deepEqual(chunkRows([1, 2, 3, 4, 5]), [[1, 2], [3, 4], [5]]);
   assert.deepEqual(chunkRows([1, 2, 3, 4], 3), [[1, 2, 3], [4]]);
@@ -80,11 +80,12 @@ test('그리드 줄 나누기 — 2열 기본, 5개 묶음은 2·2·1', () => {
   assert.deepEqual(
     groups.map((g) => g.rows.map((r) => r.length)),
     [
-      [2, 2, 1],
+      [2, 2, 2],
       [2, 2, 1],
     ],
   );
   assert.equal(groups[0].rows[0][0].id, 'scan');
+  assert.equal(groups[0].rows[2][1].id, 'docscan');
   assert.equal(groups[1].rows[0][0].id, 'pay');
   assert.equal(gridItemWidthPercent(2), '50%');
   assert.equal(gridItemWidthPercent(4), '25%');
@@ -100,6 +101,9 @@ test('id 판별과 경로 — 각재 찾기는 전용 라우트, 나머지는 /t
   assert.equal(toolRoutePath('stud'), '/stud-finder');
   assert.equal(toolRoutePath('calc'), '/tool/calc');
   assert.equal(toolRoutePath('level'), '/tool/level');
+  assert.equal(toolRoutePath('docscan'), '/tool/docscan');
+  assert.equal(getTool('docscan').label, '문서 스캔');
+  assert.equal(getTool('docscan').open, 'sheet');
 });
 
 test('설명서 문구 — 처음 안내는 2~4줄, 설명서는 4~8줄 + 주의 한 줄', () => {
@@ -211,4 +215,13 @@ test('기기 지원 안내 — 계산 도구는 어디서나, 카메라·센서 
 
   // 프로젝터 매핑은 웹에서도 사진 업로드·패턴·4점 핀이 돌아가므로 막지 않는다
   assert.equal(toolFallbackNotice('mapping', web), null);
+
+  // 문서 스캔(빌드 23+): 웹·안드로이드 → 안내(수동 입력길 없음) / iOS → 없음(화면이 빌드·권한을 직접 안내)
+  const docWeb = toolFallbackNotice('docscan', web);
+  assert.ok(docWeb);
+  assert.equal(docWeb.title, '이 기기에서는 카메라·센서를 쓸 수 없어요');
+  assert.equal(docWeb.manualTool, null);
+  assert.ok(toolFallbackNotice('docscan', { platform: 'android' }));
+  assert.equal(toolFallbackNotice('docscan', iosFull), null);
+  assert.equal(toolFallbackNotice('docscan', iosOld), null);
 });

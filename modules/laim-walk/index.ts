@@ -7,6 +7,10 @@
  *
  * 빌드 22: 초광각(0.5×)·수동 줌 — `getWalkCameraCapabilities()`, props `lens`/`zoom`, event `onLens`.
  *   같은 바이너리(빌드 21)에는 이 prop/이벤트가 없으므로, 값은 무시되고 onLens 이벤트도 오지 않는다(크래시 없음).
+ *
+ * 빌드 23: 문서 스캔 글자 인식(OCR) — `isDocumentOcrAvailable()`, `recognizeDocumentPages(uris, languages?)`.
+ *   스캔 카메라(VisionKit VNDocumentCameraViewController)는 expo-camera 의 CameraView.scanDocumentAsync 가 맡는다.
+ *   빌드 23 이전 바이너리에서는 `{ ok:false, reason:'unsupported' }` 를 돌려준다(크래시 없음).
  */
 import { requireOptionalNativeModule, requireNativeViewManager } from 'expo-modules-core';
 import type React from 'react';
@@ -142,6 +146,44 @@ export interface MeasurePointResult {
   point?: { x: number; y: number; z: number };
   points?: { x: number; y: number; z: number }[];
   distance?: number;
+}
+
+/** 문서 스캔 OCR — 글줄 하나 (빌드 23) */
+export interface DocOcrLine {
+  text: string;
+  /** 0~1 신뢰도 */
+  confidence: number;
+  /** 페이지 기준 상자 — 0~1, 왼쪽 위가 (0,0) */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** 문서 스캔 OCR — 페이지 하나 (빌드 23) */
+export interface DocOcrPage {
+  uri: string;
+  ok: boolean;
+  text: string;
+  lineCount: number;
+  lines: DocOcrLine[];
+  width: number;
+  height: number;
+  /** 읽지 못한 이유 (unreadable · vision_failed) */
+  error?: string;
+}
+
+/** 문서 스캔 OCR 결과 (빌드 23) */
+export interface DocOcrResult {
+  ok: boolean;
+  /** no_pages · unreadable · unsupported(빌드 23 이전 바이너리) · failed */
+  reason?: string;
+  pages: DocOcrPage[];
+  /** 페이지 글을 빈 줄로 이어 붙인 전체 글 */
+  text: string;
+  durationMs: number;
+  /** 이 기기에서 실제로 쓴 인식 언어 (예: ['ko-KR', 'en-US']) */
+  languages?: string[];
 }
 
 export interface WalkCaptureRef {
@@ -292,4 +334,90 @@ export function getWalkCaptureView(): React.ComponentType<WalkCaptureViewProps> 
     }
   }
   return cachedView;
+}
+
+/* ───────────────────────── 문서 스캔 글자 인식 (OCR · 빌드 23) ───────────────────────── */
+
+/** 문서 스캔 글자 인식 기본 언어 — 한국어 우선, 영어 보조 (번역 없음) */
+export const DOC_OCR_LANGUAGES: readonly string[] = ['ko-KR', 'en-US'];
+
+/** 이 바이너리(LaimWalk 빌드 23+)에 문서 OCR 이 들어 있는지 */
+export function isDocumentOcrAvailable(): boolean {
+  try {
+    return !!(Native && typeof Native.recognizeDocument === 'function');
+  } catch {
+    return false;
+  }
+}
+
+function emptyOcrResult(reason: string): DocOcrResult {
+  return { ok: false, reason, pages: [], text: '', durationMs: 0 };
+}
+
+function toOcrLine(raw: any): DocOcrLine {
+  const conf = Number(raw?.confidence);
+  return {
+    text: typeof raw?.text === 'string' ? raw.text : '',
+    confidence: Number.isFinite(conf) ? Math.max(0, Math.min(1, conf)) : 0,
+    x: Number.isFinite(Number(raw?.x)) ? Number(raw.x) : 0,
+    y: Number.isFinite(Number(raw?.y)) ? Number(raw.y) : 0,
+    w: Number.isFinite(Number(raw?.w)) ? Number(raw.w) : 0,
+    h: Number.isFinite(Number(raw?.h)) ? Number(raw.h) : 0,
+  };
+}
+
+function toOcrPage(raw: any): DocOcrPage {
+  const lines: DocOcrLine[] = Array.isArray(raw?.lines) ? raw.lines.map(toOcrLine) : [];
+  const text = typeof raw?.text === 'string' ? raw.text : '';
+  const lineCount = Number.isFinite(Number(raw?.lineCount)) && Number(raw.lineCount) > 0
+    ? Math.floor(Number(raw.lineCount))
+    : lines.length;
+  const page: DocOcrPage = {
+    uri: typeof raw?.uri === 'string' ? raw.uri : '',
+    ok: !!raw?.ok,
+    text,
+    lineCount,
+    lines,
+    width: Number.isFinite(Number(raw?.width)) ? Number(raw.width) : 0,
+    height: Number.isFinite(Number(raw?.height)) ? Number(raw.height) : 0,
+  };
+  if (typeof raw?.error === 'string') page.error = raw.error;
+  return page;
+}
+
+/**
+ * 스캔한 페이지 이미지들의 글자를 읽는다 (Vision VNRecognizeTextRequest · 빌드 23+).
+ *  · languages 기본값 ['ko-KR','en-US'] — 한국어 우선, 번역은 하지 않는다.
+ *  · 빌드 23 이전 바이너리에서는 { ok:false, reason:'unsupported' } 를 돌려준다 (크래시 없음).
+ *  · 페이지가 많으면 최대 12쪽까지 읽는다(네이티브 LaimDocumentOCR.maxPages).
+ */
+export async function recognizeDocumentPages(
+  uris: string[],
+  languages: readonly string[] = DOC_OCR_LANGUAGES,
+): Promise<DocOcrResult> {
+  if (!Array.isArray(uris) || uris.length === 0) return emptyOcrResult('no_pages');
+  if (!isDocumentOcrAvailable()) return emptyOcrResult('unsupported');
+  try {
+    const raw = await Native.recognizeDocument([...uris], [...languages]);
+    if (!raw || typeof raw !== 'object') return emptyOcrResult('failed');
+    const pages: DocOcrPage[] = Array.isArray(raw.pages) ? raw.pages.map(toOcrPage) : [];
+    const text =
+      typeof raw.text === 'string'
+        ? raw.text
+        : pages
+            .map((p) => p.text)
+            .filter(Boolean)
+            .join('\n\n');
+    const durationMs = Number(raw.durationMs);
+    return {
+      ok: !!raw.ok,
+      reason: typeof raw.reason === 'string' ? raw.reason : undefined,
+      pages,
+      text,
+      durationMs: Number.isFinite(durationMs) ? durationMs : 0,
+      languages: Array.isArray(raw.languages) ? raw.languages.map(String) : undefined,
+    };
+  } catch {
+    return emptyOcrResult('failed');
+  }
 }

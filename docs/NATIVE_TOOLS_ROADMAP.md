@@ -82,3 +82,20 @@
 4. CoreMotion 수평계 표시(카메라 엔진 구간) · 열/배터리 상태 이벤트 · Speech 프레임워크 음성 인식(NSpeechRecognitionUsageDescription 필요, 채팅 음성 입력).
 5. 서버 쪽 프레임 품질(블러) 검사 · 사람 제거(Vision 세그멘테이션) — 네이티브가 아니라 Modal 서버에서 처리 권장.
 6. 채팅 기능 중 JS/서버 영역: 사진·동영상 촬영 전송(expo-image-picker — 권한 문구는 이미 있음), 음성 메시지(expo-audio), 답장(인용), 입력 중 표시, 메시지 복사(expo-clipboard), 공유 — 네이티브 설정 추가 없이 JS/서버 작업.
+
+## 빌드 23 준비 — 문서 스캔 + OCR (2026-12-26, 브랜치 `feat/build23-docscan` · 워크트리 `wt-build23-docscan`)
+
+> 상태: **코드 준비 완료.** `tsc --noEmit` 0에러 · `tests/*.test.mjs` 289개 통과(새 `tests/docScanStore.test.mjs` 포함). Swift(OCR)는 Xcode 없이 작성·검토만 했으므로 `eas build` 후 아이폰에서 확인 필요. **아직 push·빌드·배포 안 함.**
+
+- **도구함 그리드**: 위 묶음 `카메라·센서 계기` 끝에 **문서 스캔**(`docscan`, 3번째 줄 오른쪽 칸 — 6칸 = 2·2·2). `ToolGlyph` 에 종이+글줄+스캔선+₩ 글리프. 처음 안내 3줄 · 설명서 6줄 · 주의 1줄.
+- **스캔 카메라(VisionKit VNDocumentCameraViewController)**: 새 Swift 없이 이미 설치된 **expo-camera 58.0.15 의 `CameraView.scanDocumentAsync({ requestPdf: true, quality: 0.9 })`** 사용 (`src/utils/documentScanner.ts`). 테두리 자동 감지·펴기·다중 쪽·PDF 를 캐시 폴더(`DocumentScanner/`)에 써서 `pages: file://…` · `pdfUri` 를 돌려준다. 카메라 권한은 이미 있는 `NSCameraUsageDescription` 하나만 쓴다 — **새 Info.plist 문구·새 권한 없음**(VNDocumentCamera 전용 문구 없음 · 사진 보관함 접근 안 함).
+  - 빌드 22 바이너리에도 expo-camera 58.0.15 가 들어 있어 스캔 자체는 OTA 로도 열릴 가능성이 크다(미확인).
+- **글자 인식(OCR · 빌드 23 네이티브)**: `modules/laim-walk/ios/DocumentOCR.swift` 새 파일 + `LaimWalkModule.swift` `AsyncFunction("recognizeDocument")`. Vision `VNRecognizeTextRequest`(accurate · `VNRecognizeTextRequestRevision3` · `usesLanguageCorrection` · `minimumTextHeight 0.005`)에 **`ko-KR` 우선 + `en-US`** — 이 기기가 지원하는 언어만 골라 넣고, 최대 12쪽. 페이지마다 `{ uri, ok, text, lineCount, lines:[{ text, confidence, x, y, w, h }], width, height }` + 전체 `text` 를 돌려준다 (상자 좌표는 0~1 · 왼쪽 위 기준으로 뒤집어서). `LaimWalk.podspec` frameworks 에 `Vision` 추가. **번역 없음.**
+  - JS: `isDocumentOcrAvailable()` · `recognizeDocumentPages(uris, languages = ['ko-KR','en-US'])`. 빌드 23 이전 바이너리는 `{ ok:false, reason:'unsupported' }` → 스캔 이미지·PDF 만 저장·공유하고 OCR 안내.
+- **도구 화면(`src/components/DocScanTool.tsx`)** — `/tool/docscan` ToolFrame 안:
+  1. 「문서 스캔 시작」 → 스캔 → OCR → 저장(진행 카드: 카메라 준비 / OCR / 저장).
+  2. 결과 카드: 제목(OCR 첫 글줄 또는 `문서 12/26 14:05`) · 날짜 · `2쪽 · 글줄 24 · 금액 3` · 쪽 썸네일(눌러 크게 보기) · **복사 · 글 공유 · PDF 공유** · 「새로 스캔」.
+  3. 「금액 · 숫자」 카드: 금액처럼 보이는 토큰(원·₩·천 단위 콤마)을 **큰 금액부터** 칩으로. 「읽은 글」 카드: 쪽별 OCR 글에 **숫자·금액 라임색 강조** (`splitNumberSegments`), 길게 눌러 선택 복사.
+  4. 「최근 스캔」 목록(이 기기 로컬 · AsyncStorage `laim:doc-scans:v1`, 최대 30건): 다시 열기·삭제(확인 알림). 페이지 JPEG·PDF 는 앱 문서 폴더 `laim-doc-scans/` 로 복사해 보관(`src/domain/docScanStorage.ts` · 순수 로직 `src/domain/docScanStore.ts`).
+- **실기기 확인점**: ① 첫 실행 카메라 권한 → 스캐너가 뜨는지 ② 페이지 여러 장 + 자동 테두리·펴기 → 「저장」 후 썸네일·PDF ③ OCR 한국어 인식 품질(영수증·견적서·명함), 숫자 강조·금액 칩 ④ 복사·글 공유·PDF 공유 시트 ⑤ 앱 재시작 후 최근 스캔 다시 열기·삭제 ⑥ 빌드 22 이전 바이너리에 OTA 했을 때 크래시 없이 안내만 나오는지.
+- **남은 위험**: Swift 컴파일을 이 환경에서 못 해 시그니처 오류가 있으면 빌드가 떨어진다(`VNRecognizeTextRequest.supportedRecognitionLanguages(for:revision:)`·`VNRecognizeTextRequestRevision3` 는 Apple 문서로 확인함). Vision OCR 은 기기 종류·iOS 17 에서 첫 실행 시 모델 준비로 몇 초 걸릴 수 있다(최대 12쪽). 인식 품질은 사진 상태에 좌우된다(주의 문구 안내).
