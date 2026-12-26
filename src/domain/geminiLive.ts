@@ -21,6 +21,13 @@
  *     `add({uri})` 로 이어 붙여 끊김 없이 재생한다. 예전처럼 조각마다 `createAudioPlayer` 를 새로 만들어
  *     전환하던 방식이 250ms 마다 끊기던 원인이었다 (그 경로는 AudioPlaylist 를 못 쓸 때의 폴백으로만 남김).
  *
+ *  ※ 화면 인식 개선(2026-12-26):
+ *    · 프레임 1280px · JPEG 0.55 · 1.2초 간격(최대 1 FPS 안) · realtimeInput.video 에 mediaResolution HIGH — 실측: 시각 토큰 271 → 545
+ *    · 글 질문(질문 칩·입력창·첫 인사)은 최신 프레임을 같은 clientContent 턴에 inlineData 사진으로 붙인다 —
+ *      실측: realtimeInput.video 프레임은 바로 뒤 clientContent 질문 턴에 붙지 않았는데(질문만 보내면 시각 토큰 0),
+ *      inlineData 로 붙이면 질문과 함께 그대로 보인다(1064토큰). 앞에는 화면 확인 지침(LIVE_SCREEN_LOOK_NOTE)을 보탠다.
+ *    · 마이크 RMS 로 말의 시작·끝을 감지해 그 순간 최신 카메라 프레임 한 장을 바로 보낸다(stepLiveSpeechGate).
+ *
  *  ※ 실제 프로토콜은 2026-12-26 라이브 토큰으로 실측 확인했다:
  *     setupComplete {} → realtimeInput.video(image/jpeg) 수신 → clientContent 글 질문 →
  *     serverContent.outputTranscription.text 조각 + modelTurn.parts[].inlineData(audio/pcm;rate=24000) →
@@ -35,13 +42,45 @@ import { MappingDiagnoseError, buildLiveWebSocketUrl, type MappingLiveToken } fr
 
 /* ─────────────────────────── 상수 ─────────────────────────── */
 
-/** 카메라 프레임 전송 간격 (ms) — 전송 중이면 이번 차례는 건너뛴다 */
-export const LIVE_FRAME_INTERVAL_MS = 1800;
-/** 프레임 긴 변 최대 px · JPEG 품질 — 모바일 데이터로 1.8초마다 보내도 괜찮은 크기 */
-export const LIVE_FRAME_MAX_SIDE = 960;
-export const LIVE_FRAME_QUALITY = 0.35;
-/** takePictureAsync.base64 가 이보다 짧으면 다시 압축하지 않고 그대로 보낸다 (약 165KB) */
-export const LIVE_FRAME_DIRECT_MAX_CHARS = 220_000;
+/**
+ * 카메라 프레임 전송 간격 (ms) — Gemini Live 영상 입력은 최대 1 FPS 다 (1200ms = 0.83 FPS).
+ *  · 캡처에 걸린 시간을 빼고 다음 주기를 잡아 「시작 간격」이 이 값에 가깝게 유지한다 (`liveFrameNextDelayMs`).
+ *  · 2026-12-26 상향: 1800 → 1200 (화면이 바뀐 뒤 모델이 새 화면을 보기까지 최대 1.8초 → 1.2초)
+ */
+export const LIVE_FRAME_INTERVAL_MS = 1200;
+/**
+ * 프레임 긴 변 최대 px · JPEG 품질 — 2026-12-26 상향: 960px·0.35 → 1280px·0.55
+ *  · 작은 어긋남(1~2px)·겹침 구간의 밝기/색 차이·번짐이 뭉개지지 않게 (예전 960px·0.35 는 작고 흐려 「화면을 잘 인식 못 한다」는 원인)
+ *  · 사진 한 장 ~50~250KB (base64 ~65~340k자) · 1.2초마다 = 평균 0.4~2.3 Mbps → 10분에 약 30~170MB
+ */
+export const LIVE_FRAME_MAX_SIDE = 1280;
+export const LIVE_FRAME_QUALITY = 0.55;
+/**
+ * 리사이즈 전 카메라 원본 촬영 JPEG 품질 — 최종 전송 품질(LIVE_FRAME_QUALITY)보다 높게 찍어
+ * 줄이고 다시 압축할 때 디테일이 덜 뭉개지게 한다 (보내는 건 리사이즈된 프레임 뿐)
+ */
+export const LIVE_FRAME_CAPTURE_QUALITY = 0.8;
+/**
+ * 전송 프레임 한 장의 base64 문자 수 상한 (700,000자 ≈ 512KB JPEG) — 넘으면 compressPhotoForDiagnose 가
+ * 품질을 낮춰 다시 압축한다. WebSocket 메시지 한 개가 ~700KB 를 넘지 않게 하는 안전선이다.
+ */
+export const LIVE_FRAME_MAX_BASE64_CHARS = 700_000;
+/** 영상 프레임 두 장 사이 최소 간격 (ms) — Gemini Live 1 FPS 한도 보호 (말 시작·끝의 즉시 프레임과 주기 프레임이 겹쳐도 1초에 한 장을 넘지 않게) */
+export const LIVE_FRAME_MIN_GAP_MS = 900;
+/** 방금 찍은 프레임이 이보다 최근이면 다시 찍지 않고 재사용한다 (ms) */
+export const LIVE_FRAME_REUSE_MAX_AGE_MS = 800;
+/**
+ * Gemini Live 비디오 프레임의 mediaResolution — 기본(지정 안 함)은 프레임당 시각 토큰이 적어 작은 디테일이 뭉개진다.
+ *  · 2026-12-26 실측(잠긴 토큰으로 realtimeInput.video + realtimeInput.text 질문): 똑같은 1280px 프레임이
+ *    지정 안 함 271토큰 → HIGH 545토큰으로 2배 자세히 처리됐다. 형식은 `{ level: 'MEDIA_RESOLUTION_HIGH' }`.
+ *  · 글 질문 턴에 사진을 inlineData 로 붙일 때는 이미지 기본 해상도(1064토큰)로 처리된다.
+ */
+export const LIVE_VIDEO_MEDIA_RESOLUTION = { level: 'MEDIA_RESOLUTION_HIGH' } as const;
+/**
+ * 말을 마친 걸로 보기까지의 조용한 시간 (ms) — 말이 끝나고 이만큼 조용하면
+ * 「지금 화면」 한 장을 바로 보내, 서버가 답을 만들기 전에 최신 프레임이 도착하게 한다.
+ */
+export const LIVE_SPEECH_END_SILENCE_MS = 400;
 
 /** 실시간 PCM 입력 규격 — expo-audio AudioStream(16kHz · int16 · mono) → realtimeInput.audio */
 export const LIVE_AUDIO_INPUT_RATE = 16000;
@@ -653,12 +692,29 @@ export function buildLiveSetupMessage(): { setup: Record<string, never> } {
   return { setup: {} };
 }
 
-/** 카메라 프레임 (JPEG base64, 접두사 없는 순수 데이터) */
+export type LiveVideoMediaResolution = { level: string };
+
+/**
+ * 카메라 프레임 (JPEG base64, 접두사 없는 순수 데이터)
+ *  · mediaResolution 을 주면 같은 realtimeInput 메시지에 함께 넣는다 — `{ level: 'MEDIA_RESOLUTION_HIGH' }` (실측: 토큰 271 → 545)
+ *  · 지정하지 않으면 예전과 똑같은 모양 { realtimeInput: { video } }
+ */
 export function buildLiveVideoMessage(
   jpegBase64: string,
   mimeType: string = 'image/jpeg',
-): { realtimeInput: { video: { data: string; mimeType: string } } } {
-  return { realtimeInput: { video: { data: jpegBase64, mimeType } } };
+  mediaResolution?: LiveVideoMediaResolution | null,
+): {
+  realtimeInput: {
+    video: { data: string; mimeType: string };
+    mediaResolution?: LiveVideoMediaResolution;
+  };
+} {
+  const realtimeInput: {
+    video: { data: string; mimeType: string };
+    mediaResolution?: LiveVideoMediaResolution;
+  } = { video: { data: jpegBase64, mimeType } };
+  if (mediaResolution) realtimeInput.mediaResolution = mediaResolution;
+  return { realtimeInput };
 }
 
 /** 마이크 PCM (16kHz · 16-bit mono · base64) */
@@ -674,16 +730,124 @@ export function buildLiveAudioStreamEndMessage(): { realtimeInput: { audioStream
   return { realtimeInput: { audioStreamEnd: true } };
 }
 
-/** 글 질문 한 턴 (빠른 질문 칩 · 첫 인사) */
-export function buildLiveTextMessage(text: string): {
-  clientContent: { turns: { role: string; parts: { text: string }[] }[]; turnComplete: true };
+/** 글 질문 턴에 함께 붙이는 사진 (inlineData) — realtimeInput.video 와 달리 질문 턴에 확실히 포함된다 (실측 확인) */
+export type LiveTurnImage = { data: string; mimeType?: string };
+export type LiveTurnPart = { text: string } | { inlineData: { mimeType: string; data: string } };
+
+/**
+ * 글 질문 한 턴 (빠른 질문 칩 · 입력창 · 첫 인사)
+ *  · image 를 주면 같은 턴의 parts 뒤에 inlineData(JPEG) 로 붙인다 — 실측: realtimeInput.video 로 보낸 프레임은
+ *    clientContent 질문 턴에 바로 붙지 않았는데(질문만 보내면 시각 토큰 0), inlineData 로 붙이면 질문과 함께 그대로 보인다.
+ *  · image 가 없으면 예전과 똑같은 모양 [{ text }] 이다.
+ */
+export function buildLiveTextMessage(
+  text: string,
+  image?: LiveTurnImage | null,
+): {
+  clientContent: { turns: { role: string; parts: LiveTurnPart[] }[]; turnComplete: true };
 } {
+  const parts: LiveTurnPart[] = [{ text: (text ?? '').trim() }];
+  if (image && image.data) {
+    parts.push({ inlineData: { mimeType: image.mimeType ?? 'image/jpeg', data: image.data } });
+  }
   return {
     clientContent: {
-      turns: [{ role: 'user', parts: [{ text: (text ?? '').trim() }] }],
+      turns: [{ role: 'user', parts }],
       turnComplete: true,
     },
   };
+}
+
+/**
+ * 글 질문 앞에 붙이는 화면 확인 지침 — 코치 시스템 지시문은 서버 토큰에 잠겨 있어 앱에서 못 바꾸므로
+ * 질문 턴 텍스트로 「먼저 화면에서 보이는 것을 구체적으로 짚은 뒤 답하기」를 보탠다.
+ */
+export const LIVE_SCREEN_LOOK_NOTE =
+  '[지금 막 찍은 최신 카메라 화면 사진을 함께 첨부했어요. 답하기 전에 이 사진에서 실제로 보이는 것(기울기·어긋난 방향과 크기, 겹침 구간의 밝기·색 차이, 번짐 등)을 구체적으로 한 줄 확인한 다음에 답해 주세요. 사진이 흐리거나 어두워 판단이 안 되면 지어내지 말고 그렇다고 말해 주세요.]';
+
+/** 글 질문 + 화면 확인 지침 — 빈 질문은 그대로 빈 문자열 */
+export function buildLiveScreenQuestionText(question: string, note: string = LIVE_SCREEN_LOOK_NOTE): string {
+  const q = (question ?? '').trim();
+  if (!q) return q;
+  return `${note}\n${q}`;
+}
+
+/**
+ * 주기 프레임의 다음 대기 시간 (ms) — 캡처에 걸린 시간을 빼서 「시작 간격」이 LIVE_FRAME_INTERVAL_MS 에 가깝게
+ *  · 캡처가 간격보다 오래 걸리면 0 (곧바로 다음 장)
+ */
+export function liveFrameNextDelayMs(elapsedMs: number, intervalMs: number = LIVE_FRAME_INTERVAL_MS): number {
+  const elapsed = Number.isFinite(elapsedMs) ? Math.max(0, elapsedMs) : 0;
+  const interval = Number.isFinite(intervalMs) ? Math.max(0, intervalMs) : 0;
+  return Math.max(0, interval - elapsed);
+}
+
+/** 영상 프레임 두 장 사이 간격이 1 FPS 한도에 맞는지 (첫 장은 항상 보낸다) */
+export function liveVideoFrameGapOk(
+  lastSentAtMs: number,
+  nowMs: number,
+  minGapMs: number = LIVE_FRAME_MIN_GAP_MS,
+): boolean {
+  if (!(lastSentAtMs > 0)) return true;
+  return nowMs - lastSentAtMs >= Math.max(0, minGapMs);
+}
+
+/* ─────────────────────────── 말의 시작·끝 감지 (마이크 RMS) ─────────────────────────── */
+
+export type LiveSpeechGate = {
+  /** 지금 말하는 중으로 보고 있는지 (연속으로 LIVE_MIC_SPEECH_HITS 조각 이상 컸을 때부터) */
+  inSpeech: boolean;
+  /** 연속으로 말 크기 이상인 청크 수 */
+  hits: number;
+  /** 마지막으로 말 크기 이상이었던 시각 (ms) */
+  lastSpeechAt: number;
+};
+
+export function createLiveSpeechGate(): LiveSpeechGate {
+  return { inSpeech: false, hits: 0, lastSpeechAt: 0 };
+}
+
+export type LiveSpeechGateStep = {
+  state: LiveSpeechGate;
+  /** 이번 청크에서 말이 시작됐다 (말 크기 청크가 처음으로 문턱을 넘음) */
+  speechStarted: boolean;
+  /** 이번 청크에서 말이 끝났다 (말이 있은 뒤 조용한 시간이 silenceMs 이상 지남) */
+  speechEnded: boolean;
+};
+
+/**
+ * 마이크 청크 하나의 RMS → 말 상태 갱신
+ *  · loud(>= threshold) 면 hits+1, 문턱(hits)을 넘어 처음 inSpeech 가 되면 speechStarted
+ *  · 조용한 청크가 silenceMs 이상 이어지면 inSpeech 를 끄고 speechEnded
+ *  · 말 시작·끝에는 호출 쪽이 최신 카메라 프레임 한 장을 바로 보낸다
+ */
+export function stepLiveSpeechGate(
+  prev: LiveSpeechGate,
+  rms: number,
+  nowMs: number,
+  opts?: { threshold?: number; hits?: number; silenceMs?: number },
+): LiveSpeechGateStep {
+  const threshold = opts?.threshold ?? LIVE_MIC_SPEECH_RMS;
+  const minHits = Math.max(1, opts?.hits ?? LIVE_MIC_SPEECH_HITS);
+  const silenceMs = Math.max(0, opts?.silenceMs ?? LIVE_SPEECH_END_SILENCE_MS);
+  const loud = Number.isFinite(rms) && rms >= threshold;
+  if (loud) {
+    const hits = (prev.hits ?? 0) + 1;
+    const started = !prev.inSpeech && hits >= minHits;
+    return {
+      state: { inSpeech: prev.inSpeech || started, hits, lastSpeechAt: nowMs },
+      speechStarted: started,
+      speechEnded: false,
+    };
+  }
+  if (prev.inSpeech && nowMs - prev.lastSpeechAt >= silenceMs) {
+    return {
+      state: { inSpeech: false, hits: 0, lastSpeechAt: prev.lastSpeechAt },
+      speechStarted: false,
+      speechEnded: true,
+    };
+  }
+  return { state: { ...prev, hits: 0 }, speechStarted: false, speechEnded: false };
 }
 
 /** 클라이언트 메시지를 WebSocket 으로 보낼 문자열로 */
