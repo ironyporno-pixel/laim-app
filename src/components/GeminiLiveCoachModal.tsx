@@ -12,6 +12,8 @@
  *  흐름
  *   1) 카메라 권한 → POST /api/mapping/live-token (15분 일회용 토큰 · 코치 지시문은 토큰에 잠김)
  *   2) wss://…BidiGenerateContentConstrained?access_token=… 연결 → {"setup":{}} → setupComplete
+ *      ※ Gemini Live 서버는 UTF-8 JSON 을 바이너리 프레임(ArrayBuffer · Blob)으로 보낸다 —
+ *        ws.binaryType = 'arraybuffer' 로 받고 onmessage 에서 문자열·바이너리를 모두 UTF-8 디코딩한다.
  *   3) 카메라 프레임: takePictureAsync → (긴 변 960px JPEG · EXIF 회전) → realtimeInput.video (1.8초 간격 · 전송 중이면 건너뜀)
  *   4) 질문: clientContent.turns (빠른 질문 칩 · 직접 입력한 한 줄 질문 · 첫 인사)
  *   5) 서버 응답: serverContent.outputTranscription.text → 화면 자막(최대 3줄)
@@ -66,6 +68,7 @@ import {
   liveSocketCloseMessage,
   parseLiveServerMessage,
   pcmBytesToMs,
+  readLiveSocketFrameText,
   redactLiveSecret,
   serializeLiveMessage,
   shouldStartSegment,
@@ -160,6 +163,10 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   const wsRef = useRef<WebSocket | null>(null);
   const setupDoneRef = useRef(false);
   const sawGoAwayRef = useRef(false);
+  /** 이번 세션에서 서버 프레임을 몇 개 받았는지 — setup 타임아웃 진단용 */
+  const receivedFrameRef = useRef(0);
+  /** onmessage 를 도착 순서대로 디코딩·처리하기 위한 직렬 큐 (Blob 비동기 변환 포함) */
+  const frameChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const frameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameBusyRef = useRef(false);
@@ -701,6 +708,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     openRef.current = true;
     const session = ++sessionRef.current;
     sawGoAwayRef.current = false;
+    receivedFrameRef.current = 0;
+    frameChainRef.current = Promise.resolve();
     openingSentRef.current = false;
     responseActiveRef.current = false;
     inputActiveRef.current = false;
@@ -760,9 +769,20 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
       return;
     }
     wsRef.current = ws;
+    try {
+      // Gemini Live 는 UTF-8 JSON 을 바이너리 프레임으로 보낸다 — RN iOS(Hermes) 에서 ArrayBuffer 로 받는다
+      ws.binaryType = 'arraybuffer';
+    } catch {
+      // binaryType 을 못 바꾸는 런타임이면 Blob 으로 오더라도 아래 onmessage 가 변환해 처리한다
+    }
     setupTimerRef.current = setTimeout(() => {
       if (session !== sessionRef.current || setupDoneRef.current) return;
-      failSession('AI 코치가 응답하지 않아요. 다시 연결해 주세요.');
+      const received = receivedFrameRef.current;
+      failSession(
+        received > 0
+          ? 'AI 코치가 연결을 마치지 못했어요. 다시 연결해 주세요.'
+          : 'AI 코치가 응답하지 않아요. 다시 연결해 주세요.',
+      );
     }, LIVE_SETUP_TIMEOUT_MS);
 
     ws.onopen = () => {
@@ -776,8 +796,22 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     ws.onmessage = (event) => {
       if (session !== sessionRef.current || !openRef.current) return;
       const data = (event as { data?: unknown })?.data;
-      if (typeof data !== 'string' || !data) return;
-      handleServerMessage(data);
+      if (data === undefined || data === null) return;
+      receivedFrameRef.current += 1;
+      // Gemini Live 는 setupComplete · outputTranscription · inlineData 오디오를
+      // 문자열 또는 UTF-8 JSON 바이너리(ArrayBuffer · Blob) 프레임으로 보낸다.
+      // 둘 다 디코딩하고, Blob 의 비동기 변환 중에도 순서가 뒤바뀌지 않도록 도착 순서대로 직렬 처리한다.
+      frameChainRef.current = frameChainRef.current
+        .then(async () => {
+          if (session !== sessionRef.current || !openRef.current) return;
+          const text = await readLiveSocketFrameText(data);
+          if (!text) return;
+          if (session !== sessionRef.current || !openRef.current) return;
+          handleServerMessage(text);
+        })
+        .catch(() => {
+          // 프레임 하나를 못 읽어도 다음 프레임 처리는 계속한다
+        });
     };
     ws.onerror = () => {
       // 곧 onclose 가 따라온다 — 거기서 한 번만 안내한다

@@ -34,6 +34,9 @@ import {
   buildWavHeader,
   bytesToBase64,
   concatBytes,
+  decodeUtf8BytesFallback,
+  isArrayBufferLike,
+  isBlobLike,
   liveCaptionPlaceholder,
   liveCaptionText,
   livePhaseBadge,
@@ -44,9 +47,12 @@ import {
   pcmBytesToMs,
   pcmMsToBytes,
   pcmWavDataUri,
+  readLiveSocketFrameText,
   redactLiveSecret,
   serializeLiveMessage,
   shouldStartSegment,
+  utf8BytesToString,
+  liveSocketFrameToText,
 } from '../src/domain/geminiLive.ts';
 import { LIVE_WS_URL, MappingDiagnoseError } from '../src/domain/projectionMapping.ts';
 
@@ -409,4 +415,168 @@ test('liveSocketCloseMessage: goAway 뒤 끊김이면 시간 만료 안내, 아�
   assert.equal(liveSocketCloseMessage(1006, false), LIVE_SOCKET_CLOSED_MESSAGE);
   assert.equal(liveSocketCloseMessage(undefined, false), LIVE_SOCKET_CLOSED_MESSAGE);
   assert.equal(liveSocketCloseMessage(1001), LIVE_SOCKET_CLOSED_MESSAGE);
+});
+
+/* ─────────────────────────── UTF-8 바이너리 WS 프레임 디코딩 ─────────────────────────── */
+
+const utf8Encode = (text) => new TextEncoder().encode(text);
+/** TextDecoder 가 있으면(Nod) 그 기준을 정답으로, 없으면 알려진 기대값으로 견준다 */
+const utf8Reference = (text) =>
+  typeof TextDecoder === 'function' ? new TextDecoder('utf-8').decode(utf8Encode(text)) : text;
+
+const utf8Samples = [
+  '',
+  'hello world',
+  '{"setupComplete":{}}',
+  '설정 완료',
+  '한글·영문·숫자 12345 — 특수문자 !@#$%^&*()',
+  '오른쪽 모서리를 살짝 올려 보세요',
+  '이모지 😀🙌✅ — 4바이트 서러게이트 페어 👨‍👩‍👧‍👦',
+  'café · naïve · ½ · ü — 2바이트 라틴',
+  '\u0000\u0001\u007f\u0080\u07ff\u0800\uffff',
+];
+
+test('utf8BytesToString: ASCII · 한글 · 이모지(4바이트) · 섞인 문장을 그대로 복원한다', () => {
+  for (const sample of utf8Samples) {
+    const bytes = utf8Encode(sample);
+    assert.equal(utf8BytesToString(bytes), utf8Reference(sample));
+    assert.equal(utf8BytesToString(bytes.buffer), utf8Reference(sample)); // ArrayBuffer 입력
+  }
+  assert.equal(utf8BytesToString(new Uint8Array(0)), '');
+  // 앞의 다른 데이터를 자른 subarray(byteOffset ≠ 0)도 정확히 읽는다
+  const padded = utf8Encode('xx한글😀yy');
+  const slice = padded.subarray(2, padded.length - 2);
+  assert.equal(utf8BytesToString(slice), utf8Reference('한글😀'));
+});
+
+test('utf8BytesToString: 맨 앞 BOM(EF BB BF)은 건너뛴다 — JSON 파싱을 막지 않는다', () => {
+  const json = '{"setupComplete":{}}';
+  const withBom = new Uint8Array([0xef, 0xbb, 0xbf, ...utf8Encode(json)]);
+  assert.equal(utf8BytesToString(withBom), json);
+  assert.equal(decodeUtf8BytesFallback(withBom), json);
+  assert.deepEqual(parseLiveServerMessage(utf8BytesToString(withBom)), [{ type: 'setupComplete' }]);
+});
+
+test('decodeUtf8BytesFallback: Hermes 용 순수 JS 디코더도 한글·이모지·긴 문장을 같게 복원한다', () => {
+  for (const sample of utf8Samples) {
+    assert.equal(decodeUtf8BytesFallback(utf8Encode(sample)), utf8Reference(sample));
+  }
+  // 이모지는 UTF-16 서러게이트 페어(2 code unit)로 나온다
+  const emoji = '😀';
+  assert.equal(emoji.length, 2);
+  assert.equal(decodeUtf8BytesFallback(utf8Encode(emoji)), emoji);
+  // 여러 한글·이모지가 섞인 수십 KB 짜리 JSON 도 그대로다
+  const big = JSON.stringify({ text: '매핑 현장 코치 🎯 '.repeat(2000) });
+  assert.equal(decodeUtf8BytesFallback(utf8Encode(big)), big);
+  assert.equal(utf8BytesToString(utf8Encode(big)), big);
+});
+
+test('decodeUtf8BytesFallback: 잘못된 바이트 · 잘린 꼬리는 U+FFFD 로 바꾸고 멈추지 않는다', () => {
+  assert.equal(decodeUtf8BytesFallback(Uint8Array.from([0x41, 0xff, 0x42])), 'A\uFFFDB');
+  assert.equal(decodeUtf8BytesFallback(Uint8Array.from([0x80])), '\uFFFD'); // 홀로 나온 continuation
+  assert.equal(decodeUtf8BytesFallback(Uint8Array.from([0xc3])), '\uFFFD'); // 2바이트 잘림
+  const hangul = utf8Encode('한'); // ED 95 9C
+  assert.equal(decodeUtf8BytesFallback(hangul.subarray(0, 2)), '\uFFFD');
+  assert.equal(decodeUtf8BytesFallback(hangul.subarray(0, 1)), '\uFFFD');
+  const emojiBytes = utf8Encode('😀'); // F0 9F 98 80
+  assert.equal(decodeUtf8BytesFallback(emojiBytes.subarray(0, 3)), '\uFFFD');
+  // 앞은 정상, 꼬리만 잘린 경우 — 앞부분은 살린다
+  const cut = new Uint8Array([...utf8Encode('한글'), ...hangul.subarray(0, 2)]);
+  assert.equal(decodeUtf8BytesFallback(cut), '한글\uFFFD');
+});
+
+test('utf8BytesToString: TextDecoder 가 없는 런타임(Hermes · iOS)에서도 순수 JS 디코더로 같게 동작한다', () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'TextDecoder');
+  assert.ok(original, 'Node 에는 TextDecoder 가 있다');
+  const sample = '{"serverContent":{"outputTranscription":{"text":"오른쪽이 높아요 🙌"}}}';
+  try {
+    Object.defineProperty(globalThis, 'TextDecoder', { value: undefined, configurable: true, writable: true });
+    assert.equal(utf8BytesToString(utf8Encode(sample)), sample);
+    assert.equal(utf8BytesToString(utf8Encode(sample).buffer), sample);
+  } finally {
+    Object.defineProperty(globalThis, 'TextDecoder', original);
+  }
+});
+
+test('setupComplete 바이너리 프레임(Uint8Array) → utf8BytesToString → parseLiveServerMessage', () => {
+  const frame = utf8Encode(JSON.stringify({ setupComplete: {} }));
+  assert.ok(frame instanceof Uint8Array);
+  const text = utf8BytesToString(frame);
+  assert.equal(text, '{"setupComplete":{}}');
+  assert.deepEqual(parseLiveServerMessage(text), [{ type: 'setupComplete' }]);
+});
+
+test('outputTranscription · inlineData 오디오 바이너리 프레임 → 화면 이벤트로 순서대로 복원된다', () => {
+  const pcm = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]);
+  const message = {
+    serverContent: {
+      outputTranscription: { text: '오른쪽 모서리를 살짝 올려 보세요 🙌' },
+      modelTurn: {
+        parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: bytesToBase64(pcm) } }],
+      },
+      generationComplete: true,
+      turnComplete: true,
+    },
+  };
+  const frame = utf8Encode(JSON.stringify(message));
+  const events = parseLiveServerMessage(utf8BytesToString(frame));
+  assert.deepEqual(events, [
+    { type: 'transcript', source: 'output', text: '오른쪽 모서리를 살짝 올려 보세요 🙌' },
+    { type: 'audio', data: bytesToBase64(pcm), mimeType: 'audio/pcm;rate=24000', sampleRate: 24000 },
+    { type: 'generationComplete' },
+    { type: 'turnComplete' },
+  ]);
+});
+
+test('liveSocketFrameToText: 문자열 · ArrayBuffer · TypedArray(view) 를 디코딩하고 Blob 등은 null', () => {
+  const json = '{"setupComplete":{}}';
+  const bytes = utf8Encode(json);
+  assert.equal(liveSocketFrameToText(json), json);
+  assert.equal(liveSocketFrameToText(''), null);
+  assert.equal(liveSocketFrameToText(null), null);
+  assert.equal(liveSocketFrameToText(undefined), null);
+  assert.equal(liveSocketFrameToText(123), null);
+  assert.equal(liveSocketFrameToText(bytes), json); // Uint8Array 그대로
+  assert.equal(liveSocketFrameToText(bytes.buffer), json); // ArrayBuffer
+  assert.equal(liveSocketFrameToText(new DataView(bytes.buffer)), json);
+  const padded = utf8Encode(`--${json}--`);
+  assert.equal(liveSocketFrameToText(padded.subarray(2, padded.length - 2)), json);
+  assert.equal(liveSocketFrameToText(new Blob([json])), null); // Blob 은 비동기 변환으로
+});
+
+test('readLiveSocketFrameText: Blob(.text) · .arrayBuffer 만 있는 Blob 모양 · ArrayBuffer 모두 처리한다', async () => {
+  const json = '{"serverContent":{"outputTranscription":{"text":"겹침이 보여요 😀"}}}';
+  const bytes = utf8Encode(json);
+  assert.equal(await readLiveSocketFrameText(json), json);
+  assert.equal(await readLiveSocketFrameText(bytes.buffer), json);
+  assert.equal(await readLiveSocketFrameText(new Blob([bytes])), json); // Node Blob .text()
+  // React Native Blob 처럼 .text() 없이 .arrayBuffer() 만 있는 경우
+  const rnLikeBlob = { size: bytes.length, type: '', arrayBuffer: async () => bytes.buffer.slice(0) };
+  assert.equal(await readLiveSocketFrameText(rnLikeBlob), json);
+  assert.equal(await readLiveSocketFrameText(null), null);
+  assert.equal(await readLiveSocketFrameText({ foo: 1 }), null);
+  assert.equal(isBlobLike(rnLikeBlob), true);
+  assert.equal(isBlobLike(bytes), false);
+  assert.equal(isArrayBufferLike(new Uint8Array(2)), false);
+});
+
+test('바이너리 프레임이 여러 개 와도 도착 순서대로 자막이 이어진다 (비동기 Blob 이 섞여도)', async () => {
+  const frames = [
+    utf8Encode(JSON.stringify({ serverContent: { outputTranscription: { text: '오른쪽 ' } } })),
+    new Blob([utf8Encode(JSON.stringify({ serverContent: { outputTranscription: { text: '위쪽이 ' } } }))]),
+    utf8Encode(JSON.stringify({ serverContent: { outputTranscription: { text: '높아요' } } })),
+  ];
+  // 화면(onmessage)과 같은 직렬 체인 — 도착 순서대로 디코딩한다
+  let chain = Promise.resolve();
+  const received = [];
+  for (const data of frames) {
+    chain = chain.then(async () => {
+      const text = await readLiveSocketFrameText(data);
+      for (const ev of parseLiveServerMessage(text)) {
+        if (ev.type === 'transcript' && ev.source === 'output') received.push(ev.text);
+      }
+    });
+  }
+  await chain;
+  assert.equal(received.join(''), '오른쪽 위쪽이 높아요');
 });

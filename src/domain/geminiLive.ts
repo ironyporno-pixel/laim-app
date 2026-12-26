@@ -136,6 +136,214 @@ export function base64ToBytes(input: string): Uint8Array {
   return Uint8Array.from(out);
 }
 
+/* ─────────────────────────── UTF-8 바이트 디코더 (Hermes·Node 공용) ─────────────────────────── */
+
+/**
+ * 순수 JS UTF-8 디코더 — Hermes(iOS)처럼 TextDecoder 가 없는 곳에서도 한글·이모지(4바이트 서러게이트 페어)를
+ * 그대로 복원한다.
+ *  · 맨 앞 UTF-8 BOM(EF BB BF)은 건너뛴다 (TextDecoder 기본 동작과 같게)
+ *  · 잘못된 바이트 · 잘린 꼬리는 U+FFFD 로 바꾸고 계속 읽는다 (던지지 않는다)
+ */
+export function decodeUtf8BytesFallback(bytes: Uint8Array): string {
+  const len = bytes.length;
+  let i = len >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  let out = '';
+  const units: number[] = [];
+  const flush = () => {
+    if (units.length === 0) return;
+    out += String.fromCharCode.apply(null, units);
+    units.length = 0;
+  };
+  const push = (unit: number) => {
+    units.push(unit);
+    if (units.length >= 8192) flush();
+  };
+  while (i < len) {
+    const b0 = bytes[i];
+    if (b0 < 0x80) {
+      push(b0);
+      i += 1;
+      continue;
+    }
+    if (b0 >= 0xc2 && b0 <= 0xdf) {
+      if (i + 1 < len && (bytes[i + 1] & 0xc0) === 0x80) {
+        push(((b0 & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
+        i += 2;
+        continue;
+      }
+      push(0xfffd);
+      i += 1;
+      continue;
+    }
+    if (b0 >= 0xe0 && b0 <= 0xef) {
+      if (i + 2 >= len) {
+        // 잘린 꼬리 — 남은 바이트를 한 번에 소비하고 치환 문자 하나만 남긴다
+        push(0xfffd);
+        break;
+      }
+      const b1 = bytes[i + 1];
+      const b2 = bytes[i + 2];
+      const b1ok = (b1 & 0xc0) === 0x80 && !(b0 === 0xe0 && b1 < 0xa0) && !(b0 === 0xed && b1 >= 0xa0);
+      if (b1ok && (b2 & 0xc0) === 0x80) {
+        push(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+        i += 3;
+        continue;
+      }
+      push(0xfffd);
+      i += 1;
+      continue;
+    }
+    if (b0 >= 0xf0 && b0 <= 0xf4) {
+      if (i + 3 >= len) {
+        push(0xfffd);
+        break;
+      }
+      const b1 = bytes[i + 1];
+      const b2 = bytes[i + 2];
+      const b3 = bytes[i + 3];
+      const b1ok = (b1 & 0xc0) === 0x80 && !(b0 === 0xf0 && b1 < 0x90) && !(b0 === 0xf4 && b1 >= 0x90);
+      if (b1ok && (b2 & 0xc0) === 0x80 && (b3 & 0xc0) === 0x80) {
+        const cp =
+          (((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f)) - 0x10000;
+        push(0xd800 + (cp >> 10));
+        push(0xdc00 + (cp & 0x3ff));
+        i += 4;
+        continue;
+      }
+      push(0xfffd);
+      i += 1;
+      continue;
+    }
+    // 0x80~0xC1 · 0xF5~0xFF — 홀로 나온 잘못된 바이트
+    push(0xfffd);
+    i += 1;
+  }
+  flush();
+  return out;
+}
+
+/** Uint8Array · ArrayBuffer · ArrayBufferView → 한 개의 Uint8Array (byteOffset·byteLength 존중) */
+function asUtf8Bytes(input: ArrayBuffer | ArrayBufferView | Uint8Array): Uint8Array {
+  if (input instanceof Uint8Array) return input;
+  if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  return new Uint8Array(input as ArrayBuffer);
+}
+
+/**
+ * UTF-8 바이트 → 문자열
+ *  · TextDecoder 가 있으면 그대로 쓴다 (Node · 최신 런타임)
+ *  · Hermes(iOS) 처럼 TextDecoder 가 없거나 실패하면 순수 JS 디코더로 폴백한다
+ */
+export function utf8BytesToString(input: ArrayBuffer | ArrayBufferView | Uint8Array): string {
+  const bytes = asUtf8Bytes(input);
+  if (bytes.length === 0) return '';
+  const Decoder = (globalThis as { TextDecoder?: typeof TextDecoder }).TextDecoder;
+  if (typeof Decoder === 'function') {
+    try {
+      return new Decoder('utf-8').decode(bytes);
+    } catch {
+      // 폴백
+    }
+  }
+  return decodeUtf8BytesFallback(bytes);
+}
+
+/** ArrayBuffer 인지 — 다른 JS 컨텍스트(브리지)에서 온 ArrayBuffer 도 tag 로 인정한다 */
+export function isArrayBufferLike(value: unknown): value is ArrayBuffer {
+  if (!value || typeof value !== 'object') return false;
+  if (typeof ArrayBuffer !== 'undefined' && value instanceof ArrayBuffer) return true;
+  return Object.prototype.toString.call(value) === '[object ArrayBuffer]';
+}
+
+/** Blob 모양인지 — .text() · .arrayBuffer() · FileReader 로 읽을 수 있는 객체 */
+export function isBlobLike(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return true;
+  const tag = Object.prototype.toString.call(value);
+  if (tag === '[object Blob]' || tag === '[object File]') return true;
+  const v = value as { text?: unknown; arrayBuffer?: unknown };
+  return typeof v.text === 'function' || typeof v.arrayBuffer === 'function';
+}
+
+/**
+ * WebSocket onmessage 의 event.data → UTF-8 문자열 (동기 프레임만)
+ *  · string 그대로 · ArrayBuffer / TypedArray(ArrayBufferView) 는 UTF-8 JSON 바이트를 디코딩
+ *  · Blob 등 비동기 변환이 필요한 모양은 null — readLiveSocketFrameText 가 맡는다
+ */
+export function liveSocketFrameToText(data: unknown): string | null {
+  if (typeof data === 'string') return data.length > 0 ? data : null;
+  if (!data || typeof data !== 'object') return null;
+  if (ArrayBuffer.isView(data)) {
+    const view = data as ArrayBufferView;
+    const text = utf8BytesToString(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+    return text.length > 0 ? text : null;
+  }
+  if (isArrayBufferLike(data)) {
+    const text = utf8BytesToString(new Uint8Array(data));
+    return text.length > 0 ? text : null;
+  }
+  return null;
+}
+
+function readBlobThroughFileReader(blob: unknown): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      const ReaderCtor = (globalThis as { FileReader?: typeof FileReader }).FileReader;
+      if (typeof ReaderCtor !== 'function') {
+        resolve(null);
+        return;
+      }
+      const reader = new ReaderCtor();
+      reader.onload = () => {
+        const result = (reader as { result?: unknown }).result;
+        if (typeof result === 'string') resolve(result);
+        else if (isArrayBufferLike(result)) resolve(utf8BytesToString(new Uint8Array(result)));
+        else resolve(null);
+      };
+      reader.onerror = () => resolve(null);
+      reader.onabort = () => resolve(null);
+      try {
+        reader.readAsText(blob as Blob);
+      } catch {
+        resolve(null);
+      }
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * WebSocket event.data (string · ArrayBuffer · TypedArray · Blob) → UTF-8 문자열
+ *  · Gemini Live 는 setupComplete · outputTranscription · inlineData 오디오를 바이너리 UTF-8 프레임으로도 보낸다
+ *  · Blob 은 .text() → .arrayBuffer() → FileReader 순서로 읽는다 (React Native Blob 은 FileReader 만 있을 수 있다)
+ */
+export async function readLiveSocketFrameText(data: unknown): Promise<string | null> {
+  const sync = liveSocketFrameToText(data);
+  if (sync !== null) return sync;
+  if (!isBlobLike(data)) return null;
+  const blob = data as { text?: () => Promise<string>; arrayBuffer?: () => Promise<ArrayBuffer> };
+  if (typeof blob.text === 'function') {
+    try {
+      const text = await blob.text();
+      if (typeof text === 'string' && text.length > 0) return text;
+    } catch {
+      // 다음 방법으로
+    }
+  }
+  if (typeof blob.arrayBuffer === 'function') {
+    try {
+      const buf = await blob.arrayBuffer();
+      const text = utf8BytesToString(new Uint8Array(buf));
+      if (text.length > 0) return text;
+    } catch {
+      // 다음 방법으로
+    }
+  }
+  const viaReader = await readBlobThroughFileReader(data);
+  return viaReader !== null && viaReader.length > 0 ? viaReader : null;
+}
+
 /* ─────────────────────────── PCM → WAV ─────────────────────────── */
 
 const WAV_HEADER_BYTES = 44;
