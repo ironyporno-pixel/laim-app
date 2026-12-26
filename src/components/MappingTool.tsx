@@ -15,6 +15,10 @@
  *  · 🎥 실시간 AI 코칭 — 셔터 없이 카메라를 계속 비추면 4~6초마다 프레임을 잡아 자동으로 진단·음성 코칭.
  *     세션 횟수 제한 없이 「나오기」·「일시정지」 또는 거의 맞을 때(aligned)까지 이어 가고,
  *     API·네트워크 응답이 3번 연속 실패하면 잠시 멈춘다.
+ *  · 📞 AI와 말하며 맞추기 (Live) — Gemini Live 로 카메라 영상과 목소리를 실시간으로 주고받는 양방향 통화 코칭.
+ *     토큰(POST /api/mapping/live-token) · 카메라 프레임 · 실시간 PCM 마이크(expo-audio AudioStream) ·
+ *     AI 음성 재생은 src/components/GeminiLiveCoachModal.tsx · src/domain/geminiLive.ts 에 있다.
+ *     expo-audio 네이티브 모듈이 없는 빌드(20 이전)·웹에서는 이 버튼을 누르면 기존 「실시간 AI 코칭」으로 폴백한다.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -116,9 +120,29 @@ import {
   type Pt,
   type Quad,
 } from '@/domain/projectionMapping';
+import type { GeminiLiveCoachProps } from '@/components/GeminiLiveCoachModal';
+import { LIVE_NO_AUDIO_MODULE_MESSAGE } from '@/domain/geminiLive';
 import { compressPhotoForDiagnose } from '@/utils/mappingPhoto';
 import { pickScanImages } from '@/utils/scanPhotoPicker';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
+
+/**
+ * 📞 Gemini Live 통화 코치 모달은 expo-audio 네이티브 모듈(빌드 20+)이 있을 때만 불러온다.
+ *  · 빌드 20+ : expo-audio 58 의 useAudioStream(실시간 PCM) · createAudioPlayer 로 양방향 통화
+ *  · 빌드 19 이하 · 웹 : expo-audio 가 없으므로 require 가 실패 → null → 기존 「실시간 AI 코칭」으로 폴백
+ *  (정적 import 하면 그 빌드에서 앱 시작과 동시에 크래시하므로 반드시 try/catch 안에서 require 한다)
+ */
+function loadLiveCoachModal(): React.ComponentType<GeminiLiveCoachProps> | null {
+  if (Platform.OS === 'web') return null;
+  try {
+    const audio = require('expo-audio') as { useAudioStream?: unknown; createAudioPlayer?: unknown } | null;
+    if (!audio || typeof audio.useAudioStream !== 'function' || typeof audio.createAudioPlayer !== 'function') return null;
+    const mod = require('@/components/GeminiLiveCoachModal') as typeof import('@/components/GeminiLiveCoachModal');
+    return mod?.GeminiLiveCoachModal ?? null;
+  } catch {
+    return null;
+  }
+}
 
 const MAPPING_STORE_KEY = 'laim:mapping:v1';
 const MAPPING_FILES_DIR = 'laim-mapping';
@@ -358,6 +382,9 @@ export function MappingTool() {
   // ── 실시간 카메라 코칭 ──
   const [camPerm, requestCamPerm] = useCameraPermissions();
   const [liveOpen, setLiveOpen] = useState(false);
+  /** 📞 AI와 말하며 맞추기 (Gemini Live 양방향 통화) 전용 모달 — 빌드 20+ 에서만 로드된다 */
+  const LiveCoachModal = useMemo(() => loadLiveCoachModal(), []);
+  const [liveCallOpen, setLiveCallOpen] = useState(false);
   const [livePaused, setLivePaused] = useState(false);
   const [liveAlignedPause, setLiveAlignedPause] = useState(false);
   const [liveBusy, setLiveBusy] = useState(false);
@@ -915,6 +942,25 @@ export function MappingTool() {
     setLiveOpen(true);
   };
 
+  /**
+   * 📞 AI와 말하며 맞추기 (Gemini Live) — 카메라 영상 + 목소리를 실시간으로 주고받는 전체화면 통화 코치.
+   *  · expo-audio 네이티브 모듈이 없는 빌드(20 이전)·웹에서는 안내 후 기존 「실시간 AI 코칭」으로 폴백한다.
+   */
+  const startLiveCall = async () => {
+    tapHaptic();
+    stopSpeech();
+    if (!LiveCoachModal) {
+      showNotice(LIVE_NO_AUDIO_MODULE_MESSAGE);
+      await startLiveCoach();
+      return;
+    }
+    setLiveOpen(false);
+    liveStateRef.current.open = false;
+    liveClearTimers();
+    setVoiceSheetOpen(false);
+    setLiveCallOpen(true);
+  };
+
   /** 실시간 코칭에서 AI 질문 선택지 탭 → 고른 답을 note 에 붙여 최근 프레임으로 바로 재진단 */
   const answerLiveQuestion = async (option: string) => {
     const q = liveResult?.question;
@@ -1224,6 +1270,15 @@ export function MappingTool() {
       <PressableScale onPress={() => void startLiveCoach()} style={[styles.aiLiveBtn, diagLoading && styles.aiBtnDisabled]} haptic="medium" disabled={diagLoading}>
         <Ionicons name="videocam-outline" size={17} color={colors.limeInk} />
         <Text style={styles.aiLiveBtnText}>🎥 실시간 AI 코칭 시작</Text>
+      </PressableScale>
+      <PressableScale
+        onPress={() => void startLiveCall()}
+        style={[styles.aiLiveBtn, styles.aiLiveCallBtn, diagLoading && styles.aiBtnDisabled]}
+        haptic="medium"
+        disabled={diagLoading}
+      >
+        <Ionicons name="call-outline" size={17} color={colors.onLime} />
+        <Text style={styles.aiLiveCallBtnText}>📞 AI와 말하며 맞추기 (Live)</Text>
       </PressableScale>
     </View>
   );
@@ -2161,6 +2216,15 @@ export function MappingTool() {
       >
         {renderVoiceSheet()}
       </Modal>
+
+      {/* 📞 AI와 말하며 맞추기 (Gemini Live 양방향 음성 + 카메라) — 빌드 20+ expo-audio 가 있을 때만 렌더된다 */}
+      {LiveCoachModal ? (
+        <LiveCoachModal
+          visible={liveCallOpen}
+          context={buildAiContext('실시간 양방향 음성 코칭 — 카메라 영상과 목소리를 실시간으로 보내며 대화', null)}
+          onClose={() => setLiveCallOpen(false)}
+        />
+      ) : null}
     </View>
   );
 }
@@ -2958,6 +3022,8 @@ const styles = themedStyles(() =>
       paddingHorizontal: 10,
     },
     aiLiveBtnText: { fontSize: 14.5, fontWeight: '800', color: colors.limeInk },
+    aiLiveCallBtn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    aiLiveCallBtnText: { fontSize: 14.5, fontWeight: '800', color: colors.onLime },
 
     aiLoadingBox: {
       flexDirection: 'row',

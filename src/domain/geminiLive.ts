@@ -1,0 +1,511 @@
+/**
+ * 매핑 Gemini Live 양방향 음성 + 카메라 코칭 — 순수 프로토콜 · 상태 헬퍼
+ *
+ * React Native · Expo 의존이 없다(화면 GeminiLiveCoachModal.tsx 와 테스트 tests/geminiLive.test.mjs 가 그대로 쓴다).
+ *
+ *  1. 64비트 없이 쓰는 base64 인코더·디코더 (Hermes·Node 공용)
+ *  2. PCM(16-bit mono) → WAV(44바이트 헤더) — Gemini 가 보내는 `audio/pcm;rate=24000` 조각을
+ *     expo-audio 가 재생할 수 있는 WAV 파일로 감싼다 (`buildPcmWavBase64`)
+ *  3. Gemini Live WebSocket 메시지 빌더
+ *       · setup {}          → setupComplete (모델·한국어 지시문·AUDIO 응답은 서버 토큰에 잠겨 있다)
+ *       · realtimeInput.video  { data, mimeType: 'image/jpeg' }  → 카메라 프레임
+ *       · realtimeInput.audio  { data, mimeType: 'audio/pcm;rate=16000' } → 마이크 PCM
+ *       · clientContent.turns  → 글 질문(빠른 질문 칩 · 첫 인사)
+ *  4. 서버 메시지 파서 (`parseLiveServerMessage`) — setupComplete · audio · text ·
+ *     output/inputTranscription · interrupted · generationComplete · turnComplete · goAway · error
+ *  5. 재생 조각 판단(`shouldStartSegment`) · 자막 누적(`appendCaption`) · 상태 배지 문구
+ *
+ *  ※ 실제 프로토콜은 2026-12-26 라이브 토큰으로 실측 확인했다:
+ *     setupComplete {} → realtimeInput.video(image/jpeg) 수신 → clientContent 글 질문 →
+ *     serverContent.outputTranscription.text 조각 + modelTurn.parts[].inlineData(audio/pcm;rate=24000) →
+ *     generationComplete → turnComplete. realtimeInput.audio(audio/pcm;rate=16000) 도 오류 없이 수용된다.
+ */
+
+import { MappingDiagnoseError, buildLiveWebSocketUrl, type MappingLiveToken } from './projectionMapping.ts';
+
+/* ─────────────────────────── 상수 ─────────────────────────── */
+
+/** 카메라 프레임 전송 간격 (ms) — 전송 중이면 이번 차례는 건너뛴다 */
+export const LIVE_FRAME_INTERVAL_MS = 1800;
+/** 프레임 긴 변 최대 px · JPEG 품질 — 모바일 데이터로 1.8초마다 보내도 괜찮은 크기 */
+export const LIVE_FRAME_MAX_SIDE = 960;
+export const LIVE_FRAME_QUALITY = 0.35;
+/** takePictureAsync.base64 가 이보다 짧으면 다시 압축하지 않고 그대로 보낸다 (약 165KB) */
+export const LIVE_FRAME_DIRECT_MAX_CHARS = 220_000;
+
+/** 마이크 입력 PCM — expo-audio AudioStream(int16 · mono) → Gemini Live 입력 규격 */
+export const LIVE_AUDIO_INPUT_RATE = 16000;
+export const LIVE_AUDIO_OUTPUT_RATE = 24000;
+export const LIVE_AUDIO_CHANNELS = 1;
+export const LIVE_AUDIO_INPUT_MIME = 'audio/pcm;rate=16000';
+export const LIVE_AUDIO_OUTPUT_MIME = 'audio/pcm;rate=24000';
+
+/** 응답 오디오 재생 조각 — 첫 조각은 넉넉히, 다음 조각은 촘촘히 이어 붙여 끊김을 줄인다 */
+export const LIVE_PLAY_FIRST_SEGMENT_MS = 500;
+export const LIVE_PLAY_NEXT_SEGMENT_MS = 250;
+/**
+ * AI 가 말을 마친 뒤 마이크를 다시 켜기까지 쉬는 시간 (ms)
+ *  · expo-audio AudioPlayer 가 끝나고 제거될 때 오디오 세션을 100ms 뒤 비활성화한다(지연 작업).
+ *    그 작업이 끝난 뒤에 AudioStream(마이크)을 다시 시작해야 세션 비활성화가 마이크를 끊지 않는다.
+ */
+export const LIVE_MIC_RESUME_DELAY_MS = 350;
+
+/** 화면 자막 최대 글자 수 (3줄 표시용) · 내가 한 말 1줄 표시용 */
+export const LIVE_CAPTION_MAX_CHARS = 220;
+export const LIVE_USER_CAPTION_MAX_CHARS = 80;
+
+/** setup {} 를 보낸 뒤 setupComplete 를 기다리는 최대 시간 (ms) */
+export const LIVE_SETUP_TIMEOUT_MS = 10_000;
+/** setupComplete 뒤 이만큼 조용하면 AI 가 먼저 말을 건다 (인사 + 첫 코칭) */
+export const LIVE_OPENING_DELAY_MS = 2200;
+export const LIVE_OPENING_TEXT =
+  '현장에서 카메라와 마이크를 켰어요. 짧게 인사하고, 지금 화면에서 가장 먼저 볼 것을 한 가지만 말해 주세요.';
+
+/** 실시간 통화 카드의 빠른 글 질문 칩 — 목소리 대신 글로 물어도 된다 */
+export const LIVE_QUESTION_CHIPS: string[] = [
+  '지금 화면 어때요?',
+  '뭘 먼저 고치죠?',
+  '겹침 부분 밝기가 이상해요',
+  '색이 달라 보여요',
+];
+
+/** 카메라·마이크 권한이 없을 때의 안내 */
+export const LIVE_CAM_DENIED_MESSAGE = '카메라 권한이 없어 목소리로만 대화해요.';
+export const LIVE_MIC_DENIED_MESSAGE = '마이크 권한이 없어 목소리로는 말할 수 없어요. 화면은 계속 보여 드릴게요.';
+export const LIVE_NO_AUDIO_MODULE_MESSAGE =
+  '이 빌드에서는 실시간 통화 코치를 쓸 수 없어요. 실시간 AI 코칭으로 열어 드릴게요.';
+export const LIVE_SOCKET_CLOSED_MESSAGE = '실시간 연결이 끊겼어요. 다시 연결해 주세요.';
+export const LIVE_TOKEN_EXPIRED_MESSAGE = '연결 시간이 다 되어 끊겼어요. 다시 연결해 주세요.';
+
+/* ─────────────────────────── base64 (Hermes·Node 공용) ─────────────────────────── */
+
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+let B64_LOOKUP: Int16Array | null = null;
+
+function base64Lookup(): Int16Array {
+  if (B64_LOOKUP) return B64_LOOKUP;
+  const table = new Int16Array(256).fill(-1);
+  for (let i = 0; i < B64_ALPHABET.length; i++) table[B64_ALPHABET.charCodeAt(i)] = i;
+  table['-'.charCodeAt(0)] = 62; // URL-safe 변형도 받아 둔다
+  table['_'.charCodeAt(0)] = 63;
+  B64_LOOKUP = table;
+  return table;
+}
+
+/** Uint8Array · ArrayBuffer → base64 (패딩 포함 표준 형식) */
+export function bytesToBase64(input: ArrayBuffer | Uint8Array): string {
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const len = bytes.length;
+  let out = '';
+  for (let i = 0; i < len; i += 3) {
+    const b0 = bytes[i];
+    const has1 = i + 1 < len;
+    const has2 = i + 2 < len;
+    const b1 = has1 ? bytes[i + 1] : 0;
+    const b2 = has2 ? bytes[i + 2] : 0;
+    out +=
+      B64_ALPHABET[b0 >> 2] +
+      B64_ALPHABET[((b0 & 3) << 4) | (b1 >> 4)] +
+      (has1 ? B64_ALPHABET[((b1 & 15) << 2) | (b2 >> 6)] : '=') +
+      (has2 ? B64_ALPHABET[b2 & 63] : '=');
+  }
+  return out;
+}
+
+/** base64 → Uint8Array (공백·줄바꿈 무시 · '=' 패딩 앞에서 종료 · 잘못된 문자는 건너뜀) */
+export function base64ToBytes(input: string): Uint8Array {
+  const table = base64Lookup();
+  const src = input ?? '';
+  const out: number[] = [];
+  let acc = 0;
+  let bits = 0;
+  for (let i = 0; i < src.length; i++) {
+    const code = src.charCodeAt(i);
+    if (code === 61 /* '=' */) break;
+    const v = code < 256 ? table[code] : -1;
+    if (v < 0) continue;
+    acc = (acc << 6) | v;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((acc >> bits) & 0xff);
+      acc &= (1 << bits) - 1;
+    }
+  }
+  return Uint8Array.from(out);
+}
+
+/* ─────────────────────────── PCM → WAV ─────────────────────────── */
+
+const WAV_HEADER_BYTES = 44;
+
+/**
+ * 44바이트 RIFF/WAVE 헤더 (16-bit PCM · little-endian)
+ *  · 0  "RIFF" · 4  파일 크기-8 · 8  "WAVE" · 12 "fmt " · 16 16
+ *  · 20 PCM(1) · 22 채널 · 24 샘플레이트 · 28 바이트레이트 · 32 블록정렬 · 34 16bit
+ *  · 36 "data" · 40 데이터 크기
+ */
+export function buildWavHeader(
+  pcmByteLength: number,
+  sampleRate: number = LIVE_AUDIO_OUTPUT_RATE,
+  channels: number = LIVE_AUDIO_CHANNELS,
+): Uint8Array {
+  const dataLen = Math.max(0, Math.floor(pcmByteLength));
+  const blockAlign = Math.max(1, channels) * 2;
+  const byteRate = Math.max(1, sampleRate) * blockAlign;
+  const buf = new ArrayBuffer(WAV_HEADER_BYTES);
+  const view = new DataView(buf);
+  const writeAscii = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeAscii(0, 'RIFF');
+  view.setUint32(4, 36 + dataLen, true);
+  writeAscii(8, 'WAVE');
+  writeAscii(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, Math.max(1, channels), true);
+  view.setUint32(24, Math.max(1, sampleRate), true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, 16, true);
+  writeAscii(36, 'data');
+  view.setUint32(40, dataLen, true);
+  return new Uint8Array(buf);
+}
+
+/** PCM 바이트 → WAV 바이트 (홀수 바이트는 16-bit 샘플 반쪽이라 잘라 낸다) */
+export function buildPcmWavBytes(
+  pcm: ArrayBuffer | Uint8Array,
+  sampleRate: number = LIVE_AUDIO_OUTPUT_RATE,
+  channels: number = LIVE_AUDIO_CHANNELS,
+): Uint8Array {
+  const source = pcm instanceof Uint8Array ? pcm : new Uint8Array(pcm);
+  const evenLen = source.length - (source.length % 2);
+  const out = new Uint8Array(WAV_HEADER_BYTES + evenLen);
+  out.set(buildWavHeader(evenLen, sampleRate, channels), 0);
+  out.set(source.subarray(0, evenLen), WAV_HEADER_BYTES);
+  return out;
+}
+
+/** PCM 바이트 → WAV base64 (필요할 때 data URI 로 감싼다) */
+export function buildPcmWavBase64(
+  pcm: ArrayBuffer | Uint8Array,
+  sampleRate: number = LIVE_AUDIO_OUTPUT_RATE,
+  channels: number = LIVE_AUDIO_CHANNELS,
+): string {
+  return bytesToBase64(buildPcmWavBytes(pcm, sampleRate, channels));
+}
+
+/** PCM 바이트 → `data:audio/wav;base64,…` */
+export function pcmWavDataUri(
+  pcm: ArrayBuffer | Uint8Array,
+  sampleRate: number = LIVE_AUDIO_OUTPUT_RATE,
+  channels: number = LIVE_AUDIO_CHANNELS,
+): string {
+  return `data:audio/wav;base64,${buildPcmWavBase64(pcm, sampleRate, channels)}`;
+}
+
+/** 오디오 조각 여러 개를 하나로 이어 붙인다 */
+export function concatBytes(chunks: Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.length;
+  }
+  return out;
+}
+
+/* ─────────────────────────── PCM 길이 ↔ 시간 ─────────────────────────── */
+
+/** PCM 바이트 수 → 재생 시간(ms) — 16-bit mono 기준 */
+export function pcmBytesToMs(
+  bytes: number,
+  sampleRate: number = LIVE_AUDIO_OUTPUT_RATE,
+  channels: number = LIVE_AUDIO_CHANNELS,
+): number {
+  if (!(sampleRate > 0) || !(channels > 0) || !(bytes > 0)) return 0;
+  return Math.round((bytes / (sampleRate * channels * 2)) * 1000);
+}
+
+/** 재생 시간(ms) → PCM 바이트 수 — 16-bit mono 기준 */
+export function pcmMsToBytes(
+  ms: number,
+  sampleRate: number = LIVE_AUDIO_OUTPUT_RATE,
+  channels: number = LIVE_AUDIO_CHANNELS,
+): number {
+  if (!(sampleRate > 0) || !(channels > 0) || !(ms > 0)) return 0;
+  return Math.round((ms / 1000) * sampleRate * channels * 2);
+}
+
+/**
+ * 지금 쌓인 응답 오디오를 재생 조각으로 잘라 시작할지 —
+ *  · turnComplete 가 이미 왔으면 남은 게 1바이트라도 바로 재생
+ *  · 첫 조각은 500ms, 그다음 조각은 250ms 이상 모이면 시작 (끊김 최소화)
+ */
+export function shouldStartSegment(
+  pendingBytes: number,
+  sampleRate: number = LIVE_AUDIO_OUTPUT_RATE,
+  turnComplete: boolean = false,
+  firstSegment: boolean = true,
+): boolean {
+  if (!(pendingBytes > 0)) return false;
+  if (!(sampleRate > 0)) return false;
+  if (turnComplete) return true;
+  const minMs = firstSegment ? LIVE_PLAY_FIRST_SEGMENT_MS : LIVE_PLAY_NEXT_SEGMENT_MS;
+  return pendingBytes >= pcmMsToBytes(minMs, sampleRate, LIVE_AUDIO_CHANNELS);
+}
+
+/* ─────────────────────────── 메시지 빌더 ─────────────────────────── */
+
+/** 첫 메시지 — setup 은 서버 토큰에 잠겨 있어 빈 객체만 보낸다 */
+export function buildLiveSetupMessage(): { setup: Record<string, never> } {
+  return { setup: {} };
+}
+
+/** 카메라 프레임 (JPEG base64, 접두사 없는 순수 데이터) */
+export function buildLiveVideoMessage(
+  jpegBase64: string,
+  mimeType: string = 'image/jpeg',
+): { realtimeInput: { video: { data: string; mimeType: string } } } {
+  return { realtimeInput: { video: { data: jpegBase64, mimeType } } };
+}
+
+/** 마이크 PCM (16kHz · 16-bit mono · base64) */
+export function buildLiveAudioMessage(
+  pcmBase64: string,
+  sampleRate: number = LIVE_AUDIO_INPUT_RATE,
+): { realtimeInput: { audio: { data: string; mimeType: string } } } {
+  return { realtimeInput: { audio: { data: pcmBase64, mimeType: `audio/pcm;rate=${sampleRate}` } } };
+}
+
+/** 마이크 입력 끝 — 사용자가 말을 마쳤을 때 서버가 바로 이어 말하게 한다 */
+export function buildLiveAudioStreamEndMessage(): { realtimeInput: { audioStreamEnd: true } } {
+  return { realtimeInput: { audioStreamEnd: true } };
+}
+
+/** 글 질문 한 턴 (빠른 질문 칩 · 첫 인사) */
+export function buildLiveTextMessage(text: string): {
+  clientContent: { turns: { role: string; parts: { text: string }[] }[]; turnComplete: true };
+} {
+  return {
+    clientContent: {
+      turns: [{ role: 'user', parts: [{ text: (text ?? '').trim() }] }],
+      turnComplete: true,
+    },
+  };
+}
+
+/** 클라이언트 메시지를 WebSocket 으로 보낼 문자열로 */
+export function serializeLiveMessage(message: unknown): string {
+  return JSON.stringify(message);
+}
+
+/* ─────────────────────────── 토큰 · 주소 정리 ─────────────────────────── */
+
+/** 로그·오류 문구에 토큰 원문이 남지 않게 가린다 — `auth_tokens/…1a2b` */
+export function maskLiveToken(token: string | null | undefined): string {
+  const t = (token ?? '').trim();
+  if (!t) return '';
+  if (!t.startsWith('auth_tokens/')) return '***(invalid)';
+  return `auth_tokens/…${t.slice(-4)}`;
+}
+
+/** 토큰 응답 → 연결할 WebSocket 주소. 토큰 모양이 아니면 연결하지 않는다 */
+export function buildLiveSocketUrlFromToken(token: Pick<MappingLiveToken, 'token' | 'wsUrl'> | null | undefined): string {
+  const value = typeof token?.token === 'string' ? token.token.trim() : '';
+  if (!value.startsWith('auth_tokens/')) {
+    throw new MappingDiagnoseError(
+      502,
+      'gemini_invalid_response',
+      '실시간 코치 토큰을 받지 못했어요. 다시 시도해 주세요.',
+    );
+  }
+  return buildLiveWebSocketUrl(value, (token?.wsUrl ?? '').trim() || undefined);
+}
+
+/** 오류 문구·로그에서 토큰(그리고 `access_token=` 쿼리)을 지운다 */
+export function redactLiveSecret(text: string, token?: string | null): string {
+  let out = String(text ?? '');
+  const secret = (token ?? '').trim();
+  if (secret) out = out.split(secret).join('[token]');
+  out = out.replace(/(access_token=)[^&\s"']+/gi, '$1[token]');
+  out = out.replace(/auth_tokens\/[A-Za-z0-9._-]+/g, 'auth_tokens/[token]');
+  return out;
+}
+
+/* ─────────────────────────── 서버 메시지 파서 ─────────────────────────── */
+
+export type LiveServerEvent =
+  | { type: 'setupComplete' }
+  | { type: 'audio'; data: string; mimeType: string; sampleRate: number }
+  | { type: 'text'; text: string }
+  | { type: 'transcript'; source: 'output' | 'input'; text: string }
+  | { type: 'interrupted' }
+  | { type: 'generationComplete' }
+  | { type: 'turnComplete' }
+  | { type: 'goAway'; timeLeft?: string }
+  | { type: 'error'; message: string; code?: number }
+  | { type: 'unknown' };
+
+function asObj(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/** `audio/pcm;rate=24000` → 24000 (없으면 fallback) */
+export function parsePcmRateFromMime(mimeType: string | null | undefined, fallback: number = LIVE_AUDIO_OUTPUT_RATE): number {
+  const m = /rate\s*=\s*(\d+)/i.exec(mimeType ?? '');
+  if (m) {
+    const n = Number(m[1]);
+    if (Number.isFinite(n) && n > 0) return Math.round(n);
+  }
+  return fallback;
+}
+
+/**
+ * Gemini Live 서버 메시지(JSON 문자열 또는 객체) → 화면이 처리할 이벤트 목록
+ *  한 메시지에 자막 조각과 오디오 조각이 함께 올 수 있어 배열로 돌려준다.
+ */
+export function parseLiveServerMessage(raw: unknown): LiveServerEvent[] {
+  let msg: Record<string, unknown> | null = null;
+  if (typeof raw === 'string') {
+    try {
+      msg = asObj(JSON.parse(raw));
+    } catch {
+      return [{ type: 'unknown' }];
+    }
+  } else {
+    msg = asObj(raw);
+  }
+  if (!msg) return [{ type: 'unknown' }];
+
+  const events: LiveServerEvent[] = [];
+
+  if (msg.setupComplete !== undefined && msg.setupComplete !== null) {
+    events.push({ type: 'setupComplete' });
+  }
+
+  const sc = asObj(msg.serverContent);
+  if (sc) {
+    const outTx = asObj(sc.outputTranscription);
+    if (outTx && typeof outTx.text === 'string' && outTx.text) {
+      events.push({ type: 'transcript', source: 'output', text: outTx.text });
+    }
+    const inTx = asObj(sc.inputTranscription);
+    if (inTx && typeof inTx.text === 'string' && inTx.text) {
+      events.push({ type: 'transcript', source: 'input', text: inTx.text });
+    }
+    const modelTurn = asObj(sc.modelTurn);
+    const parts = Array.isArray(modelTurn?.parts) ? (modelTurn!.parts as unknown[]) : [];
+    for (const rawPart of parts) {
+      const part = asObj(rawPart);
+      if (!part) continue;
+      if (part.thought === true) continue; // 생각(thought) 파트는 읽지 않는다
+      const inline = asObj(part.inlineData);
+      if (inline && typeof inline.data === 'string' && inline.data) {
+        const mimeType =
+          typeof inline.mimeType === 'string' && inline.mimeType.trim()
+            ? inline.mimeType.trim()
+            : LIVE_AUDIO_OUTPUT_MIME;
+        events.push({
+          type: 'audio',
+          data: inline.data,
+          mimeType,
+          sampleRate: parsePcmRateFromMime(mimeType, LIVE_AUDIO_OUTPUT_RATE),
+        });
+      } else if (typeof part.text === 'string' && part.text) {
+        events.push({ type: 'text', text: part.text });
+      }
+    }
+    if (sc.interrupted === true) events.push({ type: 'interrupted' });
+    if (sc.generationComplete === true) events.push({ type: 'generationComplete' });
+    if (sc.turnComplete === true) events.push({ type: 'turnComplete' });
+  }
+
+  const goAway = asObj(msg.goAway);
+  if (goAway) {
+    events.push({ type: 'goAway', timeLeft: typeof goAway.timeLeft === 'string' ? goAway.timeLeft : undefined });
+  }
+
+  const err = asObj(msg.error);
+  if (err) {
+    const message =
+      typeof err.message === 'string' && err.message.trim()
+        ? err.message.trim()
+        : typeof err.status === 'string' && err.status.trim()
+          ? err.status.trim()
+          : 'Gemini Live 오류가 났어요.';
+    events.push({ type: 'error', message, code: typeof err.code === 'number' ? err.code : undefined });
+  }
+
+  if (events.length === 0) events.push({ type: 'unknown' });
+  return events;
+}
+
+/* ─────────────────────────── 자막 · 상태 ─────────────────────────── */
+
+/** AI 가 말한 자막을 이어 붙이고, 너무 길면 뒷부분만 남긴다 (최대 3줄 표시용) */
+export function appendCaption(prev: string, chunk: string, maxChars: number = LIVE_CAPTION_MAX_CHARS): string {
+  const combined = `${prev ?? ''}${chunk ?? ''}`.replace(/\s+/g, ' ');
+  if (combined.length <= maxChars) return combined.trimStart();
+  return combined.slice(combined.length - maxChars).trimStart();
+}
+
+export type LivePhase = 'requesting' | 'connecting' | 'listening' | 'speaking' | 'paused' | 'error';
+
+/** 좌측 상단·카드 머리의 상태 배지 */
+export function livePhaseBadge(
+  phase: LivePhase,
+  opts?: { micOn?: boolean; micAvailable?: boolean },
+): { label: string; color: string } {
+  if (phase === 'requesting' || phase === 'connecting') return { label: '연결 중…', color: '#C8FF3E' };
+  if (phase === 'listening') {
+    if (opts?.micAvailable === false) return { label: '카메라만 보는 중', color: '#FFC24B' };
+    if (opts?.micOn === false) return { label: '마이크 꺼짐', color: '#FFC24B' };
+    return { label: '듣고 있어요', color: '#4ADE80' };
+  }
+  if (phase === 'speaking') return { label: 'AI가 말하는 중', color: '#7DD3FC' };
+  if (phase === 'paused') return { label: '일시정지', color: '#FFFFFF' };
+  return { label: '연결 끊김', color: '#FF8072' };
+}
+
+/** 자막이 비어 있을 때 보여 줄 안내 문구 */
+export function liveCaptionPlaceholder(phase: LivePhase): string {
+  switch (phase) {
+    case 'requesting':
+    case 'connecting':
+      return 'AI 코치와 연결하고 있어요…';
+    case 'speaking':
+      return 'AI가 말하는 중…';
+    case 'paused':
+      return '일시정지했어요.';
+    case 'error':
+      return '연결을 다시 시도해 주세요.';
+    default:
+      return '카메라를 프로젝터 화면에 비추고, 말을 걸어 보세요.';
+  }
+}
+
+/** WebSocket 이 끊겼을 때의 안내 — 정상 종료(1000)면 조용히, 비정상이면 다시 연결 안내 */
+export function liveSocketCloseMessage(code?: number, sawGoAway: boolean = false): string {
+  if (sawGoAway) return LIVE_TOKEN_EXPIRED_MESSAGE;
+  if (code === 1000) return LIVE_SOCKET_CLOSED_MESSAGE;
+  if (code === 1006 || code === 1001 || code === 1011) return LIVE_SOCKET_CLOSED_MESSAGE;
+  return LIVE_SOCKET_CLOSED_MESSAGE;
+}
+
+/** 내가 한 말 자막 — 한 줄용으로 짧게 자른다 */
+export function appendUserCaption(prev: string, chunk: string, maxChars: number = LIVE_USER_CAPTION_MAX_CHARS): string {
+  const combined = `${prev ?? ''}${chunk ?? ''}`.replace(/\s+/g, ' ');
+  if (combined.length <= maxChars) return combined.trimStart();
+  return `…${combined.slice(combined.length - maxChars).trimStart()}`;
+}
+
+/** 화면에 보여 줄 자막을 고른다 — AI 자막이 있으면 그것, 없으면 안내 문구 */
+export function liveCaptionText(phase: LivePhase, caption: string | null | undefined): string {
+  const text = (caption ?? '').trim();
+  return text ? text : liveCaptionPlaceholder(phase);
+}
