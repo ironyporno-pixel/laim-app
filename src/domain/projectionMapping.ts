@@ -11,6 +11,8 @@
  *  5. 「현장 상황 파악」 추천과 「가운데 정렬 코치」 증상별 진단 · 5단계 체크리스트 데이터
  */
 
+import { buildLiveTokenVoicePayload } from './liveVoice.ts';
+
 /* ─────────────────────────── 기본 기하 타입 ─────────────────────────── */
 
 export type Pt = { x: number; y: number };
@@ -1499,6 +1501,8 @@ export type MappingLiveToken = {
   expiresInSec: number;
   newSessionExpiresInSec: number;
   systemInstruction?: string;
+  /** 토큰에 잠긴 AI 코치 목소리 ID (서버가 실제로 적용한 값) */
+  voice?: string;
   setupLocked: boolean;
   latencyMs?: number;
 };
@@ -1560,6 +1564,9 @@ export function parseLiveTokenResponse(raw: unknown): MappingLiveToken {
   if (typeof rec.systemInstruction === 'string' && rec.systemInstruction.trim()) {
     out.systemInstruction = rec.systemInstruction;
   }
+  if (typeof rec.voice === 'string' && rec.voice.trim()) {
+    out.voice = rec.voice.trim();
+  }
   if (typeof rec.latencyMs === 'number' && Number.isFinite(rec.latencyMs) && rec.latencyMs >= 0) {
     out.latencyMs = rec.latencyMs;
   }
@@ -1575,12 +1582,14 @@ export function buildLiveWebSocketUrl(token: string, wsUrl: string = LIVE_WS_URL
 /**
  * 실시간 양방향 음성 코치(Gemini Live)용 15분짜리 일회용 토큰을 받아 온다.
  *  · context(선택)는 진단 API 와 같은 현장 정보 — 토큰에 코치 지시문이 잠긴다
+ *  · options.voice(선택)는 AI 코치 목소리 ID — 서버가 토큰의 speechConfig 에 넣어 잠근다(토큰 setup 이 잠겨 있으므로
+ *    클라이언트 setup 으로는 목소리를 바꿀 수 없다). 빈 문자열 · 미지원 값이면 voice 를 아예 보내지 않는다(기본 목소리)
  *  · 실패는 전부 MappingDiagnoseError(한국어 message) 로 던진다
  *  · 20초 타임아웃 · fetch 주입으로 Node 테스트에서 검증 가능
  */
 export async function requestMappingLiveToken(
-  context?: DiagnoseContext,
-  options?: { endpoint?: string; timeoutMs?: number; fetchImpl?: DiagnoseFetch },
+  context?: DiagnoseContext | null,
+  options?: { endpoint?: string; timeoutMs?: number; fetchImpl?: DiagnoseFetch; voice?: string | null },
 ): Promise<MappingLiveToken> {
   const endpoint = options?.endpoint ?? LIVE_TOKEN_ENDPOINT;
   const timeoutMs = options?.timeoutMs ?? LIVE_TOKEN_TIMEOUT_MS;
@@ -1588,7 +1597,10 @@ export async function requestMappingLiveToken(
   if (!fetchImpl) {
     throw new MappingDiagnoseError(0, 'network_error', mappingLiveTokenErrorMessage(0, 'network_error'));
   }
-  const payload = context ? { context } : {};
+  const payload: Record<string, unknown> = {
+    ...(context ? { context } : {}),
+    ...buildLiveTokenVoicePayload(options?.voice),
+  };
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {

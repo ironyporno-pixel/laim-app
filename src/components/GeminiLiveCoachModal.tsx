@@ -35,6 +35,13 @@
  *      첫 조각 800ms, 그 뒤로는 600ms 쌓일 때마다 큐에 붙이고, turnComplete(또는 generationComplete)가 오면 남은 만큼 바로 붙인다.
  *      도착이 늦어 큐가 바닥나면(didJustFinish) 문턱을 기다리지 않고 남은 오디오를 바로 이어 붙여 다시 play() 한다.
  *    · 폴백: AudioPlaylist 를 만들지 못하거나 add 가 실패하면 playlistBrokenRef=true → 예전 조각별 createAudioPlayer 경로로 자동 폴백.
+ *
+ *  ※ 2026-12-26 — AI 코치 목소리 고르기 (기본: 미스리 같은 밝은 목소리 · ko-kr-concierge-1):
+ *    · 목소리는 클라이언트 setup 메시지로 바꿀 수 없다 — 서버가 토큰에 bidiGenerateContentSetup 을 fieldMask 없이 잠그면
+ *      Live 연결의 setup 메시지는 무시된다(Google AuthToken.fieldMask 문서 · 실측: 클라이언트 setup 에 없는 목소리 이름을 넣어도 setupComplete).
+ *      → 토큰을 받을 때 { voice } 로 함께 보내고 서버가 speechConfig.voiceConfig.voice 에 넣어 토큰에 잠근다(src/domain/liveVoice.ts).
+ *    · 카드의 「목소리」 줄을 누르면 목소리 고르기 시트가 열린다 — 고른 값은 AsyncStorage(laim:mapping:live-voice:v1)에 기억하고,
+ *      고르면 새 목소리로 세션을 다시 연결한다. 빈 문자열 · 미지원 값이면 voice 를 아예 보내지 않고 기본 목소리로 연결한다.
  */
 
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
@@ -53,6 +60,7 @@ import {
   type AudioStreamBuffer,
 } from 'expo-audio';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File, Paths } from 'expo-file-system';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -72,6 +80,13 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
+import {
+  LIVE_DEFAULT_VOICE_ID,
+  LIVE_VOICE_OPTIONS,
+  LIVE_VOICE_STORAGE_KEY,
+  liveVoiceOptionById,
+  resolveLiveVoiceId,
+} from '@/domain/liveVoice';
 import {
   LIVE_AUDIO_INPUT_RATE,
   LIVE_AUDIO_OUTPUT_RATE,
@@ -298,6 +313,20 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   const [notice, setNotice] = useState<string | null>(null);
   const [cardCollapsed, setCardCollapsed] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
+
+  /* ── AI 코치 목소리 (토큰 발급 때 서버로 보낸다 — 클라이언트 setup 으로는 못 바꿈) ── */
+  /** 화면에 보이는 선택값 — 기본은 「미스리 같은 밝은 목소리」 */
+  const [voiceId, setVoiceIdState] = useState(LIVE_DEFAULT_VOICE_ID);
+  const voiceIdRef = useRef(LIVE_DEFAULT_VOICE_ID);
+  const setVoiceId = useCallback((next: unknown) => {
+    const id = resolveLiveVoiceId(next);
+    voiceIdRef.current = id;
+    setVoiceIdState(id);
+  }, []);
+  /** 목소리 고르기 시트 열림 */
+  const [voiceSheetOpen, setVoiceSheetOpen] = useState(false);
+  /** 목소리를 바꿔 다시 연결할 때 새 세션 시작 뒤에 띄울 안내 */
+  const voiceNoticeRef = useRef<string | null>(null);
 
   /* ── 세션 참조 ── */
   const cameraRef = useRef<CameraView>(null);
@@ -1297,6 +1326,21 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     setCardCollapsed(false);
     setPhase('requesting');
 
+    // 0) AI 코치 목소리 — 저장해 둔 선택(AsyncStorage)을 먼저 읽는다. 없거나 미지원이면 기본 목소리
+    let chosenVoice = voiceIdRef.current;
+    try {
+      const stored = await AsyncStorage.getItem(LIVE_VOICE_STORAGE_KEY);
+      if (stored !== null) chosenVoice = resolveLiveVoiceId(stored);
+    } catch {
+      // 저장소를 못 읽어도 기본값으로 계속한다
+    }
+    if (session !== sessionRef.current) return;
+    if (chosenVoice !== voiceIdRef.current) setVoiceId(chosenVoice);
+    if (voiceNoticeRef.current) {
+      setNotice(voiceNoticeRef.current);
+      voiceNoticeRef.current = null;
+    }
+
     // 1) 카메라 권한 — 없어도 질문으로만 계속한다
     let camOK = camGrantedRef.current;
     if (!camOK) {
@@ -1326,10 +1370,11 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     if (!micOK) setNotice(micSupported ? LIVE_MIC_DENIED_MESSAGE : LIVE_MIC_UNSUPPORTED_MESSAGE);
 
     // 3) 15분 일회용 토큰 (GEMINI_API_KEY 는 서버에만 있다)
+    //    · voice: 고른 목소리 — 서버가 토큰의 speechConfig 에 넣어 잠근다(토큰 setup 은 통째로 잠겨 있어 클라이언트 setup 은 무시됨)
     let token: MappingLiveToken | null = null;
     let url = '';
     try {
-      token = await requestMappingLiveToken(context);
+      token = await requestMappingLiveToken(context ?? undefined, { voice: chosenVoice });
       url = buildLiveSocketUrlFromToken(token);
     } catch (err) {
       if (session !== sessionRef.current) return;
@@ -1520,6 +1565,24 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     }
   };
 
+  /**
+   * 목소리 고르기 — 시트를 닫고, 다른 목소리면 저장한 뒤 새 목소리로 세션을 다시 연결한다.
+   *  · 저장값은 AsyncStorage(LIVE_VOICE_STORAGE_KEY) 에 ID 문자열 그대로 기억한다.
+   */
+  const selectVoice = (id: string) => {
+    setVoiceSheetOpen(false);
+    const next = resolveLiveVoiceId(id);
+    if (next === voiceIdRef.current) return;
+    setVoiceId(next);
+    try {
+      AsyncStorage.setItem(LIVE_VOICE_STORAGE_KEY, next).catch(() => {});
+    } catch {
+      // 저장 실패해도 이번 세션에는 적용된다
+    }
+    voiceNoticeRef.current = `목소리를 「${liveVoiceOptionById(next).name}」로 바꿨어요. 새 목소리로 다시 연결합니다.`;
+    setRetryTick((n) => n + 1);
+  };
+
   /** 글 질문 한 개를 보낸다 (빠른 질문 칩 · 직접 입력한 한 줄 질문) */
   const sendQuestionText = (text: string): boolean => {
     const clean = (text ?? '').trim();
@@ -1572,6 +1635,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
 
   const badge = livePhaseBadge(phase, { micLive });
   const caption = liveCaptionText(phase, aiCaption);
+  /** 지금 고른 AI 코치 목소리 (이름 · 설명) */
+  const voiceOption = liveVoiceOptionById(voiceId);
 
   /** 큰 「🎙 실시간 듣기」 토글 문구 */
   const micButtonLabel = !micSupported
@@ -1724,6 +1789,25 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                   </Text>
                 ) : null}
 
+                {/* AI 코치 목소리 — 누르면 목소리 고르기 시트 (고르면 새 목소리로 바로 다시 연결) */}
+                <PressableScale
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setVoiceSheetOpen(true);
+                  }}
+                  style={styles.voiceBtn}
+                  haptic="light"
+                  pressedScale={0.97}
+                  accessibilityLabel="AI 코치 목소리 고르기"
+                >
+                  <Ionicons name="volume-medium" size={15} color={LIME} />
+                  <Text style={styles.voiceBtnLabel}>목소리</Text>
+                  <Text style={styles.voiceBtnValue} numberOfLines={1}>
+                    {voiceOption.name}
+                  </Text>
+                  <Ionicons name="chevron-down" size={15} color="rgba(255,255,255,0.72)" />
+                </PressableScale>
+
                 {!errorText ? (
                   <>
                     {/* 손 안 대고 말하기 — 큰 「🎙 실시간 듣기」 토글 (기본 ON · 연결되면 자동으로 켜짐) */}
@@ -1828,6 +1912,56 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
             </View>
           )}
         </KeyboardAvoidingView>
+
+        {/* AI 코치 목소리 고르기 시트 — 바깥을 누르거나 목소리를 누르면 닫힌다 */}
+        {voiceSheetOpen ? (
+          <View style={styles.sheetWrap}>
+            <Pressable
+              style={styles.sheetBackdrop}
+              onPress={() => setVoiceSheetOpen(false)}
+              accessibilityLabel="목소리 고르기 닫기"
+            />
+            <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 12) + 8 }]}>
+              <View style={styles.sheetHead}>
+                <Text style={styles.sheetTitle}>AI 코치 목소리</Text>
+                <PressableScale onPress={() => setVoiceSheetOpen(false)} style={styles.sheetClose} haptic="light">
+                  <Ionicons name="close" size={18} color="#FFFFFF" />
+                </PressableScale>
+              </View>
+              <Text style={styles.sheetHint}>
+                고르면 새 목소리로 바로 다시 연결돼요. 느낌 설명은 Google Gemini 음성 목록 기준이에요.
+              </Text>
+              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetList}>
+                {LIVE_VOICE_OPTIONS.map((opt, idx) => {
+                  const active = opt.id === voiceId;
+                  return (
+                    <PressableScale
+                      key={opt.id}
+                      onPress={() => selectVoice(opt.id)}
+                      style={[styles.voiceRow, active && styles.voiceRowActive]}
+                      haptic="light"
+                      pressedScale={0.98}
+                      accessibilityLabel={`${opt.name} 고르기`}
+                    >
+                      <View style={styles.voiceRowBody}>
+                        <View style={styles.voiceRowTitleLine}>
+                          <Text style={styles.voiceRowName}>{opt.name}</Text>
+                          {idx === 0 ? (
+                            <View style={styles.voiceDefaultTag}>
+                              <Text style={styles.voiceDefaultTagText}>기본</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <Text style={styles.voiceRowDesc}>{opt.description}</Text>
+                      </View>
+                      {active ? <Ionicons name="checkmark-circle" size={24} color={LIME} /> : null}
+                    </PressableScale>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </View>
+        ) : null}
       </View>
     </Modal>
   );
@@ -2030,4 +2164,83 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.16)',
   },
   collapsedText: { flexShrink: 1, fontSize: 12.5, fontWeight: '700', color: '#FFFFFF' },
+  /* AI 코치 목소리 — 카드의 「목소리」 줄 · 고르기 시트 */
+  voiceBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  voiceBtnLabel: { fontSize: 12.5, fontWeight: '800', color: 'rgba(255,255,255,0.72)' },
+  voiceBtnValue: { flex: 1, fontSize: 13.5, fontWeight: '800', color: '#FFFFFF' },
+  sheetWrap: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: 'flex-end',
+  },
+  sheetBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+  },
+  sheet: {
+    maxHeight: '82%',
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    backgroundColor: '#141516',
+    borderTopWidth: 1,
+    borderColor: 'rgba(200,255,62,0.35)',
+    gap: 6,
+  },
+  sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sheetTitle: { fontSize: 18, fontWeight: '900', color: '#FFFFFF' },
+  sheetClose: {
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  sheetHint: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: 'rgba(255,255,255,0.68)' },
+  sheetList: { gap: 8, paddingTop: 4, paddingBottom: 4 },
+  voiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.14)',
+  },
+  voiceRowActive: {
+    backgroundColor: 'rgba(200,255,62,0.14)',
+    borderColor: LIME,
+  },
+  voiceRowBody: { flex: 1, gap: 3 },
+  voiceRowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  voiceRowName: { fontSize: 16, fontWeight: '900', color: '#FFFFFF' },
+  voiceRowDesc: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: 'rgba(255,255,255,0.68)' },
+  voiceDefaultTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: LIME,
+  },
+  voiceDefaultTagText: { fontSize: 10.5, fontWeight: '900', color: ON_LIME },
 });
