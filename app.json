@@ -14,7 +14,11 @@
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "현장 사진 및 프로필 사진을 촬영하여 첨부하기 위해 카메라 접근 권한이 필요합니다.",
-        "NSPhotoLibraryUsageDescription": "현장 사진 및 프로필 사진을 선택해 첨부하기 위해 사진 보관함 접근 권한이 필요합니다.",
+        "NSPhotoLibraryUsageDescription": "현장 사진 및 프로필 사진을 선택해 첨부하고 매드매퍼 테스트 패턴을 저장하기 위해 사진 보관함 접근 권한이 필요합니다.",
+        "NSMicrophoneUsageDescription": "AI 매핑 코치와 음성으로 대화하고 현장을 진단하기 위해 마이크 접근 권한이 필요합니다.",
+        "NSPhotoLibraryAddUsageDescription": "매드매퍼 테스트 패턴과 블렌딩 마스크 이미지를 사진 보관함에 저장하기 위해 권한이 필요합니다.",
+        "NSFaceIDUsageDescription": "정산 내역과 관리자 기능을 안전하게 보호하기 위해 Face ID 권한이 필요합니다.",
+        "NSMotionUsageDescription": "레이저 수평계에서 기기 기울기를 측정하기 위해 동작 센서 권한이 필요합니다.",
         "CFBundleDevelopmentRegion": "ko",
         "CFBundleLocalizations": [
           "ko"
@@ -93,7 +97,45 @@
           }
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "현장 사진 및 프로필 사진을 촬영하여 첨부하기 위해 카메라 접근 권한이 필요합니다.",
+          "microphonePermission": "AI 매핑 코치와 음성으로 대화하고 현장을 진단하기 위해 마이크 접근 권한이 필요합니다.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "AI 매핑 코치와 음성으로 대화하고 현장을 진단하기 위해 마이크 접근 권한이 필요합니다.",
+          "recordAudioAndroid": true,
+          "enableBackgroundRecording": false,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "현장 사진 및 프로필 사진을 선택해 첨부하고 매드매퍼 테스트 패턴을 저장하기 위해 사진 보관함 접근 권한이 필요합니다.",
+          "savePhotosPermission": "매드매퍼 테스트 패턴과 블렌딩 마스크 이미지를 사진 보관함에 저장하기 위해 권한이 필요합니다."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "정산 내역과 관리자 기능을 안전하게 보호하기 위해 Face ID 권한이 필요합니다."
+        }
+      ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "레이저 수평계에서 기기 기울기를 측정하기 위해 동작 센서 권한이 필요합니다."
+        }
+      ],
+      "expo-sharing",
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

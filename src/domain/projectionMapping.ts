@@ -1240,3 +1240,146 @@ export function liveCoachStepAfterResult(status: DiagnoseStatus, remaining: numb
 export function liveCoachResumeRemaining(remaining: number, limitHit: boolean): number {
   return limitHit ? remaining + LIVE_COACH_RESUME_EXTRA : Math.max(0, remaining);
 }
+
+/* ─────────────────────────── 실시간 양방향 음성 코치용 임시 토큰 (POST /api/mapping/live-token) ─────────────────────────── */
+
+/** 라임 웹의 Gemini Live 임시 토큰 엔드포인트 — 15분짜리 일회용 토큰 발급 (GEMINI_API_KEY 는 앱에 오지 않는다) */
+export const LIVE_TOKEN_ENDPOINT = 'https://laim.co.kr/api/mapping/live-token';
+/** 토큰 발급 요청 대기 시간 (ms) — 서버가 Gemini 를 부르므로 20초 */
+export const LIVE_TOKEN_TIMEOUT_MS = 20_000;
+/** Gemini Live WebSocket 주소 (서버 응답에 wsUrl 이 없을 때 쓰는 기본값) */
+export const LIVE_WS_URL =
+  'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
+
+export type MappingLiveToken = {
+  token: string;
+  wsUrl: string;
+  model: string;
+  expireTime: string;
+  newSessionExpireTime: string;
+  expiresInSec: number;
+  newSessionExpiresInSec: number;
+  systemInstruction?: string;
+  setupLocked: boolean;
+  latencyMs?: number;
+};
+
+/** HTTP 상태 · 서버 code → 현장에서 바로 읽을 수 있는 한국어 안내 문구 */
+export function mappingLiveTokenErrorMessage(status: number, code?: string, serverMessage?: string): string {
+  if (status === 400) return '현장 정보를 읽지 못했어요. 다시 시도해 주세요.';
+  if (status === 405) return '실시간 코치 요청 형식이 맞지 않았어요. 잠시 후 다시 시도해 주세요.';
+  if (status === 413) return '요청 내용이 너무 커요. 조금 줄여서 다시 시도해 주세요.';
+  if (status === 429) return '실시간 코치 토큰 요청이 너무 잦아요. 10분쯤 뒤에 다시 시도해 주세요.';
+  if (status === 503) return '실시간 코치가 아직 준비 중이에요. 잠시 후 다시 시도해 주세요.';
+  if (status === 502) {
+    switch (code) {
+      case 'gemini_timeout':
+        return '실시간 코치 토큰 발급이 시간 안에 끝나지 않았어요. 잠시 후 다시 시도해 주세요.';
+      case 'gemini_unreachable':
+        return '실시간 코치 서버에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      case 'gemini_invalid_response':
+        return '실시간 코치 응답을 해석하지 못했어요. 다시 시도해 주세요.';
+      case 'gemini_failed':
+      default:
+        return '실시간 코치 토큰을 발급하지 못했어요. 잠시 후 다시 시도해 주세요.';
+    }
+  }
+  if (status === 0) {
+    if (code === 'timeout') return '토큰 요청이 20초 안에 끝나지 않았어요. 인터넷 연결을 확인하고 다시 시도해 주세요.';
+    return '서버에 연결할 수 없어요. 인터넷 연결을 확인해 주세요.';
+  }
+  const server = (serverMessage ?? '').trim();
+  if (server && status >= 400 && status < 500) return server;
+  return `실시간 코치 토큰을 받지 못했어요 (${status}). 잠시 후 다시 시도해 주세요.`;
+}
+
+/** 서버 응답(200 JSON) → MappingLiveToken. 토큰이 없거나 auth_tokens/ 로 시작하지 않으면 오류 */
+export function parseLiveTokenResponse(raw: unknown): MappingLiveToken {
+  const rec = asRecord(raw);
+  const token = typeof rec?.token === 'string' ? rec.token.trim() : '';
+  if (!rec || rec.ok !== true || !token.startsWith('auth_tokens/')) {
+    throw new MappingDiagnoseError(
+      502,
+      'gemini_invalid_response',
+      mappingLiveTokenErrorMessage(502, 'gemini_invalid_response'),
+    );
+  }
+  const wsUrl = typeof rec.wsUrl === 'string' && rec.wsUrl.trim() ? rec.wsUrl.trim() : LIVE_WS_URL;
+  const model = typeof rec.model === 'string' && rec.model.trim() ? rec.model.trim() : 'models/gemini-live-1';
+  const num = (v: unknown, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback;
+  const out: MappingLiveToken = {
+    token,
+    wsUrl,
+    model,
+    expireTime: cleanText(rec.expireTime, 40),
+    newSessionExpireTime: cleanText(rec.newSessionExpireTime, 40),
+    expiresInSec: num(rec.expiresInSec, 900),
+    newSessionExpiresInSec: num(rec.newSessionExpiresInSec, 120),
+    setupLocked: rec.setupLocked !== false,
+  };
+  if (typeof rec.systemInstruction === 'string' && rec.systemInstruction.trim()) {
+    out.systemInstruction = rec.systemInstruction;
+  }
+  if (typeof rec.latencyMs === 'number' && Number.isFinite(rec.latencyMs) && rec.latencyMs >= 0) {
+    out.latencyMs = rec.latencyMs;
+  }
+  return out;
+}
+
+/** 토큰 + wsUrl → Gemini Live WebSocket 주소 (`?access_token=...`) */
+export function buildLiveWebSocketUrl(token: string, wsUrl: string = LIVE_WS_URL): string {
+  const base = (wsUrl || LIVE_WS_URL).trim();
+  return `${base}${base.includes('?') ? '&' : '?'}access_token=${encodeURIComponent(token)}`;
+}
+
+/**
+ * 실시간 양방향 음성 코치(Gemini Live)용 15분짜리 일회용 토큰을 받아 온다.
+ *  · context(선택)는 진단 API 와 같은 현장 정보 — 토큰에 코치 지시문이 잠긴다
+ *  · 실패는 전부 MappingDiagnoseError(한국어 message) 로 던진다
+ *  · 20초 타임아웃 · fetch 주입으로 Node 테스트에서 검증 가능
+ */
+export async function requestMappingLiveToken(
+  context?: DiagnoseContext,
+  options?: { endpoint?: string; timeoutMs?: number; fetchImpl?: DiagnoseFetch },
+): Promise<MappingLiveToken> {
+  const endpoint = options?.endpoint ?? LIVE_TOKEN_ENDPOINT;
+  const timeoutMs = options?.timeoutMs ?? LIVE_TOKEN_TIMEOUT_MS;
+  const fetchImpl = options?.fetchImpl ?? (typeof fetch !== 'undefined' ? (fetch as unknown as DiagnoseFetch) : null);
+  if (!fetchImpl) {
+    throw new MappingDiagnoseError(0, 'network_error', mappingLiveTokenErrorMessage(0, 'network_error'));
+  }
+  const payload = context ? { context } : {};
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller?.signal,
+    });
+    const text = await res.text().catch(() => '');
+    let body: Record<string, unknown> | null = null;
+    try {
+      body = text ? asRecord(JSON.parse(text)) : null;
+    } catch {
+      body = null;
+    }
+    if (!res.ok || !body || body.ok !== true) {
+      const code = typeof body?.code === 'string' ? body.code : res.ok ? 'gemini_invalid_response' : `http_${res.status}`;
+      const serverMsg = typeof body?.error === 'string' ? body.error : undefined;
+      const status = res.ok ? 502 : res.status;
+      throw new MappingDiagnoseError(status, code, mappingLiveTokenErrorMessage(status, code, serverMsg));
+    }
+    return parseLiveTokenResponse(body);
+  } catch (err) {
+    if (err instanceof MappingDiagnoseError) throw err;
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw new MappingDiagnoseError(0, 'timeout', mappingLiveTokenErrorMessage(0, 'timeout'));
+    }
+    throw new MappingDiagnoseError(0, 'network_error', mappingLiveTokenErrorMessage(0, 'network_error'));
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
