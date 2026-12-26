@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
-import { ActivityIndicator, Modal, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, PanResponder, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
@@ -13,21 +13,32 @@ import {
   WALK_PRESETS,
   WALK_QUALITY_KEYS,
   buildViewerDims,
+  clampWalkZoom,
+  effectiveZoomForRelative,
+  formatEffectiveZoom,
   formatElapsed,
   formatWalkDistance,
   splatErrorText,
   splatStatusText,
+  walkCaptureSummary,
   walkHintText,
+  zoomForSliderFraction,
+  zoomSliderFraction,
   type SplatJobStatus,
   type SplatQuality,
   type ViewerDim,
+  type WalkLensId,
 } from '@/domain/walkScan';
 import { SplatClientError, fetchSplatJob, fetchSplatReady, uploadWalkFrames } from '@/utils/splatApi';
 import {
+  getWalkCameraCapabilities,
   getWalkCaptureView,
   isArWorldTrackingSupported,
   isWalkNativeAvailable,
+  type WalkCameraCapabilities,
   type WalkCaptureRef,
+  type WalkLensCapability,
+  type WalkLensEvent,
   type WalkProgressEvent,
   type WalkStatusEvent,
   type WalkStopResult,
@@ -76,10 +87,35 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   const [job, setJob] = useState<SplatJobStatus | null>(null);
   const [errorText, setErrorText] = useState<string | null>(null);
 
+  // 빌드 22: 후면 렌즈(0.5×·1×·2×…)와 수동 줌 — 이 기기의 렌즈 목록은 네이티브가 알려 준다
+  const [caps, setCaps] = useState<WalkCameraCapabilities>(() => getWalkCameraCapabilities());
+  const [lens, setLens] = useState<WalkLensId>('wide');
+  const [zoom, setZoom] = useState(1);
+  const [lensEvent, setLensEvent] = useState<WalkLensEvent | null>(null);
+  // LiDAR 메시(ARMeshAnchor → mesh.json)도 저장 — LiDAR 지원 기기(아이폰 프로)에서만 보인다
+  const [meshCapture, setMeshCapture] = useState(true);
+
   const arSupported = useMemo(() => isArWorldTrackingSupported(), []);
   const nativeAvailable = useMemo(() => isWalkNativeAvailable(), []);
   const preset = WALK_PRESETS[quality];
   const dims = useMemo<ViewerDim[]>(() => buildViewerDims(roomSummary), [roomSummary]);
+
+  const activeLensCap = useMemo<WalkLensCapability | null>(() => {
+    const found = caps.lenses.find((l) => l.id === lens);
+    if (found) return found;
+    return caps.lenses.find((l) => l.id === 'wide') ?? caps.lenses[0] ?? null;
+  }, [caps, lens]);
+  const zoomMin = activeLensCap?.minZoom ?? 1;
+  const zoomMax = activeLensCap?.maxZoom ?? 1;
+  const lensOptical = activeLensCap?.opticalFactor ?? 1;
+  const liveEffectiveZoom =
+    lensEvent && lensEvent.lens === lens && Math.abs(lensEvent.zoom - zoom) < 0.02
+      ? lensEvent.effectiveZoom
+      : effectiveZoomForRelative(zoom, lensOptical);
+  const canZoom = caps.lenses.length > 0 && zoomMax - zoomMin > 0.001;
+  const canPickLens = caps.lenses.length > 1;
+  const arPausedNote = !!lensEvent && lensEvent.arPaused && lensEvent.engine !== 'ar' && lensEvent.lens === lens;
+  const hasUltraWide = caps.lenses.some((l) => l.id === 'ultraWide');
 
   // 서버 준비 여부 미리 확인 (SPLAT_API_TOKEN 이 아직 없으면 503 대신 configured:false)
   useEffect(() => {
@@ -99,6 +135,33 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   const onNativeWalk = useCallback((e: { nativeEvent: WalkProgressEvent }) => {
     setProgress(e.nativeEvent);
   }, []);
+
+  // 네이티브가 알려 주는 렌즈·배율·엔진 상태 (핀치로 바뀐 값도 여기로 올라온다)
+  const onNativeLens = useCallback((e: { nativeEvent: WalkLensEvent }) => {
+    const ev = e.nativeEvent;
+    setLensEvent(ev);
+    if (Array.isArray(ev.lenses) && ev.lenses.length > 0) {
+      setCaps((prev) => (prev.lenses.length === ev.lenses.length ? prev : { ...prev, lenses: ev.lenses }));
+    }
+    if (ev.lens) setLens(ev.lens);
+    if (typeof ev.zoom === 'number') setZoom(ev.zoom);
+  }, []);
+
+  // 렌즈 칩 — 누르면 그 렌즈의 기본 배율(1.0×)로 맞춘다. 같은 칩을 다시 누르면 초기화(1× 면 AR 추적 복귀)
+  const selectLens = useCallback((id: WalkLensId) => {
+    setLens(id);
+    setZoom(1);
+  }, []);
+
+  const changeZoom = useCallback(
+    (rel: number) => {
+      setZoom((prev) => {
+        const next = clampWalkZoom(rel, zoomMin, zoomMax);
+        return Math.abs(next - prev) < 0.0005 ? prev : next;
+      });
+    },
+    [zoomMin, zoomMax],
+  );
 
   const startScan = useCallback(async () => {
     const ref = viewRef.current;
@@ -277,18 +340,67 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   const tooFew = count < WALK_MIN_FRAMES;
   const busy = phase === 'uploading' || phase === 'processing' || phase === 'stopping';
 
+  // 오른쪽 세로 렌즈 칩 (0.5× · 1× · 2× — 이 기기에 있는 렌즈만)
+  const lensRail =
+    showCamera && canPickLens ? (
+      <View style={styles.lensRail} pointerEvents="box-none">
+        {caps.lenses.map((l) => {
+          const on = l.id === lens;
+          return (
+            <PressableScale
+              key={l.id}
+              onPress={() => selectLens(l.id)}
+              style={[styles.lensChip, on && styles.lensChipOn]}
+              haptic="selection"
+            >
+              <Text style={[styles.lensChipText, on && styles.lensChipTextOn]}>{l.chipLabel}</Text>
+            </PressableScale>
+          );
+        })}
+      </View>
+    ) : null;
+
+  // 아래 배율 막대 (핀치와 같은 배율을 손으로도 조절)
+  const zoomBar =
+    showCamera && canZoom ? (
+      <WalkZoomBar
+        zoom={zoom}
+        minZoom={zoomMin}
+        maxZoom={zoomMax}
+        effectiveZoom={liveEffectiveZoom}
+        onZoom={changeZoom}
+        disabled={phase === 'stopping'}
+      />
+    ) : null;
+
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.root}>
         <StatusBar style="light" />
         <CaptureView
           ref={viewRef}
-          active={showCamera}
           mode="walk"
+          lens={lens}
+          zoom={zoom}
+          mesh={meshCapture}
+          active={showCamera}
           onStatus={onNativeStatus}
           onWalk={onNativeWalk}
+          onLens={onNativeLens}
           style={StyleSheet.absoluteFill}
         />
+
+        {/* 초광각·줌(AR 추적 일시 중지) 안내 — 스캔 중에는 아래 힌트 배너가 대신 알린다 */}
+        {phase === 'camera' && arPausedNote ? (
+          <View style={styles.arPausedWrap} pointerEvents="none">
+            <View style={styles.arPausedBox}>
+              <Ionicons name="warning-outline" size={13} color={colors.gold} />
+              <Text style={styles.arPausedText}>AR 추적 일시 중지 · 프레임만 모아요 (1× 를 누르면 복귀)</Text>
+            </View>
+          </View>
+        ) : null}
+
+        {lensRail}
 
         {/* 상단 헤더 */}
         <SafeAreaView style={styles.topWrap} edges={['top']} pointerEvents="box-none">
@@ -308,6 +420,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
         {/* 1) 시작 전 */}
         {phase === 'camera' ? (
           <SafeAreaView style={styles.bottomWrap} edges={['bottom']} pointerEvents="box-none">
+            {zoomBar}
             <View style={styles.sheet}>
               {!arSupported ? (
                 <Text style={styles.note}>
@@ -319,6 +432,17 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                 현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 멈출 필요 없이 걷는 동안
                 프레임이 자동으로 모여요.
               </Text>
+              {hasUltraWide ? (
+                <Text style={styles.lensHint}>
+                  오른쪽 0.5× 를 누르면 초광각으로 더 넓게 담겨요. 두 손가락 핀치나 배율 막대로 줌을 조절해요. 1× 표준은 AR
+                  추적(위치·공간 지도)과 함께, 0.5×·2×·줌은 AR 추적 없이 프레임만 모아요.
+                </Text>
+              ) : caps.lenses.length > 0 ? (
+                <Text style={styles.lensHint}>
+                  두 손가락 핀치나 배율 막대로 줌을 조절해요. 1× 표준은 AR 추적과 함께, 줌을 바꾸면 AR 추적 없이 프레임만
+                  모아요.
+                </Text>
+              ) : null}
               <Text style={styles.label}>화질 (모으는 프레임 수)</Text>
               <View style={styles.chipRow}>
                 {WALK_QUALITY_KEYS.map((k) => {
@@ -336,6 +460,25 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                   );
                 })}
               </View>
+              {caps.lidarMeshSupported ? (
+                <PressableScale
+                  onPress={() => setMeshCapture((v) => !v)}
+                  style={[styles.meshToggle, meshCapture && styles.meshToggleOn]}
+                  haptic="selection"
+                >
+                  <Ionicons
+                    name={meshCapture ? 'checkbox' : 'square-outline'}
+                    size={18}
+                    color={meshCapture ? colors.limeInk : 'rgba(255,255,255,0.7)'}
+                  />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.meshToggleTitle}>LiDAR 메시도 함께 저장</Text>
+                    <Text style={styles.meshToggleSub}>
+                      아이폰 프로 LiDAR — AR 위치와 같은 좌표의 벽·바닥 3D 메시(mesh.json)
+                    </Text>
+                  </View>
+                </PressableScale>
+              ) : null}
               {status?.state === 'denied' || status?.state === 'failed' ? (
                 <Text style={styles.errorInline}>{status.message ?? '카메라를 열지 못했어요.'}</Text>
               ) : null}
@@ -371,7 +514,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
               </View>
               <View style={styles.hintBanner}>
                 <Ionicons
-                  name={progress?.hint === 'limited' ? 'warning-outline' : 'compass-outline'}
+                  name={progress?.hint === 'limited' || progress?.hint === 'ar_paused' ? 'warning-outline' : 'compass-outline'}
                   size={17}
                   color={colors.limeInk}
                 />
@@ -379,6 +522,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
               </View>
             </SafeAreaView>
             <SafeAreaView style={styles.bottomWrap} edges={['bottom']} pointerEvents="box-none">
+              {zoomBar}
               <PressableScale onPress={finishScan} style={styles.stopBtn} haptic="medium">
                 <Ionicons name="stop-circle-outline" size={20} color={colors.onLime} />
                 <Text style={styles.primaryBtnText}>스캔 끝내기</Text>
@@ -407,11 +551,20 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                 </View>
               </View>
               <Text style={styles.coverSub}>
-                {stopResult.mode === 'ar'
-                  ? 'AR 카메라로 카메라 위치와 함께 모았어요.'
-                  : '카메라 모드로 모았어요 (기기에서 AR 추적을 못 쓸 때).'}
-                {stopResult.worldMap ? ' · 공간 지도(ARWorldMap)도 저장했어요.' : ''}
+                {walkCaptureSummary({
+                  mode: stopResult.mode,
+                  lens: stopResult.lens,
+                  zoom: stopResult.zoom,
+                  opticalFactor:
+                    activeLensCap && activeLensCap.id === stopResult.lens ? activeLensCap.opticalFactor : undefined,
+                  arFrames: stopResult.arFrames,
+                  cameraFrames: stopResult.cameraFrames,
+                  worldMap: stopResult.worldMap,
+                })}
               </Text>
+              {stopResult.mesh ? (
+                <Text style={styles.coverSub}>LiDAR 메시(mesh.json)도 AR 위치와 같은 좌표로 저장했어요.</Text>
+              ) : null}
 
               {tooFew ? (
                 <View style={styles.warnBox}>
@@ -516,6 +669,100 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
 }
 
 export default WalkScanModal;
+
+/**
+ * WalkZoomBar — 초광각·줌 배율 막대 (빌드 22)
+ *  · 트랙을 끌면(또는 누르면) 그 위치의 상대 배율을 콜백으로 보낸다. − / + 는 0.1× 씩.
+ *  · 표시는 wide 기준 실제 배율(0.5× · 1.0× · 1.5× …) — minZoom·maxZoom 은 렌즈 상대 배율이다.
+ *  · 카메라 미리보기 위에서는 두 손가락 핀치(UIPinchGestureRecognizer)도 같은 값을 바꾼다.
+ */
+function WalkZoomBar({
+  zoom,
+  minZoom,
+  maxZoom,
+  effectiveZoom,
+  onZoom,
+  disabled,
+}: {
+  zoom: number;
+  minZoom: number;
+  maxZoom: number;
+  effectiveZoom: number;
+  onZoom: (relative: number) => void;
+  disabled?: boolean;
+}) {
+  const widthRef = useRef(0);
+  const lastMoveRef = useRef(0);
+
+  // PanResponder 는 한 번만 만들고 최신 값은 ref 로 읽는다
+  const liveRef = useRef({ zoom, minZoom, maxZoom, disabled: !!disabled, onZoom });
+  liveRef.current = { zoom, minZoom, maxZoom, disabled: !!disabled, onZoom };
+
+  const emitFraction = useCallback((fraction: number) => {
+    const { minZoom: lo, maxZoom: hi, onZoom: cb } = liveRef.current;
+    cb(zoomForSliderFraction(fraction, lo, hi));
+  }, []);
+
+  const pan = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => !liveRef.current.disabled,
+        onMoveShouldSetPanResponder: () => !liveRef.current.disabled,
+        onPanResponderTerminationRequest: () => true,
+        onPanResponderGrant: (evt) => {
+          lastMoveRef.current = Date.now();
+          const w = widthRef.current;
+          if (w <= 0) return;
+          emitFraction(Math.max(0, Math.min(1, evt.nativeEvent.locationX / w)));
+        },
+        onPanResponderMove: (evt) => {
+          const w = widthRef.current;
+          if (w <= 0) return;
+          const now = Date.now();
+          if (now - lastMoveRef.current < 33) return;
+          lastMoveRef.current = now;
+          emitFraction(Math.max(0, Math.min(1, evt.nativeEvent.locationX / w)));
+        },
+      }),
+    [emitFraction],
+  );
+
+  const frac = zoomSliderFraction(zoom, minZoom, maxZoom);
+  const canDown = zoom > minZoom + 0.001;
+  const canUp = zoom < maxZoom - 0.001;
+
+  return (
+    <View style={styles.zoomBar}>
+      <PressableScale
+        onPress={() => onZoom(clampWalkZoom(zoom - 0.1, minZoom, maxZoom))}
+        style={[styles.zoomStepBtn, !canDown && styles.zoomStepOff]}
+        haptic="selection"
+        disabled={!canDown}
+      >
+        <Ionicons name="remove" size={17} color="#fff" />
+      </PressableScale>
+      <View
+        style={styles.zoomTrack}
+        onLayout={(e) => {
+          widthRef.current = e.nativeEvent.layout.width;
+        }}
+        {...pan.panHandlers}
+      >
+        <View pointerEvents="none" style={[styles.zoomFill, { width: `${Math.round(frac * 100)}%` }]} />
+        <View pointerEvents="none" style={[styles.zoomThumb, { left: `${frac * 100}%` }]} />
+      </View>
+      <PressableScale
+        onPress={() => onZoom(clampWalkZoom(zoom + 0.1, minZoom, maxZoom))}
+        style={[styles.zoomStepBtn, !canUp && styles.zoomStepOff]}
+        haptic="selection"
+        disabled={!canUp}
+      >
+        <Ionicons name="add" size={17} color="#fff" />
+      </PressableScale>
+      <Text style={styles.zoomValue}>{formatEffectiveZoom(effectiveZoom)}</Text>
+    </View>
+  );
+}
 
 const styles = themedStyles(() =>
   StyleSheet.create({
@@ -699,5 +946,86 @@ const styles = themedStyles(() =>
     },
     fallbackTitle: { ...type.cardTitle, fontSize: 22, color: colors.ink, textAlign: 'center' },
     fallbackText: { ...type.body, color: colors.ink2, textAlign: 'center', lineHeight: 22 },
+
+    // 빌드 22: 렌즈 칩 · 배율 막대 · AR 일시 중지 안내
+    lensRail: { position: 'absolute', right: sp.md, top: '33%', alignItems: 'center', gap: 8 },
+    lensChip: {
+      minWidth: 54,
+      height: 44,
+      paddingHorizontal: 10,
+      borderRadius: radius.pill,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(14,15,16,0.74)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.18)',
+    },
+    lensChipOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    lensChipText: { fontSize: 15, fontWeight: '800', color: '#FFFFFF' },
+    lensChipTextOn: { color: colors.onLime },
+    arPausedWrap: { position: 'absolute', left: 0, right: 0, top: 120, alignItems: 'center' },
+    arPausedBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(14,15,16,0.86)',
+      borderWidth: 1,
+      borderColor: 'rgba(242,227,166,0.4)',
+    },
+    arPausedText: { fontSize: 12.5, fontWeight: '700', color: colors.gold },
+    lensHint: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: 'rgba(255,255,255,0.66)' },
+    meshToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: radius.md,
+      backgroundColor: 'rgba(255,255,255,0.05)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.14)',
+    },
+    meshToggleOn: { backgroundColor: colors.limeDim, borderColor: colors.limeLine },
+    meshToggleTitle: { fontSize: 13.5, fontWeight: '800', color: '#FFFFFF' },
+    meshToggleSub: { fontSize: 11, fontWeight: '600', color: 'rgba(255,255,255,0.66)', marginTop: 1 },
+    zoomBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginHorizontal: sp.md,
+      marginBottom: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(14,15,16,0.82)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.14)',
+    },
+    zoomStepBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(255,255,255,0.08)',
+    },
+    zoomStepOff: { opacity: 0.35 },
+    zoomTrack: { flex: 1, height: 34, justifyContent: 'center', marginHorizontal: 6 },
+    zoomFill: { position: 'absolute', left: 0, top: 15, height: 4, borderRadius: 2, backgroundColor: colors.lime },
+    zoomThumb: {
+      position: 'absolute',
+      top: 7,
+      width: 20,
+      height: 20,
+      marginLeft: -10,
+      borderRadius: 10,
+      backgroundColor: colors.lime,
+      borderWidth: 2,
+      borderColor: '#0E0F10',
+    },
+    zoomValue: { minWidth: 48, textAlign: 'right', fontSize: 14, fontWeight: '800', color: colors.limeInk },
   }),
 );

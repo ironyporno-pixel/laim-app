@@ -9,23 +9,156 @@ import ImageIO
 import QuartzCore
 import simd
 
+/// 걷기 스캔에서 고를 수 있는 후면 카메라 렌즈 (빌드 22)
+enum WalkLens: String, CaseIterable {
+  case ultraWide = "ultraWide"
+  case wide = "wide"
+  case telephoto = "telephoto"
+}
+
 /**
- * WalkCaptureView — 걷기 스캔 자동 캡처 + AR 두 점 측정 뷰
+ * WalkCaptureView — 걷기 스캔 자동 캡처 + AR 두 점 측정 뷰 (빌드 22: 초광각 렌즈 · 수동 줌)
  *
- *  · AR 모드: ARSCNView + ARWorldTrackingConfiguration. 프레임마다 카메라 위치를 기록하고,
- *    일정 시간/이동 간격마다 frame.capturedImage 를 JPEG 로 저장한다(캐시 폴더).
- *    ARKit 이 지원되지 않거나 세션이 실패하면 AVCaptureSession(카메라 단독)으로 폴백한다.
- *  · 측정 모드: 화면 가운데 조준점으로 raycast(.estimatedPlane) → 두 점 사이 거리는 JS 가 계산.
- *  · 멈출 때 path.json(프레임별 카메라 자세) · meta.json · worldmap.arexperience(ARWorldMap) 저장.
+ *  · 엔진은 한 번에 하나만 돈다 (iOS 는 ARSession 이 카메라를 독점하므로 동시에 못 쓴다).
+ *      - AR 엔진: ARSCNView + ARWorldTrackingConfiguration. 기본은 1× 표준 렌즈(wide).
+ *                 카메라 위치(pose)·걸은 거리·ARWorldMap·두 점 측정(raycast)을 쓴다.
+ *                 (혹시 iOS 가 월드 트래킹 초광각 비디오 포맷을 제공하면 0.5× 도 AR 로 돈다)
+ *      - 카메라 엔진: AVCaptureSession. 0.5× 초광각(ultraWide), 망원(telephoto), 또는 1× 라도
+ *                     배율(zoomFactor)을 1.0 이외로 바꾸면 이 엔진으로 전환한다.
+ *                     프레임만 모으고 pose·걸은 거리·ARWorldMap 은 없다 (arPaused 로 화면에 알린다).
+ *  · 수동 줌: 핀치(UIPinchGestureRecognizer) 와 JS zoom prop.
+ *             AVCaptureDevice.videoZoomFactor 를 lockForConfiguration() 안에서
+ *             [minAvailableVideoZoomFactor, min(maxAvailableVideoZoomFactor, 5.0)] 로 잘라 바로 적용한다.
+ *             (ramp 대신 즉시 설정 — 화면에 표시하는 배율과 실제 프레임 배율이 어긋나지 않게)
+ *  · 렌즈 전환은 AR↔카메라 전환을 포함하므로 pause → 세션 정리 → 새 엔진 시작 순서로 하고,
+ *    ARKit 이 카메라 하드웨어를 놓기까지 잠깐 걸릴 수 있어 카메라 입력 추가를 0.2초 간격으로 재시도한다.
  *
- * 이 파일은 Xcode 가 없어 컴파일 검증을 못 하므로 iOS 17 SDK 의 기본 API 만 보수적으로 쓴다.
+ * 이 파일은 Xcode 가 없어 컴파일 검증을 못 하므로 iOS 17 SDK 의 공개 API 만 보수적으로 쓴다.
  */
-class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSampleBufferDelegate {
+class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSampleBufferDelegate, UIGestureRecognizerDelegate {
   // JS 로 보내는 이벤트
   let onStatus = EventDispatcher()
   let onWalk = EventDispatcher()
+  let onLens = EventDispatcher()
 
-  // 화면
+  // 배율 상한
+  static let maxRelativeZoom: CGFloat = 5.0
+  static let maxEffectiveZoom: CGFloat = 5.0
+  static let zoomEpsilon: CGFloat = 0.005
+
+  // MARK: - 이 기기의 후면 렌즈 목록 (정적 · 한 번만 탐색)
+
+  private static let lensDevices: [WalkLens: AVCaptureDevice] = {
+    var map: [WalkLens: AVCaptureDevice] = [:]
+    let types: [AVCaptureDevice.DeviceType] = [.builtInUltraWideCamera, .builtInWideAngleCamera, .builtInTelephotoCamera]
+    let session = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .back)
+    let devices = session.devices
+    if let d = devices.first(where: { $0.deviceType == .builtInUltraWideCamera }) { map[.ultraWide] = d }
+    if let d = devices.first(where: { $0.deviceType == .builtInWideAngleCamera }) { map[.wide] = d }
+    if let d = devices.first(where: { $0.deviceType == .builtInTelephotoCamera }) { map[.telephoto] = d }
+    return map
+  }()
+
+  /// iOS 가 AR 월드 트래킹용 초광각 비디오 포맷을 제공하면 그 포맷 (일반 아이폰은 nil — 페이스 트래킹만 제공)
+  private static let arUltraWideVideoFormat: ARConfiguration.VideoFormat? = {
+    guard ARWorldTrackingConfiguration.isSupported else { return nil }
+    return ARWorldTrackingConfiguration.supportedVideoFormats.first { $0.captureDeviceType == .builtInUltraWideCamera }
+  }()
+
+  private static func minZoom(for device: AVCaptureDevice) -> CGFloat {
+    max(1.0, device.minAvailableVideoZoomFactor)
+  }
+
+  /// 이 렌즈의 상대 배율 상한 — maxAvailable, 상대 5.0, (광학 배율 × 상대) 5.0 세 가지 중 가장 작은 값
+  private static func maxZoom(for lens: WalkLens, device: AVCaptureDevice) -> CGFloat {
+    let lo = WalkCaptureView.minZoom(for: device)
+    let optical = WalkCaptureView.opticalFactor(for: lens)
+    let byEffective = optical > 0 ? WalkCaptureView.maxEffectiveZoom / optical : WalkCaptureView.maxRelativeZoom
+    let limit = min(device.maxAvailableVideoZoomFactor, min(WalkCaptureView.maxRelativeZoom, byEffective))
+    return max(lo, limit)
+  }
+
+  private static func clampedZoom(_ raw: CGFloat, for lens: WalkLens) -> CGFloat {
+    guard let device = WalkCaptureView.lensDevices[lens] else { return 1.0 }
+    let lo = WalkCaptureView.minZoom(for: device)
+    let hi = WalkCaptureView.maxZoom(for: lens, device: device)
+    if !raw.isFinite { return lo }
+    return max(lo, min(hi, raw))
+  }
+
+  /// wide(1×) 기준 광학 배율 — 초광각 0.5, 와이드 1.0, 망원은 화각(FOV) 비로 계산 (2×/3×/5×)
+  private static func opticalFactor(for lens: WalkLens) -> CGFloat {
+    switch lens {
+    case .ultraWide:
+      return 0.5
+    case .wide:
+      return 1.0
+    case .telephoto:
+      guard let wide = WalkCaptureView.lensDevices[.wide], let tele = WalkCaptureView.lensDevices[.telephoto] else { return 2.0 }
+      let wideFov = wide.activeFormat.videoFieldOfView
+      let teleFov = tele.activeFormat.videoFieldOfView
+      guard wideFov > 0, teleFov > 0, teleFov < wideFov else { return 2.0 }
+      let ratio = tan(wideFov * .pi / 360.0) / tan(teleFov * .pi / 360.0)
+      guard ratio.isFinite, ratio > 1.0 else { return 2.0 }
+      return (ratio * 10.0).rounded() / 10.0
+    }
+  }
+
+  private static func chipLabel(for lens: WalkLens) -> String {
+    switch lens {
+    case .ultraWide:
+      return "0.5×"
+    case .wide:
+      return "1×"
+    case .telephoto:
+      let n = Int(max(2.0, WalkCaptureView.opticalFactor(for: .telephoto).rounded()))
+      return "\(n)×"
+    }
+  }
+
+  private static let lensCapabilities: [[String: Any]] = {
+    var out: [[String: Any]] = []
+    let arSupported = ARWorldTrackingConfiguration.isSupported
+    let arUltra = WalkCaptureView.arUltraWideVideoFormat != nil
+    for lens in WalkLens.allCases {
+      guard let device = WalkCaptureView.lensDevices[lens] else { continue }
+      var arCapable = false
+      if arSupported {
+        if lens == .wide { arCapable = true }
+        else if lens == .ultraWide { arCapable = arUltra }
+      }
+      out.append([
+        "id": lens.rawValue,
+        "chipLabel": WalkCaptureView.chipLabel(for: lens),
+        "opticalFactor": Double(WalkCaptureView.opticalFactor(for: lens)),
+        "minZoom": Double(WalkCaptureView.minZoom(for: device)),
+        "maxZoom": Double(WalkCaptureView.maxZoom(for: lens, device: device)),
+        "arCapable": arCapable,
+      ])
+    }
+    return out
+  }()
+
+  /// LiDAR 메시(sceneReconstruction = .mesh)를 쓸 수 있는 기기인지 (아이폰 프로 LiDAR)
+  private static let lidarMeshSupported: Bool = {
+    guard ARWorldTrackingConfiguration.isSupported else { return false }
+    return ARWorldTrackingConfiguration.supportsSceneReconstruction(.mesh)
+  }()
+
+  /// JS `getCameraCapabilities()` — 이 기기의 후면 렌즈(0.5×·1×·2×…)와 줌 범위, LiDAR 메시 지원
+  static func cameraCapabilities() -> [String: Any] {
+    let arSupported = ARWorldTrackingConfiguration.isSupported
+    return [
+      "arSupported": arSupported,
+      "arUltraWideSupported": WalkCaptureView.arUltraWideVideoFormat != nil,
+      "lidarMeshSupported": WalkCaptureView.lidarMeshSupported,
+      "maxEffectiveZoom": Double(WalkCaptureView.maxEffectiveZoom),
+      "lenses": WalkCaptureView.lensCapabilities,
+    ]
+  }
+
+  // MARK: - 화면
+
   private let arView = ARSCNView(frame: .zero)
   private var fallbackLayer: AVCaptureVideoPreviewLayer?
 
@@ -42,6 +175,26 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   private var usingFallback = false
   private var fallbackStarting = false
   private var avSession: AVCaptureSession?
+  private var avInput: AVCaptureDeviceInput?
+  private var avOutput: AVCaptureVideoDataOutput?
+  private var cameraDevice: AVCaptureDevice?
+  private var cameraLens: WalkLens?
+  private var cameraSwapInFlight = false
+  private var engineToken = 0
+
+  // 렌즈 · 줌 상태 (메인 스레드)
+  private var selectedLens: WalkLens = .wide
+  private var zoomFactor: CGFloat = 1.0        // selectedLens 기준 상대 배율 (1.0 = 그 렌즈의 원래 화각)
+  private var arActiveLens: WalkLens = .wide   // 지금 AR 이 쓰고 있는 렌즈 (보통 wide, 초광각 포맷이 있으면 ultraWide)
+  private var arPausedForLens = false          // AR 추적을 멈추고 카메라(초광각·줌)로 모으는 중
+  private var arUnavailable = false            // 이번 세션에서 AR 이 실패해 카메라로 내려옴
+  private var pinchStartZoom: CGFloat = 1.0
+  private var lastLensEmit: TimeInterval = 0
+
+  // LiDAR 메시(ARMeshAnchor) 저장 — 선택 prop `mesh` + LiDAR 지원 기기일 때만
+  private var meshRequested = false
+  private var meshCaptureActive = false
+  private var meshAnchors: [UUID: ARMeshAnchor] = [:]
 
   // 걷기 캡처 상태
   private var walkRunning = false
@@ -63,6 +216,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   private var lastMoveTime: TimeInterval = 0
   private var history: [(time: TimeInterval, pos: SIMD3<Float>)] = []
   private var pathEntries: [[String: Any]] = []
+  private var arFrameCount = 0
+  private var cameraFrameCount = 0
   private var lastHint = ""
   private var lastEmitTime: TimeInterval = 0
   private var reachedFull = false
@@ -87,6 +242,12 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     scene.rootNode.addChildNode(overlayRoot)
     arView.session.delegate = self
     addSubview(arView)
+
+    // 핀치로 배율 조절 (미리보기 위 어디서나 두 손가락)
+    let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch(_:)))
+    pinch.delegate = self
+    pinch.cancelsTouchesInView = false
+    addGestureRecognizer(pinch)
   }
 
   override func layoutSubviews() {
@@ -98,7 +259,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   deinit {
     arView.session.pause()
     if let session = avSession {
-      session.stopRunning()
+      avQueue.async { session.stopRunning() }
     }
   }
 
@@ -108,131 +269,542 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     guard value != active else { return }
     active = value
     if value {
-      startCapture()
+      arUnavailable = false
+      arPausedForLens = false
+      requestCameraThenStart()
     } else {
       stopCapture()
     }
   }
 
   func setMode(_ value: String) {
-    mode = value
-  }
-
-  // MARK: - 세션 시작 / 정지
-
-  private func startCapture() {
-    if ARWorldTrackingConfiguration.isSupported {
-      switch AVCaptureDevice.authorizationStatus(for: .video) {
-      case .authorized:
-        startARSession()
-      case .notDetermined:
-        AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
-          DispatchQueue.main.async {
-            guard let self = self, self.active else { return }
-            if granted {
-              self.startARSession()
-            } else {
-              self.onStatus(["state": "denied", "message": "카메라 권한이 필요해요."])
-            }
-          }
-        }
-      default:
-        onStatus(["state": "denied", "message": "카메라 권한이 꺼져 있어요. 설정에서 카메라를 허용해 주세요."])
-      }
-    } else {
-      // 시뮬레이터 등 ARKit 미지원 기기 → 카메라 단독 수집으로 폴백
-      startFallback(reason: "ar_unsupported")
+    let next = value == "measure" ? "measure" : "walk"
+    guard next != mode else { return }
+    mode = next
+    if mode == "measure" {
+      // AR 줄자(raycast)는 ARKit 표준(1× 와이드) 렌즈만 쓴다
+      selectedLens = .wide
+      zoomFactor = 1.0
+    }
+    if active {
+      reconcileEngine()
+      emitLens(force: true)
     }
   }
 
-  private func startARSession() {
+  /// "ultraWide" | "wide" | "telephoto" — 렌즈를 바꾸면 배율은 그 렌즈의 1.0× 로 초기화한다.
+  /// 같은 렌즈를 다시 누르면 그 렌즈의 기본(1.0×)으로 되돌린다 (1× 면 AR 추적 복귀).
+  func setLens(_ value: String?) {
+    guard let raw = value, let lens = WalkLens(rawValue: raw) else { return }
+    guard mode != "measure" else {
+      emitLens(force: true)
+      return
+    }
+    if lens != selectedLens {
+      // 이 기기에 없는 렌즈면 무시하고 지금 상태를 다시 알린다
+      guard WalkCaptureView.lensDevices[lens] != nil else {
+        emitLens(force: true)
+        return
+      }
+      selectedLens = lens
+      zoomFactor = 1.0
+      if active { reconcileEngine() }
+      emitLens(force: true)
+      return
+    }
+    // 같은 렌즈를 다시 눌렀다 → 기본(1.0×)으로 되돌리고 엔진을 다시 맞춘다 (1× wide 면 AR 추적 복귀)
+    zoomFactor = 1.0
+    if active { reconcileEngine() }
+    emitLens(force: true)
+  }
+
+  /// selectedLens 기준 상대 배율 (1.0 = 렌즈 기본 화각). 안전 범위로 잘라 적용한다.
+  func setZoom(_ value: Double?) {
+    guard let value = value, value.isFinite else { return }
+    guard mode != "measure" else {
+      emitLens(force: true)
+      return
+    }
+    let target = WalkCaptureView.clampedZoom(CGFloat(value), for: selectedLens)
+    guard abs(target - zoomFactor) > 0.0005 else { return }
+    zoomFactor = target
+    if active {
+      reconcileEngine()
+    }
+    emitLens(force: true)
+  }
+
+  /// LiDAR 메시(ARMeshAnchor) 저장 여부. 켜져 있고 LiDAR 지원 기기면 AR 세션을 mesh 모드로 다시 연다.
+  func setMeshCapture(_ value: Bool) {
+    guard value != meshRequested else { return }
+    meshRequested = value
+    guard active, mode == "walk" else { return }
+    if arRunning {
+      arView.session.pause()
+      arRunning = false
+    }
+    reconcileEngine()
+  }
+
+  // MARK: - 권한 · 시작
+
+  private func requestCameraThenStart() {
+    switch AVCaptureDevice.authorizationStatus(for: .video) {
+    case .authorized:
+      reconcileEngine()
+    case .notDetermined:
+      AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+        DispatchQueue.main.async {
+          guard let self = self, self.active else { return }
+          if granted {
+            self.reconcileEngine()
+          } else {
+            self.onStatus(["state": "denied", "message": "카메라 권한이 필요해요."])
+          }
+        }
+      }
+    default:
+      onStatus(["state": "denied", "message": "카메라 권한이 꺼져 있어요. 설정에서 카메라를 허용해 주세요."])
+    }
+  }
+
+  private enum Engine {
+    case none
+    case ar
+    case camera
+  }
+
+  /// 지금 렌즈·배율·모드에서 써야 할 엔진.
+  /// AR 은 표준 1× (또는 월드 트래킹 초광각 포맷이 있으면 0.5×) 에서만 쓴다.
+  private func desiredEngine() -> Engine {
+    guard active else { return .none }
+    if mode == "measure" {
+      return (ARWorldTrackingConfiguration.isSupported && !arUnavailable) ? .ar : .camera
+    }
+    guard ARWorldTrackingConfiguration.isSupported, !arUnavailable,
+          AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
+      return .camera
+    }
+    if selectedLens == .wide && abs(zoomFactor - 1.0) < WalkCaptureView.zoomEpsilon {
+      return .ar
+    }
+    if selectedLens == .ultraWide && abs(zoomFactor - 1.0) < WalkCaptureView.zoomEpsilon &&
+        WalkCaptureView.arUltraWideVideoFormat != nil {
+      return .ar
+    }
+    return .camera
+  }
+
+  private func cameraReason() -> String {
+    if arUnavailable { return "ar_failed" }
+    if !ARWorldTrackingConfiguration.isSupported { return "ar_unsupported" }
+    return "lens"
+  }
+
+  /// 현재 렌즈·배율에 맞춰 엔진을 맞춘다. 꼭 필요할 때만 전환한다.
+  private func reconcileEngine() {
+    guard active else { return }
+    let want = desiredEngine()
+    if want == .ar {
+      if arRunning { return }
+      engineToken += 1
+      let token = engineToken
+      teardownCameraEngine { [weak self] in
+        guard let self = self, token == self.engineToken, self.active, self.desiredEngine() == .ar else { return }
+        self.startARSession(lens: self.selectedLens)
+      }
+      return
+    }
+
+    // 카메라 엔진
+    let lens = selectedLens
+    var pausedARNow = false
+    if arRunning {
+      arView.session.pause()
+      arRunning = false
+      arPausedForLens = true
+      pausedARNow = true
+    }
+    if usingFallback, !fallbackStarting, let session = avSession, let currentLens = cameraLens {
+      if currentLens == lens {
+        // 이미 같은 카메라 세션 — 배율만 바꾼다
+        applyZoom(zoomFactor)
+        if session.isRunning {
+          emitLens(force: true)
+          return
+        }
+      } else {
+        // 같은 세션에서 입력만 갈아 끼운다 (미리보기 깜빡임 없음)
+        swapCameraInput(to: lens)
+        return
+      }
+    }
+    startCameraEngine(lens: lens, reason: cameraReason(), initialDelay: pausedARNow ? 0.25 : 0.0)
+  }
+
+  // MARK: - AR 엔진
+
+  private func startARSession(lens: WalkLens) {
     let config = ARWorldTrackingConfiguration()
     config.planeDetection = [.horizontal, .vertical]
     config.worldAlignment = .gravity
     config.isLightEstimationEnabled = false
     config.environmentTexturing = .none
+    // LiDAR 메시 — AR 위치와 같은 월드 좌표계의 ARMeshAnchor 를 받는다 (지원 기기 + 요청 시에만)
+    meshAnchors.removeAll()
+    meshCaptureActive = false
+    if meshRequested, mode == "walk", WalkCaptureView.lidarMeshSupported {
+      config.sceneReconstruction = .mesh
+      meshCaptureActive = true
+    }
+    var activeLens: WalkLens = .wide
+    if lens == .ultraWide, let format = WalkCaptureView.arUltraWideVideoFormat {
+      config.videoFormat = format
+      activeLens = .ultraWide
+    }
+    arActiveLens = activeLens
     arView.isHidden = false
     arView.session.run(config, options: [.resetTracking, .removeExistingAnchors])
     usingFallback = false
+    fallbackStarting = false
     arRunning = true
-    onStatus(["state": "running", "mode": "ar"])
+    arPausedForLens = false
+    emitLens(force: true)
+    onStatus(["state": "running", "mode": "ar", "lens": activeLens.rawValue, "zoom": 1.0])
   }
 
   private func stopCapture() {
     walkRunning = false
+    engineToken += 1
     arView.session.pause()
     arRunning = false
     if let session = avSession {
-      let s = session
-      avQueue.async { s.stopRunning() }
       avSession = nil
+      avOutput = nil
+      avInput = nil
+      avQueue.async { session.stopRunning() }
     }
-    if let layer = fallbackLayer {
-      layer.removeFromSuperlayer()
-      fallbackLayer = nil
-    }
+    cameraDevice = nil
+    cameraLens = nil
+    cameraSwapInFlight = false
+    removePreviewLayer()
     usingFallback = false
     fallbackStarting = false
+    arPausedForLens = false
     onStatus(["state": "stopped"])
+    emitLens(force: true)
   }
 
-  // MARK: - ARKit → 카메라 단독 폴백 (AVCaptureSession)
+  // MARK: - 카메라 엔진 (AVCaptureSession)
 
-  private func startFallback(reason: String) {
-    if usingFallback || fallbackStarting { return }
-    if AVCaptureDevice.authorizationStatus(for: .video) != .authorized {
+  private func teardownCameraEngine(_ completion: @escaping () -> Void) {
+    guard let session = avSession else {
+      clearCameraState()
+      completion()
+      return
+    }
+    avSession = nil
+    avOutput = nil
+    avInput = nil
+    cameraDevice = nil
+    cameraLens = nil
+    cameraSwapInFlight = false
+    usingFallback = false
+    fallbackStarting = false
+    removePreviewLayer()
+    avQueue.async {
+      session.stopRunning()
+      DispatchQueue.main.async {
+        completion()
+      }
+    }
+  }
+
+  private func clearCameraState() {
+    if let session = avSession {
+      avSession = nil
+      avQueue.async { session.stopRunning() }
+    }
+    avOutput = nil
+    avInput = nil
+    cameraDevice = nil
+    cameraLens = nil
+    cameraSwapInFlight = false
+    usingFallback = false
+    fallbackStarting = false
+    removePreviewLayer()
+  }
+
+  private func removePreviewLayer() {
+    fallbackLayer?.removeFromSuperlayer()
+    fallbackLayer = nil
+  }
+
+  private func attachPreviewLayer(session: AVCaptureSession) {
+    removePreviewLayer()
+    let layer = AVCaptureVideoPreviewLayer(session: session)
+    layer.videoGravity = .resizeAspectFill
+    layer.frame = bounds
+    self.layer.addSublayer(layer)
+    fallbackLayer = layer
+  }
+
+  private func startCameraEngine(lens: WalkLens, reason: String, initialDelay: TimeInterval) {
+    guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
       onStatus(["state": "denied", "message": "카메라 권한이 필요해요."])
       return
     }
+    let actualLens: WalkLens = WalkCaptureView.lensDevices[lens] != nil ? lens : .wide
+    guard let device = WalkCaptureView.lensDevices[actualLens] else {
+      onStatus(["state": "failed", "message": "카메라를 열 수 없어요."])
+      return
+    }
+    // 이전 카메라 세션이 남아 있으면 정리 (새 세션 시작 전에 카메라를 놓는다)
+    if let old = avSession {
+      avSession = nil
+      avOutput = nil
+      avInput = nil
+      removePreviewLayer()
+      avQueue.async { old.stopRunning() }
+    }
+    engineToken += 1
+    let token = engineToken
     fallbackStarting = true
     usingFallback = true
     arRunning = false
     arView.isHidden = true
-    onStatus(["state": "fallback", "mode": "camera", "message": reason])
+    onStatus(["state": "fallback", "mode": "camera", "message": reason, "lens": actualLens.rawValue])
 
+    let attempt = { [weak self] in
+      guard let self = self, token == self.engineToken, self.active, self.desiredEngine() == .camera else { return }
+      self.startCameraEngineAttempt(device: device, lens: actualLens, token: token, attempt: 0)
+    }
+    if initialDelay > 0 {
+      DispatchQueue.main.asyncAfter(deadline: .now() + initialDelay, execute: attempt)
+    } else {
+      attempt()
+    }
+  }
+
+  private func startCameraEngineAttempt(device: AVCaptureDevice, lens: WalkLens, token: Int, attempt: Int) {
     avQueue.async { [weak self] in
       guard let self = self else { return }
-      guard
-        let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
-        let input = try? AVCaptureDeviceInput(device: device)
-      else {
+      var input: AVCaptureDeviceInput?
+      var output: AVCaptureVideoDataOutput?
+      var ready = false
+      if let candidate = try? AVCaptureDeviceInput(device: device) {
+        let session = AVCaptureSession()
+        session.beginConfiguration()
+        if session.canSetSessionPreset(.hd1280x720) {
+          session.sessionPreset = .hd1280x720
+        }
+        if session.canAddInput(candidate) {
+          session.addInput(candidate)
+          let out = AVCaptureVideoDataOutput()
+          out.alwaysDiscardsLateVideoFrames = true
+          out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+          if session.canAddOutput(out) {
+            session.addOutput(out)
+            out.setSampleBufferDelegate(self, queue: self.avQueue)
+            input = candidate
+            output = out
+            ready = true
+          }
+        }
+        session.commitConfiguration()
+        if ready {
+          session.startRunning()
+        }
         DispatchQueue.main.async {
-          self.fallbackStarting = false
-          self.onStatus(["state": "failed", "message": "카메라를 열 수 없어요."])
+          guard token == self.engineToken, self.active, self.desiredEngine() == .camera else {
+            // 그새 다른 엔진으로 바뀌었다 → 방금 만든 세션 정리
+            if ready { self.avQueue.async { session.stopRunning() } }
+            if token == self.engineToken {
+              self.fallbackStarting = false
+              self.usingFallback = false
+            }
+            return
+          }
+          if ready, let input = input, let output = output {
+            self.avSession = session
+            self.avInput = input
+            self.avOutput = output
+            self.cameraDevice = device
+            self.cameraLens = lens
+            self.fallbackStarting = false
+            self.attachPreviewLayer(session: session)
+            self.applyZoom(self.zoomFactor)
+            self.emitLens(force: true)
+            self.onStatus(["state": "running", "mode": "camera", "lens": lens.rawValue, "zoom": Double(self.zoomFactor)])
+          } else if attempt < 8 {
+            // ARKit 이 카메라 하드웨어를 놓기까지 잠깐 걸릴 수 있다 → 0.2초 뒤 다시 시도
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+              guard let self = self, token == self.engineToken, self.active, self.desiredEngine() == .camera else { return }
+              self.startCameraEngineAttempt(device: device, lens: lens, token: token, attempt: attempt + 1)
+            }
+          } else {
+            self.failCameraStart(token: token)
+          }
         }
-        return
-      }
-      let session = AVCaptureSession()
-      session.beginConfiguration()
-      if session.canSetSessionPreset(.hd1280x720) {
-        session.sessionPreset = .hd1280x720
-      }
-      if session.canAddInput(input) {
-        session.addInput(input)
-      }
-      let output = AVCaptureVideoDataOutput()
-      output.alwaysDiscardsLateVideoFrames = true
-      output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
-      if session.canAddOutput(output) {
-        session.addOutput(output)
-      }
-      output.setSampleBufferDelegate(self, queue: self.avQueue)
-      session.commitConfiguration()
-      session.startRunning()
-
-      DispatchQueue.main.async {
-        self.avSession = session
-        self.fallbackStarting = false
-        if self.active {
-          let layer = AVCaptureVideoPreviewLayer(session: session)
-          layer.videoGravity = .resizeAspectFill
-          layer.frame = self.bounds
-          self.layer.addSublayer(layer)
-          self.fallbackLayer = layer
-          self.onStatus(["state": "running", "mode": "camera"])
-        }
+      } else {
+        DispatchQueue.main.async { self.failCameraStart(token: token) }
       }
     }
+  }
+
+  private func failCameraStart(token: Int) {
+    guard token == engineToken else { return }
+    fallbackStarting = false
+    usingFallback = false
+    cameraDevice = nil
+    cameraLens = nil
+    onStatus(["state": "failed", "message": "카메라를 열 수 없어요."])
+  }
+
+  /// 카메라 세션은 그대로 두고 입력(렌즈)만 바꾼다. 한 번에 하나만 진행하고,
+  /// 진행 중에 렌즈를 또 고르면 끝날 때 한 번 더 맞춘다.
+  private func swapCameraInput(to lens: WalkLens) {
+    if cameraSwapInFlight { return }
+    guard let session = avSession, let oldInput = avInput, let oldDevice = cameraDevice else {
+      startCameraEngine(lens: lens, reason: cameraReason(), initialDelay: 0.0)
+      return
+    }
+    guard let newDevice = WalkCaptureView.lensDevices[lens], newDevice !== oldDevice,
+          let newInput = try? AVCaptureDeviceInput(device: newDevice) else {
+      emitLens(force: true)
+      return
+    }
+    cameraSwapInFlight = true
+    let token = engineToken
+    avQueue.async { [weak self] in
+      guard let self = self else { return }
+      session.beginConfiguration()
+      session.removeInput(oldInput)
+      var swapped = false
+      if session.canAddInput(newInput) {
+        session.addInput(newInput)
+        swapped = true
+      } else {
+        session.addInput(oldInput)
+      }
+      session.commitConfiguration()
+      DispatchQueue.main.async {
+        self.cameraSwapInFlight = false
+        guard token == self.engineToken, self.active, self.desiredEngine() == .camera, self.avSession === session else { return }
+        guard swapped else {
+          // 입력 교체 실패 → 세션을 새로 만든다
+          if self.selectedLens != lens {
+            self.reconcileEngine()
+          } else {
+            self.startCameraEngine(lens: lens, reason: self.cameraReason(), initialDelay: 0.0)
+          }
+          return
+        }
+        self.avInput = newInput
+        self.cameraDevice = newDevice
+        self.cameraLens = lens
+        if self.selectedLens != lens {
+          // 그새 다른 렌즈를 골랐다 → 한 번 더 맞춘다
+          self.reconcileEngine()
+          return
+        }
+        self.applyZoom(self.zoomFactor)
+        self.emitLens(force: true)
+      }
+    }
+  }
+
+  /// 배율을 적용한다. clamp 는 minAvailable ~ min(maxAvailable, 5.0) (+ 실제 배율 5.0 이하).
+  private func applyZoom(_ factor: CGFloat) {
+    guard usingFallback, let device = cameraDevice else { return }
+    let lo = max(1.0, device.minAvailableVideoZoomFactor)
+    let hi = max(lo, min(device.maxAvailableVideoZoomFactor, WalkCaptureView.maxRelativeZoom))
+    let target = max(lo, min(hi, factor))
+    do {
+      try device.lockForConfiguration()
+      if device.isRampingVideoZoom {
+        device.cancelVideoZoomRamp()
+      }
+      device.videoZoomFactor = target
+      device.unlockForConfiguration()
+    } catch {
+      // 잠금 실패는 무시 (크래시 방지) — 다음 기회에 다시 적용된다
+    }
+  }
+
+  // MARK: - 핀치 줌 (UIPinchGestureRecognizer)
+
+  @objc private func handlePinch(_ gesture: UIPinchGestureRecognizer) {
+    guard active, mode != "measure" else { return }
+    switch gesture.state {
+    case .began:
+      pinchStartZoom = arRunning ? 1.0 : zoomFactor
+    case .changed:
+      let startingFromAR = arRunning
+      let desired = WalkCaptureView.clampedZoom(pinchStartZoom * gesture.scale, for: selectedLens)
+      if startingFromAR {
+        // AR 추적 중에는 살짝 흔들린 핀치는 무시하고, 5% 이상 벗어나면 카메라 엔진으로 바꿔 배율을 적용한다
+        if abs(gesture.scale - 1.0) < 0.05 {
+          return
+        }
+        guard desired > 1.0 + WalkCaptureView.zoomEpsilon else { return }
+        zoomFactor = desired
+        reconcileEngine()
+        emitLens(force: false)
+        return
+      }
+      guard abs(desired - zoomFactor) > 0.002 else { return }
+      zoomFactor = desired
+      if usingFallback {
+        applyZoom(desired)
+      }
+      emitLens(force: false)
+    case .ended, .cancelled, .failed:
+      // 핀치를 되돌려 1×·wide 가 되면 AR 추적으로 복귀
+      if active, desiredEngine() == .ar, !arRunning {
+        reconcileEngine()
+      }
+      emitLens(force: true)
+    default:
+      break
+    }
+  }
+
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    if gestureRecognizer is UIPinchGestureRecognizer {
+      return active && mode != "measure" && WalkCaptureView.lensDevices[selectedLens] != nil
+    }
+    return super.gestureRecognizerShouldBegin(gestureRecognizer)
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+    return true
+  }
+
+  // MARK: - 렌즈 상태 이벤트
+
+  private func emitLens(force: Bool) {
+    let now = CACurrentMediaTime()
+    if !force && now - lastLensEmit < 0.06 { return }
+    lastLensEmit = now
+    let lens = selectedLens
+    let optical = WalkCaptureView.opticalFactor(for: lens)
+    var engineName = "idle"
+    if arRunning {
+      engineName = "ar"
+    } else if usingFallback {
+      engineName = fallbackStarting ? "starting" : "camera"
+    }
+    let payload: [String: Any] = [
+      "lens": lens.rawValue,
+      "zoom": Double(zoomFactor),
+      "effectiveZoom": Double(optical * zoomFactor),
+      "engine": engineName,
+      "arRunning": arRunning,
+      "arPaused": arPausedForLens,
+      "lenses": WalkCaptureView.lensCapabilities,
+    ]
+    onLens(payload)
   }
 
   // MARK: - ARSessionDelegate
@@ -286,6 +858,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         "py": Double(pos.y),
         "pz": Double(pos.z),
         "m": matrixArray(frame.camera.transform),
+        "lens": arActiveLens.rawValue,
+        "zoom": 1.0,
       ]
       captureARFrame(frame.capturedImage, index: index, entry: entry, speed: speed, tracking: tracking, hint: hint)
       return
@@ -297,18 +871,93 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     }
   }
 
-  func session(_ session: ARSession, didFailWithError error: Error) {
-    DispatchQueue.main.async { [weak self] in
-      guard let self = self, self.active else { return }
-      self.arView.session.pause()
-      self.startFallback(reason: "ar_failed: \(error.localizedDescription)")
+  // MARK: - LiDAR 메시 앵커 (ARMeshAnchor)
+
+  func session(_ session: ARSession, didAdd anchors: [ARAnchor]) {
+    guard meshCaptureActive else { return }
+    for case let mesh as ARMeshAnchor in anchors {
+      meshAnchors[mesh.identifier] = mesh
     }
   }
 
-  // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate (폴백 경로)
+  func session(_ session: ARSession, didUpdate anchors: [ARAnchor]) {
+    guard meshCaptureActive else { return }
+    for case let mesh as ARMeshAnchor in anchors {
+      meshAnchors[mesh.identifier] = mesh
+    }
+  }
+
+  func session(_ session: ARSession, didRemove anchors: [ARAnchor]) {
+    guard meshCaptureActive else { return }
+    for anchor in anchors {
+      meshAnchors.removeValue(forKey: anchor.identifier)
+    }
+  }
+
+  /// 이번 세션의 ARMeshAnchor 를 mesh.json 으로 저장 (vertex·face·transform — ARKit 월드 좌표, 미터)
+  private func writeMeshFile(dir: URL?, anchors: [ARMeshAnchor]) {
+    guard let dir = dir, !anchors.isEmpty else { return }
+    var items: [[String: Any]] = []
+    for anchor in anchors {
+      let geo = anchor.geometry
+      let vCount = geo.vertices.count
+      var verts = [Double]()
+      verts.reserveCapacity(vCount * 3)
+      for i in 0..<vCount {
+        let v = geo.vertices[Int32(i)]
+        verts.append(Double(v.0))
+        verts.append(Double(v.1))
+        verts.append(Double(v.2))
+      }
+      let fCount = geo.faces.count
+      var faces = [Int]()
+      faces.reserveCapacity(fCount * 3)
+      for f in 0..<fCount {
+        let tri = geo.faces[f]
+        for idx in tri {
+          faces.append(Int(idx))
+        }
+      }
+      items.append([
+        "id": anchor.identifier.uuidString,
+        "vertices": verts,
+        "faces": faces,
+        "transform": matrixArray(anchor.transform),
+      ])
+    }
+    let payload: [String: Any] = [
+      "version": 1,
+      "unit": "m",
+      "coordinateSpace": "arkit_world",
+      "anchorCount": items.count,
+      "anchors": items,
+      "createdAt": ISO8601DateFormatter().string(from: Date()),
+    ]
+    saveQueue.async {
+      if let data = try? JSONSerialization.data(withJSONObject: payload, options: []) {
+        try? data.write(to: dir.appendingPathComponent("mesh.json"), options: .atomic)
+      }
+    }
+  }
+
+  func session(_ session: ARSession, didFailWithError error: Error) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, self.active else { return }
+      self.arUnavailable = true
+      self.arRunning = false
+      self.arView.session.pause()
+      self.onStatus(["state": "fallback", "mode": "camera", "message": "ar_failed: \(error.localizedDescription)"])
+      if self.desiredEngine() == .camera {
+        self.startCameraEngine(lens: self.selectedLens, reason: "ar_failed", initialDelay: 0.25)
+      }
+    }
+  }
+
+  // MARK: - AVCaptureVideoDataOutputSampleBufferDelegate (카메라 엔진)
 
   func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-    guard walkRunning, usingFallback, !reachedFull, !saving, capturedCount < captureMaxFrames else { return }
+    guard walkRunning, usingFallback, !fallbackStarting, !reachedFull, !saving, capturedCount < captureMaxFrames else { return }
+    guard let current = avOutput, output === current else { return }
     let now = CACurrentMediaTime()
     if now - captureLastTime < captureInterval { return }
     guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
@@ -319,8 +968,10 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       "i": index,
       "t": Double(now - walkStartTime),
       "cameraOnly": true,
+      "lens": (cameraLens ?? selectedLens).rawValue,
+      "zoom": Double(zoomFactor),
     ]
-    captureFrameBuffer(pixelBuffer, index: index, entry: entry)
+    captureFrameBuffer(pixelBuffer, index: index, entry: entry, hint: arPausedForLens ? "ar_paused" : "camera_mode")
   }
 
   // MARK: - 프레임 저장
@@ -331,29 +982,34 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       guard let self = self else { return }
       let ok = self.writeJPEG(pixelBuffer: pixelBuffer, dir: dir, index: index)
       DispatchQueue.main.async {
-        self.finishCapture(ok: ok, entry: entry, speed: speed, tracking: tracking, hint: hint)
+        self.finishCapture(ok: ok, entry: entry, speed: speed, tracking: tracking, hint: hint, isCamera: false)
       }
     }
   }
 
-  private func captureFrameBuffer(_ pixelBuffer: CVPixelBuffer, index: Int, entry: [String: Any]) {
+  private func captureFrameBuffer(_ pixelBuffer: CVPixelBuffer, index: Int, entry: [String: Any], hint: String) {
     let dir = framesDir
     saveQueue.async { [weak self] in
       guard let self = self else { return }
       let ok = self.writeJPEG(pixelBuffer: pixelBuffer, dir: dir, index: index)
       DispatchQueue.main.async {
-        self.finishCapture(ok: ok, entry: entry, speed: 0, tracking: "camera", hint: "camera_mode")
+        self.finishCapture(ok: ok, entry: entry, speed: 0, tracking: "camera", hint: hint, isCamera: true)
       }
     }
   }
 
-  private func finishCapture(ok: Bool, entry: [String: Any], speed: Float, tracking: String, hint: String) {
+  private func finishCapture(ok: Bool, entry: [String: Any], speed: Float, tracking: String, hint: String, isCamera: Bool) {
     saving = false
     guard ok else {
       emitWalk("progress", hint: hint, speed: speed, tracking: tracking)
       return
     }
     capturedCount += 1
+    if isCamera {
+      cameraFrameCount += 1
+    } else {
+      arFrameCount += 1
+    }
     pathEntries.append(entry)
     if capturedCount >= captureMaxFrames {
       reachedFull = true
@@ -419,6 +1075,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     lastPosForDistance = nil
     walkedDistance = 0
     pathEntries = []
+    arFrameCount = 0
+    cameraFrameCount = 0
     history = []
     lastHint = ""
     lastEmitTime = 0
@@ -428,8 +1086,16 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     walkRunning = true
 
     let walkMode = usingFallback ? "camera" : "ar"
-    onWalk(["state": "started", "count": 0, "maxFrames": captureMaxFrames, "mode": walkMode])
-    promise.resolve(["ok": true, "dir": dir.path, "framesDir": fdir.path, "mode": walkMode, "maxFrames": captureMaxFrames])
+    onWalk(["state": "started", "count": 0, "maxFrames": captureMaxFrames, "mode": walkMode, "lens": selectedLens.rawValue, "zoom": Double(zoomFactor)])
+    promise.resolve([
+      "ok": true,
+      "dir": dir.path,
+      "framesDir": fdir.path,
+      "mode": walkMode,
+      "lens": selectedLens.rawValue,
+      "zoom": Double(zoomFactor),
+      "maxFrames": captureMaxFrames,
+    ])
   }
 
   func stopWalk(promise: Promise) {
@@ -447,6 +1113,13 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     let frames = listFrameFiles(dir)
     writeWalkFiles(dir: dir, frames: frames)
 
+    // LiDAR 메시 — 이번 스캔에서 AR 이 돌았던 월드의 ARMeshAnchor 들
+    let meshList = Array(meshAnchors.values)
+    let meshSaved = meshCaptureActive && !meshList.isEmpty
+    if meshSaved {
+      writeMeshFile(dir: dir, anchors: meshList)
+    }
+
     let resolveWithMap: (Bool) -> Void = { [weak self] worldMapSaved in
       guard let self = self else { return }
       let payload: [String: Any] = [
@@ -456,14 +1129,21 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         "frames": frames.map { $0.absoluteString },
         "path": dir?.appendingPathComponent("path.json").absoluteString ?? "",
         "worldMap": worldMapSaved,
-        "mode": self.usingFallback ? "camera" : "ar",
+        "mesh": meshSaved,
+        "meshFile": meshSaved ? (dir?.appendingPathComponent("mesh.json").absoluteString ?? "") : "",
+        "mode": self.captureModeName(),
+        "lens": self.selectedLens.rawValue,
+        "zoom": Double(self.zoomFactor),
+        "arFrames": self.arFrameCount,
+        "cameraFrames": self.cameraFrameCount,
+        "arPaused": self.arPausedForLens,
         "distance": Double(self.walkedDistance),
         "elapsed": Double(self.walkElapsed),
       ]
       promise.resolve(payload)
     }
 
-    if !usingFallback && arView.session.currentFrame != nil {
+    if arRunning && !usingFallback && arView.session.currentFrame != nil {
       arView.session.getCurrentWorldMap { worldMap, _ in
         var saved = false
         if let worldMap = worldMap, let dir = dir {
@@ -484,6 +1164,13 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     }
   }
 
+  private func captureModeName() -> String {
+    if arFrameCount > 0 && cameraFrameCount > 0 { return "mixed" }
+    if arFrameCount > 0 { return "ar" }
+    if cameraFrameCount > 0 { return "camera" }
+    return usingFallback ? "camera" : "ar"
+  }
+
   private func listFrameFiles(_ dir: URL?) -> [URL] {
     guard let dir = dir else { return [] }
     let fdir = dir.appendingPathComponent("frames", isDirectory: true)
@@ -493,11 +1180,18 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
 
   private func writeWalkFiles(dir: URL?, frames: [URL]) {
     guard let dir = dir else { return }
-    // path.json — 프레임 순서대로의 카메라 자세(ARKit 월드 좌표, 미터). 카메라 단독 폴백이면 cameraOnly:true 만 남는다.
+    let lensName = selectedLens.rawValue
+    let zoomOut = Double(zoomFactor)
+    // path.json — 프레임 순서대로의 카메라 자세(ARKit 월드 좌표, 미터).
+    // 카메라 엔진(초광각·망원·줌) 프레임은 cameraOnly:true + 그때의 lens·zoom 만 남는다.
     let pathObj: [String: Any] = [
       "version": 1,
       "unit": "m",
-      "mode": usingFallback ? "camera" : "ar",
+      "mode": captureModeName(),
+      "lens": lensName,
+      "zoom": zoomOut,
+      "arFrames": arFrameCount,
+      "cameraFrames": cameraFrameCount,
       "frames": frames.count,
       "distance": Double(walkedDistance),
       "elapsed": Double(walkElapsed),
@@ -514,8 +1208,15 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       "minMoveMeters": Double(captureMinMove),
       "distance": Double(walkedDistance),
       "elapsed": Double(walkElapsed),
-      "mode": usingFallback ? "camera" : "ar",
-      "hasPoses": !usingFallback,
+      "mode": captureModeName(),
+      "lens": lensName,
+      "zoom": zoomOut,
+      "arFrames": arFrameCount,
+      "cameraFrames": cameraFrameCount,
+      "arPausedAtEnd": arPausedForLens,
+      "meshCapture": meshCaptureActive,
+      "meshAnchors": meshAnchors.count,
+      "hasPoses": arFrameCount > 0,
       "createdAt": ISO8601DateFormatter().string(from: Date()),
     ]
     if let data = try? JSONSerialization.data(withJSONObject: meta, options: []) {
@@ -539,7 +1240,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   }
 
   private func currentHint(speed: Float, tracking: String, now: TimeInterval) -> String {
-    if usingFallback { return "camera_mode" }
+    if usingFallback { return arPausedForLens ? "ar_paused" : "camera_mode" }
     if tracking != "normal" { return "limited" }
     if speed > 1.4 { return "slow_down" }
     if now - lastMoveTime > 5.0 { return "keep_moving" }
@@ -550,6 +1251,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     lastHint = hint
     lastEmitTime = CACurrentMediaTime()
     let elapsed: TimeInterval = walkStartTime > 0 ? max(0, CACurrentMediaTime() - walkStartTime) : walkElapsed
+    let lens = selectedLens
+    let optical = WalkCaptureView.opticalFactor(for: lens)
     let payload: [String: Any] = [
       "state": state,
       "count": capturedCount,
@@ -560,6 +1263,10 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       "hint": hint,
       "tracking": usingFallback ? "camera" : tracking,
       "mode": usingFallback ? "camera" : "ar",
+      "lens": lens.rawValue,
+      "zoom": Double(zoomFactor),
+      "effectiveZoom": Double(optical * zoomFactor),
+      "arPaused": arPausedForLens,
     ]
     onWalk(payload)
   }
@@ -577,7 +1284,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   // MARK: - 두 점 측정 (AR 줄자)
 
   func measureAtCenter(promise: Promise) {
-    guard !usingFallback, let frame = arView.session.currentFrame else {
+    guard !usingFallback, arRunning, let frame = arView.session.currentFrame else {
       promise.resolve(["hit": false, "reason": usingFallback ? "no_tracking" : "no_frame", "count": measurePoints.count])
       return
     }

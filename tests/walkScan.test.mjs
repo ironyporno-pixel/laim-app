@@ -11,7 +11,10 @@ import {
   WALK_PRESETS,
   WALK_QUALITY_KEYS,
   buildViewerDims,
+  clampWalkZoom,
   distanceBetween,
+  effectiveZoomForRelative,
+  formatEffectiveZoom,
   formatElapsed,
   formatMeasureMeters,
   formatWalkDistance,
@@ -25,8 +28,12 @@ import {
   splatStatusText,
   splatViewerUrl,
   viewerErrorText,
+  walkCaptureSummary,
   walkHintText,
+  walkLensName,
   walkScanTitle,
+  zoomForSliderFraction,
+  zoomSliderFraction,
 } from '../src/domain/walkScan.ts';
 
 const JOB = '0123456789abcdef01234567';
@@ -194,4 +201,70 @@ test('AR 줄자 계산: 두 점 거리 · 표기 · 연속 구간 합', () => {
   assert.deepEqual(seg.segments, [1, 2]);
   assert.equal(seg.total, 3);
   assert.deepEqual(measureSegments([a]), { segments: [], total: 0 });
+});
+
+test('렌즈 · 수동 줌(빌드 22): 배율 표기 · 클램프 · 슬라이더 변환', () => {
+  assert.equal(formatEffectiveZoom(0.5), '0.5×');
+  assert.equal(formatEffectiveZoom(1), '1.0×');
+  assert.equal(formatEffectiveZoom(1.46), '1.5×');
+  assert.equal(formatEffectiveZoom(5), '5.0×');
+  assert.equal(formatEffectiveZoom(0), '1.0×');
+  assert.equal(formatEffectiveZoom(NaN), '1.0×');
+
+  // 상대 배율 클램프: 기본 1.0~5.0, 이상한 값은 경계로
+  assert.equal(clampWalkZoom(1.5, 1, 5), 1.5);
+  assert.equal(clampWalkZoom(0.2, 1, 5), 1);
+  assert.equal(clampWalkZoom(9, 1, 5), 5);
+  assert.equal(clampWalkZoom(NaN, 1, 5), 1);
+  assert.equal(clampWalkZoom(2, 1, 1), 1);
+  // 광학 × 상대 = 실제 배율 (초광각 0.5× · 2× 망원)
+  assert.equal(effectiveZoomForRelative(1, 0.5), 0.5);
+  assert.equal(effectiveZoomForRelative(1.5, 1), 1.5);
+  assert.equal(effectiveZoomForRelative(2, 2), 4);
+  assert.equal(effectiveZoomForRelative(1, 0), 1);
+
+  // 슬라이더 0~1 ↔ 렌즈 상대 배율
+  assert.equal(zoomForSliderFraction(0, 1, 5), 1);
+  assert.equal(zoomForSliderFraction(1, 1, 5), 5);
+  assert.equal(zoomForSliderFraction(0.5, 1, 5), 3);
+  assert.equal(zoomForSliderFraction(-1, 1, 5), 1);
+  assert.equal(zoomForSliderFraction(9, 1, 5), 5);
+  assert.equal(zoomSliderFraction(1, 1, 5), 0);
+  assert.equal(zoomSliderFraction(3, 1, 5), 0.5);
+  assert.equal(zoomSliderFraction(9, 1, 5), 1);
+  assert.equal(zoomSliderFraction(2, 1, 1), 0);
+
+  assert.equal(walkLensName('ultraWide'), '초광각');
+  assert.equal(walkLensName('telephoto'), '망원');
+  assert.equal(walkLensName('wide'), '표준');
+  assert.equal(walkLensName(null), '표준');
+});
+
+test('걸으며 스캔 결과 요약: AR 만 · 초광각 카메라만 · 섞임', () => {
+  const arOnly = walkCaptureSummary({ lens: 'wide', zoom: 1, arFrames: 40, cameraFrames: 0, worldMap: true });
+  assert.match(arOnly, /AR 카메라\(1×\)/);
+  assert.match(arOnly, /ARWorldMap/);
+  assert.ok(!walkCaptureSummary({ lens: 'wide', zoom: 1, arFrames: 40, cameraFrames: 0, worldMap: false }).includes('ARWorldMap'));
+
+  const ultra = walkCaptureSummary({ lens: 'ultraWide', zoom: 1, arFrames: 0, cameraFrames: 30 });
+  assert.match(ultra, /초광각\(0\.5×\)/);
+  assert.match(ultra, /프레임만/);
+  const wideZoom = walkCaptureSummary({ lens: 'wide', opticalFactor: 1, zoom: 2, arFrames: 0, cameraFrames: 12 });
+  assert.match(wideZoom, /표준\(2\.0×\)/);
+  const tele = walkCaptureSummary({ lens: 'telephoto', opticalFactor: 3, zoom: 1, arFrames: 0, cameraFrames: 5 });
+  assert.match(tele, /망원\(3\.0×\)/);
+
+  const mixed = walkCaptureSummary({ lens: 'ultraWide', zoom: 1, arFrames: 10, cameraFrames: 20 });
+  assert.match(mixed, /함께 모았어요/);
+  assert.match(mixed, /프레임만/);
+
+  // 빌드 21 이전 결과(프레임 수 필드 없음) — mode 로만 추정
+  assert.match(walkCaptureSummary({ mode: 'ar', worldMap: true }), /AR 카메라/);
+  assert.match(walkCaptureSummary({ mode: 'camera' }), /표준\(1\.0×\) 렌즈로 프레임만/);
+});
+
+test('안내 문구: 초광각·줌(ar_paused) 힌트가 있고 AR 일시 중지를 알린다', () => {
+  assert.ok(WALK_HINTS.ar_paused.length > 4);
+  assert.match(walkHintText('ar_paused'), /AR 추적/);
+  assert.match(walkHintText('ar_paused'), /1×/);
 });
