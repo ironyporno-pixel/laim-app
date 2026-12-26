@@ -193,7 +193,7 @@ export function ToolFrame({
             haptic="medium"
             pressedScale={0.93}
             accessibilityLabel="도구 끄기">
-            <Ionicons name="power" size={44} color={colors.onLime} />
+            <Ionicons name="power" size={30} color={colors.onLime} />
           </PressableScale>
           <Text style={styles.powerLabel}>끄기</Text>
         </View>
@@ -277,9 +277,9 @@ const styles = themedStyles(() =>
     bodyContent: { paddingHorizontal: sp.lg, paddingTop: sp.xs, paddingBottom: sp.lg, gap: sp.md },
     bottomBar: { alignItems: 'center', paddingTop: sp.sm, paddingBottom: sp.sm },
     powerBtn: {
-      width: 88,
-      height: 88,
-      borderRadius: 44,
+      width: 60,
+      height: 60,
+      borderRadius: 30,
       backgroundColor: colors.lime,
       alignItems: 'center',
       justifyContent: 'center',

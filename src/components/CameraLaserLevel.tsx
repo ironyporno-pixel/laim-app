@@ -351,7 +351,7 @@ function CameraLaserLevelScreen({ onClose }: { onClose: () => void }) {
             pressedScale={0.93}
             accessibilityLabel="레이저 레벨 끄기"
           >
-            <Ionicons name="power" size={44} color={colors.onLime} />
+            <Ionicons name="power" size={30} color={colors.onLime} />
           </PressableScale>
           <Text style={styles.powerLabel}>끄기</Text>
         </View>
@@ -506,9 +506,9 @@ const styles = themedStyles(() =>
     },
     powerWrap: { alignItems: 'center', marginTop: 6, gap: 4 },
     powerBtn: {
-      width: 88,
-      height: 88,
-      borderRadius: 44,
+      width: 60,
+      height: 60,
+      borderRadius: 30,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: '#C8FF3E',

@@ -567,7 +567,7 @@ export default function StudFinderScreen() {
             accessibilityRole="button"
             accessibilityLabel="각재 찾기 끄기"
             accessibilityHint="도구를 닫고 라임으로 돌아갑니다">
-            <Ionicons name="power" size={42} color={D.onLime} />
+            <Ionicons name="power" size={30} color={D.onLime} />
           </PressableScale>
           <Text style={styles.powerLabel}>끄기</Text>
         </View>
@@ -807,9 +807,9 @@ const styles = StyleSheet.create({
   dotMore: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: D.lime },
   dotsText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: D.ink3 },
   powerBtn: {
-    width: 92,
-    height: 92,
-    borderRadius: 46,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     backgroundColor: D.lime,
     alignItems: 'center',
     justifyContent: 'center',
