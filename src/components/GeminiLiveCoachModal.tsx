@@ -107,7 +107,19 @@ function deleteFileQuietly(file: File | null | undefined) {
   }
 }
 
-export function GeminiLiveCoachModal({ visible, context, onClose }: GeminiLiveCoachProps) {
+/**
+ * 바깥 껍데기 — visible=false 면 아무것도 렌더하지 않는다.
+ *  · 본문(useAudioStream 포함)을 GeminiLiveCoachSession 으로 떼어 두어, 혹시 visible=false 로 마운트돼도
+ *    expo-audio 네이티브 AudioStream 이 절대 생성되지 않게 한다(매핑 탭 진입 즉시 충돌 방지).
+ *  · visible 이 켜졌을 때만 본문을 마운트하고, 꺼지거나 부모가 언마운트하면 본문 effect 정리가 돌아
+ *    WebSocket · 마이크 스트림 · 재생 조각 · 오디오 세션을 모두 되돌린다.
+ */
+export function GeminiLiveCoachModal(props: GeminiLiveCoachProps) {
+  if (!props.visible) return null;
+  return <GeminiLiveCoachSession {...props} visible />;
+}
+
+function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachProps) {
   const insets = useSafeAreaInsets();
   const [camPerm, requestCamPerm] = useCameraPermissions();
   const camGrantedRef = useRef(false);
@@ -911,7 +923,7 @@ export function GeminiLiveCoachModal({ visible, context, onClose }: GeminiLiveCo
     };
   };
 
-  /* visible 이 켜지거나 「다시 연결」을 누르면 새 세션, 꺼지면 정리 */
+  /* visible 이 켜지면 새 세션, 꺼지거나 언마운트되면 정리 (「다시 연결」을 누르면 새 세션) */
   useEffect(() => {
     if (!visible) {
       cleanupSession();
@@ -919,8 +931,17 @@ export function GeminiLiveCoachModal({ visible, context, onClose }: GeminiLiveCo
       setPhaseState('requesting');
       return;
     }
-    void startSession();
+    let cancelled = false;
+    void startSession().catch(() => {
+      if (cancelled) return;
+      try {
+        failSession('실시간 코치를 시작하지 못했어요. 다시 시도해 주세요.');
+      } catch {
+        // 무시
+      }
+    });
     return () => {
+      cancelled = true;
       cleanupSession();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -929,8 +950,16 @@ export function GeminiLiveCoachModal({ visible, context, onClose }: GeminiLiveCo
   /* ─────────────────────────── 버튼 ─────────────────────────── */
 
   const handleClose = () => {
-    cleanupSession();
-    onClose();
+    try {
+      cleanupSession();
+    } catch {
+      // 정리에 실패해도 닫기는 계속한다
+    }
+    try {
+      onClose();
+    } catch {
+      // 부모 핸들러 오류로 화면이 죽지 않게
+    }
   };
 
   const toggleMic = () => {
