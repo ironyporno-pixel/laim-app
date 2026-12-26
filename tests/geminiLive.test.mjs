@@ -380,9 +380,7 @@ test('appendUserCaption: 내가 한 말은 한 줄용으로 줄이고, 잘리면
 test('livePhaseBadge: 상태별 배지 문구 · 색', () => {
   assert.equal(livePhaseBadge('requesting').label, '연결 중…');
   assert.equal(livePhaseBadge('connecting').label, '연결 중…');
-  assert.equal(livePhaseBadge('listening').label, '듣고 있어요');
-  assert.equal(livePhaseBadge('listening', { micOn: false }).label, '마이크 꺼짐');
-  assert.equal(livePhaseBadge('listening', { micAvailable: false }).label, '카메라만 보는 중');
+  assert.equal(livePhaseBadge('listening').label, '카메라 보는 중');
   assert.equal(livePhaseBadge('speaking').label, 'AI가 말하는 중');
   assert.equal(livePhaseBadge('paused').label, '일시정지');
   assert.equal(livePhaseBadge('error').label, '연결 끊김');

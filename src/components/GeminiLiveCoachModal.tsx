@@ -1,49 +1,53 @@
 /**
- * 매핑 · AI와 말하며 맞추기 (Gemini Live 양방향 음성 + 카메라 코칭) — 전체화면 몰입 카메라
+ * 매핑 · AI와 말하며 맞추기 (Gemini Live 카메라 코칭) — 전체화면 몰입 카메라 · 재생 전용
  *
  *  · 이 파일은 expo-audio 네이티브 모듈(빌드 20+)이 있을 때만 불러온다 (MappingTool 의 loadLiveCoachModal 참고).
  *    빌드 19 이하·웹에서는 이 모듈을 require 하지 않고 기존 「실시간 AI 코칭(연속 자동 진단)」으로 폴백한다.
  *
+ *  ※ 2026-12-26 — iOS 네이티브 크래시(실시간 마이크 스트림) 원인 제거:
+ *    앱은 마이크를 직접 열지 않는다(녹음 스트림도, 입력 탭도 없다).
+ *    소리는 AI 응답 재생 전용(createAudioPlayer · .playback)만 쓴다.
+ *    질문은 ① 하단 빠른 질문 칩 ② 한 줄 질문 입력창(아이폰 기본 키보드의 받아쓰기 마이크로 말해도 된다)으로 보낸다.
+ *
  *  흐름
- *   1) 카메라·마이크 권한 → POST /api/mapping/live-token (15분 일회용 토큰 · 코치 지시문은 토큰에 잠김)
+ *   1) 카메라 권한 → POST /api/mapping/live-token (15분 일회용 토큰 · 코치 지시문은 토큰에 잠김)
  *   2) wss://…BidiGenerateContentConstrained?access_token=… 연결 → {"setup":{}} → setupComplete
- *   3) 카메라 프레임: takePictureAsync → (긴 변 960px JPEG) → realtimeInput.video (1.8초 간격 · 전송 중이면 건너뜀)
- *      마이크 목소리: expo-audio useAudioStream(16kHz · int16 · mono 실시간 PCM) → realtimeInput.audio
- *   4) 서버 응답: serverContent.outputTranscription.text → 화면 자막(최대 3줄)
- *                serverContent.modelTurn.parts[].inlineData(audio/pcm;rate=24000) → WAV 로 감싸 expo-audio createAudioPlayer 로 재생
- *   5) 반이중 통화: AI 가 말하기 시작하면 마이크 스트림을 잠시 멈추고(expo-audio AudioStream 은 iOS 에서 .record 카테고리를 잡아
- *      스피커 소리가 묻히기 때문), 재생이 끝나면 다시 마이크를 켠다.
- *   6) ✕ 나오기 → ws.close() · 마이크 정지 · 타이머 해제 · 임시 WAV 삭제 · 오디오 세션 원복
+ *   3) 카메라 프레임: takePictureAsync → (긴 변 960px JPEG · EXIF 회전) → realtimeInput.video (1.8초 간격 · 전송 중이면 건너뜀)
+ *   4) 질문: clientContent.turns (빠른 질문 칩 · 직접 입력한 한 줄 질문 · 첫 인사)
+ *   5) 서버 응답: serverContent.outputTranscription.text → 화면 자막(최대 3줄)
+ *                serverContent.modelTurn.parts[].inlineData(audio/pcm;rate=24000) → WAV 로 감싸 expo-audio createAudioPlayer(.playback) 로 재생
+ *   6) ✕ 나오기 → ws.close() · 타이머 해제 · 임시 WAV 삭제 · 오디오 세션 원복
  */
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import {
-  createAudioPlayer,
-  requestRecordingPermissionsAsync,
-  setAudioModeAsync,
-  useAudioStream,
-  type AudioPlayer,
-  type AudioStatus,
-  type AudioStreamBuffer,
-} from 'expo-audio';
+import { createAudioPlayer, setAudioModeAsync, type AudioPlayer, type AudioStatus } from 'expo-audio';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File, Paths } from 'expo-file-system';
 import { StatusBar } from 'expo-status-bar';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
 import {
-  LIVE_AUDIO_INPUT_RATE,
   LIVE_AUDIO_OUTPUT_RATE,
   LIVE_CAM_DENIED_MESSAGE,
   LIVE_FRAME_DIRECT_MAX_CHARS,
   LIVE_FRAME_INTERVAL_MS,
   LIVE_FRAME_MAX_SIDE,
   LIVE_FRAME_QUALITY,
-  LIVE_MIC_DENIED_MESSAGE,
-  LIVE_MIC_RESUME_DELAY_MS,
   LIVE_OPENING_DELAY_MS,
   LIVE_OPENING_TEXT,
   LIVE_QUESTION_CHIPS,
@@ -51,13 +55,11 @@ import {
   appendCaption,
   appendUserCaption,
   base64ToBytes,
-  buildLiveAudioMessage,
   buildLiveSetupMessage,
   buildLiveSocketUrlFromToken,
   buildLiveTextMessage,
   buildLiveVideoMessage,
   buildPcmWavBytes,
-  bytesToBase64,
   concatBytes,
   liveCaptionText,
   livePhaseBadge,
@@ -80,6 +82,8 @@ import { compressPhotoForDiagnose } from '@/utils/mappingPhoto';
 /* 몰입 모드(카메라 위 오버레이)는 스킨과 무관하게 항상 어두운 배경 기준 */
 const LIME = '#C8FF3E';
 const ON_LIME = '#0E0F10';
+/** 한 줄 질문 최대 글자 수 */
+const QUESTION_MAX_CHARS = 200;
 
 export type GeminiLiveCoachProps = {
   visible: boolean;
@@ -109,10 +113,8 @@ function deleteFileQuietly(file: File | null | undefined) {
 
 /**
  * 바깥 껍데기 — visible=false 면 아무것도 렌더하지 않는다.
- *  · 본문(useAudioStream 포함)을 GeminiLiveCoachSession 으로 떼어 두어, 혹시 visible=false 로 마운트돼도
- *    expo-audio 네이티브 AudioStream 이 절대 생성되지 않게 한다(매핑 탭 진입 즉시 충돌 방지).
  *  · visible 이 켜졌을 때만 본문을 마운트하고, 꺼지거나 부모가 언마운트하면 본문 effect 정리가 돌아
- *    WebSocket · 마이크 스트림 · 재생 조각 · 오디오 세션을 모두 되돌린다.
+ *    WebSocket · 재생 조각 · 오디오 세션을 모두 되돌린다.
  */
 export function GeminiLiveCoachModal(props: GeminiLiveCoachProps) {
   if (!props.visible) return null;
@@ -133,23 +135,6 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     setPhaseState(next);
   }, []);
 
-  const [micOn, setMicOnState] = useState(true);
-  const micOnRef = useRef(true);
-  const setMicOn = useCallback((next: boolean) => {
-    micOnRef.current = next;
-    setMicOnState(next);
-  }, []);
-
-  const [micAvailable, setMicAvailableState] = useState(true);
-  const micAvailableRef = useRef(true);
-  const setMicAvailable = useCallback((next: boolean) => {
-    micAvailableRef.current = next;
-    setMicAvailableState(next);
-  }, []);
-
-  const [micStreaming, setMicStreaming] = useState(false);
-  const micStreamingRef = useRef(false);
-
   const [speakerMuted, setSpeakerMutedState] = useState(false);
   const speakerMutedRef = useRef(false);
   const setSpeakerMuted = useCallback((next: boolean) => {
@@ -161,6 +146,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   const captionRef = useRef('');
   const [userCaption, setUserCaption] = useState('');
   const userCaptionRef = useRef('');
+  const [questionText, setQuestionText] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [cardCollapsed, setCardCollapsed] = useState(false);
@@ -179,11 +165,9 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   const frameBusyRef = useRef(false);
   const setupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const micResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openingSentRef = useRef(false);
 
-  const micBusyRef = useRef(false);
-  /** 이번 세션에서 오디오 세션(마이크·스피커)을 건드렸는지 — 정리할 때만 재생 모드로 되돌린다 */
+  /** 이번 세션에서 오디오 세션(재생 모드)을 건드렸는지 — 정리할 때만 재생 모드로 되돌린다 */
   const touchedAudioRef = useRef(false);
 
   /* ── 응답 오디오 재생 ── */
@@ -210,86 +194,6 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
       clearTimeout(ref.current);
       ref.current = null;
     }
-  };
-
-  /* ─────────────────────────── 마이크 (expo-audio 실시간 PCM 스트림) ─────────────────────────── */
-
-  /** 100ms 마다(16kHz · int16 · mono → 3200바이트) 도착하는 PCM 을 Gemini Live 로 그대로 보낸다 */
-  const onMicBuffer = useCallback((buffer: AudioStreamBuffer) => {
-    const ws = wsRef.current;
-    if (!openRef.current || !ws || ws.readyState !== 1 || !setupDoneRef.current) return;
-    if (!micStreamingRef.current || phaseRef.current !== 'listening') return;
-    const bytes = new Uint8Array(buffer.data);
-    const evenLen = bytes.length - (bytes.length % 2);
-    if (evenLen < 2) return;
-    try {
-      const b64 = bytesToBase64(evenLen === bytes.length ? bytes : bytes.subarray(0, evenLen));
-      ws.send(serializeLiveMessage(buildLiveAudioMessage(b64, buffer.sampleRate || LIVE_AUDIO_INPUT_RATE)));
-    } catch {
-      // 보내지 못한 조각은 다음 조각으로 이어 간다
-    }
-  }, []);
-
-  const { stream } = useAudioStream({
-    sampleRate: LIVE_AUDIO_INPUT_RATE,
-    channels: 1,
-    encoding: 'int16',
-    onBuffer: onMicBuffer,
-  });
-  const streamRef = useRef(stream);
-  streamRef.current = stream;
-
-  const stopMic = () => {
-    if (!micStreamingRef.current) return;
-    micStreamingRef.current = false;
-    setMicStreaming(false);
-    try {
-      streamRef.current.stop();
-    } catch {
-      // 이미 멈췄으면 무시
-    }
-  };
-
-  const startMic = async () => {
-    if (!openRef.current || !micOnRef.current || !micAvailableRef.current) return;
-    if (phaseRef.current !== 'listening') return;
-    if (micStreamingRef.current || micBusyRef.current) return;
-    const session = sessionRef.current;
-    micBusyRef.current = true;
-    try {
-      // AudioStream.start() 가 iOS 오디오 세션을 .record 로 잡는다 → 반이중: AI 가 말하기 전(듣는 중)에만 켠다
-      touchedAudioRef.current = true;
-      await streamRef.current.start();
-      if (!openRef.current || session !== sessionRef.current || phaseRef.current !== 'listening' || !micOnRef.current) {
-        try {
-          streamRef.current.stop();
-        } catch {
-          // 무시
-        }
-        return;
-      }
-      micStreamingRef.current = true;
-      setMicStreaming(true);
-    } catch {
-      micAvailableRef.current = false;
-      setMicAvailable(false);
-      setNotice(LIVE_MIC_DENIED_MESSAGE);
-    } finally {
-      micBusyRef.current = false;
-    }
-  };
-
-  /**
-   * 마이크를 잠시 뒤 다시 켠다 — expo-audio 가 오디오 조각을 정리하며 세션을 100ms 뒤 비활성화하는
-   * 지연 작업과 겹치지 않도록 LIVE_MIC_RESUME_DELAY_MS 만큼 쉬었다가 AudioStream.start() 를 부른다.
-   */
-  const scheduleMicResume = () => {
-    if (!micOnRef.current || !micAvailableRef.current) return;
-    clearTimer(micResumeTimerRef);
-    micResumeTimerRef.current = setTimeout(() => {
-      micResumeTimerRef.current = null;
-      void startMic();
-    }, LIVE_MIC_RESUME_DELAY_MS);
   };
 
   /* ─────────────────────────── 응답 오디오 재생 (PCM → WAV → createAudioPlayer) ─────────────────────────── */
@@ -335,7 +239,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     releaseHandle(next);
   }, [releaseHandle]);
 
-  /** 스피커 재생 모드 (.playback · 무음 스위치와 무관하게 스피커로 크게) */
+  /** 스피커 재생 모드 (.playback · 무음 스위치와 무관하게 스피커로 크게 · 녹음은 하지 않는다) */
   const ensurePlaybackMode = async () => {
     try {
       touchedAudioRef.current = true;
@@ -351,7 +255,6 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     responseActiveRef.current = false;
     segmentStartedRef.current = false;
     setPhase('listening');
-    scheduleMicResume();
   };
 
   /** 재생이 끝난 조각을 정리하고, 미리 준비해 둔 다음 조각이 있으면 곧바로 이어 재생한다 */
@@ -408,7 +311,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
         deleteFileQuietly(file);
         return null;
       }
-      // keepAudioSessionActive: 조각이 끝나도 세션을 바로 내리지 않는다 (다음 조각 재생·마이크 재시작이 세션 비활성화와 겹치지 않게)
+      // keepAudioSessionActive: 조각이 끝나도 세션을 바로 내리지 않는다 (다음 조각 재생이 세션 비활성화와 겹치지 않게)
       player = createAudioPlayer({ uri: file.uri }, { updateInterval: 100, keepAudioSessionActive: true });
       const created: PlayerHandle = {
         player,
@@ -543,7 +446,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
       return;
     }
 
-    // 남은 오디오가 없고 AI 가 말을 마쳤으면 다시 듣기로 돌아간다
+    // 남은 오디오가 없고 AI 가 말을 마쳤으면 다시 카메라 보기로 돌아간다
     if (playPendingBytesRef.current <= 0 && turnDoneRef.current && phaseRef.current === 'speaking') {
       finishSpeaking();
     }
@@ -560,9 +463,6 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     turnDoneRef.current = false;
     segmentStartedRef.current = false;
     if (phaseRef.current === 'listening') {
-      // 반이중: AI 가 말하기 시작하면 마이크 스트림을 멈춘다 (.record 카테고리 → 스피커 재생이 묻힘)
-      clearTimer(micResumeTimerRef);
-      stopMic();
       setPhase('speaking');
     }
   };
@@ -606,7 +506,6 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     responseActiveRef.current = false;
     if (phaseRef.current === 'speaking') {
       setPhase('listening');
-      scheduleMicResume();
     }
   };
 
@@ -697,17 +596,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     clearTimer(frameTimerRef);
     clearTimer(setupTimerRef);
     clearTimer(openingTimerRef);
-    clearTimer(micResumeTimerRef);
     frameBusyRef.current = false;
-    if (micStreamingRef.current) {
-      micStreamingRef.current = false;
-      setMicStreaming(false);
-    }
-    try {
-      streamRef.current.stop();
-    } catch {
-      // 무시
-    }
     clearPlayback();
     const ws = wsRef.current;
     wsRef.current = null;
@@ -740,17 +629,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     clearTimer(frameTimerRef);
     clearTimer(setupTimerRef);
     clearTimer(openingTimerRef);
-    clearTimer(micResumeTimerRef);
     frameBusyRef.current = false;
-    if (micStreamingRef.current) {
-      micStreamingRef.current = false;
-      setMicStreaming(false);
-    }
-    try {
-      streamRef.current.stop();
-    } catch {
-      // 무시
-    }
     clearPlayback();
     const ws = wsRef.current;
     wsRef.current = null;
@@ -777,7 +656,6 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
           setupDoneRef.current = true;
           clearTimer(setupTimerRef);
           setPhase('listening');
-          if (micAvailableRef.current && micOnRef.current) void startMic();
           scheduleFrame(350);
           // 사용자가 먼저 말을 걸지 않으면 AI 가 먼저 인사하고 첫 코칭을 건다
           clearTimer(openingTimerRef);
@@ -832,16 +710,16 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     captionRef.current = '';
     userCaptionRef.current = '';
     cameraReadyRef.current = false;
-    setMicOn(true);
     setSpeakerMuted(false);
     setAiCaption('');
     setUserCaption('');
+    setQuestionText('');
     setErrorText(null);
     setNotice(null);
     setCardCollapsed(false);
     setPhase('requesting');
 
-    // 1) 카메라 권한 — 없어도 목소리로만 계속한다
+    // 1) 카메라 권한 — 없어도 질문으로만 계속한다
     let camOK = camGrantedRef.current;
     if (!camOK) {
       try {
@@ -855,19 +733,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     if (session !== sessionRef.current) return;
     if (!camOK) setNotice(LIVE_CAM_DENIED_MESSAGE);
 
-    // 2) 마이크 권한 — 없어도 카메라 + 글 질문으로 계속한다
-    let micOK = false;
-    try {
-      const perm = await requestRecordingPermissionsAsync();
-      micOK = !!perm?.granted;
-    } catch {
-      micOK = false;
-    }
-    setMicAvailable(micOK);
-    if (session !== sessionRef.current) return;
-    if (!micOK) setNotice(LIVE_MIC_DENIED_MESSAGE);
-
-    // 3) 15분 일회용 토큰 (GEMINI_API_KEY 는 서버에만 있다)
+    // 2) 15분 일회용 토큰 (GEMINI_API_KEY 는 서버에만 있다)
     let token: MappingLiveToken | null = null;
     let url = '';
     try {
@@ -884,7 +750,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     }
     if (session !== sessionRef.current) return;
 
-    // 4) WebSocket → setup {} → setupComplete
+    // 3) WebSocket → setup {} → setupComplete
     setPhase('connecting');
     let ws: WebSocket;
     try {
@@ -950,6 +816,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   /* ─────────────────────────── 버튼 ─────────────────────────── */
 
   const handleClose = () => {
+    Keyboard.dismiss();
     try {
       cleanupSession();
     } catch {
@@ -959,33 +826,6 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
       onClose();
     } catch {
       // 부모 핸들러 오류로 화면이 죽지 않게
-    }
-  };
-
-  const toggleMic = () => {
-    if (!micAvailableRef.current) {
-      // 권한 거부 상태에서 다시 누르면 한 번 더 확인한다
-      void (async () => {
-        try {
-          const perm = await requestRecordingPermissionsAsync();
-          if (perm?.granted) {
-            setMicAvailable(true);
-            setNotice(null);
-            if (phaseRef.current === 'listening' && micOnRef.current) void startMic();
-          }
-        } catch {
-          // 무시
-        }
-      })();
-      return;
-    }
-    const next = !micOnRef.current;
-    setMicOn(next);
-    if (!next) {
-      clearTimer(micResumeTimerRef);
-      stopMic();
-    } else if (phaseRef.current === 'listening') {
-      scheduleMicResume();
     }
   };
 
@@ -999,12 +839,36 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     }
   };
 
-  const onQuickQuestion = (text: string) => {
-    if (!sendTextTurn(text)) return;
+  /** 글 질문 한 개를 보낸다 (빠른 질문 칩 · 직접 입력한 한 줄 질문) */
+  const sendQuestionText = (text: string): boolean => {
+    const clean = (text ?? '').trim();
+    if (!clean) return false;
+    if (!sendTextTurn(clean)) {
+      setNotice(
+        phaseRef.current === 'connecting' || phaseRef.current === 'requesting'
+          ? '아직 연결 중이에요. 연결되면 바로 물어볼 수 있어요.'
+          : '지금은 질문을 보낼 수 없어요. 다시 연결해 주세요.',
+      );
+      return false;
+    }
     clearTimer(openingTimerRef);
+    setNotice(null);
     inputActiveRef.current = false;
-    userCaptionRef.current = text;
-    setUserCaption(text);
+    userCaptionRef.current = clean;
+    setUserCaption(clean);
+    return true;
+  };
+
+  const onQuickQuestion = (text: string) => {
+    sendQuestionText(text);
+  };
+
+  /** 한 줄 질문 입력창 전송 (키보드의 받아쓰기 마이크로 말한 뒤 전송 키를 눌러도 된다) */
+  const submitQuestion = () => {
+    if (sendQuestionText(questionText)) {
+      setQuestionText('');
+      Keyboard.dismiss();
+    }
   };
 
   const handleRetry = () => {
@@ -1013,22 +877,19 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
 
   /* ─────────────────────────── 화면 ─────────────────────────── */
 
-  const badge = livePhaseBadge(phase, { micOn, micAvailable });
+  const badge = livePhaseBadge(phase);
   const caption = liveCaptionText(phase, aiCaption);
   const connecting = phase === 'requesting' || phase === 'connecting';
   const wsReady = phase === 'listening' || phase === 'speaking';
+  const canSend = wsReady && questionText.trim().length > 0;
 
-  const micHint = !micAvailable
-    ? '마이크 권한이 없어요. 화면과 글 질문으로 코칭받아요.'
-    : !micOn
-      ? '마이크가 꺼져 있어요. 화면과 글 질문으로 코칭받아요.'
+  const hintText = speakerMuted
+    ? '소리가 꺼져 있어요. AI 대답은 자막으로 보여 드려요.'
+    : connecting
+      ? '연결되면 카메라를 보며 질문할 수 있어요.'
       : phase === 'speaking'
-        ? 'AI가 말하는 중에는 마이크가 잠시 멈춰요.'
-        : micStreaming
-          ? '듣고 있어요. 말을 걸면 AI가 바로 대답해요.'
-          : connecting
-            ? '연결되면 마이크와 카메라가 켜져요.'
-            : '마이크 준비 중…';
+        ? 'AI가 말하는 중이에요. 자막을 보거나 다음 질문을 준비해 보세요.'
+        : '질문 칩을 누르거나, 아래 입력창에 쓰거나 키보드 🎤 받아쓰기로 말해 보세요.';
 
   return (
     <Modal
@@ -1055,17 +916,28 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
         {/* 화면 아무 곳이나 탭 → 하단 자막 카드 접기/펼치기 (✕ 나오기는 항상 보임) */}
         <Pressable
           style={StyleSheet.absoluteFill}
-          onPress={() => setCardCollapsed((v) => !v)}
+          onPress={() => {
+            // 키보드가 올라와 있으면 먼저 내리기만 한다 — 자막 카드는 그대로
+            if (Keyboard.isVisible()) {
+              Keyboard.dismiss();
+              return;
+            }
+            setCardCollapsed((v) => !v);
+          }}
           accessibilityLabel="자막 카드 접기 또는 펼치기"
         />
 
-        <View style={styles.overlay} pointerEvents="box-none">
+        <KeyboardAvoidingView
+          style={styles.overlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          pointerEvents="box-none"
+        >
           {/* 좌측 상단 상태 배지 · 우측 상단 ✕ 나오기 */}
           <View style={[styles.topBar, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
             <View style={styles.topPill} pointerEvents="none">
               <View style={[styles.dot, { backgroundColor: badge.color }]} />
               <Text style={styles.topText}>{badge.label}</Text>
-              <Text style={styles.topRemain}>· 실시간 대화</Text>
+              <Text style={styles.topRemain}>· 실시간 코칭</Text>
             </View>
             <PressableScale onPress={handleClose} style={styles.exitBtn} haptic="medium">
               <Ionicons name="close" size={17} color="#FFFFFF" />
@@ -1087,12 +959,6 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                   <View style={styles.cardHeadLeft}>
                     <View style={[styles.dot, { backgroundColor: badge.color }]} />
                     <Text style={styles.cardHeadText}>{badge.label}</Text>
-                    {micStreaming ? (
-                      <View style={styles.liveTag}>
-                        <Ionicons name="mic" size={10} color={ON_LIME} />
-                        <Text style={styles.liveTagText}>마이크 켜짐</Text>
-                      </View>
-                    ) : null}
                   </View>
                   <PressableScale onPress={() => setCardCollapsed(true)} style={styles.foldBtn} haptic="light">
                     <Ionicons name="chevron-down" size={16} color="rgba(255,255,255,0.85)" />
@@ -1129,73 +995,72 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                 ) : null}
 
                 {!errorText ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={styles.chipRow}
-                    keyboardShouldPersistTaps="handled"
-                  >
-                    {LIVE_QUESTION_CHIPS.map((q) => (
-                      <PressableScale
-                        key={q}
-                        onPress={() => onQuickQuestion(q)}
-                        style={[styles.chip, !wsReady && styles.chipDisabled]}
-                        haptic="light"
-                        disabled={!wsReady}
-                      >
-                        <Text style={styles.chipText}>{q}</Text>
-                      </PressableScale>
-                    ))}
-                  </ScrollView>
-                ) : null}
-
-                {!errorText ? (
                   <>
-                    <View style={styles.controls}>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.chipRow}
+                      keyboardShouldPersistTaps="handled"
+                    >
+                      {LIVE_QUESTION_CHIPS.map((q) => (
+                        <PressableScale
+                          key={q}
+                          onPress={() => onQuickQuestion(q)}
+                          style={[styles.chip, !wsReady && styles.chipDisabled]}
+                          haptic="light"
+                          disabled={!wsReady}
+                        >
+                          <Text style={styles.chipText}>{q}</Text>
+                        </PressableScale>
+                      ))}
+                    </ScrollView>
+
+                    <View style={styles.inputRow}>
+                      <TextInput
+                        style={styles.input}
+                        value={questionText}
+                        onChangeText={setQuestionText}
+                        placeholder="직접 질문하기 (키보드 🎤 받아쓰기 가능)"
+                        placeholderTextColor="rgba(255,255,255,0.42)"
+                        returnKeyType="send"
+                        submitBehavior="submit"
+                        onSubmitEditing={submitQuestion}
+                        editable={wsReady}
+                        maxLength={QUESTION_MAX_CHARS}
+                        autoCorrect={false}
+                        accessibilityLabel="AI 코치에게 질문 입력"
+                      />
+                      <PressableScale
+                        onPress={submitQuestion}
+                        style={[styles.sendBtn, !canSend && styles.sendBtnDisabled]}
+                        haptic="light"
+                        pressedScale={0.92}
+                        disabled={!canSend}
+                      >
+                        <Ionicons name="arrow-up" size={20} color={ON_LIME} />
+                      </PressableScale>
+                    </View>
+
+                    <View style={styles.footerRow}>
                       <PressableScale
                         onPress={toggleSpeaker}
-                        style={[styles.sideBtn, speakerMuted && styles.sideBtnOff]}
+                        style={[styles.speakerBtn, speakerMuted && styles.speakerBtnOff]}
                         haptic="light"
                         pressedScale={0.95}
                       >
                         <Ionicons
                           name={speakerMuted ? 'volume-mute' : 'volume-high'}
-                          size={18}
+                          size={15}
                           color={speakerMuted ? '#FF8072' : '#FFFFFF'}
                         />
-                        <Text style={[styles.sideBtnText, speakerMuted && { color: '#FF8072' }]}>
-                          {speakerMuted ? '음소거' : '소리'}
+                        <Text style={[styles.speakerBtnText, speakerMuted && { color: '#FF8072' }]}>
+                          {speakerMuted ? '소리 꺼짐' : '소리 켜짐'}
                         </Text>
                       </PressableScale>
-
-                      <PressableScale
-                        onPress={toggleMic}
-                        style={[
-                          styles.micBtn,
-                          !micOn && styles.micBtnOff,
-                          micOn && micStreaming && styles.micBtnLive,
-                        ]}
-                        haptic="medium"
-                        pressedScale={0.93}
-                      >
-                        <Ionicons name={micOn ? 'mic' : 'mic-off'} size={32} color={micOn ? ON_LIME : '#FFFFFF'} />
-                      </PressableScale>
-
-                      <View style={styles.sideGhost}>
-                        <Text style={styles.sideGhostText}>
-                          {!micAvailable
-                            ? '마이크\n권한 없음'
-                            : micOn
-                              ? phase === 'speaking'
-                                ? 'AI 말이 끝나면\n자동으로 켜져요'
-                                : '말하기\n마이크 켜짐'
-                              : '마이크\n꺼짐'}
-                        </Text>
-                      </View>
+                      <Text style={styles.hintText} numberOfLines={2}>
+                        {hintText}
+                      </Text>
                     </View>
-                    <Text style={styles.micHint} numberOfLines={1}>
-                      {micHint}
-                    </Text>
                   </>
                 ) : null}
               </View>
@@ -1214,7 +1079,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
               </PressableScale>
             </View>
           )}
-        </View>
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );
@@ -1283,16 +1148,6 @@ const styles = StyleSheet.create({
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cardHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   cardHeadText: { fontSize: 11.5, fontWeight: '800', color: 'rgba(255,255,255,0.85)' },
-  liveTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: LIME,
-  },
-  liveTagText: { fontSize: 10, fontWeight: '800', color: ON_LIME },
   foldBtn: {
     width: 34,
     height: 34,
@@ -1331,62 +1186,58 @@ const styles = StyleSheet.create({
   },
   chipDisabled: { opacity: 0.45 },
   chipText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
-  controls: {
+  inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
+    gap: 8,
     marginTop: 4,
   },
-  sideBtn: {
+  input: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    minHeight: 48,
-    paddingHorizontal: 8,
+    minHeight: 46,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: 999,
     backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
-  sideBtnOff: { backgroundColor: 'rgba(255,128,114,0.16)' },
-  sideBtnText: { fontSize: 13, fontWeight: '800', color: '#FFFFFF' },
-  micBtn: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+  sendBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: LIME,
   },
-  micBtnLive: {
-    borderWidth: 4,
-    borderColor: 'rgba(74,222,128,0.95)',
+  sendBtnDisabled: { opacity: 0.4 },
+  footerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
   },
-  micBtnOff: {
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.35)',
-  },
-  sideGhost: {
-    flex: 1,
-    minHeight: 48,
+  speakerBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.12)',
   },
-  sideGhostText: {
-    fontSize: 11.5,
+  speakerBtnOff: { backgroundColor: 'rgba(255,128,114,0.16)' },
+  speakerBtnText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
+  hintText: {
+    flex: 1,
+    fontSize: 11,
     lineHeight: 15,
-    fontWeight: '700',
-    color: 'rgba(255,255,255,0.75)',
-    textAlign: 'center',
-  },
-  micHint: {
-    fontSize: 11.5,
-    lineHeight: 16,
     fontWeight: '600',
-    color: 'rgba(255,255,255,0.6)',
-    textAlign: 'center',
+    color: 'rgba(255,255,255,0.62)',
   },
   collapsedPill: {
     flexDirection: 'row',

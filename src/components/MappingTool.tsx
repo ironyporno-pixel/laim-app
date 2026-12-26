@@ -15,9 +15,9 @@
  *  · 🎥 실시간 AI 코칭 — 셔터 없이 카메라를 계속 비추면 4~6초마다 프레임을 잡아 자동으로 진단·음성 코칭.
  *     세션 횟수 제한 없이 「나오기」·「일시정지」 또는 거의 맞을 때(aligned)까지 이어 가고,
  *     API·네트워크 응답이 3번 연속 실패하면 잠시 멈춘다.
- *  · 📞 AI와 말하며 맞추기 (Live) — Gemini Live 로 카메라 영상과 목소리를 실시간으로 주고받는 양방향 통화 코칭.
- *     토큰(POST /api/mapping/live-token) · 카메라 프레임 · 실시간 PCM 마이크(expo-audio AudioStream) ·
- *     AI 음성 재생은 src/components/GeminiLiveCoachModal.tsx · src/domain/geminiLive.ts 에 있다.
+ *  · 📞 AI와 말하며 맞추기 (Live) — Gemini Live 로 카메라 영상을 실시간으로 보내고, 질문 칩·한 줄 입력창(아이폰 받아쓰기 가능)으로 묻는 전체화면 카메라 코칭.
+ *     토큰(POST /api/mapping/live-token) · 카메라 프레임 · AI 음성 재생(재생 전용 .playback · 마이크 스트림 없음)은
+ *     src/components/GeminiLiveCoachModal.tsx · src/domain/geminiLive.ts 에 있다.
  *     expo-audio 네이티브 모듈이 없는 빌드(20 이전)·웹에서는 이 버튼을 누르면 기존 「실시간 AI 코칭」으로 폴백한다.
  */
 
@@ -127,25 +127,18 @@ import { pickScanImages } from '@/utils/scanPhotoPicker';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
 
 /**
- * 📞 Gemini Live 통화 코치 모달은 expo-audio 네이티브 모듈(빌드 20+)이 있을 때만 불러온다.
- *  · 빌드 20+ : expo-audio 58 의 useAudioStream(실시간 PCM) · createAudioPlayer 로 양방향 통화
+ * 📞 Gemini Live 카메라 코치 모달은 expo-audio 의 재생 함수(createAudioPlayer)가 있을 때만 불러온다.
+ *  · 빌드 20+ : expo-audio 58 의 createAudioPlayer(재생 전용 .playback)만 쓴다 — 녹음 스트림은 쓰지 않는다
  *  · 빌드 19 이하 · 웹 : expo-audio 가 없으므로 require 가 실패 → null → 기존 「실시간 AI 코칭」으로 폴백
  *  (정적 import 하면 그 빌드에서 앱 시작과 동시에 크래시하므로 반드시 try/catch 안에서 require 한다)
  *  ※ 이 함수는 매핑 탭 진입 시(렌더·useMemo)가 아니라 「📞 AI와 말하며 맞추기 (Live)」 버튼을 누른
- *    startLiveCall() 안에서만 부른다. 진입 시 로드하면 useAudioStream 이 네이티브 AudioStream 을
- *    만들면서 즉시 충돌한다(2026-12-26 fec9565 회귀).
+ *    startLiveCall() 안에서만 부른다 (쓰지 않는 화면에서 오디오 네이티브 모듈을 미리 깨우지 않게).
  */
 function loadLiveCoachModal(): React.ComponentType<GeminiLiveCoachProps> | null {
   if (Platform.OS === 'web') return null;
   try {
-    const audio = require('expo-audio') as {
-      useAudioStream?: unknown;
-      createAudioPlayer?: unknown;
-      AudioModule?: { AudioStream?: unknown } | null;
-    } | null;
-    if (!audio || typeof audio.useAudioStream !== 'function' || typeof audio.createAudioPlayer !== 'function') return null;
-    // JS 내보내기(함수)만 있고 이 빌드의 네이티브 AudioStream 클래스가 없으면 useAudioStream 이 마운트 즉시 던진다
-    if (typeof audio.AudioModule?.AudioStream !== 'function') return null;
+    const audio = require('expo-audio') as { createAudioPlayer?: unknown } | null;
+    if (!audio || typeof audio.createAudioPlayer !== 'function') return null;
     const mod = require('@/components/GeminiLiveCoachModal') as typeof import('@/components/GeminiLiveCoachModal');
     return mod?.GeminiLiveCoachModal ?? null;
   } catch {
@@ -154,7 +147,7 @@ function loadLiveCoachModal(): React.ComponentType<GeminiLiveCoachProps> | null 
 }
 
 /**
- * 📞 Gemini Live 통화 모달이 렌더·생명주기에서 예외(예: 네이티브 AudioStream 초기화 실패)를 내도
+ * 📞 Gemini Live 카메라 코치 모달이 렌더·생명주기에서 예외를 내도
  * 매핑 도구 전체가 크래시하지 않게 감싸는 에러 경계 — 실패하면 모달을 내리고 기존 실시간 AI 코칭으로 폴백한다.
  */
 class LiveCoachBoundary extends React.Component<{ onError: () => void; children: React.ReactNode }, { failed: boolean }> {
@@ -413,8 +406,8 @@ export function MappingTool() {
   const [camPerm, requestCamPerm] = useCameraPermissions();
   const [liveOpen, setLiveOpen] = useState(false);
   /**
-   * 📞 AI와 말하며 맞추기 (Gemini Live 양방향 통화) 전용 모달.
-   *  · 매핑 탭을 여는 순간에는 절대 require 하지 않는다(expo-audio · AudioStream 초기화 → 진입 즉시 충돌).
+   * 📞 AI와 말하며 맞추기 (Gemini Live 카메라 코치) 전용 모달.
+   *  · 매핑 탭을 여는 순간에는 절대 require 하지 않는다(오디오 네이티브 모듈을 미리 깨우지 않게).
    *  · 「📞」 버튼을 눌렀을 때(startLiveCall) 비로소 지연 로드한 컴포넌트가 여기에 담긴다.
    */
   const [LiveCoachModal, setLiveCoachModal] = useState<React.ComponentType<GeminiLiveCoachProps> | null>(null);
@@ -977,7 +970,7 @@ export function MappingTool() {
   };
 
   /**
-   * 📞 AI와 말하며 맞추기 (Gemini Live) — 카메라 영상 + 목소리를 실시간으로 주고받는 전체화면 통화 코치.
+   * 📞 AI와 말하며 맞추기 (Gemini Live) — 카메라 영상을 실시간으로 보내며 질문하는 전체화면 카메라 코치.
    *  · expo-audio 네이티브 모듈이 없는 빌드(20 이전)·웹에서는 안내 후 기존 「실시간 AI 코칭」으로 폴백한다.
    */
   const startLiveCall = async () => {
@@ -2268,14 +2261,14 @@ export function MappingTool() {
         {renderVoiceSheet()}
       </Modal>
 
-      {/* 📞 AI와 말하며 맞추기 (Gemini Live 양방향 음성 + 카메라)
+      {/* 📞 AI와 말하며 맞추기 (Gemini Live 카메라 코치 · 재생 전용 음성 + 질문 입력)
           · 「📞」 버튼을 눌러 liveCallOpen 이 되기 전에는 절대 마운트하지 않는다
-            (visible=false 로 미리 마운트하면 useAudioStream 이 즉시 실행돼 매핑 탭 진입만으로 충돌한다) */}
+            (매핑 탭 진입만으로 오디오 네이티브 모듈이 깨어나지 않게) */}
       {liveCallOpen && LiveCoachModal ? (
         <LiveCoachBoundary onError={handleLiveCallError}>
           <LiveCoachModal
             visible={liveCallOpen}
-            context={buildAiContext('실시간 양방향 음성 코칭 — 카메라 영상과 목소리를 실시간으로 보내며 대화', null)}
+            context={buildAiContext('실시간 카메라 코칭 — 카메라 영상을 실시간으로 보내며 질문에 대답', null)}
             onClose={closeLiveCall}
           />
         </LiveCoachBoundary>

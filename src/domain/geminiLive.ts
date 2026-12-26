@@ -9,7 +9,7 @@
  *  3. Gemini Live WebSocket 메시지 빌더
  *       · setup {}          → setupComplete (모델·한국어 지시문·AUDIO 응답은 서버 토큰에 잠겨 있다)
  *       · realtimeInput.video  { data, mimeType: 'image/jpeg' }  → 카메라 프레임
- *       · realtimeInput.audio  { data, mimeType: 'audio/pcm;rate=16000' } → 마이크 PCM
+ *       · realtimeInput.audio  { data, mimeType: 'audio/pcm;rate=16000' } → (미사용 · 앱은 질문 칩·입력창의 글만 보낸다)
  *       · clientContent.turns  → 글 질문(빠른 질문 칩 · 첫 인사)
  *  4. 서버 메시지 파서 (`parseLiveServerMessage`) — setupComplete · audio · text ·
  *     output/inputTranscription · interrupted · generationComplete · turnComplete · goAway · error
@@ -33,7 +33,7 @@ export const LIVE_FRAME_QUALITY = 0.35;
 /** takePictureAsync.base64 가 이보다 짧으면 다시 압축하지 않고 그대로 보낸다 (약 165KB) */
 export const LIVE_FRAME_DIRECT_MAX_CHARS = 220_000;
 
-/** 마이크 입력 PCM — expo-audio AudioStream(int16 · mono) → Gemini Live 입력 규격 */
+/** (참고용) 실시간 PCM 입력 규격 — 지금 앱은 마이크 스트림을 열지 않고 질문 칩·입력창의 글로 보낸다 */
 export const LIVE_AUDIO_INPUT_RATE = 16000;
 export const LIVE_AUDIO_OUTPUT_RATE = 24000;
 export const LIVE_AUDIO_CHANNELS = 1;
@@ -44,9 +44,9 @@ export const LIVE_AUDIO_OUTPUT_MIME = 'audio/pcm;rate=24000';
 export const LIVE_PLAY_FIRST_SEGMENT_MS = 500;
 export const LIVE_PLAY_NEXT_SEGMENT_MS = 250;
 /**
- * AI 가 말을 마친 뒤 마이크를 다시 켜기까지 쉬는 시간 (ms)
- *  · expo-audio AudioPlayer 가 끝나고 제거될 때 오디오 세션을 100ms 뒤 비활성화한다(지연 작업).
- *    그 작업이 끝난 뒤에 AudioStream(마이크)을 다시 시작해야 세션 비활성화가 마이크를 끊지 않는다.
+ * AI 가 말을 마친 뒤 다음 동작까지 쉬는 시간 (ms)
+ *  · expo-audio AudioPlayer 가 끝나고 제거될 때 오디오 세션을 100ms 뒤 비활성화하는 지연 작업과
+ *    겹치지 않게 하려고 남겨 둔 값 — 재생 전용 모드에서는 실제로 쓰지 않는다(호환용 상수).
  */
 export const LIVE_MIC_RESUME_DELAY_MS = 350;
 
@@ -59,7 +59,7 @@ export const LIVE_SETUP_TIMEOUT_MS = 10_000;
 /** setupComplete 뒤 이만큼 조용하면 AI 가 먼저 말을 건다 (인사 + 첫 코칭) */
 export const LIVE_OPENING_DELAY_MS = 2200;
 export const LIVE_OPENING_TEXT =
-  '현장에서 카메라와 마이크를 켰어요. 짧게 인사하고, 지금 화면에서 가장 먼저 볼 것을 한 가지만 말해 주세요.';
+  '현장에서 카메라를 켰어요. 짧게 인사하고, 지금 화면에서 가장 먼저 볼 것을 한 가지만 말해 주세요.';
 
 /** 실시간 통화 카드의 빠른 글 질문 칩 — 목소리 대신 글로 물어도 된다 */
 export const LIVE_QUESTION_CHIPS: string[] = [
@@ -69,8 +69,9 @@ export const LIVE_QUESTION_CHIPS: string[] = [
   '색이 달라 보여요',
 ];
 
-/** 카메라·마이크 권한이 없을 때의 안내 */
-export const LIVE_CAM_DENIED_MESSAGE = '카메라 권한이 없어 목소리로만 대화해요.';
+/** 카메라 권한이 없을 때의 안내 (질문으로는 계속 대화할 수 있다) */
+export const LIVE_CAM_DENIED_MESSAGE = '카메라 권한이 없어 화면 없이 질문으로만 대화해요.';
+/** (참고용) 예전 마이크 스트림 시절 안내 — 지금은 마이크 권한을 요청하지 않는다 */
 export const LIVE_MIC_DENIED_MESSAGE = '마이크 권한이 없어 목소리로는 말할 수 없어요. 화면은 계속 보여 드릴게요.';
 export const LIVE_NO_AUDIO_MODULE_MESSAGE =
   '이 빌드에서는 실시간 통화 코치를 쓸 수 없어요. 실시간 AI 코칭으로 열어 드릴게요.';
@@ -456,17 +457,10 @@ export function appendCaption(prev: string, chunk: string, maxChars: number = LI
 
 export type LivePhase = 'requesting' | 'connecting' | 'listening' | 'speaking' | 'paused' | 'error';
 
-/** 좌측 상단·카드 머리의 상태 배지 */
-export function livePhaseBadge(
-  phase: LivePhase,
-  opts?: { micOn?: boolean; micAvailable?: boolean },
-): { label: string; color: string } {
+/** 좌측 상단·카드 머리의 상태 배지 — 재생 전용 모드라 「듣기」 대신 「카메라 보는 중」 */
+export function livePhaseBadge(phase: LivePhase): { label: string; color: string } {
   if (phase === 'requesting' || phase === 'connecting') return { label: '연결 중…', color: '#C8FF3E' };
-  if (phase === 'listening') {
-    if (opts?.micAvailable === false) return { label: '카메라만 보는 중', color: '#FFC24B' };
-    if (opts?.micOn === false) return { label: '마이크 꺼짐', color: '#FFC24B' };
-    return { label: '듣고 있어요', color: '#4ADE80' };
-  }
+  if (phase === 'listening') return { label: '카메라 보는 중', color: '#4ADE80' };
   if (phase === 'speaking') return { label: 'AI가 말하는 중', color: '#7DD3FC' };
   if (phase === 'paused') return { label: '일시정지', color: '#FFFFFF' };
   return { label: '연결 끊김', color: '#FF8072' };
@@ -485,7 +479,7 @@ export function liveCaptionPlaceholder(phase: LivePhase): string {
     case 'error':
       return '연결을 다시 시도해 주세요.';
     default:
-      return '카메라를 프로젝터 화면에 비추고, 말을 걸어 보세요.';
+      return '카메라를 프로젝터 화면에 비추고, 궁금한 걸 질문해 보세요.';
   }
 }
 
