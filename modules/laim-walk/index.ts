@@ -69,6 +69,52 @@ export interface WalkStatusEvent {
   zoom?: number;
 }
 
+/**
+ * 360° 가이드 이벤트 (빌드 23 · `onGuide`, 10Hz) — 노란 야간 투시 오버레이·방향 안내용.
+ *
+ *  · yaw: 스캔 시작 때 보던 방향을 0° 로 한 시계방향(오른쪽) 회전각 (0~360)
+ *  · 섹터 12개(30°씩) · 섹터마다 minFrames(2)장 이상이면 채움 — filled/total 은 지금 위치 칸 기준
+ *  · delta: 다음에 채울 섹터까지의 회전각 (오른쪽 +, 왼쪽 −, 도). 0 이면 hold_still
+ *  · cellComplete 면 delta 대신 moveDeg(옆 칸 방향) 가 온다
+ */
+export interface WalkGuideEvent {
+  state: 'guide' | string;
+  /** AR 추적이 돌고 있어 커버리지 안내가 유효한지 (카메라 폴백이면 false) */
+  ar: boolean;
+  /** turn_right · turn_left · hold_still · move_door · move_next · move_stairs · slow_down · limited · ok */
+  hint: string;
+  yaw: number;
+  delta: number;
+  turnDeg: number;
+  /** 다음에 채울 섹터 index (-1 이면 없음) */
+  targetSector: number;
+  targetYaw: number;
+  /** 링 위 화살표가 가리킬 각도 (오른쪽 +) — 회전 중이면 delta, 칸을 다 채웠으면 moveDeg */
+  arrowDeg: number;
+  hasArrow: boolean;
+  /** 지금 위치 칸의 12방향 섹터별 프레임 수 */
+  sectors: number[];
+  minFrames: number;
+  filled: number;
+  total: number;
+  cellComplete: boolean;
+  cellsVisited: number;
+  cellsComplete: number;
+  /** 지금까지 찾은 문(ARPlaneAnchor .door) 수 */
+  doors: number;
+  /** 스캔 시작 높이 기준 층 (1.5m 마다) */
+  level: number;
+  /** 다 찍은 칸에서 이동할 옆 칸 방향 (오른쪽 +, 도) */
+  moveDeg?: number;
+}
+
+export interface WalkCoverageSummary {
+  cellsVisited: number;
+  cellsComplete: number;
+  sectorsFilled: number;
+  sectorsTotal: number;
+}
+
 export interface WalkProgressEvent {
   state: 'started' | 'progress' | 'frame' | 'full' | string;
   count: number;
@@ -83,6 +129,8 @@ export interface WalkProgressEvent {
   zoom?: number;
   effectiveZoom?: number;
   arPaused?: boolean;
+  /** 빌드 23: 지금 커버리지 스냅샷 (AR 모드일 때) */
+  coverage?: WalkGuideEvent;
 }
 
 export interface WalkStartResult {
@@ -123,6 +171,8 @@ export interface WalkStopResult {
   planeCount?: number;
   /** 평면 분류별 개수 — { wall: 3, floor: 1, door: 1, unknown: 2 } */
   planeClasses?: Record<string, number>;
+  /** 빌드 23: 360° 가이드 커버리지 요약 */
+  coverage?: WalkCoverageSummary;
 }
 
 /** 손전등(후면 카메라 토치) 결과 (빌드 22) */
@@ -170,6 +220,8 @@ export type WalkCaptureViewProps = {
   onStatus?: (event: { nativeEvent: WalkStatusEvent }) => void;
   onWalk?: (event: { nativeEvent: WalkProgressEvent }) => void;
   onLens?: (event: { nativeEvent: WalkLensEvent }) => void;
+  /** 360° 가이드 (빌드 23) — 방위·남은 방향·섹터 커버리지 (10Hz) */
+  onGuide?: (event: { nativeEvent: WalkGuideEvent }) => void;
   style?: any;
   ref?: React.Ref<WalkCaptureRef>;
 };

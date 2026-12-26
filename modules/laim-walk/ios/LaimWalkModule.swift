@@ -61,6 +61,13 @@ private enum LaimTorch {
  *  · prop `mesh` (LiDAR 메시 저장 여부 — ARMeshAnchor → mesh.json, AR 엔진일 때만)
  *  · event `onLens` — { lens, zoom, effectiveZoom, engine, arRunning, arPaused, lenses }
  *
+ * 빌드 23 추가 — 360° 가이드 스캔:
+ *  · event `onGuide` (10Hz) — { state:"guide", ar, hint, yaw, delta, turnDeg, targetSector, targetYaw,
+ *      arrowDeg, hasArrow, sectors[12], minFrames, filled, total, cellComplete, cellsVisited, cellsComplete, doors, level, moveDeg? }
+ *  · event `onWalk`.coverage — 위와 같은 커버리지 스냅샷 (진행 이벤트에 실어 보냄)
+ *  · `stopWalk` 결과·meta.json 에 coverage 요약 { cellsVisited, cellsComplete, sectorsFilled, sectorsTotal }
+ *  · 회전 캡처: 제자리에서 15° 돌 때마다(0.25s 간격) 프레임 캡처 — 기존 이동(0.15m/0.8s) 캡처는 그대로
+ *
  * JS 쪽 사용법은 같은 폴더의 index.ts 참고.
  */
 public class LaimWalkModule: Module {
@@ -89,7 +96,7 @@ public class LaimWalkModule: Module {
     }
 
     View(WalkCaptureView.self) {
-      Events("onStatus", "onWalk", "onLens")
+      Events("onStatus", "onWalk", "onLens", "onGuide")
 
       // true 면 카메라 세션 시작, false 면 정지
       Prop("active") { (view, value: Bool?) in

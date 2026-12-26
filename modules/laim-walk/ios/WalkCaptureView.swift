@@ -17,9 +17,91 @@ enum WalkLens: String, CaseIterable {
   case telephoto = "telephoto"
 }
 
+/// 걷기 스캔 360° 가이드 — 위치 칸(2m) 하나의 12방향 섹터별 프레임 수 (빌드 23)
+struct WalkCoverageCell {
+  var sectors: [Int] = Array(repeating: 0, count: WalkCoverage.sectorCount)
+  var frames: Int = 0
+
+  var filledCount: Int {
+    var n = 0
+    for c in sectors where c >= WalkCoverage.sectorMinFrames { n += 1 }
+    return n
+  }
+
+  var isComplete: Bool { filledCount >= WalkCoverage.sectorCount }
+}
+
 /**
- * WalkCaptureView — 걷기 스캔 자동 캡처 + AR 두 점 측정 뷰 (빌드 22: 초광각 렌즈 · 수동 줌)
+ * 360° 가이드 커버리지 규칙 (빌드 23 · JS `src/domain/walkScan.ts` 와 같은 규칙)
  *
+ *  · 방향 섹터: 스캔 시작 때의 카메라 방위를 기준으로 시계 방향(오른쪽) 30°씩 12개.
+ *    프레임의 yaw 가 가까운 섹터(중심 ±15°)에 한 장씩 쌓이고, 섹터마다 2장 이상이면 '채움'.
+ *  · 위치 칸: ARKit 월드 XZ 를 2m 격자로 나눈 칸 (+ 1.5m 마다 층 level). 칸마다 섹터 12개를 따로 센다.
+ *  · 회전 캡처: 제자리에서 돌아도 마지막 캡처 방향에서 15° 이상 돌면 프레임을 찍는다 (0.25초 간격).
+ *  · 머무름 캡처: 지금 보고 있는 섹터가 아직 덜 찼으면 0.8초(간격)마다 같은 방향으로 한 장 더.
+ *  · 확장 지점: ARMeshAnchor(방 메시)·ARWorldMap feature points 로 '안 본 표면 면적'을 재려면
+ *    applyCoverage(key:sector:) 와 computeGuide(...) 를 mesh 표면 커버리지로 바꿔 끼우면 된다.
+ *    지금은 ARKit 카메라 pose(yaw)·위치만 쓴다 (LiDAR 없는 기기에서도 동작).
+ */
+enum WalkCoverage {
+  static let sectorCount = 12
+  static let sectorDegrees: Float = 30
+  static let sectorMinFrames = 2
+  static let cellSize: Float = 2.0
+  static let yawCaptureStepDegrees: Float = 15
+  static let rotationCaptureMinInterval: TimeInterval = 0.25
+  static let holdToleranceDegrees: Float = 12
+  static let guideInterval: TimeInterval = 0.1
+  static let levelHeight: Float = 1.5
+
+  static func normalize360(_ deg: Float) -> Float {
+    var d = deg.truncatingRemainder(dividingBy: 360)
+    if d < 0 { d += 360 }
+    return d
+  }
+
+  /// from → to 최단 회전각 (오른쪽/시계 방향 +, 결과 (-180, 180])
+  static func signedDelta(from: Float, to: Float) -> Float {
+    var d = normalize360(to - from)
+    if d > 180 { d -= 360 }
+    return d
+  }
+
+  /// 시작 방향 기준 시계방향 각도(0~360) → 12방향 섹터 index (가까운 섹터 중심)
+  static func sectorIndex(_ yaw: Float) -> Int {
+    let raw = Int((normalize360(yaw) / sectorDegrees).rounded()) % sectorCount
+    return raw < 0 ? raw + sectorCount : raw
+  }
+
+  /// 카메라가 보는 방위(도) — ARKit 카메라 앞(−Z)을 XZ 평면에 투영. 거의 위/아래를 보면 nil
+  static func heading(of transform: simd_float4x4) -> Float? {
+    let c = transform.columns.2
+    let fx = -c.x
+    let fz = -c.z
+    let len = (fx * fx + fz * fz).squareRoot()
+    if len < 0.25 { return nil }
+    return atan2(fx, fz) * 180 / Float.pi
+  }
+
+  /// 세계 방위(도) → 시작 방향 기준 시계방향 각도(도). 오른쪽으로 돌면 heading 이 줄므로 start − heading.
+  static func relativeYaw(startHeading: Float, heading: Float) -> Float {
+    return normalize360(startHeading - heading)
+  }
+
+  static func cellKey(x: Float, z: Float, level: Int) -> String {
+    let ix = Int((x / cellSize).rounded(.down))
+    let iz = Int((z / cellSize).rounded(.down))
+    return "\(ix),\(iz),\(level)"
+  }
+}
+
+/**
+ * WalkCaptureView — 걷기 스캔 자동 캡처 + AR 두 점 측정 뷰 (빌드 23: 360° 가이드 스캔)
+ *
+ *  · 빌드 23 360° 가이드: 제자리에서 돌아도 카메라 방위(yaw)가 15° 바뀌면 프레임을 찍고(회전 캡처),
+ *    위치 2m 칸 × 12방향 섹터 커버리지를 세어 `onGuide`(10Hz)·`onWalk.coverage` 로 JS 에 보낸다.
+ *    아직 덜 찬 섹터(안내: 오른쪽/왼쪽 n° · 여기서 머무르세요)와 다 찬 칸(문·계단·옆 칸 이동)을 알려 준다.
+ *    (자세한 규칙은 아래 WalkCoverage 주석 참고)
  *  · 엔진은 한 번에 하나만 돈다 (iOS 는 ARSession 이 카메라를 독점하므로 동시에 못 쓴다).
  *      - AR 엔진: ARSCNView + ARWorldTrackingConfiguration. 기본은 1× 표준 렌즈(wide).
  *                 카메라 위치(pose)·걸은 거리·ARWorldMap·두 점 측정(raycast)을 쓴다.
@@ -41,6 +123,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   let onStatus = EventDispatcher()
   let onWalk = EventDispatcher()
   let onLens = EventDispatcher()
+  /// 360° 가이드 — 방위·남은 방향·섹터 커버리지 (빌드 23 · 10Hz)
+  let onGuide = EventDispatcher()
 
   // 배율 상한
   static let maxRelativeZoom: CGFloat = 5.0
@@ -228,6 +312,39 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   private var lastHint = ""
   private var lastEmitTime: TimeInterval = 0
   private var reachedFull = false
+
+  // 360° 가이드 커버리지 (빌드 23)
+  private var coverageCells: [String: WalkCoverageCell] = [:]
+  private var guideStartHeading: Float?
+  private var guideStartPos: SIMD3<Float>?
+  private var guideHeading: Float = 0
+  private var guideRelYaw: Float = 0
+  private var guideLevel: Int = 0
+  private var captureLastYaw: Float?
+  private var lastGuideEmit: TimeInterval = 0
+  private var lastDoorCheck: TimeInterval = 0
+  private var doorPlaneCountCache = 0
+  private var pendingCoverageKey: String?
+  private var pendingCoverageSector = -1
+  private var lastCoveragePayload: [String: Any]?
+
+  /// computeGuide 결과 — 한 프레임에서 캡처 판정·이벤트·안내 문구를 모두 이걸로 만든다
+  private struct GuideSnapshot {
+    var hint: String
+    var delta: Float
+    var targetSector: Int
+    var targetYaw: Float
+    var moveDeg: Float?
+    var sectors: [Int]
+    var filled: Int
+    var complete: Bool
+    var targetCount: Int
+    var cellKey: String
+    var cellsVisited: Int
+    var cellsComplete: Int
+    var arrowDeg: Float
+    var hasArrow: Bool
+  }
 
   // 두 점 측정 상태
   private var measurePoints: [SIMD3<Float>] = []
@@ -479,6 +596,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     fallbackStarting = false
     arRunning = true
     arPausedForLens = false
+    // AR 세션이 새 좌표계로 시작되면(스캔 중 렌즈 전환 후 복귀 등) 커버리지도 새 기준으로 다시 센다
+    if walkRunning { resetCoverage() }
     emitLens(force: true)
     onStatus(["state": "running", "mode": "ar", "lens": activeLens.rawValue, "zoom": 1.0])
   }
@@ -847,20 +966,68 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       speed = simd_distance(first.pos, last.pos) / Float(now - first.time)
     }
 
-    let tracking = trackingName(frame.camera.trackingState)
-    let hint = currentHint(speed: speed, tracking: tracking, now: now)
+    // 360° 가이드 — 카메라 방위(yaw) · 위치 칸(2m) · 층(level)
+    if let h = WalkCoverage.heading(of: frame.camera.transform) {
+      guideHeading = h
+      if guideStartHeading == nil {
+        guideStartHeading = h
+        guideStartPos = pos
+      }
+    }
+    if let start = guideStartHeading {
+      guideRelYaw = WalkCoverage.relativeYaw(startHeading: start, heading: guideHeading)
+    }
+    if let base = guideStartPos {
+      guideLevel = Int(((pos.y - base.y) / WalkCoverage.levelHeight).rounded(.down))
+    }
+    // 문(ARPlaneAnchor classification == .door)은 0.5초마다 다시 센다 — 다 찍은 구역에서 "문 밖으로" 안내에 쓴다
+    if now - lastDoorCheck > 0.5 {
+      lastDoorCheck = now
+      var doors = 0
+      for plane in planeAnchors.values where planeClassName(plane) == "door" {
+        doors += 1
+      }
+      doorPlaneCountCache = doors
+    }
 
-    // 캡처 조건: 시간 간격 + 이동 거리
+    let tracking = trackingName(frame.camera.trackingState)
+    let snap = computeGuide(pos: pos, speed: speed, tracking: tracking)
+    let hint = snap.hint
+
+    // 캡처 조건: 이동 거리(기존) · 회전 각도(yaw, 제자리 회전) · 한 방향 머무름(덜 찬 섹터 채우기)
     let sinceLast = now - captureLastTime
     var moved = Float.greatestFiniteMagnitude
     if let lp = captureLastPos {
       moved = simd_distance(lp, pos)
     }
-    if !reachedFull && !saving && capturedCount < captureMaxFrames && sinceLast >= captureInterval && moved >= captureMinMove {
+    var yawSinceLast: Float = 180
+    if let ly = captureLastYaw {
+      yawSinceLast = abs(WalkCoverage.signedDelta(from: ly, to: guideRelYaw))
+    }
+    let moveReady = sinceLast >= captureInterval && moved >= captureMinMove
+    let turnReady = sinceLast >= WalkCoverage.rotationCaptureMinInterval && yawSinceLast >= WalkCoverage.yawCaptureStepDegrees
+    let holdReady = !snap.complete && snap.targetSector >= 0 && abs(snap.delta) <= WalkCoverage.holdToleranceDegrees
+      && sinceLast >= captureInterval && snap.targetCount < WalkCoverage.sectorMinFrames
+    var captureKind = ""
+    if !reachedFull && !saving && capturedCount < captureMaxFrames && sinceLast > 0 {
+      if moveReady {
+        captureKind = "move"
+      } else if turnReady {
+        captureKind = "turn"
+      } else if holdReady {
+        captureKind = "hold"
+      }
+    }
+
+    if !captureKind.isEmpty {
       captureLastTime = now
       captureLastPos = pos
+      captureLastYaw = guideRelYaw
       saving = true
       let index = capturedCount + 1
+      let sector = WalkCoverage.sectorIndex(guideRelYaw)
+      pendingCoverageKey = snap.cellKey
+      pendingCoverageSector = sector
       let entry: [String: Any] = [
         "i": index,
         "t": Double(now - walkStartTime),
@@ -873,15 +1040,207 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         "imageHeight": Double(frame.camera.imageResolution.height),
         "lens": arActiveLens.rawValue,
         "zoom": 1.0,
+        "yaw": Double(guideRelYaw),
+        "sector": sector,
+        "capture": captureKind,
       ]
+      emitGuide(now: now, snapshot: snap)
       captureARFrame(frame.capturedImage, index: index, entry: entry, speed: speed, tracking: tracking, hint: hint)
       return
     }
+
+    // 가이드(노란 야간 투시 오버레이)용 — 10Hz 로 방위·남은 방향·섹터 상태를 보낸다
+    emitGuide(now: now, snapshot: snap)
 
     // 캡처가 없어도 안내 문구가 바뀌면 알린다 (멈춰 있을 때 등)
     if hint != lastHint || now - lastEmitTime > 2.0 {
       emitWalk("progress", hint: hint, speed: speed, tracking: tracking)
     }
+  }
+
+  // MARK: - 360° 가이드 커버리지 (빌드 23)
+
+  private func resetCoverage() {
+    coverageCells.removeAll()
+    guideStartHeading = nil
+    guideStartPos = nil
+    guideHeading = 0
+    guideRelYaw = 0
+    guideLevel = 0
+    captureLastYaw = nil
+    lastGuideEmit = 0
+    lastDoorCheck = 0
+    doorPlaneCountCache = 0
+    pendingCoverageKey = nil
+    pendingCoverageSector = -1
+    lastCoveragePayload = nil
+  }
+
+  private func applyCoverage(key: String, sector: Int) {
+    var cell = coverageCells[key] ?? WalkCoverageCell()
+    if sector >= 0 && sector < cell.sectors.count {
+      cell.sectors[sector] += 1
+    }
+    cell.frames += 1
+    coverageCells[key] = cell
+  }
+
+  private func coverageSummaryDict() -> [String: Any] {
+    var complete = 0
+    var filled = 0
+    for (_, cell) in coverageCells {
+      if cell.isComplete { complete += 1 }
+      filled += cell.filledCount
+    }
+    let visited = coverageCells.count
+    return [
+      "cellsVisited": visited,
+      "cellsComplete": complete,
+      "sectorsFilled": filled,
+      "sectorsTotal": visited * WalkCoverage.sectorCount,
+    ]
+  }
+
+  /// 다 찍은 칸에서 '아직 안 가 본 옆 칸'의 중심이 어느 방향인지 (오른쪽 +, 도). 없으면 nil
+  private func nextCellDirection(pos: SIMD3<Float>) -> Float? {
+    let size = WalkCoverage.cellSize
+    let ix = Int((pos.x / size).rounded(.down))
+    let iz = Int((pos.z / size).rounded(.down))
+    let offsets: [(Int, Int)] = [(0, 1), (1, 0), (0, -1), (-1, 0)]
+    var best: Float?
+    var bestAbs = Float.greatestFiniteMagnitude
+    for (ox, oz) in offsets {
+      let nx = ix + ox
+      let nz = iz + oz
+      let key = "\(nx),\(nz),\(guideLevel)"
+      if let existing = coverageCells[key], existing.frames > 0 { continue }
+      let cx = (Float(nx) + 0.5) * size
+      let cz = (Float(nz) + 0.5) * size
+      let vx = cx - pos.x
+      let vz = cz - pos.z
+      if (vx * vx + vz * vz) < 0.0025 { continue }
+      let moveHeading = atan2(vx, vz) * 180 / Float.pi
+      let rel = WalkCoverage.relativeYaw(startHeading: guideStartHeading ?? 0, heading: moveHeading)
+      let d = WalkCoverage.signedDelta(from: guideRelYaw, to: rel)
+      let ads = abs(d)
+      if ads < bestAbs {
+        bestAbs = ads
+        best = d
+      }
+    }
+    return best
+  }
+
+  private func computeGuide(pos: SIMD3<Float>, speed: Float, tracking: String) -> GuideSnapshot {
+    let key = WalkCoverage.cellKey(x: pos.x, z: pos.z, level: guideLevel)
+    let cell = coverageCells[key] ?? WalkCoverageCell()
+    let filled = cell.filledCount
+    let complete = filled >= WalkCoverage.sectorCount
+    var hint = "ok"
+    var targetSector = -1
+    var targetYaw: Float = 0
+    var delta: Float = 0
+    var moveDeg: Float?
+
+    if usingFallback {
+      hint = arPausedForLens ? "ar_paused" : "camera_mode"
+    } else if tracking != "normal" {
+      hint = "limited"
+    } else if speed > 1.7 {
+      hint = "slow_down"
+    } else if complete {
+      // 이 칸의 360° 를 다 채웠다 — 문·계단·옆 칸 쪽으로 이동 안내
+      if doorPlaneCountCache > 0 {
+        hint = "move_door"
+      } else {
+        moveDeg = nextCellDirection(pos: pos)
+        hint = guideLevel != 0 ? "move_stairs" : "move_next"
+      }
+    } else {
+      // 가장 가까운 '덜 찬' 섹터 (같은 거리면 오른쪽 우선)
+      var best = Float.greatestFiniteMagnitude
+      for i in 0..<WalkCoverage.sectorCount where cell.sectors[i] < WalkCoverage.sectorMinFrames {
+        let d = WalkCoverage.signedDelta(from: guideRelYaw, to: Float(i) * WalkCoverage.sectorDegrees)
+        let ads = abs(d)
+        let better = ads < best - 0.01 || (abs(ads - best) <= 0.01 && d > 0 && delta <= 0)
+        if better {
+          best = ads
+          targetSector = i
+          targetYaw = Float(i) * WalkCoverage.sectorDegrees
+          delta = d
+        }
+      }
+      if targetSector >= 0 {
+        if targetSector == WalkCoverage.sectorIndex(guideRelYaw) || abs(delta) <= WalkCoverage.holdToleranceDegrees {
+          // 지금 보는 섹터가 아직 덜 찼거나 목표가 코앞 — 이 방향 그대로 머물러 한 장 더
+          hint = "hold_still"
+          delta = 0
+          targetYaw = guideRelYaw
+        } else if delta > 0 {
+          hint = "turn_right"
+        } else {
+          hint = "turn_left"
+        }
+      }
+    }
+
+    var visited = 0
+    var completeCells = 0
+    for (_, c) in coverageCells {
+      visited += 1
+      if c.isComplete { completeCells += 1 }
+    }
+    let targetCount = targetSector >= 0 && targetSector < cell.sectors.count ? cell.sectors[targetSector] : 0
+    let arrowDeg: Float = complete ? (moveDeg ?? 0) : delta
+    let hasArrow: Bool = complete ? (moveDeg != nil) : (targetSector >= 0)
+
+    return GuideSnapshot(
+      hint: hint,
+      delta: delta,
+      targetSector: targetSector,
+      targetYaw: targetYaw,
+      moveDeg: moveDeg,
+      sectors: cell.sectors,
+      filled: filled,
+      complete: complete,
+      targetCount: targetCount,
+      cellKey: key,
+      cellsVisited: visited,
+      cellsComplete: completeCells,
+      arrowDeg: arrowDeg,
+      hasArrow: hasArrow
+    )
+  }
+
+  private func emitGuide(now: TimeInterval, snapshot s: GuideSnapshot) {
+    guard now - lastGuideEmit >= WalkCoverage.guideInterval else { return }
+    lastGuideEmit = now
+    var payload: [String: Any] = [
+      "state": "guide",
+      "ar": arRunning && !usingFallback,
+      "hint": s.hint,
+      "yaw": Double(guideRelYaw),
+      "delta": Double(s.delta),
+      "turnDeg": Double(abs(s.delta)),
+      "targetSector": s.targetSector,
+      "targetYaw": Double(s.targetYaw),
+      "arrowDeg": Double(s.arrowDeg),
+      "hasArrow": s.hasArrow,
+      "sectors": s.sectors,
+      "minFrames": WalkCoverage.sectorMinFrames,
+      "filled": s.filled,
+      "total": WalkCoverage.sectorCount,
+      "cellComplete": s.complete,
+      "cellsVisited": s.cellsVisited,
+      "cellsComplete": s.cellsComplete,
+      "doors": doorPlaneCountCache,
+      "level": guideLevel,
+    ]
+    if let md = s.moveDeg {
+      payload["moveDeg"] = Double(md)
+    }
+    lastCoveragePayload = payload
+    onGuide(payload)
   }
 
   // MARK: - LiDAR 메시 앵커 (ARMeshAnchor)
@@ -1113,9 +1472,17 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
 
   private func finishCapture(ok: Bool, entry: [String: Any], speed: Float, tracking: String, hint: String, isCamera: Bool) {
     saving = false
+    // 360° 가이드 커버리지 — 저장에 성공한 AR 프레임만 섹터에 한 장 더한다
+    let covKey = pendingCoverageKey
+    let covSector = pendingCoverageSector
+    pendingCoverageKey = nil
+    pendingCoverageSector = -1
     guard ok else {
       emitWalk("progress", hint: hint, speed: speed, tracking: tracking)
       return
+    }
+    if !isCamera, let key = covKey, covSector >= 0 {
+      applyCoverage(key: key, sector: covSector)
     }
     capturedCount += 1
     if isCamera {
@@ -1198,6 +1565,18 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     lastMoveTime = walkStartTime
     walkRunning = true
 
+    // 360° 가이드 — 새 스캔이므로 커버리지를 비우고 지금 보는 방향을 시작 방향(0°)으로 잡는다
+    resetCoverage()
+    if arRunning && !usingFallback, let frame = arView.session.currentFrame {
+      if let h = WalkCoverage.heading(of: frame.camera.transform) {
+        guideStartHeading = h
+        guideHeading = h
+        guideRelYaw = 0
+      }
+      let c = frame.camera.transform.columns.3
+      guideStartPos = SIMD3<Float>(c.x, c.y, c.z)
+    }
+
     let walkMode = usingFallback ? "camera" : "ar"
     onWalk(["state": "started", "count": 0, "maxFrames": captureMaxFrames, "mode": walkMode, "lens": selectedLens.rawValue, "zoom": Double(zoomFactor)])
     promise.resolve([
@@ -1264,6 +1643,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         "arPaused": self.arPausedForLens,
         "distance": Double(self.walkedDistance),
         "elapsed": Double(self.walkElapsed),
+        "coverage": self.coverageSummaryDict(),
       ]
       promise.resolve(payload)
     }
@@ -1344,6 +1724,10 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       "planeCapture": planeCaptureActive,
       "planeAnchors": planeAnchors.count,
       "hasPoses": arFrameCount > 0,
+      "rotationCapture": true,
+      "yawCaptureStepDegrees": Double(WalkCoverage.yawCaptureStepDegrees),
+      "coverageCellMeters": Double(WalkCoverage.cellSize),
+      "coverage": coverageSummaryDict(),
       "createdAt": ISO8601DateFormatter().string(from: Date()),
     ]
     if let data = try? JSONSerialization.data(withJSONObject: meta, options: []) {
@@ -1366,21 +1750,14 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     }
   }
 
-  private func currentHint(speed: Float, tracking: String, now: TimeInterval) -> String {
-    if usingFallback { return arPausedForLens ? "ar_paused" : "camera_mode" }
-    if tracking != "normal" { return "limited" }
-    if speed > 1.4 { return "slow_down" }
-    if now - lastMoveTime > 5.0 { return "keep_moving" }
-    return "ok"
-  }
-
+  // 안내 문구(hint)는 이제 computeGuide 가 360° 커버리지와 함께 정한다 (빌드 23).
   private func emitWalk(_ state: String, hint: String, speed: Float, tracking: String) {
     lastHint = hint
     lastEmitTime = CACurrentMediaTime()
     let elapsed: TimeInterval = walkStartTime > 0 ? max(0, CACurrentMediaTime() - walkStartTime) : walkElapsed
     let lens = selectedLens
     let optical = WalkCaptureView.opticalFactor(for: lens)
-    let payload: [String: Any] = [
+    var payload: [String: Any] = [
       "state": state,
       "count": capturedCount,
       "maxFrames": captureMaxFrames,
@@ -1395,6 +1772,10 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       "effectiveZoom": Double(optical * zoomFactor),
       "arPaused": arPausedForLens,
     ]
+    // 진행 이벤트에도 지금 커버리지 상태(섹터 12개·남은 방향·채운 구역)를 함께 싣는다 (빌드 23)
+    if let cov = lastCoveragePayload {
+      payload["coverage"] = cov
+    }
     onWalk(payload)
   }
 

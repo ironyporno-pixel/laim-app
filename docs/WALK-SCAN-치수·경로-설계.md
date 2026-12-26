@@ -51,3 +51,61 @@ gsplat `simple_trainer` 는 `normalize_world_space`(기본 true) 로 장면을 �
 - `src/domain/walkScan.ts` — `buildViewerDims(RoomPlanSummary)` 로 실측 치수 목록 생성, `distanceBetween`/`measureSegments`/`formatMeasureMeters`(AR 줄자 계산).
 - `WalkScanModal` 은 `stopResult` 로 `{ frames, path, worldMap, distance, elapsed, mode }` 를 받는다 — 업로드 시 `path.json` 파일 URI 도 함께 보낼 수 있게 확장만 하면 된다.
 - 뷰어 `window.LaimSplatViewer`: `setDims`, `setMeasureMode`, `openDims`, `askByName`, `getMeasurements`, `loadJob` — 경로 재생·자동 눈금은 여기에 `setWalk({ scale, path })` 로 붙인다.
+
+---
+
+## 빌드 23 — 360° 가이드 스캔 (노란 야간 투시 가이드 · 회전 캡처)
+
+대표님 확정(2026-12-26 밤): 걷기 스캔을 **전체 공간을 360도로 빼놓지 않고 담는 가이드 스캔**으로 바꾼다.
+카메라 화면 위에 **노란색 적외선 / 야간 투시경 스타일** 가이드 오버레이를 띄우고, 아직 안 담긴 방향을
+안내하며, **다 찍어서 채운 구역은 노란색을 지워 투명하게**(그냥 카메라 화면) 해서 "전체를 다 찍었다"는 확인이
+노란색이 점점 사라지는 모습으로 보이게 한다. 가이드는 화면에서 **껐다 켰다** 할 수 있다(꺼도 캡처는 계속).
+
+### 커버리지 판정 (채택한 MVP)
+
+네이티브 `WalkCoverage`(WalkCaptureView.swift) 와 JS `src/domain/walkScan.ts` 의 같은 규칙:
+
+| 항목 | 값 | 설명 |
+| --- | --- | --- |
+| 방향 섹터 | 12개 × 30° | 스캔 시작 때 보던 방향 = 0°, 시계 방향(오른쪽)으로 30°씩. 프레임 yaw 가 가장 가까운 섹터에 한 장씩 쌓인다 |
+| 섹터 채움 | 2장 이상 | 12/12 면 그 위치 칸의 360° 완료 |
+| 위치 칸 | 2m 격자 (XZ) | `floor(x/2), floor(z/2)` + 층 `level`(1.5m 마다) — 칸마다 섹터 12개를 따로 센다 |
+| 회전 캡처 | yaw 15° 마다, 0.25s 간격 | 제자리에서 돌아도 프레임이 쌓인다 (기존 이동 캡처 0.15m·0.8s 는 그대로) |
+| 머무름 캡처 | 0.8s 간격 | 지금 보는 섹터가 아직 덜 찼으면 같은 방향으로 한 장 더 |
+| 프레임 수 | 최대 120장 | 한 바퀴에 약 24장(15°×24) |
+
+- ARKit 에서 쓰는 것: 카메라 pose(방위 yaw·위치), ARPlaneAnchor 분류(`.door` → "문 밖으로" 안내), 높이(층).
+- **확장 지점**: ARKit 방 메시(`ARMeshAnchor`)·`ARWorldMap` feature points 로 "안 본 표면 면적"을 재려면
+  `applyCoverage(key:sector:)` · `computeGuide(...)` 를 mesh 표면 커버리지로 바꿔 끼우면 된다.
+  지금은 새 권한·LiDAR 없이 모든 AR 기기에서 도는 pose 기반 MVP.
+- 한계: AR 추적(1× 표준 렌즈)일 때만 커버리지 가이드가 돈다. 0.5×·망원·줌(카메라 엔진)에서는 프레임만 모으고
+  가이드 오버레이는 숨는다(AR 세션이 새 좌표계로 다시 시작되면 커버리지도 처음부터 다시 센다).
+
+### 안내(hint) — 네이티브가 정하고 JS 가 문구를 만든다
+
+| hint | 언제 | 화면 문구 |
+| --- | --- | --- |
+| `hold_still` | 지금 보는 섹터가 덜 찼다 | 여기서 머무르세요 — 지금 방향을 잠깐 비춰 주세요. |
+| `turn_right` / `turn_left` | 다음 빈 섹터가 오른쪽/왼쪽 n° | 여기서 머무르세요 — 오른쪽으로 40°만 더 돌아 주세요. |
+| `move_door` | 현재 칸 360° 완료 + 문(ARPlaneAnchor .door) 감지 | 이 구역은 360° 다 찍었어요 — 문 밖으로 나가 계속 진행해 보세요. |
+| `move_next` | 현재 칸 360° 완료 | 이 구역은 360° 다 찍었어요 — 오른쪽으로 45° 틀어 1~2m 이동해 보세요. (옆 빈 칸 방향, 없으면 "문 밖이나 계단 쪽으로") |
+| `move_stairs` | 위층(level≠0)에서 칸 완료 | 이 구역은 360° 다 찍었어요 — 계단으로 올라가 보세요. |
+| `limited` `slow_down` `ar_paused` `camera_mode` | 기존과 같음 | 기존 문구 |
+
+### 이벤트 · 화면
+
+- 네이티브 `onGuide` (10Hz): `{ ar, hint, yaw, delta, turnDeg, targetSector, targetYaw, arrowDeg, hasArrow,
+  sectors[12], minFrames, filled, total, cellComplete, cellsVisited, cellsComplete, doors, level, moveDeg? }`
+- `onWalk.coverage` 에 같은 스냅샷을 싣는다. `stopWalk` 결과·`meta.json` 에 `coverage { cellsVisited, cellsComplete, sectorsFilled, sectorsTotal }`.
+- `path.json` 프레임 자세에 `yaw`(시작 기준 시계방향 도) · `sector` · `capture`(`move` | `turn` | `hold`) 를 더한다.
+- `src/components/WalkGuideOverlay.tsx`: 화면 가운데 12섹터 링(노란 반투명 + 스캔라인). 채운 섹터는 투명(페이드 아웃),
+  꼭대기 흰 눈금 = 지금 보는 방향, 깜빡이는 노란 화살표 = 다음에 돌/이동할 방향, 가운데 조준점은 머무름일 때 커진다.
+- `WalkScanModal.tsx`: 상단 '가이드' 토글(노란 알약) — 끄면 오버레이·안내 배너를 숨기고 카메라만 깨끗하게(캡처·회전 캡처는 그대로).
+  확인 화면에 "360° 가이드 — 360° 다 찍은 구역 2/3 · 방향 28/36".
+
+### 빌드 23에 들어가는 파일
+
+- Swift: `modules/laim-walk/ios/WalkCaptureView.swift`, `modules/laim-walk/ios/LaimWalkModule.swift` (Events 에 `onGuide` 추가)
+- JS/TS: `modules/laim-walk/index.ts`, `src/domain/walkScan.ts`, `src/components/WalkGuideOverlay.tsx`(신규), `src/components/WalkScanModal.tsx`, `tests/walkScan.test.mjs`
+- `app.json`·플러그인·CocoaPods·권한 변경 없음 (ARKit·기존 Camera 권한 그대로, 새 파일 없음 — podspec `source_files` glob 이 그대로 잡는다).
+- **OTA 불가** — Swift 이벤트/캡처 변경이라 새 네이티브 빌드(빌드 23)에 포함해야 동작한다. (빌드 22 이하에서 이 JS 가 내려가도 `onGuide` 가 안 올 뿐 크래시 없다.)

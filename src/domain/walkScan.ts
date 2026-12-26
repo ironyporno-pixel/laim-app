@@ -81,9 +81,60 @@ export const WALK_HINTS: Record<string, string> = {
   camera_mode: '카메라 모드 — 천천히 걸으며 공간을 비춰 주세요.',
   ar_paused: '초광각·줌 모드예요 — AR 추적은 잠시 멈추고 프레임만 모아요. 1×를 누르면 AR 추적을 다시 켜요.',
   full: '프레임이 가득 찼어요 — 스캔을 끝내 주세요.',
+  // 빌드 23 · 360° 가이드 (각도가 붙는 문구는 walkGuideText 가 만든다)
+  turn_right: '여기서 머무르세요 — 오른쪽으로 조금 더 돌아 주세요.',
+  turn_left: '여기서 머무르세요 — 왼쪽으로 조금 더 돌아 주세요.',
+  hold_still: '여기서 머무르세요 — 지금 방향을 잠깐 비춰 주세요.',
+  move_door: '이 구역은 360° 다 찍었어요 — 문 밖으로 나가 계속 진행해 보세요.',
+  move_stairs: '이 구역은 360° 다 찍었어요 — 계단으로 올라가 보세요.',
+  move_next: '이 구역은 360° 다 찍었어요 — 문 밖이나 계단 쪽으로 이동해 보세요.',
 };
 
-export function walkHintText(hint: string | undefined | null): string {
+/** 360° 가이드 문구에 붙는 숫자 정보 (onGuide 이벤트에서 온다) */
+export interface WalkGuideInfo {
+  /** 다음 섹터까지 남은 회전각 (도) */
+  turnDeg?: number | null;
+  /** 다 찍은 칸에서 이동할 옆 칸 방향 (오른쪽 +, 도) */
+  moveDeg?: number | null;
+}
+
+/** 각도(도)를 5° 단위로 반올림 (최소 5°) */
+export function roundTurnDeg(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  return Math.max(5, Math.round(Math.abs(deg) / 5) * 5);
+}
+
+/** 'turn_right' · 'hold_still' · 'move_next' 같은 360° 가이드 hint → 실제 안내 문구 (각도 포함) */
+export function walkGuideText(hint: string | null | undefined, guide?: WalkGuideInfo | null): string {
+  const turnDeg = roundTurnDeg(guide?.turnDeg ?? 0);
+  switch (hint) {
+    case 'turn_right':
+      return `여기서 머무르세요 — 오른쪽으로 ${turnDeg}°만 더 돌아 주세요.`;
+    case 'turn_left':
+      return `여기서 머무르세요 — 왼쪽으로 ${turnDeg}°만 더 돌아 주세요.`;
+    case 'hold_still':
+      return '여기서 머무르세요 — 지금 방향을 잠깐 비춰 주세요.';
+    case 'move_door':
+      return '이 구역은 360° 다 찍었어요 — 문 밖으로 나가 계속 진행해 보세요.';
+    case 'move_stairs':
+      return '이 구역은 360° 다 찍었어요 — 계단으로 올라가 보세요.';
+    case 'move_next': {
+      const md = guide?.moveDeg;
+      if (typeof md === 'number' && Number.isFinite(md)) {
+        if (Math.abs(md) <= 12) return '이 구역은 360° 다 찍었어요 — 앞으로 1~2m 이동해 보세요.';
+        const deg = roundTurnDeg(md);
+        return `이 구역은 360° 다 찍었어요 — ${md > 0 ? '오른쪽' : '왼쪽'}으로 ${deg}° 틀어 1~2m 이동해 보세요.`;
+      }
+      return '이 구역은 360° 다 찍었어요 — 문 밖이나 계단 쪽으로 이동해 보세요.';
+    }
+  }
+  return (hint && WALK_HINTS[hint]) || '천천히 걸으며 공간을 비춰 주세요.';
+}
+
+export function walkHintText(hint: string | undefined | null, guide?: WalkGuideInfo | null): string {
+  if (guide && hint && (hint === 'turn_right' || hint === 'turn_left' || hint === 'move_next')) {
+    return walkGuideText(hint, guide);
+  }
   return (hint && WALK_HINTS[hint]) || '천천히 걸으며 공간을 비춰 주세요.';
 }
 
@@ -483,4 +534,97 @@ export function planeClassesSummary(counts: Record<string, number> | null | unde
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([k, n]) => `${planeClassLabel(k)} ${n}`)
     .join(' · ');
+}
+
+/* ───────────────────────── 360° 가이드 커버리지 (빌드 23) ─────────────────────────
+ *
+ * 네이티브(WalkCoverage)와 같은 규칙:
+ *  · 스캔 시작 때 보던 방향을 0° 로 한 시계방향(오른쪽) 각도 yaw (0~360)
+ *  · 30° 씩 12방향 섹터 — 프레임 yaw 가 가까운 섹터 중심 ±15° 에 한 장씩 쌓인다
+ *  · 섹터마다 2장 이상이면 '채움' (12/12 면 그 위치 칸의 360° 완료)
+ *  · 위치는 2m 격자 칸 — 칸마다 섹터를 따로 센다
+ */
+export const WALK_COVERAGE_SECTORS = 12;
+export const WALK_COVERAGE_SECTOR_DEG = 30;
+export const WALK_COVERAGE_MIN_FRAMES = 2;
+export const WALK_COVERAGE_CELL_M = 2;
+
+/** 각도를 0~360 으로 정규화 */
+export function normalizeAngle(deg: number): number {
+  if (!Number.isFinite(deg)) return 0;
+  const d = deg % 360;
+  return d < 0 ? d + 360 : d;
+}
+
+/** from → to 최단 회전각 (오른쪽/시계 방향 +, 결과 (-180, 180]) */
+export function signedAngleDelta(fromDeg: number, toDeg: number): number {
+  let d = normalizeAngle(toDeg - fromDeg);
+  if (d > 180) d -= 360;
+  return d;
+}
+
+/** 시작 방향 기준 시계방향 각도(도) → 12방향 섹터 index (가까운 섹터 중심) */
+export function coverageSectorIndex(yawDeg: number): number {
+  const n = Math.round(normalizeAngle(yawDeg) / WALK_COVERAGE_SECTOR_DEG);
+  return ((n % WALK_COVERAGE_SECTORS) + WALK_COVERAGE_SECTORS) % WALK_COVERAGE_SECTORS;
+}
+
+/** 섹터 index → 그 섹터 중심의 시계방향 각도(도, 0°·30°…330°) */
+export function coverageSectorCenter(sector: number): number {
+  return normalizeAngle(sector * WALK_COVERAGE_SECTOR_DEG);
+}
+
+/** 채워진 섹터 수 (섹터마다 minFrames 장 이상) */
+export function coverageFilledCount(sectors: number[], minFrames: number = WALK_COVERAGE_MIN_FRAMES): number {
+  if (!Array.isArray(sectors)) return 0;
+  let n = 0;
+  for (let i = 0; i < WALK_COVERAGE_SECTORS; i += 1) {
+    if ((Number(sectors[i]) || 0) >= minFrames) n += 1;
+  }
+  return n;
+}
+
+/**
+ * 지금 보고 있는 방향(yawDeg)에서 가장 가까운 '아직 덜 채운' 섹터.
+ *  · 다 채웠으면 null
+ *  · delta 는 오른쪽(시계 방향)+, 왼쪽− 최단 회전각 (도)
+ *  · 같은 거리면 오른쪽을 고른다 (네이티브와 같은 규칙)
+ */
+export function nextCoverageSector(
+  sectors: number[],
+  yawDeg: number,
+  minFrames: number = WALK_COVERAGE_MIN_FRAMES,
+): { sector: number; targetYaw: number; delta: number } | null {
+  let best: { sector: number; targetYaw: number; delta: number } | null = null;
+  for (let i = 0; i < WALK_COVERAGE_SECTORS; i += 1) {
+    const count = Number(sectors?.[i]) || 0;
+    if (count >= minFrames) continue;
+    const targetYaw = coverageSectorCenter(i);
+    const delta = signedAngleDelta(yawDeg, targetYaw);
+    if (!best) {
+      best = { sector: i, targetYaw, delta };
+      continue;
+    }
+    const ads = Math.abs(delta);
+    const bestAds = Math.abs(best.delta);
+    if (ads < bestAds - 1e-6 || (Math.abs(ads - bestAds) <= 1e-6 && delta > 0 && best.delta <= 0)) {
+      best = { sector: i, targetYaw, delta };
+    }
+  }
+  return best;
+}
+
+/** 스캔 결과의 커버리지 요약 → '360° 다 찍은 구역 2/3 · 방향 28/36' (없으면 '') */
+export function walkCoverageSummary(
+  coverage?: { cellsVisited?: number; cellsComplete?: number; sectorsFilled?: number; sectorsTotal?: number } | null,
+): string {
+  if (!coverage) return '';
+  const visited = Math.max(0, Number(coverage.cellsVisited) || 0);
+  if (visited === 0) return '';
+  const complete = Math.max(0, Number(coverage.cellsComplete) || 0);
+  const filled = Math.max(0, Number(coverage.sectorsFilled) || 0);
+  const total = Math.max(0, Number(coverage.sectorsTotal) || 0);
+  const parts = [`360° 다 찍은 구역 ${complete}/${visited}`];
+  if (total > 0) parts.push(`방향 ${filled}/${total}`);
+  return parts.join(' · ');
 }
