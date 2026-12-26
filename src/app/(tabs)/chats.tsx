@@ -5,7 +5,6 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
-import { ApplicationStatusChip, LevelBadge } from '@/components/Badges';
 import { PressableScale } from '@/components/PressableScale';
 import { clockLabel } from '@/domain/format';
 import type { ChatRoom } from '@/domain/types';
@@ -67,41 +66,38 @@ export default function ChatsScreen() {
             </View>
           ) : (
             <View style={styles.list}>
-              {rooms.map((room) => (
-                <PressableScale
-                  key={room.id}
-                  onPress={() => router.push(`/room/${room.id}`)}
-                  style={styles.row}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${room.peerName}님과의 채팅방`}>
-                  <Avatar initial={room.peerInitial} size={48} highlight={room.unread > 0} uri={room.peerPhoto} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <View style={styles.nameRow}>
+              {rooms.map((room, idx) => (
+                <View key={room.id}>
+                  {idx > 0 ? <View style={styles.divider} /> : null}
+                  <PressableScale
+                    onPress={() => router.push(`/room/${room.id}`)}
+                    style={styles.row}
+                    pressedScale={0.985}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${room.peerName}님과의 채팅방`}>
+                    <Avatar initial={room.peerInitial} size={52} highlight={room.unread > 0} uri={room.peerPhoto} />
+                    <View style={styles.body}>
                       <Text style={styles.name} numberOfLines={1}>
                         {room.peerName}
                       </Text>
-                      {room.peerLevel ? <LevelBadge level={room.peerLevel} size="sm" /> : null}
-                      <Text style={styles.temp}>{room.peerTemp.toFixed(1)}</Text>
-                      {room.status !== '채팅중' ? <ApplicationStatusChip status={room.status} /> : null}
+                      <Text
+                        style={[styles.preview, room.unread > 0 && styles.previewUnread]}
+                        numberOfLines={1}>
+                        {previewOf(room)}
+                      </Text>
                     </View>
-                    <Text style={styles.jobTitle} numberOfLines={1}>
-                      {room.jobTitle} · {room.payLabel}
-                    </Text>
-                    <Text style={[styles.preview, room.unread > 0 && { color: colors.ink, fontWeight: '600' }]} numberOfLines={1}>
-                      {previewOf(room)}
-                    </Text>
-                  </View>
-                  <View style={styles.right}>
-                    <Text style={styles.time}>{roomTimeLabel(room.updatedAt)}</Text>
-                    {room.unread > 0 ? (
-                      <View style={styles.unread}>
-                        <Text style={styles.unreadText}>{room.unread > 9 ? '9+' : room.unread}</Text>
-                      </View>
-                    ) : (
-                      <View style={{ height: 20 }} />
-                    )}
-                  </View>
-                </PressableScale>
+                    <View style={styles.right}>
+                      <Text style={[styles.time, room.unread > 0 && styles.timeUnread]}>
+                        {roomTimeLabel(room.updatedAt)}
+                      </Text>
+                      {room.unread > 0 ? (
+                        <View style={styles.unread}>
+                          <Text style={styles.unreadText}>{room.unread > 9 ? '9+' : room.unread}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </PressableScale>
+                </View>
               ))}
             </View>
           )}
@@ -128,59 +124,64 @@ const styles = themedStyles(() => StyleSheet.create({
     marginBottom: 16,
   },
   list: {
-    gap: 10,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    overflow: 'hidden',
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.line,
+    marginLeft: 78,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 14,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 76,
   },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
+  body: {
+    flex: 1,
+    minWidth: 0,
   },
   name: {
     ...type.cardTitle,
     fontSize: 16.5,
-    flexShrink: 1,
-  },
-  temp: {
-    fontSize: 12.5,
-    lineHeight: 16,
-    fontWeight: '700',
-    color: colors.limeInk,
-  },
-  jobTitle: {
-    ...type.small,
-    fontSize: 12.5,
-    color: colors.ink3,
-    marginTop: 2,
+    lineHeight: 22,
   },
   preview: {
     ...type.sub,
-    color: colors.ink2,
-    marginTop: 3,
+    fontSize: 14,
+    lineHeight: 19,
+    color: colors.ink3,
+    marginTop: 2,
+  },
+  previewUnread: {
+    color: colors.ink,
+    fontWeight: '600',
   },
   right: {
     alignItems: 'flex-end',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 5,
+    minWidth: 34,
   },
   time: {
     ...type.small,
     fontSize: 11.5,
     color: colors.ink4,
   },
+  timeUnread: {
+    color: colors.limeInk,
+    fontWeight: '700',
+  },
   unread: {
     minWidth: 20,
     height: 20,
-    paddingHorizontal: 5,
+    paddingHorizontal: 6,
     borderRadius: 10,
     backgroundColor: colors.lime,
     alignItems: 'center',
