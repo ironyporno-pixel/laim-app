@@ -24,11 +24,13 @@ import * as Haptics from 'expo-haptics';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as Speech from 'expo-speech';
+import { StatusBar } from 'expo-status-bar';
 import {
   ActivityIndicator,
   Modal,
   PanResponder,
   Platform,
+  Pressable,
   ScrollView,
   Share,
   StyleSheet,
@@ -36,7 +38,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
 import {
@@ -61,10 +63,15 @@ import {
   CORNER_LABELS,
   CORNER_NAMES_KO,
   DEFAULT_BLEND_SETTINGS,
+  DEFAULT_VOICE_SETTINGS,
   EMPTY_SITUATION,
   OUTPUT_RESOLUTIONS,
   SITUATION_OPTIONS,
+  VOICE_PITCH_OPTIONS,
+  VOICE_PREVIEW_TEXT,
+  VOICE_RATE_OPTIONS,
   arrangementLabel,
+  appendAnswerNote,
   blendSideLabel,
   buildBlendShareText,
   buildDiagnoseContext,
@@ -72,6 +79,7 @@ import {
   buildMaskSvg,
   buildOscScript,
   buildSituationPlan,
+  buildSpeechOptions,
   calculateEdgeBlend,
   clamp,
   clamp01,
@@ -79,12 +87,17 @@ import {
   diagnoseMappingPhoto,
   estimateSpeechMs,
   formatBlendRect,
+  hasDiagnoseExtras,
   liveCoachNextDelayMs,
   liveCoachResumeRemaining,
   liveCoachStepAfterResult,
+  pickKoreanVoices,
   quadHealth,
   quadToPixels,
   resolutionByKey,
+  sanitizeVoiceSettings,
+  voiceQualityLabel,
+  voiceSettingsSummary,
   type AlignmentSymptom,
   type BlendArrangement,
   type BlendCurveKey,
@@ -94,8 +107,10 @@ import {
   type DiagnoseResult,
   type DiagnoseStatus,
   type EdgeBlendResult,
+  type KoreanVoice,
   type MappingSituation,
   type MappingSubTabKey,
+  type MappingVoiceSettings,
   type OutputResKey,
   type Pt,
   type Quad,
@@ -141,6 +156,8 @@ type StoredMapping = {
   situation: MappingSituation;
   /** 자동 음성 안내 (기본 ON) */
   voiceOn: boolean;
+  /** 한국어 목소리 · 속도 · 높낮이 (기본: 기기 기본 목소리 · 0.98 · 1.0) */
+  voice: MappingVoiceSettings;
 };
 
 function defaultStored(): StoredMapping {
@@ -153,6 +170,7 @@ function defaultStored(): StoredMapping {
     steps: [],
     situation: EMPTY_SITUATION,
     voiceOn: true,
+    voice: { ...DEFAULT_VOICE_SETTINGS },
   };
 }
 
@@ -179,7 +197,17 @@ function parseStored(raw: string | null): StoredMapping {
       wall: wl === 'flat' || wl === 'corner' || wl === 'curved' ? wl : null,
       state: st === 'fresh' || st === 'center' || st === 'brightness' ? st : null,
     };
-    return { outKey, arrangement, overlapPercent, gamma, curve, steps, situation, voiceOn: o.voiceOn !== false };
+    return {
+      outKey,
+      arrangement,
+      overlapPercent,
+      gamma,
+      curve,
+      steps,
+      situation,
+      voiceOn: o.voiceOn !== false,
+      voice: sanitizeVoiceSettings(o.voice),
+    };
   } catch {
     return base;
   }
@@ -276,6 +304,7 @@ function diagnoseStatusTone(status: DiagnoseStatus): {
 
 export function MappingTool() {
   useThemeVersion();
+  const insets = useSafeAreaInsets();
 
   const [sub, setSub] = useState<MappingSubTabKey>('fix');
 
@@ -312,6 +341,19 @@ export function MappingTool() {
   const voiceOnRef = useRef(voiceOn);
   voiceOnRef.current = voiceOn;
 
+  // ── 한국어 목소리 설정 (기기 내장 expo-speech 목소리 · 속도 · 높낮이) ──
+  const [voiceSettings, setVoiceSettings] = useState<MappingVoiceSettings>(() => ({ ...DEFAULT_VOICE_SETTINGS }));
+  const voiceSettingsRef = useRef(voiceSettings);
+  voiceSettingsRef.current = voiceSettings;
+  const [koreanVoices, setKoreanVoices] = useState<KoreanVoice[]>([]);
+  const koreanVoicesRef = useRef<KoreanVoice[]>([]);
+  koreanVoicesRef.current = koreanVoices;
+  const [voiceSheetOpen, setVoiceSheetOpen] = useState(false);
+  /** 사진 진단에 쓸 최근 사진 — 질문 답변 후 카메라 다시 안 찍고 바로 재진단한다 */
+  const diagLastPhotoRef = useRef<{ uri: string; width: number; height: number; source: 'camera' | 'library' } | null>(null);
+  /** 사진 진단에서 AI 질문에 답한 내용(접어 붙여 context.note 로 보냄) */
+  const diagAnswerNoteRef = useRef<string | null>(null);
+
   // ── 실시간 카메라 코칭 ──
   const [camPerm, requestCamPerm] = useCameraPermissions();
   const [liveOpen, setLiveOpen] = useState(false);
@@ -322,9 +364,15 @@ export function MappingTool() {
   const [liveRemaining, setLiveRemaining] = useState(LIVE_COACH_MAX_DIAGNOSES);
   const [liveResult, setLiveResult] = useState<DiagnoseResult | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
+  /** 하단 자막 카드를 접었는지 (카메라 시야를 가리지 않게) */
+  const [liveCardCollapsed, setLiveCardCollapsed] = useState(false);
   const cameraRef = useRef<CameraView>(null);
   const liveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const liveSpeechTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 실시간 코칭의 마지막 프레임 사진 — 질문 답변 후 즉시 재진단용 */
+  const liveLastFrameRef = useRef<{ uri: string; width: number; height: number } | null>(null);
+  /** 실시간 코칭에서 AI 질문에 답한 내용 */
+  const liveAnswerNoteRef = useRef<string | null>(null);
   const liveStateRef = useRef({
     alive: 0,
     open: false,
@@ -377,6 +425,7 @@ export function MappingTool() {
         setCheckedSteps(s.steps);
         setSituation(s.situation);
         setVoiceOn(s.voiceOn);
+        setVoiceSettings(s.voice);
         loadedRef.current = true;
       })
       .catch(() => {
@@ -399,9 +448,27 @@ export function MappingTool() {
       steps: checkedSteps,
       situation,
       voiceOn,
+      voice: voiceSettings,
     };
     AsyncStorage.setItem(MAPPING_STORE_KEY, JSON.stringify(payload)).catch(() => {});
-  }, [outKey, arrangement, overlapPercent, gamma, curve, checkedSteps, situation, voiceOn]);
+  }, [outKey, arrangement, overlapPercent, gamma, curve, checkedSteps, situation, voiceOn, voiceSettings]);
+
+  // 기기의 한국어 목소리 목록 (expo-speech · 기기 내장 음성) — 한 번 불러온다
+  useEffect(() => {
+    let alive = true;
+    try {
+      Speech.getAvailableVoicesAsync()
+        .then((list) => {
+          if (alive) setKoreanVoices(pickKoreanVoices(list));
+        })
+        .catch(() => {});
+    } catch {
+      // 웹·일부 기기에서는 목록을 못 읽을 수 있다 → 기본 목소리로만 읽어 준다
+    }
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const res = resolutionByKey(outKey);
 
@@ -504,7 +571,7 @@ export function MappingTool() {
     setCheckedSteps((list) => (list.includes(id) ? list.filter((it) => it !== id) : [...list, id].slice(0, MAX_SAVED_STEPS)));
   };
 
-  // ── 음성 안내 (expo-speech · ko-KR) ──
+  // ── 음성 안내 (expo-speech · ko-KR · 저장된 목소리/속도/높낮이) ──
   const stopSpeech = () => {
     try {
       void Promise.resolve(Speech.stop()).catch(() => {});
@@ -513,7 +580,17 @@ export function MappingTool() {
     }
   };
 
-  const speak = (text: string, onDone?: () => void) => {
+  /** 저장된 목소리 설정이 이 기기에 없으면 기본 목소리로 안전하게 돌린다 */
+  const usableVoiceSettings = (raw: MappingVoiceSettings): MappingVoiceSettings => {
+    const s = sanitizeVoiceSettings(raw);
+    const voices = koreanVoicesRef.current;
+    if (s.voiceIdentifier && voices.length > 0 && !voices.some((v) => v.identifier === s.voiceIdentifier)) {
+      s.voiceIdentifier = null;
+    }
+    return s;
+  };
+
+  const speakWith = (text: string, settings: MappingVoiceSettings, onDone?: () => void) => {
     const clean = (text ?? '').trim();
     if (!clean) {
       onDone?.();
@@ -521,14 +598,59 @@ export function MappingTool() {
     }
     try {
       void Promise.resolve(Speech.stop()).catch(() => {});
-      Speech.speak(clean, { language: 'ko-KR', rate: 0.98, onDone, onError: onDone });
+      Speech.speak(clean, buildSpeechOptions(usableVoiceSettings(settings), { onDone, onError: onDone }));
     } catch {
       onDone?.();
     }
   };
 
+  /** 모든 1회 진단 · 실시간 코칭 · 정렬 완료 멘트가 이 함수를 쓴다 */
+  const speak = (text: string, onDone?: () => void) => speakWith(text, voiceSettingsRef.current, onDone);
+
+  const pickVoiceIdentifier = (identifier: string | null) => {
+    tapHaptic();
+    stopSpeech();
+    setVoiceSettings((s) => sanitizeVoiceSettings({ ...s, voiceIdentifier: identifier }));
+  };
+
+  const pickVoiceRate = (rate: number) => {
+    tapHaptic();
+    stopSpeech();
+    setVoiceSettings((s) => sanitizeVoiceSettings({ ...s, rate }));
+  };
+
+  const pickVoicePitch = (pitch: number) => {
+    tapHaptic();
+    stopSpeech();
+    setVoiceSettings((s) => sanitizeVoiceSettings({ ...s, pitch }));
+  };
+
+  const openVoiceSheet = () => {
+    tapHaptic();
+    // 실시간 코칭 중에 목소리를 고르는 동안에는 자동 프레임을 멈춰 미리 듣기가 끊기지 않게 한다
+    if (liveStateRef.current.open && !liveStateRef.current.paused) {
+      livePause();
+      setLivePaused(true);
+      stopSpeech();
+    }
+    setVoiceSheetOpen(true);
+  };
+
+  const closeVoiceSheet = () => {
+    tapHaptic();
+    stopSpeech();
+    setVoiceSheetOpen(false);
+  };
+
+  /** 「이 목소리로 들어보기」 — 미리 듣기 문장을 바로 읽어 준다 */
+  const previewVoice = (override?: Partial<MappingVoiceSettings>) => {
+    tapHaptic();
+    const next = sanitizeVoiceSettings({ ...voiceSettingsRef.current, ...(override ?? {}) });
+    speakWith(VOICE_PREVIEW_TEXT, next);
+  };
+
   // ── AI 카메라 진단 (사진 1장 · 음성 코치) ──
-  const buildAiContext = (note: string) => {
+  const buildAiContext = (baseNote: string, answerNote?: string | null) => {
     const stateSymptom =
       situation.state === 'center'
         ? '가운데 선·각도가 안 맞아 보여요'
@@ -538,7 +660,44 @@ export function MappingTool() {
             ? '처음 세팅이라 전체를 맞춰야 해요'
             : undefined;
     const symptom = selectedSymptom?.title ?? stateSymptom;
+    const note = [(answerNote ?? '').trim(), baseNote].filter(Boolean).join(' | ');
     return buildDiagnoseContext(situation, { overlapPercent, gamma }, { symptom, note });
+  };
+
+  /** 최근 사진(uri)으로 진단 — 새 사진은 물론, AI 질문에 답한 뒤 재진단할 때도 같은 사진을 재사용한다 */
+  const runDiagnoseFromUri = async (p: {
+    uri: string;
+    width: number;
+    height: number;
+    source: 'camera' | 'library';
+    place: 'situation' | 'fix' | 'coach';
+    answerNote: string | null;
+  }) => {
+    diagBusyRef.current = true;
+    setDiagPlace(p.place);
+    setDiagLoading(true);
+    setDiagError(null);
+    setDiagResult(null);
+    setDiagSource(p.source);
+    try {
+      const rawW = p.width > 0 ? p.width : 0;
+      const rawH = p.height > 0 ? p.height : 0;
+      const compressed = await compressPhotoForDiagnose(p.uri, rawW || null, rawH || null);
+      const context = buildAiContext(
+        p.source === 'camera' ? 'MadMapper 프로젝터 매핑 현장 — 방금 촬영한 사진' : 'MadMapper 프로젝터 매핑 현장 — 앨범 사진',
+        p.answerNote,
+      );
+      const result = await diagnoseMappingPhoto({ imageBase64: compressed.dataUrl, mimeType: compressed.mimeType, context });
+      setDiagResult(result);
+      if (voiceOnRef.current) speak(result.speech);
+    } catch (err) {
+      const msg = err instanceof MappingDiagnoseError ? err.message : '사진을 진단하지 못했어요. 잠시 후 다시 시도해 주세요.';
+      setDiagError(msg);
+      setDiagResult(null);
+    } finally {
+      diagBusyRef.current = false;
+      setDiagLoading(false);
+    }
   };
 
   const runDiagnose = async (source: 'camera' | 'library', place: 'situation' | 'fix' | 'coach') => {
@@ -556,33 +715,28 @@ export function MappingTool() {
       setPhoto({ uri: p.uri, width: w, height: h });
       setQuad(createDefaultQuad());
       setPinActive(null);
-      diagBusyRef.current = true;
-      setDiagPlace(place);
-      setDiagLoading(true);
-      setDiagError(null);
-      setDiagResult(null);
-      setDiagSource(source);
-      try {
-        const compressed = await compressPhotoForDiagnose(p.uri, rawW || null, rawH || null);
-        const context = buildAiContext(
-          source === 'camera' ? 'MadMapper 프로젝터 매핑 현장 — 방금 촬영한 사진' : 'MadMapper 프로젝터 매핑 현장 — 앨범 사진',
-        );
-        const result = await diagnoseMappingPhoto({ imageBase64: compressed.dataUrl, mimeType: compressed.mimeType, context });
-        setDiagResult(result);
-        if (voiceOnRef.current) speak(result.speech);
-      } catch (err) {
-        const msg = err instanceof MappingDiagnoseError ? err.message : '사진을 진단하지 못했어요. 잠시 후 다시 시도해 주세요.';
-        setDiagError(msg);
-        setDiagResult(null);
-      } finally {
-        diagBusyRef.current = false;
-        setDiagLoading(false);
-      }
+      diagLastPhotoRef.current = { uri: p.uri, width: rawW, height: rawH, source };
+      diagAnswerNoteRef.current = null;
+      await runDiagnoseFromUri({ uri: p.uri, width: rawW, height: rawH, source, place, answerNote: null });
     } catch {
       // 권한 거부 · 취소 · 웹 미리보기
       diagBusyRef.current = false;
       setDiagLoading(false);
     }
+  };
+
+  /** 진단 카드의 AI 질문 선택지 탭 → 고른 답을 context.note 에 붙여 같은 사진으로 바로 재진단 */
+  const answerDiagQuestion = async (option: string) => {
+    if (diagBusyRef.current) return;
+    const q = diagResult?.question;
+    const last = diagLastPhotoRef.current;
+    const place = diagPlace ?? 'fix';
+    if (!q || !last) return;
+    tapHaptic();
+    stopSpeech();
+    const nextNote = appendAnswerNote(diagAnswerNoteRef.current, q.text, option);
+    diagAnswerNoteRef.current = nextNote;
+    await runDiagnoseFromUri({ ...last, place, answerNote: nextNote });
   };
 
   const toggleVoice = () => {
@@ -626,6 +780,60 @@ export function MappingTool() {
     }, Math.max(0, delayMs));
   };
 
+  /** 진단 결과 하나를 실시간 코칭 상태에 반영하고 다음 동작(계속 · 일시정지 · 질문 대기)을 정한다 */
+  const applyLiveResult = (res: DiagnoseResult, session: number) => {
+    const st = liveStateRef.current;
+    st.busy = false;
+    setLiveBusy(false);
+    setLiveError(null);
+    setLiveResult(res);
+    const step = liveCoachStepAfterResult(res.status, st.remaining);
+    if (session !== st.alive) return;
+    if (step === 'pause_aligned') {
+      livePause({ aligned: true });
+      if (voiceOnRef.current) speak(LIVE_COACH_ALIGNED_MESSAGE);
+      return;
+    }
+    if (step === 'pause_limit') {
+      // 마지막 음성은 끝까지 들려 주고 멈춘다
+      if (voiceOnRef.current) {
+        let finished = false;
+        const finish = () => {
+          if (finished) return;
+          finished = true;
+          livePause({ limitHit: true });
+        };
+        speak(res.speech, finish);
+        liveSpeechTimerRef.current = setTimeout(
+          finish,
+          liveCoachNextDelayMs(res.speech, true, voiceSettingsRef.current.rate) + LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS,
+        );
+      } else {
+        livePause({ limitHit: true });
+      }
+      return;
+    }
+    if (res.question) {
+      // AI가 사람에게 되묻는 질문 — 자동 루프를 멈추고 답변 칩을 기다린다 (음성으로도 질문을 읽어 준다)
+      livePause();
+      if (voiceOnRef.current) speak(res.speech);
+      return;
+    }
+    if (voiceOnRef.current) {
+      // 음성 재생이 끝나면(onDone) 1.5초 뒤 다음 프레임 · onDone 이 안 와도 예상 시간 뒤 재개
+      speak(res.speech, () => {
+        if (session !== liveStateRef.current.alive) return;
+        liveScheduleNext(LIVE_COACH_AFTER_SPEECH_MS);
+      });
+      liveSpeechTimerRef.current = setTimeout(() => {
+        if (session !== liveStateRef.current.alive) return;
+        liveScheduleNext(0);
+      }, liveCoachNextDelayMs(res.speech, true, voiceSettingsRef.current.rate));
+    } else {
+      liveScheduleNext(LIVE_COACH_MIN_INTERVAL_MS);
+    }
+  };
+
   const liveRunFrame = async () => {
     const st = liveStateRef.current;
     if (!st.open || st.paused || st.busy) return;
@@ -651,6 +859,8 @@ export function MappingTool() {
       });
       if (session !== liveStateRef.current.alive || !liveStateRef.current.open || liveStateRef.current.paused) return;
       if (!shot?.uri) throw new Error('no_frame');
+      // AI 질문에 답했을 때 카메라 다시 안 찍고 같은 프레임으로 재진단할 수 있게 기억
+      liveLastFrameRef.current = { uri: shot.uri, width: shot.width ?? 0, height: shot.height ?? 0 };
       // 프레임 → 긴 변 1024px 이하 JPEG (EXIF 회전도 여기서 바로춤힌다)
       const compressed = await compressPhotoForDiagnose(shot.uri, shot.width, shot.height, {
         maxSide: LIVE_COACH_FRAME_MAX_SIDE,
@@ -660,48 +870,10 @@ export function MappingTool() {
       st.remaining -= 1;
       counted = true;
       setLiveRemaining(st.remaining);
-      const context = buildAiContext('실시간 카메라 코칭 — 셔터 없이 카메라로 비추는 프레임');
+      const context = buildAiContext('실시간 카메라 코칭 — 셔터 없이 카메라로 비추는 프레임', liveAnswerNoteRef.current);
       const res = await diagnoseMappingPhoto({ imageBase64: compressed.dataUrl, mimeType: compressed.mimeType, context });
       if (session !== liveStateRef.current.alive || !liveStateRef.current.open) return;
-      st.busy = false;
-      setLiveBusy(false);
-      setLiveError(null);
-      setLiveResult(res);
-      const step = liveCoachStepAfterResult(res.status, st.remaining);
-      if (step === 'pause_aligned') {
-        livePause({ aligned: true });
-        if (voiceOnRef.current) speak(LIVE_COACH_ALIGNED_MESSAGE);
-        return;
-      }
-      if (step === 'pause_limit') {
-        // 마지막 음성은 끝까지 들려 주고 멈춘다
-        if (voiceOnRef.current) {
-          let finished = false;
-          const finish = () => {
-            if (finished) return;
-            finished = true;
-            livePause({ limitHit: true });
-          };
-          speak(res.speech, finish);
-          liveSpeechTimerRef.current = setTimeout(finish, liveCoachNextDelayMs(res.speech, true) + LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS);
-        } else {
-          livePause({ limitHit: true });
-        }
-        return;
-      }
-      if (voiceOnRef.current) {
-        // 음성 재생이 끝나면(onDone) 1.5초 뒤 다음 프레임 · onDone 이 안 와도 예상 시간 뒤 재개
-        speak(res.speech, () => {
-          if (session !== liveStateRef.current.alive) return;
-          liveScheduleNext(LIVE_COACH_AFTER_SPEECH_MS);
-        });
-        liveSpeechTimerRef.current = setTimeout(() => {
-          if (session !== liveStateRef.current.alive) return;
-          liveScheduleNext(0);
-        }, liveCoachNextDelayMs(res.speech, true));
-      } else {
-        liveScheduleNext(LIVE_COACH_MIN_INTERVAL_MS);
-      }
+      applyLiveResult(res, session);
     } catch (err) {
       if (session !== liveStateRef.current.alive) return;
       st.busy = false;
@@ -748,14 +920,79 @@ export function MappingTool() {
     st.remaining = LIVE_COACH_MAX_DIAGNOSES;
     st.limitHit = false;
     st.cameraReady = false;
+    liveAnswerNoteRef.current = null;
+    liveLastFrameRef.current = null;
     setLiveRemaining(LIVE_COACH_MAX_DIAGNOSES);
     setLivePaused(false);
     setLiveLimitHit(false);
     setLiveAlignedPause(false);
     setLiveBusy(false);
+    setLiveCardCollapsed(false);
     setLiveResult(null);
     setLiveError(null);
+    setVoiceSheetOpen(false);
     setLiveOpen(true);
+  };
+
+  /** 실시간 코칭에서 AI 질문 선택지 탭 → 고른 답을 note 에 붙여 최근 프레임으로 바로 재진단 */
+  const answerLiveQuestion = async (option: string) => {
+    const q = liveResult?.question;
+    if (!q) return;
+    const st = liveStateRef.current;
+    if (!st.open || st.busy) return;
+    tapHaptic();
+    // 자동 루프를 멈추고 바로 재진단 — 결과에 따라 다시 질문하거나 자동 코칭을 이어 간다
+    liveClearTimers();
+    st.paused = true;
+    st.busy = true;
+    setLivePaused(true);
+    setLiveBusy(true);
+    const session = st.alive;
+    const nextNote = appendAnswerNote(liveAnswerNoteRef.current, q.text, option);
+    liveAnswerNoteRef.current = nextNote;
+    setLiveCardCollapsed(false);
+    try {
+      let frame = liveLastFrameRef.current;
+      const cam = cameraRef.current;
+      if (!frame && cam && st.cameraReady) {
+        const shot = await cam.takePictureAsync({
+          quality: LIVE_COACH_FRAME_QUALITY,
+          base64: true,
+          skipProcessing: true,
+          shutterSound: false,
+        });
+        if (shot?.uri) {
+          frame = { uri: shot.uri, width: shot.width ?? 0, height: shot.height ?? 0 };
+          liveLastFrameRef.current = frame;
+        }
+      }
+      if (!frame) throw new Error('no_frame');
+      const compressed = await compressPhotoForDiagnose(frame.uri, frame.width, frame.height, {
+        maxSide: LIVE_COACH_FRAME_MAX_SIDE,
+        quality: LIVE_COACH_FRAME_QUALITY,
+      });
+      if (session !== liveStateRef.current.alive || !liveStateRef.current.open) return;
+      if (st.remaining > 0) {
+        st.remaining -= 1;
+        setLiveRemaining(st.remaining);
+      }
+      const context = buildAiContext('실시간 카메라 코칭 — AI 질문에 답한 뒤 같은 장면 재진단', nextNote);
+      const res = await diagnoseMappingPhoto({ imageBase64: compressed.dataUrl, mimeType: compressed.mimeType, context });
+      if (session !== liveStateRef.current.alive || !liveStateRef.current.open) return;
+      // 답을 보냈으니 일시정지 상태를 풀고 결과에 따라 계속/질문 대기
+      st.paused = false;
+      st.limitHit = false;
+      setLivePaused(false);
+      setLiveLimitHit(false);
+      setLiveAlignedPause(false);
+      applyLiveResult(res, session);
+    } catch (err) {
+      if (session !== liveStateRef.current.alive) return;
+      st.busy = false;
+      setLiveBusy(false);
+      const msg = err instanceof MappingDiagnoseError ? err.message : '답변을 보내지 못했어요. 잠시 후 다시 시도해 주세요.';
+      setLiveError(msg);
+    }
   };
 
   const toggleLivePause = () => {
@@ -787,6 +1024,7 @@ export function MappingTool() {
     st.alive += 1;
     liveClearTimers();
     stopSpeech();
+    setVoiceSheetOpen(false);
     setLiveOpen(false);
     setLivePaused(false);
     setLiveBusy(false);
@@ -837,7 +1075,151 @@ export function MappingTool() {
 
   const checkedCount = ALIGNMENT_STEPS.filter((s) => checkedSteps.includes(s.id)).length;
   const activePlanTab = plan ? SUB_TABS.find((t) => t.key === plan.tab) : null;
-  const liveTone = liveResult ? diagnoseStatusTone(liveResult.status) : null;
+
+  /* ────────── 실시간 전체화면 몰입 모드: 상태 배지 · 자막 카드 문구 ────────── */
+  const liveAwaitingAnswer = livePaused && !!liveResult?.question && !liveBusy && !liveAlignedPause && !liveLimitHit;
+  const liveBadge: { label: string; color: string } = liveBusy
+    ? { label: '분석 중', color: '#C8FF3E' }
+    : liveAlignedPause || liveResult?.status === 'aligned'
+      ? { label: '정렬 완료', color: '#4ADE80' }
+      : liveAwaitingAnswer
+        ? { label: '답변 대기', color: '#7DD3FC' }
+        : livePaused || liveLimitHit
+          ? { label: '일시정지', color: '#FFFFFF' }
+          : liveResult?.status === 'retake'
+            ? { label: '다시 찍기', color: '#FF8072' }
+            : liveResult
+              ? { label: '조정 필요', color: '#FFC24B' }
+              : { label: '비추는 중', color: '#C8FF3E' };
+  const liveSummaryLine = liveAlignedPause
+    ? '정렬 완료'
+    : liveLimitHit
+      ? `자동 진단 ${LIVE_COACH_MAX_DIAGNOSES}회를 다 썼어요`
+      : liveError && !liveResult
+        ? '프레임을 읽지 못했어요'
+        : liveResult?.summary ??
+          (livePaused ? '일시정지했어요' : liveBusy ? 'AI가 화면을 살펴보고 있어요…' : '카메라를 프로젝터 화면에 비춰 주세요');
+  const liveSpeechLine = liveAlignedPause
+    ? LIVE_COACH_ALIGNED_MESSAGE
+    : liveError
+      ? liveError
+      : liveLimitHit
+        ? '계속하려면 「계속」을 눌러 주세요'
+        : liveResult?.speech ??
+          (livePaused ? '일시정지했어요' : liveBusy ? '프레임을 살펴보고 있어요…' : '카메라를 프로젝터 화면에 비춰 주세요');
+  const liveQuestion = liveResult?.question ?? null;
+
+  /* ────────── 한국어 목소리 설정 시트 (진단 카드 · 실시간 모달 양쪽에서 쓴다) ────────── */
+  const renderVoiceSheet = () => {
+    if (!voiceSheetOpen) return null;
+    const current = sanitizeVoiceSettings(voiceSettings);
+    return (
+      <View style={styles.voiceOverlay}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={closeVoiceSheet} accessibilityLabel="목소리 설정 닫기" />
+        <View style={[styles.voiceSheet, { paddingBottom: Math.max(insets.bottom, 14) + 10 }]}>
+          <View style={styles.voiceSheetHead}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="options-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.voiceSheetTitle}>목소리 설정</Text>
+            </View>
+            <PressableScale onPress={closeVoiceSheet} style={styles.voiceSheetClose} haptic="light">
+              <Ionicons name="close" size={18} color="#FFFFFF" />
+            </PressableScale>
+          </View>
+          <ScrollView
+            style={{ maxHeight: winH * 0.62 }}
+            contentContainerStyle={{ gap: 12 }}
+            showsVerticalScrollIndicator={false}
+          >
+            <View>
+              <Text style={styles.voiceSheetLabel}>한국어 목소리</Text>
+              <View style={styles.voiceChipWrap}>
+                <PressableScale
+                  onPress={() => pickVoiceIdentifier(null)}
+                  style={[styles.voiceChip, current.voiceIdentifier === null && styles.voiceChipOn]}
+                  haptic="light"
+                >
+                  <Text style={[styles.voiceChipText, current.voiceIdentifier === null && styles.voiceChipTextOn]}>
+                    기본 (기기 자동)
+                  </Text>
+                </PressableScale>
+                {koreanVoices.map((v) => {
+                  const on = current.voiceIdentifier === v.identifier;
+                  return (
+                    <PressableScale
+                      key={v.identifier}
+                      onPress={() => pickVoiceIdentifier(v.identifier)}
+                      style={[styles.voiceChip, on && styles.voiceChipOn]}
+                      haptic="light"
+                    >
+                      <Text style={[styles.voiceChipText, on && styles.voiceChipTextOn]}>
+                        {v.name} · {voiceQualityLabel(v.quality)}
+                      </Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+              {koreanVoices.length === 0 ? (
+                <Text style={styles.voiceSheetNote}>
+                  기기에서 한국어 목소리 목록을 불러오지 못했어요. 지금은 기본 한국어 목소리로 읽어 줘요.
+                </Text>
+              ) : (
+                <Text style={styles.voiceSheetNote}>
+                  더 좋은 목소리는 아이폰 설정 → 손쉬운 사용 → 콘텐츠 말하기 → 음성 → 한국어에서 음질을 내려받으세요.
+                </Text>
+              )}
+            </View>
+
+            <View>
+              <Text style={styles.voiceSheetLabel}>말하기 속도</Text>
+              <View style={styles.voiceChipWrap}>
+                {VOICE_RATE_OPTIONS.map((o) => {
+                  const on = Math.abs(current.rate - o.value) < 0.005;
+                  return (
+                    <PressableScale
+                      key={o.value}
+                      onPress={() => pickVoiceRate(o.value)}
+                      style={[styles.voiceChip, on && styles.voiceChipOn]}
+                      haptic="light"
+                    >
+                      <Text style={[styles.voiceChipText, on && styles.voiceChipTextOn]}>
+                        {o.label} {o.value.toFixed(2)}
+                      </Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View>
+              <Text style={styles.voiceSheetLabel}>목소리 높낮이</Text>
+              <View style={styles.voiceChipWrap}>
+                {VOICE_PITCH_OPTIONS.map((o) => {
+                  const on = Math.abs(current.pitch - o.value) < 0.005;
+                  return (
+                    <PressableScale
+                      key={o.value}
+                      onPress={() => pickVoicePitch(o.value)}
+                      style={[styles.voiceChip, on && styles.voiceChipOn]}
+                      haptic="light"
+                    >
+                      <Text style={[styles.voiceChipText, on && styles.voiceChipTextOn]}>{o.label}</Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+            </View>
+
+            <PressableScale onPress={() => previewVoice()} style={styles.voicePreviewBtn} haptic="medium">
+              <Ionicons name="volume-high-outline" size={16} color={colors.onLime} />
+              <Text style={styles.voicePreviewBtnText}>이 목소리로 들어보기</Text>
+            </PressableScale>
+            <Text style={styles.voicePreviewText}>“{VOICE_PREVIEW_TEXT}”</Text>
+          </ScrollView>
+        </View>
+      </View>
+    );
+  };
 
   /* ─────────────────────────── AI 카메라 진단 버튼 · 결과 카드 ─────────────────────────── */
 
@@ -907,6 +1289,36 @@ export function MappingTool() {
             <Text style={styles.aiSpeechLabel}>AI 음성 멘트</Text>
           </View>
           <Text style={styles.aiSpeechText}>{diagResult.speech}</Text>
+
+          {diagResult.question ? (
+            <View style={styles.aiQuestionBox}>
+              {diagResult.question.text ? (
+                <View style={styles.aiQuestionHead}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={14} color={colors.limeInk} />
+                  <Text style={styles.aiQuestionText}>{diagResult.question.text}</Text>
+                </View>
+              ) : null}
+              {diagResult.question.options.length > 0 ? (
+                <>
+                  <Text style={styles.aiQuestionHint}>답을 고르면 같은 사진으로 바로 이어서 코칭해요</Text>
+                  <View style={styles.aiQuestionOptions}>
+                    {diagResult.question.options.map((opt) => (
+                      <PressableScale
+                        key={opt}
+                        onPress={() => void answerDiagQuestion(opt)}
+                        style={[styles.aiQuestionChip, diagLoading && styles.aiBtnDisabled]}
+                        haptic="medium"
+                        disabled={diagLoading}
+                      >
+                        <Text style={styles.aiQuestionChipText}>{opt}</Text>
+                      </PressableScale>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+            </View>
+          ) : null}
+
           <View style={styles.row2}>
             <PressableScale
               onPress={() => {
@@ -930,6 +1342,13 @@ export function MappingTool() {
               </Text>
             </PressableScale>
           </View>
+          <PressableScale onPress={openVoiceSheet} style={styles.voiceSettingBtn} haptic="light">
+            <Ionicons name="options-outline" size={15} color={colors.ink2} />
+            <Text style={styles.voiceSettingBtnText} numberOfLines={1}>
+              ⚙ 목소리 설정 · {voiceSettingsSummary(voiceSettings)}
+            </Text>
+            <Ionicons name="chevron-forward" size={14} color={colors.ink3} />
+          </PressableScale>
         </View>
 
         {diagResult.steps.length > 0 ? (
@@ -960,6 +1379,8 @@ export function MappingTool() {
             <Text style={styles.aiTipText}>{diagResult.blendTip}</Text>
           </View>
         ) : null}
+
+        <DiagnoseExtrasSection result={diagResult} />
 
         <Text style={styles.aiMetaText}>
           {diagResult.model ? `모델 ${diagResult.model}` : 'AI 진단'}
@@ -1604,29 +2025,41 @@ export function MappingTool() {
         </SafeAreaView>
       </Modal>
 
-      {/* 실시간 AI 코칭 모달 — 셔터 없이 카메라를 비추면 자동으로 프레임을 진단한다 */}
+      {/* 실시간 AI 코칭 모달 — 진짜 꽉 찬 전체화면 몰입 모드 (헤더 · 하단 탭 · 상태바 숨김) */}
       <Modal
         visible={liveOpen}
         animationType="fade"
         onRequestClose={closeLiveCoach}
-        presentationStyle="overFullScreen"
+        presentationStyle="fullScreen"
         statusBarTranslucent
+        navigationBarTranslucent
       >
+        <StatusBar hidden />
         <View style={styles.liveRoot}>
           {camPerm?.granted ? (
             <CameraView ref={cameraRef} style={StyleSheet.absoluteFill} facing="back" onCameraReady={onLiveCameraReady} />
           ) : null}
-          <SafeAreaView style={styles.liveSafe} edges={['top', 'bottom']} pointerEvents="box-none">
-            <View style={styles.liveTopBar}>
-              <View style={styles.liveTopPill}>
-                <Ionicons name={livePaused ? 'pause-circle' : 'videocam'} size={14} color="#FFFFFF" />
-                <Text style={styles.liveTopText}>
-                  실시간 AI 코칭 · {livePaused ? '일시정지' : liveBusy ? '분석 중' : '비추는 중'}
-                </Text>
+
+          {/* 화면 아무 곳이나 탭 → 하단 자막 카드 접기/펼치기 (✕ 나오기는 항상 보임) */}
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (!voiceSheetOpen) setLiveCardCollapsed((v) => !v);
+            }}
+            accessibilityLabel="자막 카드 접기 또는 펼치기"
+          />
+
+          <View style={styles.liveOverlay} pointerEvents="box-none">
+            {/* 좌측 상단: 아주 작은 상태 배지 · 우측 상단: ✕ 나오기 */}
+            <View style={[styles.liveTopBar, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
+              <View style={styles.liveTopPill} pointerEvents="none">
+                <View style={[styles.liveDot, { backgroundColor: liveBadge.color }]} />
+                <Text style={styles.liveTopText}>{liveBadge.label}</Text>
+                <Text style={styles.liveTopRemain}>· 남은 {liveRemaining}회</Text>
               </View>
-              <PressableScale onPress={closeLiveCoach} style={styles.liveCloseBtn} haptic="light">
-                <Ionicons name="close" size={16} color="#FFFFFF" />
-                <Text style={styles.liveCloseText}>닫기</Text>
+              <PressableScale onPress={closeLiveCoach} style={styles.liveExitBtn} haptic="medium">
+                <Ionicons name="close" size={17} color="#FFFFFF" />
+                <Text style={styles.liveExitText}>나오기</Text>
               </PressableScale>
             </View>
 
@@ -1634,59 +2067,120 @@ export function MappingTool() {
               <View style={styles.liveFrameGuide} />
             </View>
 
-            <View style={styles.liveBottom}>
-              {liveResult && liveTone ? (
-                <>
-                  <View style={styles.liveStatusRow}>
-                    <View style={[styles.aiStatusBadge, { backgroundColor: liveTone.bg, borderColor: liveTone.border }]}>
-                      <Ionicons name={liveTone.icon} size={13} color={liveTone.fg} />
-                      <Text style={[styles.aiStatusText, { color: liveTone.fg }]}>{liveTone.label}</Text>
+            {!liveCardCollapsed ? (
+              <View
+                style={[styles.liveBottomWrap, { paddingBottom: Math.max(insets.bottom, 10) + 4 }]}
+                pointerEvents="box-none"
+              >
+                <View style={styles.liveBottom}>
+                  <View style={styles.liveCardHead}>
+                    <View style={styles.liveCardHeadLeft}>
+                      <View style={[styles.liveDot, { backgroundColor: liveBadge.color }]} />
+                      <Text style={styles.liveCardHeadText}>{liveBadge.label}</Text>
                     </View>
-                    <Text style={styles.liveRemainText}>남은 자동 진단 {liveRemaining}회</Text>
+                    <PressableScale
+                      onPress={() => {
+                        tapHaptic();
+                        setLiveCardCollapsed(true);
+                      }}
+                      style={styles.liveCardFoldBtn}
+                      haptic="light"
+                    >
+                      <Ionicons name="chevron-down" size={16} color="rgba(255,255,255,0.85)" />
+                    </PressableScale>
                   </View>
-                  <Text style={styles.liveSummary} numberOfLines={3}>
-                    {liveResult.summary}
+
+                  <Text style={styles.liveSummary} numberOfLines={1}>
+                    {liveSummaryLine}
                   </Text>
-                  {liveResult.steps[0] ? (
-                    <Text style={styles.liveStep} numberOfLines={2}>
-                      {liveResult.steps[0].target ? `${liveResult.steps[0].target} · ` : ''}
-                      {liveResult.steps[0].action}
-                    </Text>
+                  <Text style={styles.liveSpeech} numberOfLines={2}>
+                    {liveSpeechLine}
+                  </Text>
+
+                  {liveQuestion && (liveQuestion.text || liveQuestion.options.length > 0) ? (
+                    <View style={styles.liveQuestionBox}>
+                      {liveQuestion.text ? (
+                        <Text style={styles.liveQuestionText} numberOfLines={2}>
+                          ❓ {liveQuestion.text}
+                        </Text>
+                      ) : null}
+                      {liveQuestion.options.length > 0 ? (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.liveQuestionChips}
+                        >
+                          {liveQuestion.options.map((opt) => (
+                            <PressableScale
+                              key={opt}
+                              onPress={() => void answerLiveQuestion(opt)}
+                              style={[styles.liveQuestionChip, liveBusy && styles.aiBtnDisabled]}
+                              haptic="medium"
+                              disabled={liveBusy}
+                            >
+                              <Text style={styles.liveQuestionChipText}>{opt}</Text>
+                            </PressableScale>
+                          ))}
+                        </ScrollView>
+                      ) : null}
+                    </View>
                   ) : null}
-                </>
-              ) : (
-                <Text style={styles.liveWaiting}>
-                  {liveError
-                    ? liveError
-                    : livePaused
-                      ? '일시정지했어요'
-                      : liveBusy
-                        ? '프레임을 살펴보고 있어요…'
-                        : '카메라를 프로젝터 화면에 비춰 주세요'}
-                </Text>
-              )}
-              {liveResult && liveError ? <Text style={styles.liveErrorText}>{liveError}</Text> : null}
-              {liveAlignedPause ? <Text style={styles.liveHint}>{LIVE_COACH_ALIGNED_MESSAGE}</Text> : null}
-              {liveLimitHit ? (
-                <Text style={styles.liveHint}>
-                  자동 진단 {LIVE_COACH_MAX_DIAGNOSES}회를 다 썼어요. 계속하려면 「계속하기」를 눌러 주세요.
-                </Text>
-              ) : null}
-              <View style={styles.liveBtnRow}>
-                <PressableScale onPress={toggleLivePause} style={[styles.liveBtn, styles.liveBtnPrimary]} haptic="medium">
-                  <Ionicons name={livePaused ? 'play' : 'pause'} size={16} color={colors.onLime} />
-                  <Text style={styles.liveBtnPrimaryText}>
-                    {livePaused ? (liveLimitHit ? '계속하기' : '계속') : '일시정지'}
+
+                  <View style={styles.liveBtnRow}>
+                    <PressableScale onPress={toggleLivePause} style={[styles.liveMiniBtn, styles.liveMiniBtnPrimary]} haptic="medium">
+                      <Ionicons name={livePaused ? 'play' : 'pause'} size={15} color={colors.onLime} />
+                      <Text style={styles.liveMiniBtnPrimaryText}>
+                        {livePaused ? (liveLimitHit ? '계속하기' : '계속') : '일시정지'}
+                      </Text>
+                    </PressableScale>
+                    <PressableScale onPress={replayLiveSpeech} style={styles.liveMiniBtn} haptic="light">
+                      <Ionicons name="volume-medium-outline" size={15} color="#FFFFFF" />
+                      <Text style={styles.liveMiniBtnText}>다시 듣기</Text>
+                    </PressableScale>
+                    <PressableScale onPress={openVoiceSheet} style={styles.liveMiniBtn} haptic="light">
+                      <Ionicons name="options-outline" size={15} color="#FFFFFF" />
+                      <Text style={styles.liveMiniBtnText}>목소리</Text>
+                    </PressableScale>
+                  </View>
+                </View>
+              </View>
+            ) : (
+              <View
+                style={[styles.liveBottomWrap, { paddingBottom: Math.max(insets.bottom, 10) + 4 }]}
+                pointerEvents="box-none"
+              >
+                <PressableScale
+                  onPress={() => {
+                    tapHaptic();
+                    setLiveCardCollapsed(false);
+                  }}
+                  style={styles.liveCollapsedPill}
+                  haptic="light"
+                >
+                  <View style={[styles.liveDot, { backgroundColor: liveBadge.color }]} />
+                  <Text style={styles.liveCollapsedText} numberOfLines={1}>
+                    {liveQuestion ? '❓ 질문에 답하기' : liveSummaryLine}
                   </Text>
-                </PressableScale>
-                <PressableScale onPress={replayLiveSpeech} style={styles.liveBtn} haptic="light">
-                  <Ionicons name="volume-medium-outline" size={16} color="#FFFFFF" />
-                  <Text style={styles.liveBtnText}>음성 다시 듣기</Text>
+                  <Ionicons name="chevron-up" size={16} color="#FFFFFF" />
                 </PressableScale>
               </View>
-            </View>
-          </SafeAreaView>
+            )}
+          </View>
+
+          {renderVoiceSheet()}
         </View>
+      </Modal>
+
+      {/* 목소리 설정 시트 — 실시간 모달 밖(진단 결과 카드)에서 열 때 */}
+      <Modal
+        visible={voiceSheetOpen && !liveOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={closeVoiceSheet}
+        statusBarTranslucent
+        navigationBarTranslucent
+      >
+        {renderVoiceSheet()}
       </Modal>
     </View>
   );
@@ -1802,6 +2296,81 @@ function EdgeLine({ a, b, color, width = 2 }: { a: Pt; b: Pt; color: string; wid
 }
 
 /* ─────────────────────────── 공용 작은 부품 ─────────────────────────── */
+
+/** 선택 필드(컬러 매칭 · 프로젝터 설정 체크 · 미세조정) — 값이 있을 때만 보이는 접이식 섹션 */
+function DiagnoseExtrasSection({ result }: { result: DiagnoseResult }) {
+  const [open, setOpen] = useState(false);
+  if (!hasDiagnoseExtras(result)) return null;
+  const cc = result.colorCheck;
+  const colorRows = cc
+    ? [
+        { key: 'brightness', label: '밝기', text: cc.brightness },
+        { key: 'colorTemp', label: '색온도', text: cc.colorTemp },
+        { key: 'rgbAdjust', label: 'RGB 조정', text: cc.rgbAdjust },
+        { key: 'contrast', label: '대비', text: cc.contrast },
+      ].filter((r) => !!r.text)
+    : [];
+  const ps = result.projectorSettings ?? [];
+  return (
+    <View style={styles.extrasBox}>
+      <PressableScale
+        onPress={() => {
+          tapHaptic();
+          setOpen((v) => !v);
+        }}
+        style={styles.extrasHead}
+        haptic="light"
+      >
+        <Text style={styles.extrasTitle}>🎨 컬러 매칭 · 프로젝터 설정 체크 · 미세조정</Text>
+        <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={16} color={colors.ink3} />
+      </PressableScale>
+      {!open && result.fineTune ? (
+        <Text style={styles.extrasPeek} numberOfLines={1}>
+          미세조정 · {result.fineTune}
+        </Text>
+      ) : null}
+      {open ? (
+        <View style={{ gap: 10, marginTop: 8 }}>
+          {colorRows.length > 0 ? (
+            <View>
+              <Text style={styles.extrasSubLabel}>컬러 매칭</Text>
+              {colorRows.map((r) => (
+                <View key={r.key} style={styles.extrasRow}>
+                  <View style={styles.extrasPill}>
+                    <Text style={styles.extrasPillText}>{r.label}</Text>
+                  </View>
+                  <Text style={[styles.extrasText, { flex: 1, minWidth: 0 }]}>{r.text}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {ps.length > 0 ? (
+            <View>
+              <Text style={styles.extrasSubLabel}>프로젝터 설정 체크</Text>
+              {ps.map((p, i) => (
+                <View key={`${p.item}-${i}`} style={styles.extrasRow}>
+                  <Ionicons name="checkbox-outline" size={14} color={colors.limeInk} style={{ marginTop: 2 }} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    {p.item ? <Text style={styles.extrasItem}>{p.item}</Text> : null}
+                    {p.check ? <Text style={[styles.extrasText, { flex: 1, minWidth: 0 }]}>{p.check}</Text> : null}
+                  </View>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {result.fineTune ? (
+            <View>
+              <Text style={styles.extrasSubLabel}>미세조정</Text>
+              <View style={styles.extrasFineBox}>
+                <Text style={styles.extrasText}>{result.fineTune}</Text>
+              </View>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
 
 function Chip({
   label,
@@ -2496,78 +3065,260 @@ const styles = themedStyles(() =>
     aiTipText: { flex: 1, ...type.small, fontSize: 12.5, lineHeight: 18, fontWeight: '600', color: colors.ink2 },
     aiMetaText: { ...type.small, fontSize: 10.5, lineHeight: 14, color: colors.ink3, marginTop: sp.sm },
 
-    /* 실시간 AI 코칭 모달 (카메라 위 오버레이 · 항상 어두운 배경 기준) */
+    /* AI 질문 + 답변 선택지 (진단 결과 카드) */
+    aiQuestionBox: {
+      marginTop: sp.sm,
+      padding: 10,
+      borderRadius: radius.md,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+      gap: 6,
+    },
+    aiQuestionHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+    aiQuestionText: { flex: 1, fontSize: 14.5, lineHeight: 20, fontWeight: '800', color: colors.ink },
+    aiQuestionHint: { ...type.small, fontSize: 11.5, lineHeight: 15, color: colors.ink3, fontWeight: '600' },
+    aiQuestionOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    aiQuestionChip: {
+      minHeight: 40,
+      justifyContent: 'center',
+      paddingHorizontal: 13,
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    aiQuestionChipText: { fontSize: 13.5, fontWeight: '800', color: colors.limeInk },
+
+    /* 목소리 설정 버튼 (진단 결과 카드) */
+    voiceSettingBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      minHeight: 40,
+      marginTop: sp.sm,
+      paddingHorizontal: 10,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    voiceSettingBtnText: { flex: 1, ...type.small, fontSize: 12.5, fontWeight: '700', color: colors.ink2 },
+
+    /* 접이식 선택 정보 섹션 (컬러 매칭 · 프로젝터 설정 체크 · 미세조정) */
+    extrasBox: {
+      marginTop: sp.md,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: radius.md,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    extrasHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 30 },
+    extrasTitle: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '800', color: colors.ink },
+    extrasPeek: { ...type.small, fontSize: 12, lineHeight: 17, color: colors.ink3, marginTop: 4 },
+    extrasSubLabel: { ...type.small, fontSize: 11.5, fontWeight: '800', color: colors.limeInk, marginBottom: 2 },
+    extrasRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, marginTop: 5 },
+    extrasPill: {
+      minWidth: 50,
+      alignItems: 'center',
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: radius.sm,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    extrasPillText: { fontSize: 11, fontWeight: '800', color: colors.limeInk },
+    extrasItem: { fontSize: 13.5, lineHeight: 19, fontWeight: '800', color: colors.ink },
+    extrasText: { fontSize: 13, lineHeight: 19, fontWeight: '600', color: colors.ink2 },
+    extrasFineBox: {
+      padding: 9,
+      borderRadius: radius.sm,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+
+    /* 실시간 AI 코칭 — 전체화면 몰입 모드 (카메라 위 오버레이 · 항상 어두운 배경 기준) */
     liveRoot: { flex: 1, backgroundColor: '#000000' },
-    liveSafe: { flex: 1 },
+    liveOverlay: { flex: 1 },
     liveTopBar: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: sp.lg,
-      paddingVertical: sp.sm,
-      gap: sp.sm,
+      paddingHorizontal: 14,
+      paddingBottom: 8,
+      gap: 8,
     },
     liveTopPill: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingHorizontal: 11,
+      paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: radius.pill,
-      backgroundColor: 'rgba(0,0,0,0.55)',
+      backgroundColor: 'rgba(0,0,0,0.5)',
     },
-    liveTopText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
-    liveCloseBtn: {
+    liveDot: { width: 7, height: 7, borderRadius: 4 },
+    liveTopText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
+    liveTopRemain: { fontSize: 11.5, fontWeight: '700', color: 'rgba(255,255,255,0.72)' },
+    liveExitBtn: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 12,
-      minHeight: 38,
+      justifyContent: 'center',
+      gap: 3,
+      paddingLeft: 10,
+      paddingRight: 14,
+      minHeight: 44,
+      minWidth: 44,
       borderRadius: radius.pill,
-      backgroundColor: 'rgba(0,0,0,0.55)',
+      backgroundColor: 'rgba(0,0,0,0.58)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.16)',
     },
-    liveCloseText: { fontSize: 13, fontWeight: '800', color: '#FFFFFF' },
+    liveExitText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
     liveStage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     liveFrameGuide: {
-      width: '86%',
+      width: '78%',
       aspectRatio: 16 / 9,
       borderRadius: radius.lg,
       borderWidth: 1.5,
       borderStyle: 'dashed',
-      borderColor: 'rgba(255,255,255,0.55)',
+      borderColor: 'rgba(255,255,255,0.38)',
     },
+    liveBottomWrap: { paddingHorizontal: 12 },
     liveBottom: {
-      marginHorizontal: sp.md,
-      marginBottom: sp.sm,
-      padding: sp.md,
+      paddingHorizontal: 12,
+      paddingTop: 9,
+      paddingBottom: 10,
       borderRadius: radius.xl,
-      backgroundColor: 'rgba(14,15,16,0.82)',
+      backgroundColor: 'rgba(14,15,16,0.7)',
       borderWidth: 1,
-      borderColor: 'rgba(200,255,62,0.45)',
+      borderColor: 'rgba(200,255,62,0.35)',
+      gap: 5,
+    },
+    liveCardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    liveCardHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    liveCardHeadText: { fontSize: 11.5, fontWeight: '800', color: 'rgba(255,255,255,0.85)' },
+    liveCardFoldBtn: {
+      width: 34,
+      height: 34,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(255,255,255,0.10)',
+    },
+    liveSummary: { fontSize: 15.5, lineHeight: 20, fontWeight: '800', color: '#FFFFFF' },
+    liveSpeech: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: '#D9DDE1' },
+    liveQuestionBox: {
+      marginTop: 3,
+      padding: 9,
+      borderRadius: radius.md,
+      backgroundColor: 'rgba(200,255,62,0.12)',
+      borderWidth: 1,
+      borderColor: 'rgba(200,255,62,0.4)',
       gap: 7,
     },
-    liveStatusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: sp.sm },
-    liveRemainText: { fontSize: 11.5, fontWeight: '700', color: 'rgba(255,255,255,0.78)' },
-    liveSummary: { fontSize: 17, lineHeight: 23, fontWeight: '800', color: '#FFFFFF' },
-    liveStep: { fontSize: 13.5, lineHeight: 19, fontWeight: '600', color: '#D9DDE1' },
-    liveWaiting: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: '#FFFFFF' },
-    liveErrorText: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: '#FF8072' },
-    liveHint: { fontSize: 12.5, lineHeight: 18, fontWeight: '700', color: '#C8FF3E' },
-    liveBtnRow: { flexDirection: 'row', gap: sp.sm, marginTop: 2 },
-    liveBtn: {
+    liveQuestionText: { fontSize: 13.5, lineHeight: 19, fontWeight: '800', color: '#FFFFFF' },
+    liveQuestionChips: { gap: 6, paddingRight: 4 },
+    liveQuestionChip: {
+      minHeight: 38,
+      justifyContent: 'center',
+      paddingHorizontal: 13,
+      borderRadius: radius.pill,
+      backgroundColor: colors.lime,
+    },
+    liveQuestionChipText: { fontSize: 13, fontWeight: '800', color: colors.onLime },
+    liveBtnRow: { flexDirection: 'row', gap: 6, marginTop: 3 },
+    liveMiniBtn: {
       flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      minHeight: 42,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(255,255,255,0.14)',
+      paddingHorizontal: 6,
+    },
+    liveMiniBtnPrimary: { backgroundColor: colors.lime },
+    liveMiniBtnPrimaryText: { fontSize: 13, fontWeight: '800', color: colors.onLime },
+    liveMiniBtnText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
+    liveCollapsedPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      alignSelf: 'center',
+      maxWidth: '92%',
+      paddingHorizontal: 14,
+      minHeight: 42,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(14,15,16,0.72)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.16)',
+    },
+    liveCollapsedText: { flexShrink: 1, fontSize: 12.5, fontWeight: '700', color: '#FFFFFF' },
+
+    /* 한국어 목소리 설정 시트 (진단 카드 · 실시간 모달 공용) */
+    voiceOverlay: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      justifyContent: 'flex-end',
+      backgroundColor: 'rgba(0,0,0,0.55)',
+      zIndex: 20,
+      elevation: 20,
+    },
+    voiceSheet: {
+      paddingHorizontal: 16,
+      paddingTop: 14,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      backgroundColor: '#141517',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.10)',
+    },
+    voiceSheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+    voiceSheetTitle: { fontSize: 16, fontWeight: '800', color: '#FFFFFF' },
+    voiceSheetClose: {
+      width: 36,
+      height: 36,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(255,255,255,0.10)',
+    },
+    voiceSheetLabel: { fontSize: 12.5, fontWeight: '800', color: colors.lime, marginBottom: 7 },
+    voiceChipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
+    voiceChip: {
+      minHeight: 40,
+      justifyContent: 'center',
+      paddingHorizontal: 13,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(255,255,255,0.08)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.14)',
+    },
+    voiceChipOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    voiceChipText: { fontSize: 13, fontWeight: '700', color: '#E6E8EA' },
+    voiceChipTextOn: { color: colors.onLime, fontWeight: '800' },
+    voiceSheetNote: { fontSize: 11.5, lineHeight: 16, fontWeight: '600', color: 'rgba(255,255,255,0.55)', marginTop: 7 },
+    voicePreviewBtn: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 6,
       minHeight: 48,
       borderRadius: radius.md,
-      backgroundColor: 'rgba(255,255,255,0.14)',
-      paddingHorizontal: 8,
+      backgroundColor: colors.lime,
+      marginTop: 4,
     },
-    liveBtnPrimary: { backgroundColor: colors.lime },
-    liveBtnPrimaryText: { fontSize: 14.5, fontWeight: '800', color: colors.onLime },
-    liveBtnText: { fontSize: 13.5, fontWeight: '800', color: '#FFFFFF' },
+    voicePreviewBtnText: { fontSize: 14.5, fontWeight: '800', color: colors.onLime },
+    voicePreviewText: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: 'rgba(255,255,255,0.7)' },
 
     fieldLabel: { ...type.small, fontWeight: '600', color: colors.ink3, marginTop: sp.md, marginBottom: 6 },
 

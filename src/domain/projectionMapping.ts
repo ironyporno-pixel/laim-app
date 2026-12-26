@@ -1002,7 +1002,32 @@ export type DiagnoseResult = {
   blendTip: string;
   model?: string;
   latencyMs?: number;
+  /** 선택 필드 — 서버가 보내 줄 때만 있다 (2대 컬러 매칭 체크) */
+  colorCheck?: DiagnoseColorCheck;
+  /** 선택 필드 — 프로젝터 자체 설정 체크리스트 */
+  projectorSettings?: DiagnoseProjectorSetting[];
+  /** 선택 필드 — 마지막 미세조정 한 줄 */
+  fineTune?: string;
+  /** 선택 필드 — AI가 사람에게 되묻는 질문 + 답변 선택지 (2~4개) */
+  question?: DiagnoseQuestion;
 };
+
+/** AI가 사람에게 묻는 한 줄 질문과 선택지 — 답을 고르면 context.note 에 담아 바로 재진단 */
+export type DiagnoseQuestion = { text: string; options: string[] };
+
+/** 사진 진단 context.note 최대 길이 (buildDiagnoseContext 와 같은 값) */
+export const DIAGNOSE_NOTE_MAX = 300;
+
+/** 2대 엣지 블렌딩 컬러 매칭 — 항목별 짧은 안내 (서버 선택 필드) */
+export type DiagnoseColorCheck = {
+  brightness: string;
+  colorTemp: string;
+  rgbAdjust: string;
+  contrast: string;
+};
+
+/** 프로젝터 자체 설정 체크 — 항목 + 확인할 내용 (서버 선택 필드) */
+export type DiagnoseProjectorSetting = { item: string; check: string }; 
 
 /** 진단 실패를 화면·음성 안내용 한국어 문구와 함께 던진다 */
 export class MappingDiagnoseError extends Error {
@@ -1047,7 +1072,7 @@ export function buildDiagnoseContext(
   if (Number.isFinite(gm)) ctx.gamma = Math.round(clamp(gm, 1, 3.2) * 100) / 100;
   const symptom = (extra?.symptom ?? '').trim().slice(0, 200);
   if (symptom) ctx.symptom = symptom;
-  const note = (extra?.note ?? '').trim().slice(0, 300);
+  const note = (extra?.note ?? '').trim().slice(0, DIAGNOSE_NOTE_MAX);
   if (note) ctx.note = note;
   return ctx;
 }
@@ -1135,7 +1160,85 @@ export function parseDiagnoseResponse(raw: unknown): DiagnoseResult {
   const model = typeof rec.model === 'string' && rec.model.trim() ? rec.model.trim() : undefined;
   const latencyMs =
     typeof rec.latencyMs === 'number' && Number.isFinite(rec.latencyMs) && rec.latencyMs >= 0 ? rec.latencyMs : undefined;
-  return { status, summary: summary || speech, speech: speech || summary, steps, blendTip, model, latencyMs };
+  const colorCheck = parseColorCheck(rec.colorCheck);
+  const projectorSettings = parseProjectorSettings(rec.projectorSettings);
+  const fineTune = cleanText(rec.fineTune, 300).trim();
+  const question = parseDiagnoseQuestion(rec.question);
+  return {
+    status,
+    summary: summary || speech,
+    speech: speech || summary,
+    steps,
+    blendTip,
+    model,
+    latencyMs,
+    ...(colorCheck ? { colorCheck } : {}),
+    ...(projectorSettings.length > 0 ? { projectorSettings } : {}),
+    ...(fineTune ? { fineTune } : {}),
+    ...(question ? { question } : {}),
+  };
+}
+
+/** 선택 필드 question — { text, options(문자열, 2~4개) } 를 안전하게 정리 */
+function parseDiagnoseQuestion(raw: unknown): DiagnoseQuestion | undefined {
+  const rec = asRecord(raw);
+  if (!rec) return undefined;
+  const text = cleanText(rec.text, 240).replace(/\s+/g, ' ');
+  const options = Array.isArray(rec.options)
+    ? rec.options
+        .map((o) => (typeof o === 'string' ? o.trim().slice(0, 60) : ''))
+        .filter((o, i, arr) => !!o && arr.indexOf(o) === i)
+        .slice(0, 4)
+    : [];
+  if (!text && options.length === 0) return undefined;
+  return { text, options };
+}
+
+/**
+ * AI 질문에 고른 답변을 context.note 에 친어 붙인다 — 「질문: … / 답변: …」
+ * 여러 번 묻고 답해도 note 를 300자 이하로 유지하려고 오래된 답변부터 버린다.
+ */
+export function appendAnswerNote(previous: string | null | undefined, questionText: string, answer: string): string {
+  const q = (questionText ?? '').replace(/\s+/g, ' ').trim();
+  const a = (answer ?? '').replace(/\s+/g, ' ').trim();
+  if (!a) return (previous ?? '').trim();
+  const entry = q ? `질문: ${q} / 답변: ${a}` : `답변: ${a}`;
+  const prev = (previous ?? '').trim();
+  const list = prev ? prev.split(' | ') : [];
+  list.push(entry);
+  while (list.length > 1 && list.join(' | ').length > DIAGNOSE_NOTE_MAX) list.shift();
+  const out = list.join(' | ');
+  return out.length > DIAGNOSE_NOTE_MAX ? out.slice(out.length - DIAGNOSE_NOTE_MAX) : out;
+}
+
+/** 선택 필드 colorCheck — 있는 항목만 문자열로 정리, 비어 있으면 undefined */
+function parseColorCheck(raw: unknown): DiagnoseColorCheck | undefined {
+  const rec = asRecord(raw);
+  if (!rec) return undefined;
+  const out: DiagnoseColorCheck = {
+    brightness: cleanText(rec.brightness, 120),
+    colorTemp: cleanText(rec.colorTemp, 120),
+    rgbAdjust: cleanText(rec.rgbAdjust, 120),
+    contrast: cleanText(rec.contrast, 120),
+  };
+  return out.brightness || out.colorTemp || out.rgbAdjust || out.contrast ? out : undefined;
+}
+
+/** 선택 필드 projectorSettings — { item, check } 목록 정리 (최대 8개) */
+function parseProjectorSettings(raw: unknown): DiagnoseProjectorSetting[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((s) => asRecord(s))
+    .filter((s): s is Record<string, unknown> => !!s)
+    .map((s) => ({ item: cleanText(s.item, 80), check: cleanText(s.check, 200) }))
+    .filter((s) => s.item || s.check)
+    .slice(0, 8);
+}
+
+/** 선택 필드(컬러 매칭 · 프로젝터 설정 · 미세조정)가 하나라도 있는지 */
+export function hasDiagnoseExtras(r: DiagnoseResult | null | undefined): boolean {
+  if (!r) return false;
+  return !!(r.colorCheck || (r.projectorSettings && r.projectorSettings.length > 0) || r.fineTune);
 }
 
 type DiagnoseFetchResponse = { ok: boolean; status: number; text: () => Promise<string> };
@@ -1214,17 +1317,22 @@ export const LIVE_COACH_FRAME_QUALITY = 0.45;
 /** status 가 aligned 로 나오면 말하고 자동으로 일시정지 */
 export const LIVE_COACH_ALIGNED_MESSAGE = '완벽하게 맞았어요! 이제 Soft Edge를 켜셔도 됩니다.';
 
-/** 한국어 TTS 대략 재생 시간(ms) — 글자당 190ms + 600ms (음성 onDone 안전 타이머용) */
-export function estimateSpeechMs(text: string | null | undefined): number {
+/** 한국어 TTS 대략 재생 시간(ms) — 글자당 190ms + 600ms (음성 onDone 안전 타이머용). rate 가 느리면 비례해 길어진다 */
+export function estimateSpeechMs(text: string | null | undefined, rate: number = DEFAULT_VOICE_SETTINGS.rate): number {
   const len = (text ?? '').trim().length;
   if (len === 0) return 0;
-  return 600 + len * 190;
+  const r = typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? clamp(rate, VOICE_RATE_MIN, VOICE_RATE_MAX) : DEFAULT_VOICE_SETTINGS.rate;
+  return Math.round(600 + len * 190 * (DEFAULT_VOICE_SETTINGS.rate / r));
 }
 
 /** 다음 실시간 프레임까지 기다릴 시간 — 음성 중이면 예상 재생 + 4초, 아니면 4초 */
-export function liveCoachNextDelayMs(speechText: string | null | undefined, voiceOn: boolean): number {
+export function liveCoachNextDelayMs(
+  speechText: string | null | undefined,
+  voiceOn: boolean,
+  rate: number = DEFAULT_VOICE_SETTINGS.rate,
+): number {
   if (!voiceOn || !speechText) return LIVE_COACH_MIN_INTERVAL_MS;
-  return estimateSpeechMs(speechText) + LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS;
+  return estimateSpeechMs(speechText, rate) + LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS;
 }
 
 export type LiveCoachNextStep = 'continue' | 'pause_aligned' | 'pause_limit';
@@ -1239,6 +1347,139 @@ export function liveCoachStepAfterResult(status: DiagnoseStatus, remaining: numb
 /** 「계속하기」를 누를 때 남은 횟수 — 한도에 걸려 멈춘 경우에만 5회 추가 */
 export function liveCoachResumeRemaining(remaining: number, limitHit: boolean): number {
   return limitHit ? remaining + LIVE_COACH_RESUME_EXTRA : Math.max(0, remaining);
+}
+
+/* ─────────────────────────── 한국어 목소리 설정 (expo-speech · 기기 내장 TTS) ─────────────────────────── */
+
+/**
+ * 매핑 코치 음성 설정 — AsyncStorage(laim:mapping:v1)에 함께 저장한다.
+ * 새 네이티브 모듈 없이 이미 설치된 expo-speech 만 쓴다 (빌드 19·20 모두 OTA 호환).
+ */
+export type MappingVoiceSettings = {
+  /** expo-speech Voice 의 identifier — null 이면 기기 기본 한국어 목소리 */
+  voiceIdentifier: string | null;
+  /** 말하기 속도 — 1.0 이 보통 (기본 0.98) */
+  rate: number;
+  /** 목소리 높낮이 — 1.0 이 보통, 낮을수록 굵고 높을수록 밝다 */
+  pitch: number;
+};
+
+export const VOICE_RATE_MIN = 0.5;
+export const VOICE_RATE_MAX = 2.0;
+export const VOICE_PITCH_MIN = 0.5;
+export const VOICE_PITCH_MAX = 2.0;
+
+export const DEFAULT_VOICE_SETTINGS: MappingVoiceSettings = { voiceIdentifier: null, rate: 0.98, pitch: 1.0 };
+
+/** 말하기 속도 선택 칩 */
+export const VOICE_RATE_OPTIONS: { value: number; label: string }[] = [
+  { value: 0.8, label: '느리게' },
+  { value: 0.9, label: '차분히' },
+  { value: 0.98, label: '기본' },
+  { value: 1.1, label: '빠르게' },
+  { value: 1.25, label: '빠르게+' },
+];
+
+/** 목소리 높낮이 선택 칩 */
+export const VOICE_PITCH_OPTIONS: { value: number; label: string }[] = [
+  { value: 0.85, label: '낮게' },
+  { value: 1.0, label: '기본' },
+  { value: 1.15, label: '밝게' },
+];
+
+/** 「이 목소리로 들어보기」 미리 듣기 문장 */
+export const VOICE_PREVIEW_TEXT =
+  '프로젝터 A는 고정하고, 오른쪽 프로젝터 B의 상단 왼쪽 코너를 조금 내려 주세요.';
+
+/** 기기 음성 목록의 한국어 목소리 (expo-speech Voice 와 같은 모양) */
+export type KoreanVoice = {
+  identifier: string;
+  name: string;
+  language: string;
+  quality?: string | null;
+};
+
+/** 잘못된 저장값 · 너무 큰 값도 안전하게 기본값으로 되돌린다 */
+export function sanitizeVoiceSettings(raw: unknown): MappingVoiceSettings {
+  if (raw === null || raw === undefined) return { ...DEFAULT_VOICE_SETTINGS };
+  const rec = asRecord(raw);
+  if (!rec) return { ...DEFAULT_VOICE_SETTINGS };
+  const rateNum = typeof rec.rate === 'number' && Number.isFinite(rec.rate) ? rec.rate : DEFAULT_VOICE_SETTINGS.rate;
+  const pitchNum = typeof rec.pitch === 'number' && Number.isFinite(rec.pitch) ? rec.pitch : DEFAULT_VOICE_SETTINGS.pitch;
+  const rate = Math.round(clamp(rateNum, VOICE_RATE_MIN, VOICE_RATE_MAX) * 100) / 100;
+  const pitch = Math.round(clamp(pitchNum, VOICE_PITCH_MIN, VOICE_PITCH_MAX) * 100) / 100;
+  const voiceIdentifier =
+    typeof rec.voiceIdentifier === 'string' && rec.voiceIdentifier.trim()
+      ? rec.voiceIdentifier.trim().slice(0, 240)
+      : null;
+  return { voiceIdentifier, rate, pitch };
+}
+
+/** 기기 음성 목록에서 한국어(ko-KR · ko_KR · ko)만 골라 고음질(Enhanced) → 이름순으로 정렬 */
+export function pickKoreanVoices(voices: unknown): KoreanVoice[] {
+  if (!Array.isArray(voices)) return [];
+  const seen = new Set<string>();
+  const out: KoreanVoice[] = [];
+  for (const v of voices) {
+    const rec = asRecord(v);
+    if (!rec) continue;
+    const identifier = typeof rec.identifier === 'string' ? rec.identifier.trim() : '';
+    const language = typeof rec.language === 'string' ? rec.language.trim() : '';
+    if (!identifier || !/^ko([-_]|$)/i.test(language)) continue;
+    const key = identifier.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      identifier,
+      name: (typeof rec.name === 'string' && rec.name.trim()) || identifier,
+      language,
+      quality: typeof rec.quality === 'string' ? rec.quality : null,
+    });
+  }
+  const rank = (q: string | null | undefined) => (q && /enhanced|premium/i.test(q) ? 0 : 1);
+  out.sort((a, b) => rank(a.quality) - rank(b.quality) || a.name.localeCompare(b.name, 'ko'));
+  return out;
+}
+
+/** 목소리 품질 표시 — Enhanced 는 「고음질」 */
+export function voiceQualityLabel(quality: string | null | undefined): string {
+  return quality && /enhanced|premium/i.test(quality) ? '고음질' : '기본';
+}
+
+/** 저장된 목소리 identifier 가 이 기기에 없으면 null(기본 목소리)로 되돌린다 */
+export function resolveVoiceIdentifier(
+  voiceIdentifier: string | null | undefined,
+  voices: KoreanVoice[],
+): string | null {
+  if (!voiceIdentifier) return null;
+  return voices.some((v) => v.identifier === voiceIdentifier) ? voiceIdentifier : null;
+}
+
+/** expo-speech Speech.speak() 에 넘길 옵션 — language 외에는 저장된 설정 그대로 */
+export function buildSpeechOptions(
+  settings: MappingVoiceSettings,
+  callbacks?: { onDone?: () => void; onError?: () => void },
+): { language: string; rate: number; pitch: number; voice?: string; onDone?: () => void; onError?: () => void } {
+  const s = sanitizeVoiceSettings(settings);
+  const opts: { language: string; rate: number; pitch: number; voice?: string; onDone?: () => void; onError?: () => void } = {
+    language: 'ko-KR',
+    rate: s.rate,
+    pitch: s.pitch,
+  };
+  if (s.voiceIdentifier) opts.voice = s.voiceIdentifier;
+  if (callbacks?.onDone) opts.onDone = callbacks.onDone;
+  if (callbacks?.onError) opts.onError = callbacks.onError;
+  return opts;
+}
+
+/** 설정 요약 한 줄 — 「한국어 · 속도 0.98 · 높낮이 기본」 */
+export function voiceSettingsSummary(settings: MappingVoiceSettings): string {
+  const s = sanitizeVoiceSettings(settings);
+  const rateOpt = VOICE_RATE_OPTIONS.find((o) => Math.abs(o.value - s.rate) < 0.005);
+  const pitchOpt = VOICE_PITCH_OPTIONS.find((o) => Math.abs(o.value - s.pitch) < 0.005);
+  const rateTxt = rateOpt ? `${rateOpt.label} ${s.rate.toFixed(2)}` : s.rate.toFixed(2);
+  const pitchTxt = pitchOpt ? pitchOpt.label : s.pitch.toFixed(2);
+  return `한국어 · 속도 ${rateTxt} · 높낮이 ${pitchTxt}`;
 }
 
 /* ─────────────────────────── 실시간 양방향 음성 코치용 임시 토큰 (POST /api/mapping/live-token) ─────────────────────────── */
