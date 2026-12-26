@@ -67,6 +67,8 @@ private enum LaimTorch {
  *  · event `onWalk`.coverage — 위와 같은 커버리지 스냅샷 (진행 이벤트에 실어 보냄)
  *  · `stopWalk` 결과·meta.json 에 coverage 요약 { cellsVisited, cellsComplete, sectorsFilled, sectorsTotal }
  *  · 회전 캡처: 제자리에서 15° 돌 때마다(0.25s 간격) 프레임 캡처 — 기존 이동(0.15m/0.8s) 캡처는 그대로
+ * 빌드 23 추가:
+ *  · recognizeDocument(uris, languages?) — 문서 스캔 페이지 이미지들의 글자를 Vision OCR 로 읽는다 (DocumentOCR.swift)
  *
  * JS 쪽 사용법은 같은 폴더의 index.ts 참고.
  */
@@ -93,6 +95,14 @@ public class LaimWalkModule: Module {
 
     Function("getTorchState") { () -> [String: Any] in
       return LaimTorch.state()
+    }
+
+    // 문서 스캔 글자 인식 (Vision OCR, 빌드 23)
+    //  · uris: 스캔한 페이지 이미지 주소들(file://…) · languages: ["ko-KR","en-US"] (생략 시 한국어 우선 + 영어)
+    //  · 스캔 카메라(테두리 감지·펴기·PDF)는 expo-camera 의 scanDocumentAsync(VisionKit)가 맡는다
+    //  → { ok, pages: [{ uri, ok, text, lineCount, lines: [{ text, confidence, x, y, w, h }], width, height }], text, durationMs, languages, reason? }
+    AsyncFunction("recognizeDocument") { (uris: [String], languages: [String]?) -> [String: Any] in
+      return LaimDocumentOCR.recognize(uris: uris, languages: languages)
     }
 
     View(WalkCaptureView.self) {

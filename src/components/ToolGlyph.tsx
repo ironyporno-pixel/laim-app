@@ -41,6 +41,8 @@ function renderGlyph(id: ToolId): React.ReactNode {
       return <StudGlyph />;
     case 'mapping':
       return <MappingGlyph />;
+    case 'docscan':
+      return <DocScanGlyph />;
     case 'unit':
       return <UnitGlyph />;
     case 'stair':
@@ -123,6 +125,23 @@ function MappingGlyph() {
         <MaterialCommunityIcons name="projector" size={54} color={colors.lime} />
       </View>
       <View style={glyphStyles.mapStand} />
+    </>
+  );
+}
+
+/* 문서 스캔 — 테두리를 맞춰 편 종이 + 글줄 + 훑는 스캔 선 + 금액(₩) */
+function DocScanGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.docSheet}>
+        <View style={[glyphStyles.docLine, glyphStyles.docLineA]} />
+        <View style={[glyphStyles.docLine, glyphStyles.docLineB]} />
+        <View style={[glyphStyles.docLine, glyphStyles.docLineC]} />
+        <Text style={glyphStyles.docWon}>₩</Text>
+      </View>
+      <View style={glyphStyles.docScanLine} />
+      <View style={[glyphStyles.docCorner, glyphStyles.docCornerTL]} />
+      <View style={[glyphStyles.docCorner, glyphStyles.docCornerBR]} />
     </>
   );
 }
@@ -339,6 +358,52 @@ const glyphStyles = themedStyles(() =>
       backgroundColor: colors.lime,
       opacity: 0.55,
     },
+
+    // 문서 스캔 (52×60, 중앙 — 프로젝터 매핑 ~54px 기준에 맞춘 크기)
+    docSheet: {
+      position: 'absolute',
+      left: 21,
+      top: 18,
+      width: 42,
+      height: 48,
+      borderRadius: 6,
+      borderWidth: 2.5,
+      borderColor: colors.lime,
+      backgroundColor: colors.inset,
+    },
+    docLine: {
+      position: 'absolute',
+      left: 7,
+      height: 3,
+      borderRadius: 1.5,
+      backgroundColor: colors.lime,
+      opacity: 0.8,
+    },
+    docLineA: { top: 7, width: 22 },
+    docLineB: { top: 14, width: 16 },
+    docLineC: { top: 21, width: 19 },
+    docWon: {
+      position: 'absolute',
+      right: 4,
+      bottom: 2,
+      fontSize: 13,
+      lineHeight: 16,
+      fontWeight: '900',
+      color: colors.lime,
+    },
+    docScanLine: {
+      position: 'absolute',
+      left: 5,
+      right: 5,
+      top: 27,
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: colors.lime,
+      opacity: 0.55,
+    },
+    docCorner: { position: 'absolute', width: 12, height: 12, borderColor: colors.lime },
+    docCornerTL: { left: 16, top: 12, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 4 },
+    docCornerBR: { right: 16, bottom: 12, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 4 },
 
     // 평·헤베·루베
     areaMark: {

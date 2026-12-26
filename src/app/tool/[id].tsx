@@ -38,6 +38,7 @@ type ScanToolModule = typeof import('@/components/ScanTool');
 type ArRulerModule = typeof import('@/components/ArRuler');
 type LaserModule = typeof import('@/components/CameraLaserLevel');
 type MappingModule = typeof import('@/components/MappingTool');
+type DocScanModule = typeof import('@/components/DocScanTool');
 
 const lazyCache = new Map<string, unknown>();
 function lazyRequire<T>(key: string, load: () => T): T | null {
@@ -167,6 +168,23 @@ function SheetTool({
     return (
       <ToolFrame key="mapping" tool="mapping" onClose={onClose}>
         {Mapping ? <Mapping /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+
+  if (id === 'docscan') {
+    if (fallback) {
+      return (
+        <ToolFrame key="docscan" tool="docscan" onClose={onClose}>
+          <SensorFallback info={fallback} />
+        </ToolFrame>
+      );
+    }
+    const mod = lazyRequire<DocScanModule>('docscan', () => require('@/components/DocScanTool') as DocScanModule);
+    const DocScan = mod?.DocScanTool ?? null;
+    return (
+      <ToolFrame key="docscan" tool="docscan" onClose={onClose}>
+        {DocScan ? <DocScan /> : <SensorFallback info={GENERIC_FALLBACK} />}
       </ToolFrame>
     );
   }

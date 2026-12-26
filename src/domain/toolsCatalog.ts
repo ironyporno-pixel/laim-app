@@ -17,6 +17,7 @@ export type ToolId =
   | 'level'
   | 'stud'
   | 'mapping'
+  | 'docscan'
   | 'unit'
   | 'stair'
   | 'tile'
@@ -179,6 +180,28 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     },
   },
   {
+    id: 'docscan',
+    label: '문서 스캔',
+    title: '문서 스캔',
+    open: 'sheet',
+    guide: {
+      first: [
+        '계약서·견적서·영수증·명함·자재 계산서를 카메라로 찍으면 테두리를 자동으로 맞춰 펴요.',
+        '찍은 문서의 글자와 금액을 읽어서(OCR) 숫자를 라임색으로 강조해 보여 드려요.',
+        '글은 복사·공유하고 PDF로도 저장·공유할 수 있어요. 최근 스캔은 이 기기에 남아요.',
+      ],
+      manual: [
+        '「문서 스캔 시작」을 누르면 카메라가 열립니다. 문서가 화면 안에 들어오면 테두리를 잡아 주고, 셔터를 누르면 자동으로 펴고 밝게 정리해요.',
+        '여러 장을 찍을 때는 계속 찍고, 다 찍었으면 오른쪽 위 「저장」을 누르세요. 한 번에 최대 12쪽까지 글자를 읽어요.',
+        '글자는 한국어를 우선으로 영어까지 읽어요. 금액·날짜·사업자번호 같은 숫자는 「금액 · 숫자」 카드에 큰 금액부터 모아 보여 줘요.',
+        '「복사」로 글 전체를 클립보드에 담고 「글 공유」로 문자·카톡 등에 보내요. 「PDF 공유」는 여러 쪽을 한 파일로 묶어 보내요.',
+        '스캔 결과는 앱 문서 폴더에 저장되고, 「최근 스캔」에서 다시 열거나 삭제할 수 있어요.',
+        '글자 읽기(OCR)는 빌드 23 이상에서 동작해요. 이전 빌드에서는 스캔 이미지와 PDF만 저장·공유돼요.',
+      ],
+      caution: 'OCR로 읽은 글·금액은 빠짐이나 오타가 있을 수 있어요. 계약·정산 전 원본과 한 번 더 대조하세요.',
+    },
+  },
+  {
     id: 'unit',
     label: '평·헤베·루베',
     title: '평 · 헤베 · 루베',
@@ -312,7 +335,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
     id: 'sensor',
     title: '카메라·센서 계기',
     caption: '아이폰 카메라·센서로 재는 도구',
-    items: ['scan', 'ruler', 'level', 'stud', 'mapping'],
+    items: ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan'],
   },
   {
     id: 'calc',
@@ -419,6 +442,17 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
   }
 
   // mapping — 사진 업로드·패턴·4점 핀·계산은 웹에서도 동작하므로 막지 않는다
+  if (id === 'docscan') {
+    if (env.platform === 'ios') return null;
+    return {
+      title: FALLBACK_TITLE,
+      body: web
+        ? '문서 스캔은 카메라가 있는 아이폰 앱에서만 써요. 웹에서는 열 수 없어요. 견적서·계약서는 사진 앱으로 찍어 두고 금액을 직접 넣어 계산할 수 있어요.'
+        : '문서 스캔은 아이폰 앱(빌드 23+)에서만 써요.',
+      manualTool: null,
+      manualLabel: null,
+    };
+  }
   return null;
 }
 
