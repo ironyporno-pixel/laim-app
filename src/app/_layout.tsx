@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -12,7 +12,8 @@ import { colors, getThemeSkin, useThemeVersion } from '@/theme/tokens';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function RootLayout() {
-  const [loaded, error] = useFonts({ ...Ionicons.font });
+  // 도구 메뉴의 '실물 모양' 아이콘(ToolGlyph)이 쓰는 MaterialCommunityIcons 글꼴도 함께 준비한다
+  const [loaded, error] = useFonts({ ...Ionicons.font, ...MaterialCommunityIcons.font });
 
   useEffect(() => {
     if (loaded || error) {
@@ -64,6 +65,12 @@ function RootNavigator() {
         <Stack.Screen
           name="stud-finder"
           options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom', gestureEnabled: false }}
+        />
+        {/* 현장 도구 전체 화면 — 화면 자체는 fade 로 열고, 스케일·페이드·스캔라인 모션은 ToolFrame 이 그린다.
+            하단 전원 버튼으로 끈다 (도구 메뉴 그리드 → /tool/[id]) */}
+        <Stack.Screen
+          name="tool/[id]"
+          options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}
         />
       </Stack>
       {skin === 'laser' ? <LaserLevel /> : null}
