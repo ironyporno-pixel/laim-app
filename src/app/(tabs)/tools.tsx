@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ArRulerTool } from '@/components/ArRuler';
 import { MappingTool } from '@/components/MappingTool';
 import { PressableScale } from '@/components/PressableScale';
 import { RoomPlanDiagram } from '@/components/RoomPlanDiagram';
@@ -84,7 +85,7 @@ function loadWalkScanModal(): WalkScanModalComponent | null {
   }
 }
 
-type ToolKey = 'pay' | 'scan' | 'unit' | 'stair' | 'tile' | 'calc' | 'mapping';
+type ToolKey = 'pay' | 'scan' | 'ruler' | 'unit' | 'stair' | 'tile' | 'calc' | 'mapping';
 
 /** 이 길이(700mm) 미만 벽은 짧은 조각 벽으로 보고 목록 표에서 접어 둔다 */
 const SHORT_WALL_M = 0.7;
@@ -93,7 +94,7 @@ const SHORT_WALL_COLLAPSE_MIN = 4;
 
 /** 홈 등 다른 화면에서 `?tool=` 로 넘어온 값 확인용 */
 function isToolKey(v: unknown): v is ToolKey {
-  return v === 'pay' || v === 'scan' || v === 'unit' || v === 'stair' || v === 'tile' || v === 'calc' || v === 'mapping';
+  return v === 'pay' || v === 'scan' || v === 'ruler' || v === 'unit' || v === 'stair' || v === 'tile' || v === 'calc' || v === 'mapping';
 }
 type TaxMode = 'none' | '33' | 'vat';
 type UnitMode = 'area' | 'vol' | 'both';
@@ -104,6 +105,7 @@ type DictCat = '전체' | '공통' | '철거' | '목공' | '타일' | '설비' |
 const TOOL_TABS: { key: ToolKey; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
   { key: 'pay', label: '일당·정산', icon: 'cash-outline' },
   { key: 'scan', label: '3D 스캔', icon: 'scan-outline' },
+  { key: 'ruler', label: 'AR 줄자', icon: 'scan-circle-outline' },
   { key: 'unit', label: '평·헤베·루베', icon: 'resize-outline' },
   { key: 'stair', label: '계단·경사', icon: 'trending-up-outline' },
   { key: 'tile', label: '타일 분할', icon: 'grid-outline' },
@@ -254,6 +256,7 @@ export default function ToolsScreen() {
             onRequestScrollTop={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
           />
         )}
+        {active === 'ruler' && <ArRulerTool />}
         {active === 'unit' && <UnitTool />}
         {active === 'stair' && <StairTool />}
         {active === 'tile' && <TileTool />}
