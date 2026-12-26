@@ -62,10 +62,11 @@ function RootNavigator() {
         <Stack.Screen name="regulars" />
         <Stack.Screen name="ledger" />
         <Stack.Screen name="safety" />
-        {/* 현장 도구 전체 화면 — 아래에서 슬라이드 업, 하단 전원 버튼으로 끈다 (도구 메뉴 그리드 → /tool/[id]) */}
+        {/* 현장 도구 전체 화면 — 화면 자체는 fade 로 열고, 스케일·페이드·스캔라인 모션은 ToolFrame 이 그린다.
+            하단 전원 버튼으로 끈다 (도구 메뉴 그리드 → /tool/[id]) */}
         <Stack.Screen
           name="tool/[id]"
-          options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom', gestureEnabled: false }}
+          options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}
         />
       </Stack>
       {skin === 'laser' ? <LaserLevel /> : null}

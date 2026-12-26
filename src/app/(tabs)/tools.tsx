@@ -1,12 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import {
+  Animated,
+  Easing,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
 import { ToolGlyph } from '@/components/ToolGlyph';
 import { formatScanDate, scanSpecPieces, type StoredScan } from '@/domain/scanStore';
+import { toolMotion } from '@/domain/toolMotion';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { loadStoredScans } from '@/domain/scanStorage';
 import {
   TOOL_GRID_COLUMNS,
@@ -25,28 +35,72 @@ import { colors, radius, sp, themedStyles, useThemeVersion } from '@/theme/token
  *  · 아래 묶음: 계산·기록 (일당·정산 · 평·헤베·루베 · 계단·경사 · 타일 분할 · 물량 계산)
  *  · 각 도구는 '실물 모양' 아이콘(ToolGlyph) + 짧은 이름만 있는 네모 박스. 누르면 바로 전체 화면으로 열린다.
  *  · 긴 설명·가이드는 각 도구 화면의 처음 안내 · ? 설명서로 옮겼다(도메인 데이터: domain/toolsCatalog.ts).
+ *  · 누르는 순간(140ms) 박스가 라임빛(테두리+옅은 배경)으로 밝아지고 아이콘이 살짝 커지며 가벼운 진동이 울린다.
+ *    수치는 domain/toolMotion.ts — '동작 줄이기'가 켜져 있으면 글로우 없이 진동·축소만 남긴다.
  */
 
 const GRID_GAP = 12;
 const BOX_ASPECT = 0.92;
 
-function ToolBox({ id, width, onPress }: { id: ToolId; width: number; onPress: () => void }) {
+function ToolBox({
+  id,
+  width,
+  reduceMotion,
+  onPress,
+}: {
+  id: ToolId;
+  width: number;
+  reduceMotion: boolean;
+  onPress: () => void;
+}) {
   const item = getTool(id);
+  const motion = toolMotion(reduceMotion);
+  /** 0 = 꺼짐, 1 = 라임 글로우 켜짐 */
+  const glow = useRef(new Animated.Value(0)).current;
+
+  const pressIn = () => {
+    if (reduceMotion) return;
+    Animated.timing(glow, {
+      toValue: 1,
+      duration: motion.pressInMs,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const pressOut = () => {
+    if (reduceMotion) return;
+    Animated.timing(glow, {
+      toValue: 0,
+      duration: motion.pressOutMs,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const glyphScale = glow.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, motion.pressGlyphScale],
+  });
+
   return (
     <PressableScale
       onPress={onPress}
+      onPressIn={pressIn}
+      onPressOut={pressOut}
       style={[styles.box, { width, height: Math.round(width * BOX_ASPECT) }]}
-      haptic="medium"
+      haptic="light"
       pressedScale={0.96}
       accessibilityRole="button"
       accessibilityLabel={item.title}
     >
-      <View style={styles.glyphWrap}>
+      <Animated.View style={[styles.glyphWrap, { transform: [{ scale: glyphScale }] }]}>
         <ToolGlyph id={id} size={Math.min(92, Math.round(width * 0.52))} />
-      </View>
+      </Animated.View>
       <Text style={styles.boxLabel} numberOfLines={1}>
         {item.label}
       </Text>
+      <Animated.View pointerEvents="none" style={[styles.boxGlow, { opacity: glow }]} />
     </PressableScale>
   );
 }
@@ -58,6 +112,7 @@ export default function ToolsScreen() {
   const params = useLocalSearchParams<{ tool?: string; t?: string }>();
   const handledNavRef = useRef<string | null>(null);
   const [savedScans, setSavedScans] = useState<StoredScan[]>([]);
+  const reduceMotion = useReduceMotion();
 
   const boxW = Math.floor((Math.min(winW, 560) - sp.lg * 2 - GRID_GAP * (TOOL_GRID_COLUMNS - 1)) / TOOL_GRID_COLUMNS);
   const groups = groupedToolRows(TOOL_GRID_COLUMNS);
@@ -120,7 +175,13 @@ export default function ToolsScreen() {
               {group.rows.map((row, ri) => (
                 <View key={`${group.id}-row-${ri}`} style={styles.row}>
                   {row.map((item) => (
-                    <ToolBox key={item.id} id={item.id} width={boxW} onPress={() => openTool(item.id)} />
+                    <ToolBox
+                      key={item.id}
+                      id={item.id}
+                      width={boxW}
+                      reduceMotion={reduceMotion}
+                      onPress={() => openTool(item.id)}
+                    />
                   ))}
                 </View>
               ))}
@@ -185,6 +246,17 @@ const styles = themedStyles(() =>
       overflow: 'hidden',
     },
     glyphWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    boxGlow: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      borderRadius: radius.xl,
+      borderWidth: 1.5,
+      borderColor: colors.lime,
+      backgroundColor: colors.limeDim,
+    },
     boxLabel: { fontSize: 15.5, lineHeight: 20, fontWeight: '800', color: colors.ink, textAlign: 'center' },
     savedMini: {
       flexDirection: 'row',
