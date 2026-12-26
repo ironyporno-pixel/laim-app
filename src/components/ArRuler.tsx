@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -7,6 +7,7 @@ import { Modal, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
+import { ToolGuideSheet, useToolGuide } from '@/components/ToolGuideSheet';
 import {
   formatMeasureMeters,
   measureSegments,
@@ -27,11 +28,28 @@ import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme
  * 거리 계산 표시는 src/domain/walkScan.ts 의 순수 함수로 한다.
  */
 
-export function ArRulerTool() {
+export function ArRulerTool({
+  autoOpen = false,
+  onClosed,
+}: {
+  /** 도구 메뉴에서 바로 열 때: 열리자마자 AR 카메라 화면을 띄운다 (처음 안내는 라우트가 먼저 보여 준 뒤 autoOpen) */
+  autoOpen?: boolean;
+  /** AR 화면을 닫았을 때 (도구 전체 화면 라우트가 도구 메뉴로 돌아가는 데 쓴다) */
+  onClosed?: () => void;
+} = {}) {
   useThemeVersion();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(autoOpen);
   const nativeAvailable = useMemo(() => isWalkNativeAvailable(), []);
   const arSupported = useMemo(() => isArWorldTrackingSupported(), []);
+
+  useEffect(() => {
+    if (autoOpen) setOpen(true);
+  }, [autoOpen]);
+
+  const closeModal = () => {
+    setOpen(false);
+    onClosed?.();
+  };
 
   return (
     <View style={{ gap: sp.md }}>
@@ -65,7 +83,7 @@ export function ArRulerTool() {
         ) : null}
       </View>
 
-      {open ? <ArRulerModal onClose={() => setOpen(false)} /> : null}
+      {open ? <ArRulerModal onClose={closeModal} /> : null}
     </View>
   );
 }
@@ -75,6 +93,7 @@ export default ArRulerTool;
 function ArRulerModal({ onClose }: { onClose: () => void }) {
   useThemeVersion();
   useKeepAwake();
+  const guide = useToolGuide('ruler');
   const CaptureView = useMemo(() => getWalkCaptureView(), []);
   const viewRef = useRef<WalkCaptureRef>(null);
   const [points, setPoints] = useState<MeasurePoint3D[]>([]);
@@ -190,6 +209,14 @@ function ArRulerModal({ onClose }: { onClose: () => void }) {
                 조준점을 두 지점에 맞춰 [점 찍기]
               </Text>
             </View>
+            <PressableScale
+              onPress={guide.openManual}
+              style={styles.iconBtn}
+              haptic="light"
+              accessibilityLabel="설명서 보기"
+            >
+              <Ionicons name="help-circle-outline" size={24} color="#fff" />
+            </PressableScale>
           </View>
         </SafeAreaView>
 
@@ -256,6 +283,9 @@ function ArRulerModal({ onClose }: { onClose: () => void }) {
             </View>
           </View>
         </SafeAreaView>
+        {guide.manualOpen ? (
+          <ToolGuideSheet tool="ruler" mode="manual" onClose={guide.closeManual} />
+        ) : null}
       </View>
     </Modal>
   );

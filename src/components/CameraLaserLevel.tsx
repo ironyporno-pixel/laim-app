@@ -16,6 +16,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { PressableScale } from '@/components/PressableScale';
+import { ToolGuideSheet, useToolGuide } from '@/components/ToolGuideSheet';
 import {
   EMPTY_LEVEL_READING,
   LEVEL_EXIT_TOLERANCE_DEG,
@@ -96,7 +97,8 @@ function CameraLaserLevelScreen({ onClose }: { onClose: () => void }) {
 
   const [mode, setMode] = useState<LevelMode>('horizontal');
   const [reading, setReading] = useState<LevelReading>(EMPTY_LEVEL_READING);
-  const [helpOpen, setHelpOpen] = useState(false);
+  // 처음 안내(처음 열 때만) · ? 설명서 — 도구 공통 가이드 시트(domain/toolsCatalog.ts 의 level 문구)
+  const guide = useToolGuide('level');
 
   const modeRef = useRef<LevelMode>('horizontal');
   const insideRef = useRef(false);
@@ -247,10 +249,10 @@ function CameraLaserLevelScreen({ onClose }: { onClose: () => void }) {
           <Text style={styles.topTagText}>{granted ? `레이저 레벨 · ${levelModeLabel(mode)}` : '레이저 레벨'}</Text>
         </View>
         <PressableScale
-          onPress={() => setHelpOpen(true)}
+          onPress={guide.openManual}
           style={styles.helpBtn}
           haptic="light"
-          accessibilityLabel="사용법 보기"
+          accessibilityLabel="설명서 보기"
         >
           <Text style={styles.helpBtnText}>?</Text>
         </PressableScale>
@@ -355,24 +357,13 @@ function CameraLaserLevelScreen({ onClose }: { onClose: () => void }) {
         </View>
       </View>
 
-      {/* ── 도움말 시트 (?) ── */}
-      <Modal visible={helpOpen} transparent animationType="fade" onRequestClose={() => setHelpOpen(false)}>
-        <PressableScale onPress={() => setHelpOpen(false)} style={styles.helpBackdrop} haptic="none">
-          <View style={[styles.helpSheet, { paddingBottom: insets.bottom + sp.lg }]}>
-            <Text style={styles.helpTitle}>카메라 레이저 레벨 사용법</Text>
-            <Text style={styles.helpLine}>· 수평 모드 — 폰을 세워 가로 십자선을 벽·문틀·창틀의 수평 라인에 맞춥니다.</Text>
-            <Text style={styles.helpLine}>· 수직 모드 — 폰을 세로로 세워 세로 십자선을 문틀·기둥의 수직 라인에 맞춥니다.</Text>
-            <Text style={styles.helpLine}>· 각도가 ±0.5° 안에 들어오면 선이 라임색으로 켜지고 한 번 “틱” 진동이 울립니다(벗어났다 다시 들어올 때만).</Text>
-            <Text style={styles.helpLine}>· 위쪽 큰 숫자는 현재 모드의 오차, 그 아래는 좌우(롤)·앞뒤(피치) 기울기입니다.</Text>
-            <Text style={styles.helpNote}>
-              휴대폰 가속도 센서 기준이라 ±0.5~1° 정도 오차가 있을 수 있어요. 정밀 시공 기준은 레이저 레벨기로 한 번 더 확인해 주세요.
-            </Text>
-            <PressableScale onPress={() => setHelpOpen(false)} style={styles.helpClose} haptic="light">
-              <Text style={styles.helpCloseText}>알겠어요</Text>
-            </PressableScale>
-          </View>
-        </PressableScale>
-      </Modal>
+      {/* ── 처음 안내 · 설명서 시트 (도구 공통 ToolGuideSheet) ── */}
+      {guide.firstOpen ? (
+        <ToolGuideSheet tool="level" mode="first" onClose={guide.confirmFirst} />
+      ) : null}
+      {guide.manualOpen ? (
+        <ToolGuideSheet tool="level" mode="manual" onClose={guide.closeManual} />
+      ) : null}
     </View>
   );
 }

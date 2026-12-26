@@ -1,0 +1,214 @@
+// 실행: node --experimental-strip-types --test tests/toolsCatalog.test.mjs   (Node 22.11)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  TOOL_CATALOG,
+  TOOL_GRID_COLUMNS,
+  TOOL_GROUPS,
+  TOOL_GUIDE_STORAGE_KEY,
+  TOOL_IDS,
+  chunkRows,
+  decodeCalcSeed,
+  encodeCalcSeed,
+  getTool,
+  gridItemWidthPercent,
+  groupedToolRows,
+  guideLines,
+  isGuideSeen,
+  isSensorTool,
+  isToolId,
+  markGuideSeen,
+  parseGuideSeen,
+  serializeGuideSeen,
+  shouldShowFirstGuide,
+  toolFallbackNotice,
+  toolRoutePath,
+} from '../src/domain/toolsCatalog.ts';
+
+const SEED = {
+  source: 'scan',
+  floorSqm: 56.2,
+  wallSqm: 74.1,
+  openingAreaSqm: 5.4,
+  heightM: 2.35,
+  perimeterM: 30.1,
+  rectW: 8.4,
+  rectD: 6.69,
+  wallCount: 6,
+  doors: 2,
+  windows: 3,
+  openings: 5,
+  floorEstimated: false,
+};
+
+test('도구 카탈로그 — 10개 도구, id 중복 없음, 라벨·제목이 있다', () => {
+  assert.equal(TOOL_CATALOG.length, 10);
+  assert.equal(new Set(TOOL_IDS).size, 10);
+  for (const t of TOOL_CATALOG) {
+    assert.ok(t.label.length > 0 && t.label.length <= 8, `짧은 이름: ${t.label}`);
+    assert.ok(t.title.length > 0);
+    assert.ok(t.open === 'sheet' || t.open === 'route');
+  }
+});
+
+test('두 묶음 — 위: 카메라·센서 계기 5개, 아래: 계산·기록 5개', () => {
+  assert.deepEqual(
+    TOOL_GROUPS.map((g) => g.id),
+    ['sensor', 'calc'],
+  );
+  const sensor = TOOL_GROUPS.find((g) => g.id === 'sensor');
+  const calc = TOOL_GROUPS.find((g) => g.id === 'calc');
+  assert.deepEqual([...sensor.items], ['scan', 'ruler', 'level', 'stud', 'mapping']);
+  assert.deepEqual([...calc.items], ['pay', 'unit', 'stair', 'tile', 'calc']);
+  // 모든 도구가 정확히 한 묶음에만 들어간다
+  const all = [...sensor.items, ...calc.items].sort();
+  assert.deepEqual(all, [...TOOL_IDS].sort());
+  for (const id of sensor.items) assert.equal(isSensorTool(id), true);
+  for (const id of calc.items) assert.equal(isSensorTool(id), false);
+});
+
+test('그리드 줄 나누기 — 2열 기본, 5개 묶음은 2·2·1', () => {
+  assert.equal(TOOL_GRID_COLUMNS, 2);
+  assert.deepEqual(chunkRows([1, 2, 3, 4, 5]), [[1, 2], [3, 4], [5]]);
+  assert.deepEqual(chunkRows([1, 2, 3, 4], 3), [[1, 2, 3], [4]]);
+  assert.deepEqual(chunkRows([], 2), []);
+  assert.deepEqual(chunkRows([1, 2], 0), [[1], [2]]);
+
+  const groups = groupedToolRows();
+  assert.equal(groups.length, 2);
+  assert.deepEqual(
+    groups.map((g) => g.rows.map((r) => r.length)),
+    [
+      [2, 2, 1],
+      [2, 2, 1],
+    ],
+  );
+  assert.equal(groups[0].rows[0][0].id, 'scan');
+  assert.equal(groups[1].rows[0][0].id, 'pay');
+  assert.equal(gridItemWidthPercent(2), '50%');
+  assert.equal(gridItemWidthPercent(4), '25%');
+});
+
+test('id 판별과 경로 — 각재 찾기는 전용 라우트, 나머지는 /tool/[id]', () => {
+  assert.equal(isToolId('scan'), true);
+  assert.equal(isToolId('stud'), true);
+  assert.equal(isToolId('nope'), false);
+  assert.equal(isToolId(null), false);
+  assert.equal(isToolId(3), false);
+  assert.equal(getTool('scan').title, '3D 스캔');
+  assert.equal(toolRoutePath('stud'), '/stud-finder');
+  assert.equal(toolRoutePath('calc'), '/tool/calc');
+  assert.equal(toolRoutePath('level'), '/tool/level');
+});
+
+test('설명서 문구 — 처음 안내는 2~4줄, 설명서는 4~8줄 + 주의 한 줄', () => {
+  for (const t of TOOL_CATALOG) {
+    const first = t.guide.first;
+    const manual = t.guide.manual;
+    assert.ok(first.length >= 2 && first.length <= 4, `${t.id} first ${first.length}줄`);
+    assert.ok(manual.length >= 4 && manual.length <= 8, `${t.id} manual ${manual.length}줄`);
+    assert.ok(t.guide.caution.trim().length > 0, `${t.id} caution`);
+    for (const line of [...first, ...manual]) assert.ok(line.trim().length > 0);
+    // 처음 안내와 설명서가 완전히 같은 문구는 아니다 (처음은 짧게, 설명서는 자세히)
+    assert.notDeepEqual(first, manual);
+  }
+  // 모든 도구의 처음 안내 첫 줄은 서로 다르다
+  const heads = TOOL_CATALOG.map((t) => t.guide.first[0]);
+  assert.equal(new Set(heads).size, heads.length);
+
+  const g = guideLines('level', 'manual');
+  assert.equal(g.title, '카메라 레이저 레벨');
+  assert.equal(g.lines.length, getTool('level').guide.manual.length);
+  // 원본 배열을 바꿔도 카탈로그는 그대로
+  g.lines.push('x');
+  assert.equal(getTool('level').guide.manual.length, 5);
+});
+
+test("'본 도구' 저장 — 깨진 값은 빈 맵, 아는 도구의 true 만 남긴다", () => {
+  assert.equal(TOOL_GUIDE_STORAGE_KEY, 'laim:tool-guides:v1');
+  assert.deepEqual(parseGuideSeen(null), {});
+  assert.deepEqual(parseGuideSeen(''), {});
+  assert.deepEqual(parseGuideSeen('not json'), {});
+  assert.deepEqual(parseGuideSeen('[]'), {});
+  assert.deepEqual(parseGuideSeen('"scan"'), {});
+  assert.deepEqual(parseGuideSeen('{"scan":true,"pay":false,"zzz":true,"unit":"yes"}'), { scan: true });
+
+  assert.equal(serializeGuideSeen({ scan: true, zzz: true }), '{"scan":true}');
+  assert.equal(serializeGuideSeen({}), '{}');
+  // 저장 → 다시 읽기 왕복
+  const round = parseGuideSeen(serializeGuideSeen({ level: true, calc: true }));
+  assert.deepEqual(round, { level: true, calc: true });
+});
+
+test('처음 안내 판정 — 읽기 전(null)엔 안 띄우고, 도구별로 한 번만', () => {
+  assert.equal(shouldShowFirstGuide(null, 'scan'), false);
+  assert.equal(shouldShowFirstGuide({}, 'scan'), true);
+  assert.equal(isGuideSeen({}, 'scan'), false);
+
+  const before = {};
+  const after = markGuideSeen(before, 'scan');
+  assert.deepEqual(before, {}); // 원본 유지
+  assert.deepEqual(after, { scan: true });
+  assert.equal(shouldShowFirstGuide(after, 'scan'), false);
+  assert.equal(shouldShowFirstGuide(after, 'calc'), true);
+
+  const after2 = markGuideSeen(after, 'calc');
+  assert.deepEqual(after2, { scan: true, calc: true });
+  assert.equal(isGuideSeen(after2, 'calc'), true);
+  assert.equal(isGuideSeen(null, 'scan'), false);
+  assert.deepEqual(markGuideSeen(null, 'tile'), { tile: true });
+});
+
+test('3D 스캔 → 물량 계산 넘김 값 — 인코딩 왕복, 깨진 값은 null', () => {
+  const raw = encodeCalcSeed(SEED);
+  assert.deepEqual(decodeCalcSeed(raw), SEED);
+  assert.deepEqual(decodeCalcSeed([raw]), SEED);
+  assert.equal(decodeCalcSeed(undefined), null);
+  assert.equal(decodeCalcSeed(''), null);
+  assert.equal(decodeCalcSeed('{'), null);
+  assert.equal(decodeCalcSeed('[]'), null);
+  assert.equal(decodeCalcSeed(JSON.stringify({ ...SEED, source: 'manual' })), null);
+  assert.equal(decodeCalcSeed(JSON.stringify({ ...SEED, floorSqm: 'x' })), null);
+  assert.equal(decodeCalcSeed(JSON.stringify({ ...SEED, floorEstimated: 0 })), null);
+  const { perimeterM: _drop, ...missing } = SEED;
+  assert.equal(decodeCalcSeed(JSON.stringify(missing)), null);
+});
+
+test('기기 지원 안내 — 계산 도구는 어디서나, 카메라·센서 도구는 웹·미지원에서 짧은 안내', () => {
+  const web = { platform: 'web', walkNative: false, arSupported: false };
+  const iosFull = { platform: 'ios', walkNative: true, arSupported: true };
+  const iosOld = { platform: 'ios', walkNative: false, arSupported: true };
+  const iosNoAr = { platform: 'ios', walkNative: true, arSupported: false };
+
+  // 계산·기록 도구는 웹에서도 그대로 동작 — 안내 없음
+  for (const id of ['pay', 'unit', 'stair', 'tile', 'calc']) {
+    assert.equal(toolFallbackNotice(id, web), null, id);
+    assert.equal(toolFallbackNotice(id, iosFull), null, id);
+  }
+
+  // 3D 스캔: 웹·안드로이드 → 안내 + 치수 직접 입력(물량 계산)으로 이어짐 / iOS → 없음
+  const scanWeb = toolFallbackNotice('scan', web);
+  assert.equal(scanWeb.title, '이 기기에서는 카메라·센서를 쓸 수 없어요');
+  assert.equal(scanWeb.manualTool, 'calc');
+  assert.ok(scanWeb.manualLabel.includes('치수 직접'));
+  assert.equal(toolFallbackNotice('scan', { platform: 'android' }).manualTool, 'calc');
+  assert.equal(toolFallbackNotice('scan', iosFull), null);
+
+  // AR 줄자: 네이티브(빌드 21+) 또는 AR 미지원 → 안내, 모두 되면 없음
+  for (const env of [web, iosOld, iosNoAr]) {
+    const f = toolFallbackNotice('ruler', env);
+    assert.ok(f, JSON.stringify(env));
+    assert.equal(f.manualTool, 'calc');
+  }
+  assert.equal(toolFallbackNotice('ruler', iosFull), null);
+
+  // 카메라 레이저 레벨 · 각재 찾기: 웹만 안내(휴대폰 앱에선 각 화면이 직접 처리)
+  assert.equal(toolFallbackNotice('level', web).manualTool, null);
+  assert.equal(toolFallbackNotice('level', iosFull), null);
+  assert.equal(toolFallbackNotice('stud', web).manualTool, null);
+  assert.equal(toolFallbackNotice('stud', iosFull), null);
+
+  // 프로젝터 매핑은 웹에서도 사진 업로드·패턴·4점 핀이 돌아가므로 막지 않는다
+  assert.equal(toolFallbackNotice('mapping', web), null);
+});
