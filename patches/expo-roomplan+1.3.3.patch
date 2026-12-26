@@ -1,0 +1,238 @@
+diff --git a/node_modules/expo-roomplan/ios/ExpoRoomPlanModule.swift b/node_modules/expo-roomplan/ios/ExpoRoomPlanModule.swift
+index e5acb96..8624acf 100644
+--- a/node_modules/expo-roomplan/ios/ExpoRoomPlanModule.swift
++++ b/node_modules/expo-roomplan/ios/ExpoRoomPlanModule.swift
+@@ -17,7 +17,7 @@ public class ExpoRoomPlanModule: Module {
+                 guard RoomCaptureSession.isSupported else {
+                     self.sendEvent("onDismissEvent", [
+                         "status": ScanStatus.Error.rawValue,
+-                        "errorMessage": "RoomPlan is not supported on this device."
++                        "errorMessage": "이 기기에서는 3D 스캔을 지원하지 않아요."
+                     ])
+                     return
+                 }
+diff --git a/node_modules/expo-roomplan/ios/RoomPlanCaptureUIView.swift b/node_modules/expo-roomplan/ios/RoomPlanCaptureUIView.swift
+index 41539b7..6bdfa31 100644
+--- a/node_modules/expo-roomplan/ios/RoomPlanCaptureUIView.swift
++++ b/node_modules/expo-roomplan/ios/RoomPlanCaptureUIView.swift
+@@ -67,7 +67,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
+     isRunning = running
+     guard let roomCaptureView else {
+       if running {
+-        sendError("RoomPlan is not supported on this device.")
++        sendError("이 기기에서는 3D 스캔을 지원하지 않아요.")
+       }
+       return
+     }
+@@ -85,12 +85,12 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
+               self.previewEmitted = false
+               roomCaptureView.captureSession.run(configuration: self.configuration)
+             } else {
+-              self.sendError("Camera permission was not granted.")
++              self.sendError("카메라 권한이 허용되지 않았어요.")
+             }
+           }
+         }
+       case .denied, .restricted:
+-        sendError("Camera permission is denied or restricted.")
++        sendError("카메라 권한이 거부되었거나 제한되어 있어요.")
+       @unknown default:
+   previewEmitted = false
+   roomCaptureView.captureSession.run(configuration: configuration)
+@@ -144,7 +144,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
+     if lastAddAnotherTrigger == trigger { return }
+     lastAddAnotherTrigger = trigger
+     guard #available(iOS 17.0, *) else {
+-      sendError("Adding another room is only supported on iOS 17 and later.")
++      sendError("방 추가 스캔은 iOS 17 이상에서만 사용할 수 있어요.")
+       return
+     }
+     // Ensure current session is stopped, then start again to capture the next room
+@@ -193,7 +193,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
+         self.capturedRooms.append(capturedRoom)
+         self.handleRoomReady()
+       } catch {
+-        self.sendError("Failed to build captured room: \(error.localizedDescription)")
++        self.sendError("스캔 결과를 만드는 데 실패했어요: \(error.localizedDescription)")
+       }
+     }
+   }
+@@ -214,7 +214,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
+ 
+   // MARK: - Export
+   private func exportResults() {
+-    let exportedScanName = scanName ?? "Room"
++    let exportedScanName = scanName ?? "방"
+ 
+     let destinationFolderURL = FileManager.default.temporaryDirectory.appending(path: "Export")
+     let destinationURL = destinationFolderURL.appending(path: "\(exportedScanName).usdz")
+@@ -234,7 +234,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
+             throw NSError(
+               domain: "ExpoRoomPlan",
+               code: 3,
+-              userInfo: [NSLocalizedDescriptionKey: "Model export is only available on iOS 17.0 or later."]
++              userInfo: [NSLocalizedDescriptionKey: "3D 모델 내보내기는 iOS 17.0 이상에서만 사용할 수 있어요."]
+             )
+           }
+           finalExportType = .model
+@@ -252,7 +252,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
+             throw NSError(
+               domain: "ExpoRoomPlan",
+               code: 1,
+-              userInfo: [NSLocalizedDescriptionKey: "No captured room available to export."]
++              userInfo: [NSLocalizedDescriptionKey: "내보낼 스캔 결과가 없어요."]
+             )
+           }
+           let jsonData = try jsonEncoder.encode(room)
+@@ -269,7 +269,7 @@ class RoomPlanCaptureUIView: ExpoView, RoomCaptureSessionDelegate, RoomCaptureVi
+   // Also emit a final OK status after export
+   self.sendStatus(.OK)
+       } catch {
+-        self.sendError("Export failed: \(error.localizedDescription)")
++        self.sendError("내보내기에 실패했어요: \(error.localizedDescription)")
+       }
+     }
+   }
+diff --git a/node_modules/expo-roomplan/ios/RoomPlanCaptureViewController.swift b/node_modules/expo-roomplan/ios/RoomPlanCaptureViewController.swift
+index 5729420..ffd7d9f 100644
+--- a/node_modules/expo-roomplan/ios/RoomPlanCaptureViewController.swift
++++ b/node_modules/expo-roomplan/ios/RoomPlanCaptureViewController.swift
+@@ -95,7 +95,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+             ofSize: 16,
+             weight: .bold
+         )
+-        finishButton.setTitle("Finish", for: .normal)
++        finishButton.setTitle("완료", for: .normal)
+ 
+         // Finish should either stop scanning (if running) or confirm exit (if post-scan)
+         finishButton.addTarget(
+@@ -117,7 +117,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+             ofSize: 16,
+             weight: .bold
+         )
+-        cancelButton.setTitle("Cancel", for: .normal)
++        cancelButton.setTitle("취소", for: .normal)
+         // round corners
+         cancelButton.layer.masksToBounds = true
+         cancelButton.layer.cornerRadius = 5
+@@ -178,7 +178,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+             ofSize: 16,
+             weight: .bold
+         )
+-        exportButton.setTitle("Export Results", for: .normal)  // text
++        exportButton.setTitle("결과 내보내기", for: .normal)  // text
+         // round corners
+         exportButton.layer.masksToBounds = true
+         exportButton.layer.cornerRadius = 15
+@@ -204,7 +204,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+                 ofSize: 16,
+                 weight: .bold
+             )
+-            anotherScanButton.setTitle("Add Another Room to Scan", for: .normal)  // text
++            anotherScanButton.setTitle("방 추가로 스캔하기", for: .normal)  // text
+             // round corners
+             anotherScanButton.layer.masksToBounds = true
+             anotherScanButton.layer.cornerRadius = 15
+@@ -327,7 +327,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+                     print("[RoomPlan] Timed out waiting for room data to finish processing.")
+                     self.sendScanResultAndDismiss(
+                         status: .Error,
+-                        errorMessage: "Timed out waiting for the scan to finish processing."
++                        errorMessage: "스캔 결과를 처리하는 데 시간이 너무 오래 걸려요. 다시 시도해 주세요."
+                     )
+                 }
+             } else {
+@@ -337,7 +337,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+     }
+ 
+     func exportResults() {
+-        let exportedScanName = scanName ?? "Room"
++        let exportedScanName = scanName ?? "방"
+ 
+         let destinationFolderURL = FileManager.default.temporaryDirectory
+             .appending(path: "Export")
+@@ -381,7 +381,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+                             domain: "ExpoRoomPlan",
+                             code: 3,
+                             userInfo: [
+-                                NSLocalizedDescriptionKey: "Model export is only available on iOS 17.0 or later."
++                                NSLocalizedDescriptionKey: "3D 모델 내보내기는 iOS 17.0 이상에서만 사용할 수 있어요."
+                             ]
+                         )
+                     }
+@@ -396,7 +396,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+                             domain: "ExpoRoomPlan",
+                             code: 2,
+                             userInfo: [
+-                                NSLocalizedDescriptionKey: "No rooms were successfully captured. Try scanning again, covering more of the walls and floor before finishing."
++                                NSLocalizedDescriptionKey: "스캔된 방이 없어요. 벽과 바닥을 더 많이 비추며 다시 스캔해 주세요."
+                             ]
+                         )
+                     }
+@@ -418,7 +418,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+                             domain: "ExpoRoomPlan",
+                             code: 1,
+                             userInfo: [
+-                                NSLocalizedDescriptionKey: "No captured room available to export."
++                                NSLocalizedDescriptionKey: "내보낼 스캔 결과가 없어요."
+                             ]
+                         )
+                     }
+@@ -461,7 +461,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+             } catch {
+                 print("[RoomPlan] ERROR MERGING")
+                 print("[RoomPlan] Error = \(error)")
+-                self.sendScanResultAndDismiss(status: .Error, errorMessage: error.localizedDescription)
++                self.sendScanResultAndDismiss(status: .Error, errorMessage: "내보내는 중에 문제가 생겼어요: \(error.localizedDescription)")
+                 return
+             }
+         }
+@@ -562,18 +562,18 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+         } else {
+             // Post-scan (or no active session): confirm finishing and exit the view
+             let alertController = UIAlertController(
+-                title: "Finish Scanning?",
++                title: "스캔을 마칠까요?",
+                 message:
+-                    "You're about to close the scanner. You can export results first or finish now.",
++                    "스캔 화면을 닫으려고 해요. 결과를 먼저 내보내거나 지금 바로 마칠 수 있어요.",
+                 preferredStyle: .alert
+             )
+ 
+-            let confirmAction = UIAlertAction(title: "Finish", style: .destructive) { _ in
++            let confirmAction = UIAlertAction(title: "완료", style: .destructive) { _ in
+                 self.sendScanResultAndDismiss(status: .OK)
+             }
+             alertController.addAction(confirmAction)
+ 
+-            let cancelAction = UIAlertAction(title: "Cancel", style: .cancel, handler: nil)
++            let cancelAction = UIAlertAction(title: "취소", style: .cancel, handler: nil)
+             alertController.addAction(cancelAction)
+ 
+             self.present(alertController, animated: true, completion: nil)
+@@ -583,13 +583,13 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+     @objc
+     func cancelSession() {
+         let alertController = UIAlertController(
+-            title: "Cancel Room Scan?",
++            title: "스캔을 취소할까요?",
+             message:
+-                "If a scan is canceled, you'll have to start over again next time.",
++                "스캔을 취소하면 다음에 처음부터 다시 시작해야 해요.",
+             preferredStyle: .alert
+         )
+ 
+-        let confirmAction = UIAlertAction(title: "Confirm", style: .destructive)
++        let confirmAction = UIAlertAction(title: "스캔 취소", style: .destructive)
+         { action in
+             if #available(iOS 17.0, *) {
+                 self.finalStructure = nil
+@@ -599,7 +599,7 @@ class RoomPlanCaptureViewController: UIViewController, RoomCaptureViewDelegate,
+         alertController.addAction(confirmAction)
+ 
+         let cancelAction = UIAlertAction(
+-            title: "Cancel",
++            title: "계속 스캔",
+             style: .cancel,
+             handler: nil
+         )

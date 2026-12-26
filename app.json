@@ -18,7 +18,8 @@
         "CFBundleDevelopmentRegion": "ko",
         "CFBundleLocalizations": [
           "ko"
-        ]
+        ],
+        "CFBundleAllowMixedLocalizations": true
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
