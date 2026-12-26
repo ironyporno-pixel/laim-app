@@ -1,34 +1,51 @@
 /**
- * 매핑 · AI와 말하며 맞추기 (Gemini Live 카메라 코칭) — 전체화면 몰입 카메라 · 재생 전용
+ * 매핑 · AI와 말하며 맞추기 (Gemini Live 카메라 코칭) — 전체화면 몰입 카메라 · 손 안 대고 실시간 대화
  *
  *  · 이 파일은 expo-audio 네이티브 모듈(빌드 20+)이 있을 때만 불러온다 (MappingTool 의 loadLiveCoachModal 참고).
  *    빌드 19 이하·웹에서는 이 모듈을 require 하지 않고 기존 「실시간 AI 코칭(연속 자동 진단)」으로 폴백한다.
  *
- *  ※ 2026-12-26 — iOS 네이티브 크래시(실시간 마이크 스트림) 원인 제거:
- *    앱은 마이크를 직접 열지 않는다(녹음 스트림도, 입력 탭도 없다).
- *    소리는 AI 응답 재생 전용(createAudioPlayer · .playback)만 쓴다.
- *    질문은 ① 하단 빠른 질문 칩 ② 한 줄 질문 입력창(아이폰 기본 키보드의 받아쓰기 마이크로 말해도 된다)으로 보낸다.
+ *  ※ 2026-12-26 — 실시간 마이크 스트림 복원(빌드 20 전용 · 안전 가드 + 자동 폴백):
+ *    · 마이크: expo-audio useAudioStream(16kHz · int16 · mono) → PCM 청크를 realtimeInput.audio 로 보낸다.
+ *      useAudioStream 훅은 조건부로만 마운트되는 자식 LiveMicStreamer 안에서만 부른다(꺼지면 아예 마운트 안 됨).
+ *      샘플레이트·채널이 기기마다 다르면 pcmChunkFromStream 이 모노 다운믹스·리샘플(16kHz)한다.
+ *    · 반이중: expo-audio iOS AudioStream.start() 가 AVAudioSession 을 .record 로 잡아 스피커 재생이 묻힌다
+ *      (node_modules/expo-audio/ios/AudioStream.swift). 그래서 AI 가 말하기 시작하면 마이크 스트림을 멈추고
+ *      (.playback 으로 전환) 재생이 끝나면 LIVE_MIC_RESUME_DELAY_MS 뒤에 다시 켠다.
+ *    · 안전 가드: ① 마이크 권한 거부 시 조용히 마이크만 끔 ② 스트림 start/stop 은 try/catch · 실패하면
+ *      재생 전용(질문 칩·입력창)으로 자동 폴백 ③ AudioStream 네이티브 클래스가 없는 빌드에서는 마이크만 끔.
+ *      질문 칩·입력창은 언제나 그대로 남아 있다.
  *
  *  흐름
- *   1) 카메라 권한 → POST /api/mapping/live-token (15분 일회용 토큰 · 코치 지시문은 토큰에 잠김)
+ *   1) 카메라 · 마이크 권한 → POST /api/mapping/live-token (15분 일회용 토큰 · 코치 지시문은 토큰에 잠김)
  *   2) wss://…BidiGenerateContentConstrained?access_token=… 연결 → {"setup":{}} → setupComplete
  *      ※ Gemini Live 서버는 UTF-8 JSON 을 바이너리 프레임(ArrayBuffer · Blob)으로 보낸다 —
  *        ws.binaryType = 'arraybuffer' 로 받고 onmessage 에서 문자열·바이너리를 모두 UTF-8 디코딩한다.
  *   3) 카메라 프레임: takePictureAsync → (긴 변 960px JPEG · EXIF 회전) → realtimeInput.video (1.8초 간격 · 전송 중이면 건너뜀)
+ *      마이크 목소리: setupComplete 되면 자동으로 스트림 시작 → 100ms 청크(16kHz PCM16 base64) → realtimeInput.audio
  *   4) 질문: clientContent.turns (빠른 질문 칩 · 직접 입력한 한 줄 질문 · 첫 인사)
  *   5) 서버 응답: serverContent.outputTranscription.text → 화면 자막(최대 3줄)
  *                serverContent.modelTurn.parts[].inlineData(audio/pcm;rate=24000) → WAV 로 감싸 expo-audio createAudioPlayer(.playback) 로 재생
- *   6) ✕ 나오기 → ws.close() · 타이머 해제 · 임시 WAV 삭제 · 오디오 세션 원복
+ *   6) ✕ 나오기 → ws.close() · 마이크 정지 · 타이머 해제 · 임시 WAV 삭제 · 오디오 세션 원복
  */
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { createAudioPlayer, setAudioModeAsync, type AudioPlayer, type AudioStatus } from 'expo-audio';
+import {
+  AudioModule,
+  createAudioPlayer,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+  useAudioStream,
+  type AudioPlayer,
+  type AudioStatus,
+  type AudioStreamBuffer,
+} from 'expo-audio';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { File, Paths } from 'expo-file-system';
 import { StatusBar } from 'expo-status-bar';
 import {
   ActivityIndicator,
+  AppState,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -44,12 +61,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
 import {
+  LIVE_AUDIO_INPUT_RATE,
   LIVE_AUDIO_OUTPUT_RATE,
   LIVE_CAM_DENIED_MESSAGE,
   LIVE_FRAME_DIRECT_MAX_CHARS,
   LIVE_FRAME_INTERVAL_MS,
   LIVE_FRAME_MAX_SIDE,
   LIVE_FRAME_QUALITY,
+  LIVE_MIC_DENIED_MESSAGE,
+  LIVE_MIC_FALLBACK_MESSAGE,
+  LIVE_MIC_RESUME_DELAY_MS,
+  LIVE_MIC_SPEECH_HITS,
+  LIVE_MIC_SPEECH_RMS,
+  LIVE_MIC_UNSUPPORTED_MESSAGE,
   LIVE_OPENING_DELAY_MS,
   LIVE_OPENING_TEXT,
   LIVE_QUESTION_CHIPS,
@@ -57,6 +81,7 @@ import {
   appendCaption,
   appendUserCaption,
   base64ToBytes,
+  buildLiveAudioMessage,
   buildLiveSetupMessage,
   buildLiveSocketUrlFromToken,
   buildLiveTextMessage,
@@ -68,6 +93,7 @@ import {
   liveSocketCloseMessage,
   parseLiveServerMessage,
   pcmBytesToMs,
+  pcmChunkFromStream,
   readLiveSocketFrameText,
   redactLiveSecret,
   serializeLiveMessage,
@@ -124,6 +150,112 @@ export function GeminiLiveCoachModal(props: GeminiLiveCoachProps) {
   return <GeminiLiveCoachSession {...props} visible />;
 }
 
+/* ─────────────────────────── 실시간 마이크 스트림 (조건부 마운트) ─────────────────────────── */
+
+/**
+ * 이 빌드의 expo-audio 네이티브 모듈에 AudioStream 클래스가 있는지
+ *  · useAudioStream 은 `new AudioModule.AudioStream(...)` 을 만든다 — 클래스가 없으면 렌더 중 예외가 나므로
+ *    마운트 전에 확인하고, 없으면 실시간 듣기만 조용히 끈다(재생 전용으로 계속).
+ */
+function hasNativeAudioStream(): boolean {
+  try {
+    const mod = AudioModule as unknown as { AudioStream?: unknown } | null | undefined;
+    return !!mod && typeof mod.AudioStream === 'function';
+  } catch {
+    return false;
+  }
+}
+
+export type LiveMicHandle = { stopNow: () => void };
+
+type LiveMicStreamerProps = {
+  /** true 면 마이크 스트림을 켠다 · false 면 잠시 멈춘다(AI 가 말하는 동안 — 반이중) */
+  active: boolean;
+  onBuffer: (buffer: AudioStreamBuffer) => void;
+  onStreamingChange: (streaming: boolean) => void;
+  /** 스트림 시작 실패 → 부모가 재생 전용 모드로 자동 폴백 */
+  onError: (reason: string) => void;
+};
+
+/**
+ * 실시간 마이크 스트림(16kHz · int16 · mono PCM) 전용 자식 컴포넌트.
+ *  · useAudioStream 훅은 이 안에서만 부른다 — 「실시간 듣기」가 꺼져 있거나 연결 전이면 아예 마운트되지 않는다.
+ *  · start()/stop() 은 반드시 try/catch 로 감싸고, 실패하면 onError → 부모가 재생 전용으로 폴백한다.
+ *  · iOS 구현(node_modules/expo-audio/ios/AudioStream.swift)이 start() 때 AVAudioSession 을 .record 로 잡으므로
+ *    AI 음성 재생 전에는 부모가 stopNow() 로 스트림을 먼저 멈춘 뒤 .playback 으로 되돌린다.
+ */
+const LiveMicStreamer = React.forwardRef<LiveMicHandle, LiveMicStreamerProps>(function LiveMicStreamer(
+  { active, onBuffer, onStreamingChange, onError },
+  ref,
+) {
+  const { stream } = useAudioStream({
+    sampleRate: LIVE_AUDIO_INPUT_RATE,
+    channels: 1,
+    encoding: 'int16',
+    onBuffer,
+  });
+  const streamRef = useRef(stream);
+  streamRef.current = stream;
+  const runningRef = useRef(false);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const onStreamingChangeRef = useRef(onStreamingChange);
+  onStreamingChangeRef.current = onStreamingChange;
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
+
+  const stopNow = useCallback(() => {
+    if (!runningRef.current) return;
+    runningRef.current = false;
+    try {
+      streamRef.current.stop();
+    } catch {
+      // 이미 멈췄으면 무시
+    }
+    onStreamingChangeRef.current(false);
+  }, []);
+
+  useImperativeHandle(ref, () => ({ stopNow }), [stopNow]);
+
+  useEffect(() => {
+    if (!active) {
+      stopNow();
+      return;
+    }
+    let cancelled = false;
+    const current = streamRef.current;
+    const begin = async () => {
+      if (runningRef.current) return;
+      try {
+        await current.start();
+        if (cancelled || !activeRef.current) {
+          // 시작하는 사이에 멈추거나 언마운트됐다 — 바로 정리
+          try {
+            current.stop();
+          } catch {
+            // 무시
+          }
+          return;
+        }
+        runningRef.current = true;
+        onStreamingChangeRef.current(true);
+      } catch {
+        runningRef.current = false;
+        onStreamingChangeRef.current(false);
+        if (!cancelled) onErrorRef.current('start_failed');
+      }
+    };
+    void begin();
+    return () => {
+      cancelled = true;
+      stopNow();
+    };
+    // stream.id 가 바뀌면(스트림 재생성) 다시 시작한다
+  }, [active, stream.id, stopNow]);
+
+  return null;
+});
+
 function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachProps) {
   const insets = useSafeAreaInsets();
   const [camPerm, requestCamPerm] = useCameraPermissions();
@@ -177,6 +309,50 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   /** 이번 세션에서 오디오 세션(재생 모드)을 건드렸는지 — 정리할 때만 재생 모드로 되돌린다 */
   const touchedAudioRef = useRef(false);
 
+  /* ── 실시간 마이크 (손 안 대고 말하기) ── */
+  /** 이 빌드에 expo-audio AudioStream 네이티브 클래스가 있는지 (없으면 마이크 기능만 조용히 끔) */
+  const [micSupported] = useState(() => hasNativeAudioStream());
+  /** 사용자가 원하는 상태 — 기본 ON (Live 연결이 되면 자동으로 마이크가 켜진다) */
+  const [micOn, setMicOnState] = useState(true);
+  const micOnRef = useRef(true);
+  const setMicOn = useCallback((next: boolean) => {
+    micOnRef.current = next;
+    setMicOnState(next);
+  }, []);
+  /** 마이크 권한 — 거부되면 조용히 마이크만 끄고 재생 전용으로 계속한다 */
+  const [micPerm, setMicPermState] = useState<'unknown' | 'granted' | 'denied'>('unknown');
+  const micPermRef = useRef<'unknown' | 'granted' | 'denied'>('unknown');
+  const setMicPerm = useCallback((next: 'unknown' | 'granted' | 'denied') => {
+    micPermRef.current = next;
+    setMicPermState(next);
+  }, []);
+  /** 스트림 시작이 실패하면 true — 재생 전용(질문 칩·입력창)으로 자동 폴백 */
+  const [micFailed, setMicFailedState] = useState(false);
+  const micFailedRef = useRef(false);
+  const setMicFailed = useCallback((next: boolean) => {
+    micFailedRef.current = next;
+    setMicFailedState(next);
+  }, []);
+  /** 반이중 스위치 — AI 말이 끝나고 LIVE_MIC_RESUME_DELAY_MS 뒤에 true 가 되어 다시 들어간다 */
+  const [micArmed, setMicArmedState] = useState(false);
+  const micArmedRef = useRef(false);
+  const setMicArmed = useCallback((next: boolean) => {
+    micArmedRef.current = next;
+    setMicArmedState(next);
+  }, []);
+  /** 지금 PCM 청크가 실제로 들어오고 있는지 */
+  const [micStreaming, setMicStreamingState] = useState(false);
+  const micStreamingRef = useRef(false);
+  const setMicStreaming = useCallback((next: boolean) => {
+    micStreamingRef.current = next;
+    setMicStreamingState(next);
+  }, []);
+  /** LiveMicStreamer 를 멈추는 제어 손잡이 (AI 말이 시작될 때 즉시 stop) */
+  const micCtrlRef = useRef<LiveMicHandle | null>(null);
+  const micResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 연속으로 말 크기 이상의 RMS 가 몇 청크 들어왔는지 — 첫 인사 글 질문을 거두는 데만 쓴다 */
+  const speechHitsRef = useRef(0);
+
   /* ── 응답 오디오 재생 ── */
   const playQueueRef = useRef<Uint8Array[]>([]);
   const playPendingBytesRef = useRef(0);
@@ -202,6 +378,95 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
       ref.current = null;
     }
   };
+
+  /* ─────────────────────────── 실시간 마이크 제어 (반이중 · 안전 가드) ─────────────────────────── */
+
+  /** 마이크 스트림을 바로 멈추고 다시 듣기 예약을 거둔다 (AI 가 말하기 시작할 때 · 백그라운드 전환) */
+  const stopMicNow = useCallback(() => {
+    if (micResumeTimerRef.current) {
+      clearTimeout(micResumeTimerRef.current);
+      micResumeTimerRef.current = null;
+    }
+    setMicArmed(false);
+    try {
+      micCtrlRef.current?.stopNow();
+    } catch {
+      // 무시
+    }
+  }, [setMicArmed]);
+
+  /**
+   * AI 말이 끝난 뒤 마이크를 다시 켜도록 예약한다.
+   *  · expo-audio 가 오디오 조각을 정리하며 세션을 100ms 뒤 비활성화하는 지연 작업과 겹치지 않도록
+   *    LIVE_MIC_RESUME_DELAY_MS 만큼 쉬었다가 켠다.
+   *  · 첫 연결(setupComplete)에는 기다릴 필요가 없어 0ms 로 바로 켠다.
+   */
+  const scheduleMicRearm = (delayMs: number = LIVE_MIC_RESUME_DELAY_MS) => {
+    if (micResumeTimerRef.current) {
+      clearTimeout(micResumeTimerRef.current);
+      micResumeTimerRef.current = null;
+    }
+    micResumeTimerRef.current = setTimeout(() => {
+      micResumeTimerRef.current = null;
+      if (!openRef.current || phaseRef.current !== 'listening') return;
+      if (!micOnRef.current || micFailedRef.current || micPermRef.current !== 'granted') return;
+      setMicArmed(true);
+    }, Math.max(0, delayMs));
+  };
+
+  /**
+   * 마이크 버퍼(보통 100ms = 1600샘플) → 16kHz·16bit mono PCM 청크 → realtimeInput.audio
+   *  · listening 이고 스트림이 실제 돌고 있을 때만 보낸다 (AI 말하는 동안은 스트림이 멈춰 있음)
+   */
+  const onMicBuffer = useCallback((buffer: AudioStreamBuffer) => {
+    if (!openRef.current || !micStreamingRef.current) return;
+    if (phaseRef.current !== 'listening' || !setupDoneRef.current) return;
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== 1) return;
+    try {
+      const chunk = pcmChunkFromStream(buffer.data, buffer.sampleRate, buffer.channels, LIVE_AUDIO_INPUT_RATE);
+      if (!chunk) return;
+      // 사용자가 먼저 말을 걸었으면 「첫 인사」 글 질문은 보내지 않는다(말 중간에 글 질문이 끼어들지 않게)
+      if (chunk.rms >= LIVE_MIC_SPEECH_RMS) {
+        speechHitsRef.current += 1;
+        if (speechHitsRef.current >= LIVE_MIC_SPEECH_HITS && openingTimerRef.current) {
+          clearTimeout(openingTimerRef.current);
+          openingTimerRef.current = null;
+        }
+      } else {
+        speechHitsRef.current = 0;
+      }
+      ws.send(serializeLiveMessage(buildLiveAudioMessage(chunk.pcmBase64, LIVE_AUDIO_INPUT_RATE)));
+    } catch {
+      // 보내지 못한 조각은 다음 조각으로 이어 간다
+    }
+  }, []);
+
+  /** LiveMicStreamer 가 스트림 시작/정지를 알려 준다 */
+  const handleMicStreamingChange = useCallback(
+    (streaming: boolean) => {
+      setMicStreaming(streaming);
+      if (streaming) touchedAudioRef.current = true;
+    },
+    [setMicStreaming],
+  );
+
+  /** LiveMicStreamer 가 스트림 시작에 실패하면 — 재생 전용 모드로 자동 폴백한다 */
+  const handleMicError = useCallback(
+    (_reason: string) => {
+      setMicStreaming(false);
+      setMicArmed(false);
+      setMicFailed(true);
+      setNotice(LIVE_MIC_FALLBACK_MESSAGE);
+      // 스트림이 세션을 .record 로 잡았을 수 있으니 재생 모드(.playback)로 되돌린다
+      try {
+        void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true, interruptionMode: 'doNotMix' }).catch(() => {});
+      } catch {
+        // 무시
+      }
+    },
+    [setMicArmed, setMicFailed, setMicStreaming],
+  );
 
   /* ─────────────────────────── 응답 오디오 재생 (PCM → WAV → createAudioPlayer) ─────────────────────────── */
 
@@ -262,6 +527,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     responseActiveRef.current = false;
     segmentStartedRef.current = false;
     setPhase('listening');
+    // 반이중: AI 말이 끝나면 잠시 뒤 마이크를 다시 켠다
+    scheduleMicRearm();
   };
 
   /** 재생이 끝난 조각을 정리하고, 미리 준비해 둔 다음 조각이 있으면 곧바로 이어 재생한다 */
@@ -470,6 +737,9 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     turnDoneRef.current = false;
     segmentStartedRef.current = false;
     if (phaseRef.current === 'listening') {
+      // 반이중: AI 가 말하기 시작하면 마이크 스트림을 즉시 멈춘다
+      //  (expo-audio iOS AudioStream 이 세션을 .record 로 잡고 있어 스피커 재생이 묻힘 → .playback 으로 전환)
+      stopMicNow();
       setPhase('speaking');
     }
   };
@@ -513,6 +783,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     responseActiveRef.current = false;
     if (phaseRef.current === 'speaking') {
       setPhase('listening');
+      scheduleMicRearm();
     }
   };
 
@@ -603,7 +874,17 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     clearTimer(frameTimerRef);
     clearTimer(setupTimerRef);
     clearTimer(openingTimerRef);
+    clearTimer(micResumeTimerRef);
     frameBusyRef.current = false;
+    // 마이크 스트림을 먼저 멈춘다 (스트림이 세션을 .record 로 잡고 있으면 아래 .playback 전환이 묻힌다)
+    setMicArmed(false);
+    setMicStreaming(false);
+    speechHitsRef.current = 0;
+    try {
+      micCtrlRef.current?.stopNow();
+    } catch {
+      // 무시
+    }
     clearPlayback();
     const ws = wsRef.current;
     wsRef.current = null;
@@ -636,7 +917,16 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     clearTimer(frameTimerRef);
     clearTimer(setupTimerRef);
     clearTimer(openingTimerRef);
+    clearTimer(micResumeTimerRef);
     frameBusyRef.current = false;
+    setMicArmed(false);
+    setMicStreaming(false);
+    speechHitsRef.current = 0;
+    try {
+      micCtrlRef.current?.stopNow();
+    } catch {
+      // 무시
+    }
     clearPlayback();
     const ws = wsRef.current;
     wsRef.current = null;
@@ -663,6 +953,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
           setupDoneRef.current = true;
           clearTimer(setupTimerRef);
           setPhase('listening');
+          // 손 안 대고 말하기 — 연결되면 마이크 스트림을 바로 켠다 (기본 ON)
+          scheduleMicRearm(0);
           scheduleFrame(350);
           // 사용자가 먼저 말을 걸지 않으면 AI 가 먼저 인사하고 첫 코칭을 건다
           clearTimer(openingTimerRef);
@@ -719,6 +1011,12 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     captionRef.current = '';
     userCaptionRef.current = '';
     cameraReadyRef.current = false;
+    // 실시간 듣기는 기본 ON — 연결되면 자동으로 마이크가 켜진다
+    setMicOn(true);
+    setMicFailed(false);
+    setMicArmed(false);
+    setMicStreaming(false);
+    speechHitsRef.current = 0;
     setSpeakerMuted(false);
     setAiCaption('');
     setUserCaption('');
@@ -742,7 +1040,21 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     if (session !== sessionRef.current) return;
     if (!camOK) setNotice(LIVE_CAM_DENIED_MESSAGE);
 
-    // 2) 15분 일회용 토큰 (GEMINI_API_KEY 는 서버에만 있다)
+    // 2) 마이크 권한 — 거부되면 조용히 마이크 기능만 끄고 재생 전용(질문 칩·입력창)으로 계속한다
+    let micOK = false;
+    if (micSupported) {
+      try {
+        const perm = await requestRecordingPermissionsAsync();
+        micOK = !!perm?.granted;
+      } catch {
+        micOK = false;
+      }
+    }
+    setMicPerm(micOK ? 'granted' : 'denied');
+    if (session !== sessionRef.current) return;
+    if (!micOK) setNotice(micSupported ? LIVE_MIC_DENIED_MESSAGE : LIVE_MIC_UNSUPPORTED_MESSAGE);
+
+    // 3) 15분 일회용 토큰 (GEMINI_API_KEY 는 서버에만 있다)
     let token: MappingLiveToken | null = null;
     let url = '';
     try {
@@ -847,6 +1159,27 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, retryTick]);
 
+  /* 앱이 백그라운드로 가면 마이크 스트림을 멈추고, 돌아오면 다시 듣는다 */
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'background' || next === 'inactive') {
+        stopMicNow();
+        return;
+      }
+      if (next !== 'active') return;
+      if (!openRef.current || phaseRef.current !== 'listening') return;
+      if (!micOnRef.current || micFailedRef.current || micPermRef.current !== 'granted') return;
+      setMicArmed(true);
+    });
+    return () => {
+      try {
+        sub.remove();
+      } catch {
+        // 무시
+      }
+    };
+  }, [stopMicNow, setMicArmed]);
+
   /* ─────────────────────────── 버튼 ─────────────────────────── */
 
   const handleClose = () => {
@@ -860,6 +1193,49 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
       onClose();
     } catch {
       // 부모 핸들러 오류로 화면이 죽지 않게
+    }
+  };
+
+  /** 큰 「🎙 실시간 듣기」 토글 — 끄기/켜기 · 권한 재요청 · 실패 후 다시 시도 */
+  const toggleMic = () => {
+    if (!micSupported) return;
+    if (micFailedRef.current) {
+      // 스트림 시작이 한 번 실패한 상태 — 다시 시도해 본다
+      setMicFailed(false);
+      setMicOn(true);
+      setNotice(null);
+      if (phaseRef.current === 'listening') {
+        setMicArmed(true);
+      }
+      return;
+    }
+    if (micPermRef.current !== 'granted') {
+      // 권한 거부 상태에서 다시 누르면 한 번 더 확인한다 (설정에서 허용했을 때를 위해)
+      void (async () => {
+        try {
+          const perm = await requestRecordingPermissionsAsync();
+          if (perm?.granted) {
+            setMicPerm('granted');
+            setNotice(null);
+            setMicOn(true);
+            if (phaseRef.current === 'listening') {
+              setMicArmed(true);
+            }
+          } else {
+            setNotice(LIVE_MIC_DENIED_MESSAGE);
+          }
+        } catch {
+          // 무시
+        }
+      })();
+      return;
+    }
+    const next = !micOnRef.current;
+    setMicOn(next);
+    if (!next) {
+      stopMicNow();
+    } else if (phaseRef.current === 'listening') {
+      scheduleMicRearm(LIVE_MIC_RESUME_DELAY_MS);
     }
   };
 
@@ -911,19 +1287,51 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
 
   /* ─────────────────────────── 화면 ─────────────────────────── */
 
-  const badge = livePhaseBadge(phase);
-  const caption = liveCaptionText(phase, aiCaption);
   const connecting = phase === 'requesting' || phase === 'connecting';
   const wsReady = phase === 'listening' || phase === 'speaking';
   const canSend = wsReady && questionText.trim().length > 0;
 
+  /* 실시간 듣기(마이크) 상태 */
+  const micAllowed = micSupported && micPerm === 'granted' && !micFailed;
+  /** LiveMicStreamer 마운트 조건 — 켜져 있고 · 권한 있고 · 연결된 뒤에만 마이크를 연다 */
+  const micMounted = micAllowed && micOn && wsReady;
+  /** 실제로 스트림을 켜는 조건 — AI 가 말하는 동안은 잠시 멈춘다 (반이중) */
+  const micActive = micMounted && micArmed && phase === 'listening';
+  const micLive = micStreaming && phase === 'listening';
+
+  const badge = livePhaseBadge(phase, { micLive });
+  const caption = liveCaptionText(phase, aiCaption);
+
+  /** 큰 「🎙 실시간 듣기」 토글 문구 */
+  const micButtonLabel = !micSupported
+    ? '🎙 실시간 듣기 (이 빌드에서는 지원 안 됨)'
+    : micFailed
+      ? '🎙 실시간 듣기 다시 시도'
+      : micPerm !== 'granted'
+        ? '🎙 실시간 듣기 — 마이크 권한 켜기'
+        : !micOn
+          ? '🎙 실시간 듣기 — 눌러서 말로 대화'
+          : connecting
+            ? '🎙 실시간 듣기 준비 중…'
+            : phase === 'speaking'
+              ? '🔇 AI가 말하는 중… 끝나면 자동으로 들어요'
+              : micLive
+                ? '🎙 듣는 중… 말을 걸어 보세요'
+                : '🎙 마이크 켜는 중…';
+
   const hintText = speakerMuted
     ? '소리가 꺼져 있어요. AI 대답은 자막으로 보여 드려요.'
     : connecting
-      ? '연결되면 카메라를 보며 질문할 수 있어요.'
+      ? '연결되면 마이크가 자동으로 켜져요. 그냥 말을 걸면 돼요.'
       : phase === 'speaking'
-        ? 'AI가 말하는 중이에요. 자막을 보거나 다음 질문을 준비해 보세요.'
-        : '질문 칩을 누르거나, 아래 입력창에 쓰거나 키보드 🎤 받아쓰기로 말해 보세요.';
+        ? micAllowed && micOn
+          ? 'AI가 말하는 중이에요. 끝나면 자동으로 다시 들어요.'
+          : 'AI가 말하는 중이에요. 자막을 보거나 다음 질문을 준비해 보세요.'
+        : micLive
+          ? '듣고 있어요. 그냥 말을 걸면 AI가 바로 대답해요.'
+          : micAllowed && micOn
+            ? '마이크를 준비하고 있어요…'
+            : '질문 칩을 누르거나, 아래 입력창에 쓰거나 키보드 🎤 받아쓰기로 말해 보세요.';
 
   return (
     <Modal
@@ -944,6 +1352,17 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
             onCameraReady={() => {
               cameraReadyRef.current = true;
             }}
+          />
+        ) : null}
+
+        {/* 실시간 마이크 스트림 — 켜져 있고 · 권한 있고 · Live 연결이 된 뒤에만 마운트된다 (화면은 그리지 않는다) */}
+        {micMounted ? (
+          <LiveMicStreamer
+            ref={micCtrlRef}
+            active={micActive}
+            onBuffer={onMicBuffer}
+            onStreamingChange={handleMicStreamingChange}
+            onError={handleMicError}
           />
         ) : null}
 
@@ -971,7 +1390,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
             <View style={styles.topPill} pointerEvents="none">
               <View style={[styles.dot, { backgroundColor: badge.color }]} />
               <Text style={styles.topText}>{badge.label}</Text>
-              <Text style={styles.topRemain}>· 실시간 코칭</Text>
+              <Text style={styles.topRemain}>{micLive ? '· 실시간 대화' : '· 실시간 코칭'}</Text>
             </View>
             <PressableScale onPress={handleClose} style={styles.exitBtn} haptic="medium">
               <Ionicons name="close" size={17} color="#FFFFFF" />
@@ -993,6 +1412,12 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                   <View style={styles.cardHeadLeft}>
                     <View style={[styles.dot, { backgroundColor: badge.color }]} />
                     <Text style={styles.cardHeadText}>{badge.label}</Text>
+                    {micLive ? (
+                      <View style={styles.liveTag}>
+                        <Ionicons name="mic" size={10} color={ON_LIME} />
+                        <Text style={styles.liveTagText}>마이크 켜짐</Text>
+                      </View>
+                    ) : null}
                   </View>
                   <PressableScale onPress={() => setCardCollapsed(true)} style={styles.foldBtn} haptic="light">
                     <Ionicons name="chevron-down" size={16} color="rgba(255,255,255,0.85)" />
@@ -1030,6 +1455,24 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
 
                 {!errorText ? (
                   <>
+                    {/* 손 안 대고 말하기 — 큰 「🎙 실시간 듣기」 토글 (기본 ON · 연결되면 자동으로 켜짐) */}
+                    <PressableScale
+                      onPress={toggleMic}
+                      style={[
+                        styles.micToggle,
+                        micLive && styles.micToggleLive,
+                        (!micSupported || !micAllowed) && !micLive && styles.micToggleOff,
+                      ]}
+                      haptic="medium"
+                      pressedScale={0.97}
+                      disabled={!micSupported}
+                      accessibilityLabel="실시간 듣기 켜기 또는 끄기"
+                    >
+                      <Text style={[styles.micToggleText, micLive && styles.micToggleTextLive]} numberOfLines={2}>
+                        {micButtonLabel}
+                      </Text>
+                    </PressableScale>
+
                     <ScrollView
                       horizontal
                       showsHorizontalScrollIndicator={false}
@@ -1182,6 +1625,35 @@ const styles = StyleSheet.create({
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   cardHeadLeft: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   cardHeadText: { fontSize: 11.5, fontWeight: '800', color: 'rgba(255,255,255,0.85)' },
+  liveTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: LIME,
+  },
+  liveTagText: { fontSize: 10, fontWeight: '800', color: ON_LIME },
+  micToggle: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 54,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    marginTop: 2,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  micToggleLive: {
+    backgroundColor: LIME,
+    borderColor: LIME,
+  },
+  micToggleOff: { opacity: 0.75 },
+  micToggleText: { fontSize: 15.5, lineHeight: 21, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
+  micToggleTextLive: { color: ON_LIME },
   foldBtn: {
     width: 34,
     height: 34,

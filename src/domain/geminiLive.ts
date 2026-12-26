@@ -9,8 +9,10 @@
  *  3. Gemini Live WebSocket 메시지 빌더
  *       · setup {}          → setupComplete (모델·한국어 지시문·AUDIO 응답은 서버 토큰에 잠겨 있다)
  *       · realtimeInput.video  { data, mimeType: 'image/jpeg' }  → 카메라 프레임
- *       · realtimeInput.audio  { data, mimeType: 'audio/pcm;rate=16000' } → (미사용 · 앱은 질문 칩·입력창의 글만 보낸다)
- *       · clientContent.turns  → 글 질문(빠른 질문 칩 · 첫 인사)
+ *       · realtimeInput.audio  { data, mimeType: 'audio/pcm;rate=16000' } → 마이크 실시간 PCM(16kHz·16bit mono)
+ *       · clientContent.turns  → 글 질문(빠른 질문 칩 · 입력창 · 첫 인사)
+ *  3-1. 마이크 버퍼(실제 샘플레이트·채널은 하드웨어에 따라 다르다) → 16kHz mono PCM16 청크
+ *       (`pcmChunkFromStream` · 채널 평균 다운믹스 · 정수배 데시메이션/선형 보간 리샘플 · RMS 말 감지)
  *  4. 서버 메시지 파서 (`parseLiveServerMessage`) — setupComplete · audio · text ·
  *     output/inputTranscription · interrupted · generationComplete · turnComplete · goAway · error
  *  5. 재생 조각 판단(`shouldStartSegment`) · 자막 누적(`appendCaption`) · 상태 배지 문구
@@ -19,6 +21,10 @@
  *     setupComplete {} → realtimeInput.video(image/jpeg) 수신 → clientContent 글 질문 →
  *     serverContent.outputTranscription.text 조각 + modelTurn.parts[].inlineData(audio/pcm;rate=24000) →
  *     generationComplete → turnComplete. realtimeInput.audio(audio/pcm;rate=16000) 도 오류 없이 수용된다.
+ *
+ *  ※ 실시간 마이크는 반이중이다: expo-audio iOS AudioStream.start() 가 AVAudioSession 을 .record 로 잡아
+ *     그동안 스피커 재생이 묻힌다(node_modules/expo-audio/ios/AudioStream.swift). 그래서 AI 가 말하기 시작하면
+ *     마이크 스트림을 멈추고(.playback 으로 전환) 재생이 끝나면 LIVE_MIC_RESUME_DELAY_MS 뒤에 다시 켠다.
  */
 
 import { MappingDiagnoseError, buildLiveWebSocketUrl, type MappingLiveToken } from './projectionMapping.ts';
@@ -33,7 +39,7 @@ export const LIVE_FRAME_QUALITY = 0.35;
 /** takePictureAsync.base64 가 이보다 짧으면 다시 압축하지 않고 그대로 보낸다 (약 165KB) */
 export const LIVE_FRAME_DIRECT_MAX_CHARS = 220_000;
 
-/** (참고용) 실시간 PCM 입력 규격 — 지금 앱은 마이크 스트림을 열지 않고 질문 칩·입력창의 글로 보낸다 */
+/** 실시간 PCM 입력 규격 — expo-audio AudioStream(16kHz · int16 · mono) → realtimeInput.audio */
 export const LIVE_AUDIO_INPUT_RATE = 16000;
 export const LIVE_AUDIO_OUTPUT_RATE = 24000;
 export const LIVE_AUDIO_CHANNELS = 1;
@@ -44,11 +50,17 @@ export const LIVE_AUDIO_OUTPUT_MIME = 'audio/pcm;rate=24000';
 export const LIVE_PLAY_FIRST_SEGMENT_MS = 500;
 export const LIVE_PLAY_NEXT_SEGMENT_MS = 250;
 /**
- * AI 가 말을 마친 뒤 다음 동작까지 쉬는 시간 (ms)
+ * AI 가 말을 마친 뒤 마이크 스트림을 다시 켜기까지 쉬는 시간 (ms)
  *  · expo-audio AudioPlayer 가 끝나고 제거될 때 오디오 세션을 100ms 뒤 비활성화하는 지연 작업과
- *    겹치지 않게 하려고 남겨 둔 값 — 재생 전용 모드에서는 실제로 쓰지 않는다(호환용 상수).
+ *    겹치지 않게 하려고 남겨 둔 값 (반이중 — 말하는 동안 멈춘 마이크를 다시 켤 때)
  */
 export const LIVE_MIC_RESUME_DELAY_MS = 350;
+/** 실시간 마이크 PCM 한 조각의 권장 길이 (ms) — 16kHz·16bit mono 100ms = 3200바이트 */
+export const LIVE_AUDIO_INPUT_CHUNK_MS = 100;
+/** 사용자가 말을 시작했다고 볼 최소 RMS (0~32768 · 대략 -35dBFS) — 첫 인사 글 질문을 거두는 데만 쓴다 */
+export const LIVE_MIC_SPEECH_RMS = 600;
+/** 연속 몇 조각(100ms) 이상 커야 말로 인정할지 */
+export const LIVE_MIC_SPEECH_HITS = 2;
 
 /** 화면 자막 최대 글자 수 (3줄 표시용) · 내가 한 말 1줄 표시용 */
 export const LIVE_CAPTION_MAX_CHARS = 220;
@@ -71,8 +83,12 @@ export const LIVE_QUESTION_CHIPS: string[] = [
 
 /** 카메라 권한이 없을 때의 안내 (질문으로는 계속 대화할 수 있다) */
 export const LIVE_CAM_DENIED_MESSAGE = '카메라 권한이 없어 화면 없이 질문으로만 대화해요.';
-/** (참고용) 예전 마이크 스트림 시절 안내 — 지금은 마이크 권한을 요청하지 않는다 */
-export const LIVE_MIC_DENIED_MESSAGE = '마이크 권한이 없어 목소리로는 말할 수 없어요. 화면은 계속 보여 드릴게요.';
+/** 마이크 권한이 없을 때 — 조용히 재생 전용(질문 칩·입력창)으로 이어 간다 */
+export const LIVE_MIC_DENIED_MESSAGE = '마이크 권한이 없어 목소리로는 말할 수 없어요. 질문 칩·입력창으로 대화할 수 있어요.';
+/** 마이크 스트림을 열지 못했을 때(자동 폴백) */
+export const LIVE_MIC_FALLBACK_MESSAGE = '마이크를 열지 못해 글 질문으로 이어 갈게요. 질문 칩이나 입력창을 눌러 주세요.';
+/** 이 빌드에 expo-audio AudioStream 네이티브 클래스가 없을 때 */
+export const LIVE_MIC_UNSUPPORTED_MESSAGE = '이 빌드에서는 실시간 듣기를 쓸 수 없어요. 질문 칩·입력창으로 대화해 주세요.';
 export const LIVE_NO_AUDIO_MODULE_MESSAGE =
   '이 빌드에서는 실시간 통화 코치를 쓸 수 없어요. 실시간 AI 코칭으로 열어 드릴게요.';
 export const LIVE_SOCKET_CLOSED_MESSAGE = '실시간 연결이 끊겼어요. 다시 연결해 주세요.';
@@ -468,6 +484,156 @@ export function shouldStartSegment(
   return pendingBytes >= pcmMsToBytes(minMs, sampleRate, LIVE_AUDIO_CHANNELS);
 }
 
+/* ─────────────────────────── 마이크 PCM → 16kHz·16bit mono 청크 ─────────────────────────── */
+
+function clampInt16(value: number): number {
+  if (value > 32767) return 32767;
+  if (value < -32768) return -32768;
+  return Math.round(value);
+}
+
+/** little-endian 16-bit PCM 바이트 → Int16Array (홀수 꼬리는 버린다 · 메모리 정렬에 기대지 않는다) */
+export function pcmBytesToInt16(bytes: Uint8Array | ArrayBuffer): Int16Array {
+  const src = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const count = Math.floor(src.length / 2);
+  const out = new Int16Array(count);
+  for (let i = 0; i < count; i++) {
+    const lo = src[i * 2];
+    const hi = src[i * 2 + 1];
+    const raw = lo | (hi << 8);
+    out[i] = raw >= 0x8000 ? raw - 0x10000 : raw;
+  }
+  return out;
+}
+
+/** Int16Array → little-endian 16-bit PCM 바이트 */
+export function int16ToPcmBytes(samples: Int16Array): Uint8Array {
+  const out = new Uint8Array(samples.length * 2);
+  for (let i = 0; i < samples.length; i++) {
+    const v = samples[i] & 0xffff;
+    out[i * 2] = v & 0xff;
+    out[i * 2 + 1] = (v >> 8) & 0xff;
+  }
+  return out;
+}
+
+/** 인터리브 채널 PCM → 모노 (채널 평균) */
+export function downmixToMono(samples: Int16Array, channels: number): Int16Array {
+  const ch = Math.max(1, Math.floor(channels || 1));
+  if (ch === 1) return samples;
+  const frames = Math.floor(samples.length / ch);
+  const out = new Int16Array(frames);
+  for (let i = 0; i < frames; i++) {
+    let sum = 0;
+    for (let c = 0; c < ch; c++) sum += samples[i * ch + c];
+    out[i] = clampInt16(sum / ch);
+  }
+  return out;
+}
+
+/**
+ * 모노 Int16 PCM 샘플레이트 변환 (순수 TS)
+ *  · 같으면 그대로 돌려준다
+ *  · 정수배 다운샘플(48k·32k·24k → 16k)은 묶음 평균 — 간단한 저역통과 + 데시메이션
+ *  · 그 외(44.1k → 16k 등)는 선형 보간
+ */
+export function resampleMonoInt16(samples: Int16Array, fromRate: number, toRate: number): Int16Array {
+  const from = Math.round(fromRate);
+  const to = Math.round(toRate);
+  if (samples.length === 0 || !(from > 0) || !(to > 0) || from === to) return samples;
+  if (to < from && from % to === 0) {
+    const factor = from / to;
+    const outLen = Math.floor(samples.length / factor);
+    const out = new Int16Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      let sum = 0;
+      const base = i * factor;
+      for (let k = 0; k < factor; k++) sum += samples[base + k];
+      out[i] = clampInt16(sum / factor);
+    }
+    return out;
+  }
+  // 선형 보간 — 업샘플(8k → 16k)과 비정수 다운샘플(44.1k → 16k) 공용
+  const ratio = from / to;
+  const outLen = Math.floor(samples.length / ratio);
+  const out = new Int16Array(outLen);
+  const last = samples.length - 1;
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const i0 = Math.min(Math.floor(pos), last);
+    const i1 = Math.min(i0 + 1, last);
+    const frac = pos - i0;
+    out[i] = clampInt16(samples[i0] + (samples[i1] - samples[i0]) * frac);
+  }
+  return out;
+}
+
+/** Int16 PCM 의 RMS (0~32768) — 말 감지·레벨 표시용 */
+export function int16Rms(samples: Int16Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
+  return Math.sqrt(sum / samples.length);
+}
+
+/** 이 RMS 가 「말」로 볼 만큼 큰지 */
+export function isSpeechLevel(rms: number, threshold: number = LIVE_MIC_SPEECH_RMS): boolean {
+  return Number.isFinite(rms) && rms >= threshold;
+}
+
+/** 한 마이크 버퍼 → Gemini Live 로 보낼 16kHz·16bit mono PCM 청크 */
+export type LivePcmChunk = {
+  /** realtimeInput.audio.data 로 그대로 넣는 base64 PCM16 */
+  pcmBase64: string;
+  /** 보낸 PCM 바이트 수 (16-bit mono) */
+  byteLength: number;
+  /** 보낸 샘플 수 */
+  sampleCount: number;
+  /** 원본(모노 변환 뒤)의 RMS — 말 감지용 */
+  rms: number;
+  /** 샘플레이트 변환이 필요했는지 (false 면 원본 그대로) */
+  resampled: boolean;
+};
+
+/**
+ * expo-audio AudioStream 버퍼(ArrayBuffer · 실제 샘플레이트/채널은 기기에 따라 다름) →
+ * Gemini Live 입력 규격(16kHz · 16bit mono · little-endian) PCM 청크로 변환한다.
+ *  · 비어 있으면 null
+ *  · 스테레오 이상이면 채널 평균으로 모노 다운믹스
+ *  · 16kHz 가 아니면 `resampleMonoInt16` 으로 바꿔 준다
+ */
+export function pcmChunkFromStream(
+  data: ArrayBuffer | ArrayBufferView,
+  sampleRate: number,
+  channels: number = LIVE_AUDIO_CHANNELS,
+  targetRate: number = LIVE_AUDIO_INPUT_RATE,
+): LivePcmChunk | null {
+  const bytes =
+    data instanceof Uint8Array
+      ? data
+      : ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : new Uint8Array(data as ArrayBuffer);
+  let samples = pcmBytesToInt16(bytes);
+  if (samples.length === 0) return null;
+  if (channels > 1) samples = downmixToMono(samples, channels);
+  if (samples.length === 0) return null;
+  const rms = int16Rms(samples);
+  const from = sampleRate > 0 ? Math.round(sampleRate) : Math.round(targetRate);
+  const target = Math.round(targetRate);
+  const resampled = from !== target;
+  if (resampled) samples = resampleMonoInt16(samples, from, target);
+  if (samples.length === 0) return null;
+  const out = int16ToPcmBytes(samples);
+  return {
+    pcmBase64: bytesToBase64(out),
+    byteLength: out.length,
+    sampleCount: samples.length,
+    rms,
+    resampled,
+  };
+}
+
 /* ─────────────────────────── 메시지 빌더 ─────────────────────────── */
 
 /** 첫 메시지 — setup 은 서버 토큰에 잠겨 있어 빈 객체만 보낸다 */
@@ -665,10 +831,19 @@ export function appendCaption(prev: string, chunk: string, maxChars: number = LI
 
 export type LivePhase = 'requesting' | 'connecting' | 'listening' | 'speaking' | 'paused' | 'error';
 
-/** 좌측 상단·카드 머리의 상태 배지 — 재생 전용 모드라 「듣기」 대신 「카메라 보는 중」 */
-export function livePhaseBadge(phase: LivePhase): { label: string; color: string } {
+export type LiveBadgeOptions = {
+  /** 실시간 마이크가 듣고 있는 중인지 (듣는 중… 표시) */
+  micLive?: boolean;
+};
+
+/** 좌측 상단·카드 머리 상태 배지 — 실시간 마이크가 켜져 있으면 listening 을 「듣는 중…」으로 */
+export function livePhaseBadge(phase: LivePhase, opts?: LiveBadgeOptions): { label: string; color: string } {
   if (phase === 'requesting' || phase === 'connecting') return { label: '연결 중…', color: '#C8FF3E' };
-  if (phase === 'listening') return { label: '카메라 보는 중', color: '#4ADE80' };
+  if (phase === 'listening') {
+    return opts?.micLive
+      ? { label: '듣는 중…', color: '#C8FF3E' }
+      : { label: '카메라 보는 중', color: '#4ADE80' };
+  }
   if (phase === 'speaking') return { label: 'AI가 말하는 중', color: '#7DD3FC' };
   if (phase === 'paused') return { label: '일시정지', color: '#FFFFFF' };
   return { label: '연결 끊김', color: '#FF8072' };
@@ -687,7 +862,7 @@ export function liveCaptionPlaceholder(phase: LivePhase): string {
     case 'error':
       return '연결을 다시 시도해 주세요.';
     default:
-      return '카메라를 프로젝터 화면에 비추고, 궁금한 걸 질문해 보세요.';
+      return '카메라를 프로젝터 화면에 비추고, 그냥 말을 걸어 보세요.';
   }
 }
 

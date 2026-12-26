@@ -128,8 +128,8 @@ import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme
 
 /**
  * 📞 Gemini Live 카메라 코치 모달은 expo-audio 의 재생 함수(createAudioPlayer)가 있을 때만 불러온다.
- *  · 빌드 20+ : expo-audio 58 의 createAudioPlayer(재생 전용 .playback)만 쓴다 — 녹음 스트림은 쓰지 않는다
- *  · 빌드 19 이하 · 웹 : expo-audio 가 없으므로 require 가 실패 → null → 기존 「실시간 AI 코칭」으로 폴백
+ *  · 빌드 20+ : expo-audio 58 의 createAudioPlayer(재생) + useAudioStream(실시간 마이크 · 조건부 마운트 · 실패 시 자동 폴백)을 쓴다
+ *    (빌드 19 이하·웹에서는 expo-audio 가 없으므로 require 실패 → null → 기존 「실시간 AI 코칭」으로 폴백)
  *  (정적 import 하면 그 빌드에서 앱 시작과 동시에 크래시하므로 반드시 try/catch 안에서 require 한다)
  *  ※ 이 함수는 매핑 탭 진입 시(렌더·useMemo)가 아니라 「📞 AI와 말하며 맞추기 (Live)」 버튼을 누른
  *    startLiveCall() 안에서만 부른다 (쓰지 않는 화면에서 오디오 네이티브 모듈을 미리 깨우지 않게).
