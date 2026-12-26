@@ -8,9 +8,9 @@ import {
   DIAGNOSE_TIMEOUT_MS,
   LIVE_COACH_AFTER_SPEECH_MS,
   LIVE_COACH_ALIGNED_MESSAGE,
-  LIVE_COACH_MAX_DIAGNOSES,
+  LIVE_COACH_ERROR_PAUSE_MESSAGE,
+  LIVE_COACH_ERROR_PAUSE_STREAK,
   LIVE_COACH_MIN_INTERVAL_MS,
-  LIVE_COACH_RESUME_EXTRA,
   LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS,
   MappingDiagnoseError,
   buildDiagnoseContext,
@@ -18,8 +18,8 @@ import {
   diagnoseMappingPhoto,
   estimateSpeechMs,
   liveCoachNextDelayMs,
-  liveCoachResumeRemaining,
   liveCoachStepAfterResult,
+  shouldPauseLiveCoachForErrors,
   mappingDiagnoseErrorMessage,
   parseDiagnoseResponse,
   photoResizeAction,
@@ -42,12 +42,12 @@ const okBody = (extra = {}) => ({
 
 /* ─────────────────────────── 요청 · context ─────────────────────────── */
 
-test('상수: 진단 엔드포인트 · 30초 타임아웃 · 상태 라벨 · 실시간 한도', () => {
+test('상수: 진단 엔드포인트 · 30초 타임아웃 · 상태 라벨 · 실시간 코치 오류 자동 정지 규칙', () => {
   assert.equal(DIAGNOSE_ENDPOINT, 'https://laim.co.kr/api/mapping/diagnose');
   assert.equal(DIAGNOSE_TIMEOUT_MS, 30000);
   assert.deepEqual(DIAGNOSE_STATUS_LABELS, { aligned: '정렬 완료', needs_adjust: '조정 필요', retake: '다시 찍기' });
-  assert.ok(LIVE_COACH_MAX_DIAGNOSES >= 10 && LIVE_COACH_MAX_DIAGNOSES <= 12);
-  assert.equal(LIVE_COACH_RESUME_EXTRA, 5);
+  assert.equal(LIVE_COACH_ERROR_PAUSE_STREAK, 3);
+  assert.equal(LIVE_COACH_ERROR_PAUSE_MESSAGE, '네트워크 응답이 3번 연속 실패해 잠시 멈췄어요');
   assert.equal(LIVE_COACH_MIN_INTERVAL_MS, 4000);
   assert.equal(LIVE_COACH_AFTER_SPEECH_MS, 1500);
   assert.equal(LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS, 4000);
@@ -298,20 +298,18 @@ test('diagnoseMappingPhoto: 네트워크 실패는 network_error · AbortError �
 
 /* ─────────────────────────── 실시간 카메라 코칭 로직 ─────────────────────────── */
 
-test('liveCoachStepAfterResult: aligned 면 일시정지 · 남은 횟수 0이면 한도 일시정지 · 아니면 계속', () => {
-  assert.equal(liveCoachStepAfterResult('aligned', 7), 'pause_aligned');
-  assert.equal(liveCoachStepAfterResult('aligned', 0), 'pause_aligned');
-  assert.equal(liveCoachStepAfterResult('needs_adjust', 1), 'continue');
-  assert.equal(liveCoachStepAfterResult('retake', 5), 'continue');
-  assert.equal(liveCoachStepAfterResult('needs_adjust', 0), 'pause_limit');
-  assert.equal(liveCoachStepAfterResult('retake', 0), 'pause_limit');
+test('liveCoachStepAfterResult: aligned 면 일시정지 · 그 외에는 횟수 제한 없이 계속', () => {
+  assert.equal(liveCoachStepAfterResult('aligned'), 'pause_aligned');
+  assert.equal(liveCoachStepAfterResult('needs_adjust'), 'continue');
+  assert.equal(liveCoachStepAfterResult('retake'), 'continue');
 });
 
-test('liveCoachResumeRemaining: 한도 일시정지에서만 5회 추가 · 그 외에는 유지', () => {
-  assert.equal(liveCoachResumeRemaining(0, true), 5);
-  assert.equal(liveCoachResumeRemaining(3, true), 8);
-  assert.equal(liveCoachResumeRemaining(3, false), 3);
-  assert.equal(liveCoachResumeRemaining(-2, false), 0);
+test('shouldPauseLiveCoachForErrors: API·네트워크 오류가 연속 3번째에만 자동 일시정지', () => {
+  assert.equal(shouldPauseLiveCoachForErrors(0), false);
+  assert.equal(shouldPauseLiveCoachForErrors(1), false);
+  assert.equal(shouldPauseLiveCoachForErrors(2), false);
+  assert.equal(shouldPauseLiveCoachForErrors(3), true);
+  assert.equal(shouldPauseLiveCoachForErrors(4), true);
 });
 
 test('estimateSpeechMs · liveCoachNextDelayMs: 음성이 꺼지면 4초 · 켜지면 예상 재생 + 4초', () => {

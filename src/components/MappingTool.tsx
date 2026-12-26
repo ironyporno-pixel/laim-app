@@ -13,7 +13,8 @@
  *  · 🤖 AI 카메라 진단 · 음성 코치 — 사진을 한 장 찍거나 앨범에서 고르면 라임 서버(Gemini Vision)가
  *     매드매퍼 보정 상태를 진단해 한국어 음성(expo-speech)으로 읽어 준다.
  *  · 🎥 실시간 AI 코칭 — 셔터 없이 카메라를 계속 비추면 4~6초마다 프레임을 잡아 자동으로 진단·음성 코칭.
- *     서버 레이트 리밋을 위해 1세션 최대 10회, 거의 맞으면(aligned) 말하고 자동 일시정지.
+ *     세션 횟수 제한 없이 「나오기」·「일시정지」 또는 거의 맞을 때(aligned)까지 이어 가고,
+ *     API·네트워크 응답이 3번 연속 실패하면 잠시 멈춘다.
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -53,10 +54,10 @@ import {
   DIAGNOSE_STATUS_LABELS,
   LIVE_COACH_AFTER_SPEECH_MS,
   LIVE_COACH_ALIGNED_MESSAGE,
+  LIVE_COACH_ERROR_PAUSE_MESSAGE,
   LIVE_COACH_ERROR_RETRY_MS,
   LIVE_COACH_FRAME_MAX_SIDE,
   LIVE_COACH_FRAME_QUALITY,
-  LIVE_COACH_MAX_DIAGNOSES,
   LIVE_COACH_MIN_INTERVAL_MS,
   LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS,
   MappingDiagnoseError,
@@ -89,12 +90,12 @@ import {
   formatBlendRect,
   hasDiagnoseExtras,
   liveCoachNextDelayMs,
-  liveCoachResumeRemaining,
   liveCoachStepAfterResult,
   pickKoreanVoices,
   quadHealth,
   quadToPixels,
   resolutionByKey,
+  shouldPauseLiveCoachForErrors,
   sanitizeVoiceSettings,
   voiceQualityLabel,
   voiceSettingsSummary,
@@ -358,10 +359,11 @@ export function MappingTool() {
   const [camPerm, requestCamPerm] = useCameraPermissions();
   const [liveOpen, setLiveOpen] = useState(false);
   const [livePaused, setLivePaused] = useState(false);
-  const [liveLimitHit, setLiveLimitHit] = useState(false);
   const [liveAlignedPause, setLiveAlignedPause] = useState(false);
   const [liveBusy, setLiveBusy] = useState(false);
-  const [liveRemaining, setLiveRemaining] = useState(LIVE_COACH_MAX_DIAGNOSES);
+  /** 이번 세션에서 AI 진단을 받은 횟차 — 횟수 제한이 아니라 진행 표시용 */
+  const [liveRound, setLiveRound] = useState(0);
+  const [liveErrorPaused, setLiveErrorPaused] = useState(false);
   const [liveResult, setLiveResult] = useState<DiagnoseResult | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   /** 하단 자막 카드를 접었는지 (카메라 시야를 가리지 않게) */
@@ -378,8 +380,8 @@ export function MappingTool() {
     open: false,
     paused: false,
     busy: false,
-    remaining: LIVE_COACH_MAX_DIAGNOSES,
-    limitHit: false,
+    round: 0,
+    errorStreak: 0,
     cameraReady: false,
   });
 
@@ -758,15 +760,13 @@ export function MappingTool() {
     }
   };
 
-  const livePause = (opts?: { limitHit?: boolean; aligned?: boolean }) => {
+  const livePause = (opts?: { aligned?: boolean }) => {
     liveClearTimers();
     const st = liveStateRef.current;
     st.paused = true;
     st.busy = false;
-    if (opts?.limitHit) st.limitHit = true;
     setLivePaused(true);
     setLiveBusy(false);
-    if (opts?.limitHit) setLiveLimitHit(true);
     if (opts?.aligned) setLiveAlignedPause(true);
   };
 
@@ -784,33 +784,18 @@ export function MappingTool() {
   const applyLiveResult = (res: DiagnoseResult, session: number) => {
     const st = liveStateRef.current;
     st.busy = false;
+    st.errorStreak = 0;
     setLiveBusy(false);
     setLiveError(null);
+    setLiveErrorPaused(false);
     setLiveResult(res);
-    const step = liveCoachStepAfterResult(res.status, st.remaining);
     if (session !== st.alive) return;
+    st.round += 1;
+    setLiveRound(st.round);
+    const step = liveCoachStepAfterResult(res.status);
     if (step === 'pause_aligned') {
       livePause({ aligned: true });
       if (voiceOnRef.current) speak(LIVE_COACH_ALIGNED_MESSAGE);
-      return;
-    }
-    if (step === 'pause_limit') {
-      // 마지막 음성은 끝까지 들려 주고 멈춘다
-      if (voiceOnRef.current) {
-        let finished = false;
-        const finish = () => {
-          if (finished) return;
-          finished = true;
-          livePause({ limitHit: true });
-        };
-        speak(res.speech, finish);
-        liveSpeechTimerRef.current = setTimeout(
-          finish,
-          liveCoachNextDelayMs(res.speech, true, voiceSettingsRef.current.rate) + LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS,
-        );
-      } else {
-        livePause({ limitHit: true });
-      }
       return;
     }
     if (res.question) {
@@ -837,10 +822,6 @@ export function MappingTool() {
   const liveRunFrame = async () => {
     const st = liveStateRef.current;
     if (!st.open || st.paused || st.busy) return;
-    if (st.remaining <= 0) {
-      livePause({ limitHit: true });
-      return;
-    }
     const cam = cameraRef.current;
     if (!cam || !st.cameraReady) {
       liveScheduleNext(1200);
@@ -849,7 +830,6 @@ export function MappingTool() {
     const session = st.alive;
     st.busy = true;
     setLiveBusy(true);
-    let counted = false;
     try {
       const shot = await cam.takePictureAsync({
         quality: LIVE_COACH_FRAME_QUALITY,
@@ -867,9 +847,6 @@ export function MappingTool() {
         quality: LIVE_COACH_FRAME_QUALITY,
       });
       if (session !== liveStateRef.current.alive || !liveStateRef.current.open || liveStateRef.current.paused) return;
-      st.remaining -= 1;
-      counted = true;
-      setLiveRemaining(st.remaining);
       const context = buildAiContext('실시간 카메라 코칭 — 셔터 없이 카메라로 비추는 프레임', liveAnswerNoteRef.current);
       const res = await diagnoseMappingPhoto({ imageBase64: compressed.dataUrl, mimeType: compressed.mimeType, context });
       if (session !== liveStateRef.current.alive || !liveStateRef.current.open) return;
@@ -878,11 +855,15 @@ export function MappingTool() {
       if (session !== liveStateRef.current.alive) return;
       st.busy = false;
       setLiveBusy(false);
-      const msg = err instanceof MappingDiagnoseError ? err.message : '프레임을 읽지 못했어요. 잠시 후 다시 시도할게요.';
-      setLiveError(msg);
-      if (st.remaining <= 0 && counted) {
-        livePause({ limitHit: true });
+      st.errorStreak += 1;
+      if (shouldPauseLiveCoachForErrors(st.errorStreak)) {
+        // 무한 오류 루프 방지 — 연속 3번 실패하면 잠시 멈추고 안내한다
+        livePause();
+        setLiveErrorPaused(true);
+        setLiveError(LIVE_COACH_ERROR_PAUSE_MESSAGE);
       } else {
+        const msg = err instanceof MappingDiagnoseError ? err.message : '프레임을 읽지 못했어요. 잠시 후 다시 시도할게요.';
+        setLiveError(msg);
         liveScheduleNext(LIVE_COACH_ERROR_RETRY_MS);
       }
     }
@@ -917,19 +898,19 @@ export function MappingTool() {
     st.open = true;
     st.paused = false;
     st.busy = false;
-    st.remaining = LIVE_COACH_MAX_DIAGNOSES;
-    st.limitHit = false;
+    st.round = 0;
+    st.errorStreak = 0;
     st.cameraReady = false;
     liveAnswerNoteRef.current = null;
     liveLastFrameRef.current = null;
-    setLiveRemaining(LIVE_COACH_MAX_DIAGNOSES);
+    setLiveRound(0);
     setLivePaused(false);
-    setLiveLimitHit(false);
     setLiveAlignedPause(false);
     setLiveBusy(false);
     setLiveCardCollapsed(false);
     setLiveResult(null);
     setLiveError(null);
+    setLiveErrorPaused(false);
     setVoiceSheetOpen(false);
     setLiveOpen(true);
   };
@@ -972,26 +953,28 @@ export function MappingTool() {
         quality: LIVE_COACH_FRAME_QUALITY,
       });
       if (session !== liveStateRef.current.alive || !liveStateRef.current.open) return;
-      if (st.remaining > 0) {
-        st.remaining -= 1;
-        setLiveRemaining(st.remaining);
-      }
       const context = buildAiContext('실시간 카메라 코칭 — AI 질문에 답한 뒤 같은 장면 재진단', nextNote);
       const res = await diagnoseMappingPhoto({ imageBase64: compressed.dataUrl, mimeType: compressed.mimeType, context });
       if (session !== liveStateRef.current.alive || !liveStateRef.current.open) return;
       // 답을 보냈으니 일시정지 상태를 풀고 결과에 따라 계속/질문 대기
       st.paused = false;
-      st.limitHit = false;
       setLivePaused(false);
-      setLiveLimitHit(false);
       setLiveAlignedPause(false);
+      setLiveErrorPaused(false);
       applyLiveResult(res, session);
     } catch (err) {
       if (session !== liveStateRef.current.alive) return;
       st.busy = false;
+      st.errorStreak += 1;
       setLiveBusy(false);
-      const msg = err instanceof MappingDiagnoseError ? err.message : '답변을 보내지 못했어요. 잠시 후 다시 시도해 주세요.';
-      setLiveError(msg);
+      if (shouldPauseLiveCoachForErrors(st.errorStreak)) {
+        livePause();
+        setLiveErrorPaused(true);
+        setLiveError(LIVE_COACH_ERROR_PAUSE_MESSAGE);
+      } else {
+        const msg = err instanceof MappingDiagnoseError ? err.message : '답변을 보내지 못했어요. 잠시 후 다시 시도해 주세요.';
+        setLiveError(msg);
+      }
     }
   };
 
@@ -1000,14 +983,11 @@ export function MappingTool() {
     const st = liveStateRef.current;
     if (st.paused) {
       st.paused = false;
-      if (st.limitHit) {
-        st.remaining = liveCoachResumeRemaining(st.remaining, true);
-        st.limitHit = false;
-        setLiveRemaining(st.remaining);
-        setLiveLimitHit(false);
-      }
+      st.errorStreak = 0;
       setLivePaused(false);
       setLiveAlignedPause(false);
+      setLiveErrorPaused(false);
+      setLiveError(null);
       liveScheduleNext(400);
     } else {
       livePause();
@@ -1077,24 +1057,25 @@ export function MappingTool() {
   const activePlanTab = plan ? SUB_TABS.find((t) => t.key === plan.tab) : null;
 
   /* ────────── 실시간 전체화면 몰입 모드: 상태 배지 · 자막 카드 문구 ────────── */
-  const liveAwaitingAnswer = livePaused && !!liveResult?.question && !liveBusy && !liveAlignedPause && !liveLimitHit;
+  const liveAwaitingAnswer = livePaused && !!liveResult?.question && !liveBusy && !liveAlignedPause;
   const liveBadge: { label: string; color: string } = liveBusy
     ? { label: '분석 중', color: '#C8FF3E' }
     : liveAlignedPause || liveResult?.status === 'aligned'
       ? { label: '정렬 완료', color: '#4ADE80' }
       : liveAwaitingAnswer
         ? { label: '답변 대기', color: '#7DD3FC' }
-        : livePaused || liveLimitHit
+        : livePaused
           ? { label: '일시정지', color: '#FFFFFF' }
           : liveResult?.status === 'retake'
             ? { label: '다시 찍기', color: '#FF8072' }
             : liveResult
               ? { label: '조정 필요', color: '#FFC24B' }
               : { label: '비추는 중', color: '#C8FF3E' };
+  const liveRoundText = liveRound > 0 ? `연속 코칭 · ${liveRound}회차` : '연속 코칭';
   const liveSummaryLine = liveAlignedPause
     ? '정렬 완료'
-    : liveLimitHit
-      ? `자동 진단 ${LIVE_COACH_MAX_DIAGNOSES}회를 다 썼어요`
+    : liveErrorPaused
+      ? LIVE_COACH_ERROR_PAUSE_MESSAGE
       : liveError && !liveResult
         ? '프레임을 읽지 못했어요'
         : liveResult?.summary ??
@@ -1103,10 +1084,8 @@ export function MappingTool() {
     ? LIVE_COACH_ALIGNED_MESSAGE
     : liveError
       ? liveError
-      : liveLimitHit
-        ? '계속하려면 「계속」을 눌러 주세요'
-        : liveResult?.speech ??
-          (livePaused ? '일시정지했어요' : liveBusy ? '프레임을 살펴보고 있어요…' : '카메라를 프로젝터 화면에 비춰 주세요');
+      : liveResult?.speech ??
+        (livePaused ? '일시정지했어요' : liveBusy ? '프레임을 살펴보고 있어요…' : '카메라를 프로젝터 화면에 비춰 주세요');
   const liveQuestion = liveResult?.question ?? null;
 
   /* ────────── 한국어 목소리 설정 시트 (진단 카드 · 실시간 모달 양쪽에서 쓴다) ────────── */
@@ -2055,7 +2034,7 @@ export function MappingTool() {
               <View style={styles.liveTopPill} pointerEvents="none">
                 <View style={[styles.liveDot, { backgroundColor: liveBadge.color }]} />
                 <Text style={styles.liveTopText}>{liveBadge.label}</Text>
-                <Text style={styles.liveTopRemain}>· 남은 {liveRemaining}회</Text>
+                <Text style={styles.liveTopRemain}>· {liveRoundText}</Text>
               </View>
               <PressableScale onPress={closeLiveCoach} style={styles.liveExitBtn} haptic="medium">
                 <Ionicons name="close" size={17} color="#FFFFFF" />
@@ -2130,7 +2109,7 @@ export function MappingTool() {
                     <PressableScale onPress={toggleLivePause} style={[styles.liveMiniBtn, styles.liveMiniBtnPrimary]} haptic="medium">
                       <Ionicons name={livePaused ? 'play' : 'pause'} size={15} color={colors.onLime} />
                       <Text style={styles.liveMiniBtnPrimaryText}>
-                        {livePaused ? (liveLimitHit ? '계속하기' : '계속') : '일시정지'}
+                        {livePaused ? (liveErrorPaused ? '계속하기' : '계속') : '일시정지'}
                       </Text>
                     </PressableScale>
                     <PressableScale onPress={replayLiveSpeech} style={styles.liveMiniBtn} haptic="light">

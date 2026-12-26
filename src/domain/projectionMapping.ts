@@ -1299,10 +1299,10 @@ export async function diagnoseMappingPhoto(
 
 /* ─────────────────────────── 실시간 카메라 코칭 (셔터 없이 자동 프레임 진단) ─────────────────────────── */
 
-/** 1세션 자동 진단 최대 횟수 — 서버 IP 10분 20회 제한을 피하고 현장에서 말이 너무 잦지 않게 */
-export const LIVE_COACH_MAX_DIAGNOSES = 10;
-/** 한도에 걸려 멈춘 뒤 「계속하기」를 누르면 추가되는 횟수 */
-export const LIVE_COACH_RESUME_EXTRA = 5;
+/** 실시간 자동 코칭은 세션 횟수 제한 없이 이어 간다 (나오기 · 일시정지 · 정렬 완료까지) */
+/** API·네트워크 오류가 이만큼 연속되면 무한 오류 루프를 막기 위해 자동 일시정지 */
+export const LIVE_COACH_ERROR_PAUSE_STREAK = 3;
+export const LIVE_COACH_ERROR_PAUSE_MESSAGE = '네트워크 응답이 3번 연속 실패해 잠시 멈췄어요';
 /** 음성이 꺼져 있을 때 이전 응답 후 다음 프레임까지 간격 */
 export const LIVE_COACH_MIN_INTERVAL_MS = 4000;
 /** 음성 재생이 끝난 뒤 다음 프레임까지 간격 */
@@ -1335,18 +1335,16 @@ export function liveCoachNextDelayMs(
   return estimateSpeechMs(speechText, rate) + LIVE_COACH_SPEECH_FALLBACK_BUFFER_MS;
 }
 
-export type LiveCoachNextStep = 'continue' | 'pause_aligned' | 'pause_limit';
+export type LiveCoachNextStep = 'continue' | 'pause_aligned';
 
-/** 진단 결과 뒤에 무엇을 할지 — 거의 맞으면 일시정지, 남은 횟수가 없으면 일시정지, 아니면 계속 */
-export function liveCoachStepAfterResult(status: DiagnoseStatus, remaining: number): LiveCoachNextStep {
-  if (status === 'aligned') return 'pause_aligned';
-  if (remaining <= 0) return 'pause_limit';
-  return 'continue';
+/** 진단 결과 뒤에 무엇을 할지 — 거의 맞으면 일시정지, 아니면 횟수 제한 없이 계속 */
+export function liveCoachStepAfterResult(status: DiagnoseStatus): LiveCoachNextStep {
+  return status === 'aligned' ? 'pause_aligned' : 'continue';
 }
 
-/** 「계속하기」를 누를 때 남은 횟수 — 한도에 걸려 멈춘 경우에만 5회 추가 */
-export function liveCoachResumeRemaining(remaining: number, limitHit: boolean): number {
-  return limitHit ? remaining + LIVE_COACH_RESUME_EXTRA : Math.max(0, remaining);
+/** API·네트워크 오류가 연속 N회인지 — 그만큼 실패하면 자동 일시정지한다 */
+export function shouldPauseLiveCoachForErrors(consecutiveErrors: number): boolean {
+  return consecutiveErrors >= LIVE_COACH_ERROR_PAUSE_STREAK;
 }
 
 /* ─────────────────────────── 한국어 목소리 설정 (expo-speech · 기기 내장 TTS) ─────────────────────────── */
