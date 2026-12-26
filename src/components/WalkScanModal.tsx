@@ -7,11 +7,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
 import { SplatViewerModal } from '@/components/SplatViewerModal';
+import { WalkGuideOverlay } from '@/components/WalkGuideOverlay';
 import type { RoomPlanSummary } from '@/domain/roomplan';
 import {
   SPLAT_WAKE_ETA_MAX_SEC,
   SPLAT_WAKE_ETA_MIN_SEC,
   TORCH_BLINK_INTERVAL_MS,
+  WALK_MAX_FRAMES,
   WALK_MIN_FRAMES,
   WALK_PRESETS,
   WALK_QUALITY_KEYS,
@@ -33,6 +35,8 @@ import {
   torchModeLabel,
   wakeElapsedSec,
   walkCaptureSummary,
+  walkCoverageSummary,
+  walkFrameCapVisible,
   walkHintText,
   zoomForSliderFraction,
   zoomSliderFraction,
@@ -67,6 +71,7 @@ import {
   setWalkTorch,
   type WalkCameraCapabilities,
   type WalkCaptureRef,
+  type WalkGuideEvent,
   type WalkLensCapability,
   type WalkLensEvent,
   type WalkProgressEvent,
@@ -104,6 +109,34 @@ const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_MS = 25 * 60 * 1000;
 /** 3D 서버(GPU) 기동 대기 폴링 간격 */
 const WAKE_POLL_INTERVAL_MS = 4000;
+
+/** 360° 가이드(노란 야간 투시) 색 — 오버레이·가이드 배지와 같은 노랑 */
+const IR_YELLOW = '#FFE24A';
+const IR_INK = '#1A1500';
+
+type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
+
+/** 360° 가이드 hint 별 배지 아이콘 */
+function guideHintIcon(hint: string | undefined, guideActive: boolean): IoniconName {
+  if (guideActive) {
+    switch (hint) {
+      case 'turn_right':
+        return 'arrow-redo-outline';
+      case 'turn_left':
+        return 'arrow-undo-outline';
+      case 'hold_still':
+        return 'locate-outline';
+      case 'move_door':
+        return 'log-out-outline';
+      case 'move_stairs':
+        return 'trending-up-outline';
+      case 'move_next':
+        return 'walk-outline';
+    }
+  }
+  if (hint === 'limited' || hint === 'ar_paused') return 'warning-outline';
+  return 'compass-outline';
+}
 
 type Props = {
   /** 열려 있을 때만 렌더한다(도구 탭에서 조건부 렌더) */
@@ -147,6 +180,9 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   // 빌드 22: 손전등(후면 카메라 토치) — 끔 → 켬 → 깜빡임 → 끔 (AVCaptureDevice.torchMode)
   const [torchMode, setTorchMode] = useState<TorchMode>('off');
   const torchAvailable = useMemo(() => isWalkTorchAvailable(), []);
+  // 빌드 23: 360° 가이드 — 노란 야간 투시 오버레이·방향 안내 (끄면 화면은 깨끗한 카메라, 캡처는 그대로)
+  const [guideOn, setGuideOn] = useState(true);
+  const [guide, setGuide] = useState<WalkGuideEvent | null>(null);
 
   const arSupported = useMemo(() => isArWorldTrackingSupported(), []);
   const nativeAvailable = useMemo(() => isWalkNativeAvailable(), []);
@@ -257,6 +293,11 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
     if (typeof ev.zoom === 'number') setZoom(ev.zoom);
   }, []);
 
+  // 360° 가이드 (10Hz) — 방위·남은 방향·섹터 커버리지
+  const onNativeGuide = useCallback((e: { nativeEvent: WalkGuideEvent }) => {
+    setGuide(e.nativeEvent);
+  }, []);
+
   // 렌즈 칩 — 누르면 그 렌즈의 기본 배율(1.0×)로 맞춘다. 같은 칩을 다시 누르면 초기화(1× 면 AR 추적 복귀)
   const selectLens = useCallback((id: WalkLensId) => {
     setLens(id);
@@ -281,7 +322,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
     }
     try {
       const res = await ref.startWalk(
-        preset.maxFrames,
+        WALK_MAX_FRAMES,
         preset.intervalMs,
         preset.minMoveMeters,
         preset.maxEdge,
@@ -294,7 +335,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
       setProgress({
         state: 'started',
         count: 0,
-        maxFrames: preset.maxFrames,
+        maxFrames: WALK_MAX_FRAMES,
         distance: 0,
         elapsed: 0,
         speed: 0,
@@ -303,6 +344,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
         mode: res.mode ?? 'ar',
       });
       setErrorText(null);
+      setGuide(null);
       setPhase('capturing');
     } catch {
       setErrorText('스캔을 시작하지 못했어요. 다시 시도해 주세요.');
@@ -314,6 +356,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
     if (!ref) return;
     setPhase('stopping');
     setTorchMode('off');
+    setGuide(null);
     try {
       const res = await ref.stopWalk();
       setStopResult(res);
@@ -327,7 +370,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
     }
   }, [quality]);
 
-  // 프레임이 가득 차면 알아서 마무리
+  // 안전 상한(WALK_MAX_FRAMES, 1000장)에 닿았을 때만 알아서 마무리 — 평소에는 [스캔 끝내기]로 직접 끝낸다
   useEffect(() => {
     if (phase === 'capturing' && progress?.state === 'full') {
       finishScan();
@@ -346,6 +389,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
     setWakeStartedAt(null);
     setWakeElapsed(0);
     setResumeNote(null);
+    setGuide(null);
     setPhase('camera');
   }, []);
 
@@ -587,8 +631,18 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
 
   const showCamera = phase === 'camera' || phase === 'capturing' || phase === 'stopping';
   const count = stopResult?.count ?? 0;
+  const frameCount = progress?.count ?? 0;
+  const frameCap = progress?.maxFrames ?? WALK_MAX_FRAMES;
+  const showFrameCap = walkFrameCapVisible(frameCount, frameCap);
   const tooFew = count < WALK_MIN_FRAMES;
   const serverAwake = serverStatus?.state === 'ready';
+  const busy = phase === 'uploading' || phase === 'processing' || phase === 'stopping';
+  // 360° 가이드가 지금 이 화면에서 유효한지 (AR 추적이 돌고 + 가이드 켜짐 + 스캔 중 + 방위 옴)
+  const guideActive = guideOn && phase === 'capturing' && !!guide && guide.ar && progress?.mode === 'ar';
+  const guideInfo = guideActive && guide ? { turnDeg: guide.turnDeg, moveDeg: guide.moveDeg } : null;
+  const bannerHint = guideActive && guide ? guide.hint : progress?.hint;
+  const bannerText = walkHintText(bannerHint, guideInfo);
+  const bannerIcon = guideHintIcon(guideActive ? guide?.hint : progress?.hint, guideActive);
 
   // 오른쪽 세로 렌즈 칩 (0.5× · 1× · 2× — 이 기기에 있는 렌즈만)
   const lensRail =
@@ -637,8 +691,12 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
           onStatus={onNativeStatus}
           onWalk={onNativeWalk}
           onLens={onNativeLens}
+          onGuide={onNativeGuide}
           style={StyleSheet.absoluteFill}
         />
+
+        {/* 빌드 23: 360° 가이드 — 노란 야간 투시 링 (미채운 섹터만 노랗게, 채운 섹터는 투명) */}
+        {guideActive && guide ? <WalkGuideOverlay guide={guide} /> : null}
 
         {/* 초광각·줌(AR 추적 일시 중지) 안내 — 스캔 중에는 아래 힌트 배너가 대신 알린다 */}
         {phase === 'camera' && arPausedNote ? (
@@ -659,11 +717,28 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
               <Ionicons name="close" size={22} color="#fff" />
             </PressableScale>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.title}>걸으며 3D 스캔</Text>
+              <Text style={styles.title} numberOfLines={1}>
+                걸으며 3D 스캔
+              </Text>
               <Text style={styles.subtitle} numberOfLines={1}>
                 걸어 다니면 카메라가 프레임을 알아서 모아요
               </Text>
             </View>
+            {showCamera ? (
+              <PressableScale
+                onPress={() => setGuideOn((v) => !v)}
+                style={[styles.guideBtn, guideOn && styles.guideBtnOn]}
+                haptic="selection"
+                accessibilityRole="button"
+                accessibilityLabel={`360도 가이드 — ${guideOn ? '켜짐' : '꺼짐'}`}>
+                <Ionicons
+                  name={guideOn ? 'eye-outline' : 'eye-off-outline'}
+                  size={15}
+                  color={guideOn ? IR_INK : '#FFFFFF'}
+                />
+                <Text style={[styles.guideBtnText, guideOn && styles.guideBtnTextOn]}>가이드</Text>
+              </PressableScale>
+            ) : null}
             {torchAvailable ? (
               <PressableScale
                 onPress={() => setTorchMode((m) => nextTorchMode(m))}
@@ -696,8 +771,9 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
               ) : null}
               <Text style={styles.sheetTitle}>시작 지점에 서서 [스캔 시작]</Text>
               <Text style={styles.sheetText}>
-                현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 멈출 필요 없이 걷는 동안
-                프레임이 자동으로 모여요.
+                현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 서서 한 바퀴 돌아도 방향마다
+                프레임이 모여요. 노란 가이드 링이 아직 안 찍은 방향을 알려 주고, 다 찍은 방향은 링이 사라져요.
+                지하부터 위층까지 이어 걸어도 장수 상한 없이 계속 모아요 — 다 찍으면 [스캔 끝내기]를 누르면 돼요.
               </Text>
               {hasUltraWide ? (
                 <Text style={styles.lensHint}>
@@ -710,7 +786,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                   모아요.
                 </Text>
               ) : null}
-              <Text style={styles.label}>화질 (모으는 프레임 수)</Text>
+              <Text style={styles.label}>화질 (모으는 간격 · 해상도)</Text>
               <View style={styles.chipRow}>
                 {WALK_QUALITY_KEYS.map((k) => {
                   const on = quality === k;
@@ -765,8 +841,8 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
               <View style={styles.statRow}>
                 <View style={styles.statPill}>
                   <Text style={styles.statVal}>
-                    {progress?.count ?? 0}
-                    <Text style={styles.statOf}> / {preset.maxFrames}</Text>
+                    {frameCount}
+                    {showFrameCap ? <Text style={styles.statOf}> / {frameCap}</Text> : null}
                   </Text>
                   <Text style={styles.statLabel}>프레임</Text>
                 </View>
@@ -779,14 +855,12 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                   <Text style={styles.statLabel}>걸은 거리</Text>
                 </View>
               </View>
-              <View style={styles.hintBanner}>
-                <Ionicons
-                  name={progress?.hint === 'limited' || progress?.hint === 'ar_paused' ? 'warning-outline' : 'compass-outline'}
-                  size={17}
-                  color={colors.limeInk}
-                />
-                <Text style={styles.hintText}>{walkHintText(progress?.hint)}</Text>
-              </View>
+              {guideOn ? (
+                <View style={[styles.hintBanner, guideActive && styles.hintBannerGuide]}>
+                  <Ionicons name={bannerIcon} size={17} color={guideActive ? IR_YELLOW : colors.limeInk} />
+                  <Text style={styles.hintText}>{bannerText}</Text>
+                </View>
+              ) : null}
             </SafeAreaView>
             <SafeAreaView style={styles.bottomWrap} edges={['bottom']} pointerEvents="box-none">
               {zoomBar}
@@ -835,6 +909,9 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
                   worldMap: stopResult.worldMap,
                 })}
               </Text>
+              {stopResult.coverage && walkCoverageSummary(stopResult.coverage) ? (
+                <Text style={styles.coverSub}>360° 가이드 — {walkCoverageSummary(stopResult.coverage)}</Text>
+              ) : null}
               {stopResult.mesh ? (
                 <Text style={styles.coverSub}>LiDAR 메시(mesh.json)도 AR 위치와 같은 좌표로 저장했어요.</Text>
               ) : null}
@@ -1198,6 +1275,7 @@ const styles = themedStyles(() =>
       borderColor: colors.limeLine,
     },
     hintText: { flex: 1, fontSize: 14, lineHeight: 19, fontWeight: '700', color: '#FFFFFF' },
+    hintBannerGuide: { borderColor: 'rgba(255,226,74,0.55)', backgroundColor: 'rgba(14,15,16,0.88)' },
     cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(14,15,16,0.96)' },
     coverInner: {
       flex: 1,
@@ -1396,5 +1474,21 @@ const styles = themedStyles(() =>
     torchBtnOn: { backgroundColor: colors.lime, borderColor: colors.lime },
     torchBtnText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
     torchBtnTextOn: { color: colors.onLime },
+
+    // 빌드 23: 360° 가이드 on/off 토글 (노란 야간 투시)
+    guideBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      height: 40,
+      paddingHorizontal: 11,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(14,15,16,0.74)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.18)',
+    },
+    guideBtnOn: { backgroundColor: IR_YELLOW, borderColor: IR_YELLOW },
+    guideBtnText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
+    guideBtnTextOn: { color: IR_INK },
   }),
 );

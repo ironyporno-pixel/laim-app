@@ -6,6 +6,11 @@ import {
   SPLAT_JOBS_URL,
   SPLAT_VIEWER_URL,
   TORCH_BLINK_INTERVAL_MS,
+  WALK_COVERAGE_CELL_M,
+  WALK_COVERAGE_MIN_FRAMES,
+  WALK_COVERAGE_SECTORS,
+  WALK_COVERAGE_SECTOR_DEG,
+  WALK_FRAME_CAP_WARN_RATIO,
   WALK_HINTS,
   WALK_MAX_FRAMES,
   WALK_MIN_FRAMES,
@@ -13,6 +18,9 @@ import {
   WALK_QUALITY_KEYS,
   buildViewerDims,
   clampWalkZoom,
+  coverageFilledCount,
+  coverageSectorCenter,
+  coverageSectorIndex,
   distanceBetween,
   effectiveZoomForRelative,
   formatEffectiveZoom,
@@ -21,10 +29,14 @@ import {
   formatWalkDistance,
   isValidSplatJobId,
   measureSegments,
+  nextCoverageSector,
   nextTorchMode,
+  normalizeAngle,
   parseSplatJobStatus,
   planeClassLabel,
   planeClassesSummary,
+  roundTurnDeg,
+  signedAngleDelta,
   splatErrorText,
   splatJobStatusUrl,
   splatResultUrl,
@@ -34,6 +46,9 @@ import {
   torchModeLabel,
   viewerErrorText,
   walkCaptureSummary,
+  walkCoverageSummary,
+  walkFrameCapVisible,
+  walkGuideText,
   walkHintText,
   walkLensName,
   walkScanTitle,
@@ -43,19 +58,52 @@ import {
 
 const JOB = '0123456789abcdef01234567';
 
-test('프리셋: 빠르게 50장 · 표준 90장 · 고품질 120장, 서버 max_frames(60/90/120) 이내', () => {
+test('프리셋(빌드 23): 화질 3단계 — 장수 상한 대신 간격·해상도가 촘촘해지고, 하드 안전 상한은 1000장', () => {
   assert.deepEqual(WALK_QUALITY_KEYS, ['fast', 'standard', 'quality']);
-  assert.equal(WALK_PRESETS.fast.maxFrames, 50);
-  assert.equal(WALK_PRESETS.standard.maxFrames, 90);
-  assert.equal(WALK_PRESETS.quality.maxFrames, 120);
+  // 120장 상한 해제 — 프리셋마다 장수 상한이 없고, 하드 안전 상한은 현장에서 사실상 안 막히는 큰 값
+  assert.equal(WALK_MAX_FRAMES, 1000);
+  assert.ok(WALK_MAX_FRAMES > 120, '예전 120장 상한보다 충분히 크다');
+  assert.ok(WALK_MIN_FRAMES >= 2 && WALK_MIN_FRAMES < WALK_MAX_FRAMES);
   for (const k of WALK_QUALITY_KEYS) {
     const p = WALK_PRESETS[k];
-    assert.ok(p.maxFrames <= WALK_MAX_FRAMES, `${k} maxFrames`);
-    assert.ok(p.maxFrames >= WALK_MIN_FRAMES);
+    assert.equal('maxFrames' in p, false, `${k} 프리셋에는 장수 상한이 없다`);
     assert.ok(p.intervalMs >= 300);
-    assert.ok(p.maxEdge <= 2000);
+    assert.ok(p.maxEdge >= 1280 && p.maxEdge <= 2000);
     assert.ok(p.jpegQuality > 0.4 && p.jpegQuality <= 0.95);
+    assert.ok(p.desc.length > 0 && !/장/.test(p.desc), 'desc 에 장수 상한 문구가 없다');
   }
+  // 빠르게 → 표준 → 고품질 갈수록 촘촘하게(더 짧은 이동 간격) · 더 높은 해상도
+  assert.ok(WALK_PRESETS.fast.minMoveMeters > WALK_PRESETS.standard.minMoveMeters);
+  assert.ok(WALK_PRESETS.standard.minMoveMeters > WALK_PRESETS.quality.minMoveMeters);
+  assert.ok(WALK_PRESETS.fast.maxEdge < WALK_PRESETS.standard.maxEdge);
+  assert.ok(WALK_PRESETS.standard.maxEdge < WALK_PRESETS.quality.maxEdge);
+});
+
+test('빌드 23 상한 해제: 120장을 넘겨도 계속 모으고, 1000장 근처에서만 남은 한도를 보여 준다', () => {
+  assert.ok(WALK_FRAME_CAP_WARN_RATIO > 0 && WALK_FRAME_CAP_WARN_RATIO < 1);
+  // 예전에는 120장에서 자동 종료(full)였다 — 이제 120장은 평소 진행 중일 뿐이다
+  assert.equal(walkFrameCapVisible(120, WALK_MAX_FRAMES), false);
+  assert.equal(walkFrameCapVisible(0), false);
+  assert.equal(walkFrameCapVisible(500), false);
+  assert.equal(walkFrameCapVisible(899, WALK_MAX_FRAMES), false);
+  // 안전 상한의 90% 부터 " / 1000" 표시
+  assert.equal(walkFrameCapVisible(900, WALK_MAX_FRAMES), true);
+  assert.equal(walkFrameCapVisible(999), true);
+  assert.equal(walkFrameCapVisible(1000), true);
+  assert.equal(walkFrameCapVisible(1200), true);
+  // 이상한 값은 안전하게
+  assert.equal(walkFrameCapVisible(NaN), false);
+  assert.equal(walkFrameCapVisible(-5), false);
+  assert.equal(walkFrameCapVisible(50, 0), false);
+  assert.equal(walkFrameCapVisible(50, NaN), false);
+  assert.equal(walkFrameCapVisible(50, 50), true);
+  assert.equal(walkFrameCapVisible(44, 50), false);
+  assert.equal(walkFrameCapVisible(45, 50), true);
+
+  // 'full' 은 하드 안전 상한에서만 — 안내도 마무리 문구
+  assert.match(WALK_HINTS.full, /한도/);
+  assert.match(WALK_HINTS.full, /마무리/);
+  assert.equal(walkHintText('full'), WALK_HINTS.full);
 });
 
 test('안내 문구: 모든 hint 코드에 한국어 안내가 있고, 모르는 코드는 기본 문구', () => {
@@ -65,6 +113,7 @@ test('안내 문구: 모든 hint 코드에 한국어 안내가 있고, 모르는
   assert.match(walkHintText('slow_down'), /천천히/);
   assert.match(walkHintText('keep_moving'), /멈춰/);
   assert.match(walkHintText('limited'), /프레임은 계속/);
+  assert.equal(walkHintText('limited'), WALK_HINTS.limited);
   assert.ok(walkHintText('unknown_code').includes('천천히'));
   assert.ok(walkHintText(undefined).includes('천천히'));
 });
@@ -481,4 +530,143 @@ test('마지막 스캔 저장 — 직렬화/복원 왕복 · 잘못된 값 거�
   );
   assert.equal(fixed.jobId, null);
   assert.equal(fixed.quality, 'standard');
+});
+
+/* ───────────────────────── 360° 가이드 커버리지 (빌드 23) ───────────────────────── */
+
+test('360° 가이드: 각도 정규화 · 최단 회전각(오른쪽 +)', () => {
+  assert.equal(normalizeAngle(0), 0);
+  assert.equal(normalizeAngle(360), 0);
+  assert.equal(normalizeAngle(-30), 330);
+  assert.equal(normalizeAngle(750), 30);
+  assert.equal(normalizeAngle(NaN), 0);
+
+  assert.equal(signedAngleDelta(0, 30), 30);
+  assert.equal(signedAngleDelta(0, 330), -30);
+  assert.equal(signedAngleDelta(350, 10), 20);
+  assert.equal(signedAngleDelta(10, 350), -20);
+  assert.equal(signedAngleDelta(0, 180), 180);
+  assert.equal(signedAngleDelta(0, 181), -179);
+  assert.equal(signedAngleDelta(90, 90), 0);
+});
+
+test('360° 가이드: 12방향 섹터(30°) — 제자리에서 15° 씩 한 바퀴 돌면 모든 섹터가 2장씩', () => {
+  assert.equal(WALK_COVERAGE_SECTORS, 12);
+  assert.equal(WALK_COVERAGE_SECTOR_DEG, 30);
+  assert.equal(WALK_COVERAGE_MIN_FRAMES, 2);
+  assert.equal(WALK_COVERAGE_CELL_M, 2);
+
+  assert.equal(coverageSectorIndex(0), 0);
+  assert.equal(coverageSectorIndex(15), 1);
+  assert.equal(coverageSectorIndex(29), 1);
+  assert.equal(coverageSectorIndex(30), 1);
+  assert.equal(coverageSectorIndex(345), 0);
+  assert.equal(coverageSectorIndex(359), 0);
+  assert.equal(coverageSectorCenter(3), 90);
+  assert.equal(coverageSectorCenter(11), 330);
+  assert.equal(coverageSectorCenter(12), 0);
+
+  // 0° 부터 15° 씩 24장(345° 까지) — 섹터마다 정확히 2장
+  const sectors = Array(WALK_COVERAGE_SECTORS).fill(0);
+  for (let i = 0; i < 24; i += 1) {
+    sectors[coverageSectorIndex(i * 15)] += 1;
+  }
+  assert.deepEqual(sectors, Array(12).fill(2));
+  assert.equal(coverageFilledCount(sectors), 12);
+  assert.equal(nextCoverageSector(sectors, 0), null);
+
+  // 한 장만 있는 섹터는 아직 덜 찬 것
+  const partial = Array(12).fill(2);
+  partial[4] = 1;
+  assert.equal(coverageFilledCount(partial), 11);
+  assert.equal(coverageFilledCount(partial, 1), 12);
+  assert.equal(coverageFilledCount(null), 0);
+});
+
+test('360° 가이드: 다음에 채울 섹터는 가장 가까운 빈 섹터 (같은 거리면 오른쪽)', () => {
+  const empty = Array(12).fill(0);
+
+  // 0° 를 보고 있으면 지금 보는 섹터(0) 가 목표 — delta 0
+  const here = nextCoverageSector(empty, 0);
+  assert.equal(here.sector, 0);
+  assert.equal(here.delta, 0);
+
+  // 0번은 채움 — 5° 를 보고 있으면 다음 빈 섹터는 1번(30°, 오른쪽 25°)
+  const filled0 = Array(12).fill(0);
+  filled0[0] = 2;
+  const right = nextCoverageSector(filled0, 5);
+  assert.equal(right.sector, 1);
+  assert.equal(right.delta, 25);
+  assert.equal(right.targetYaw, 30);
+
+  // 11번만 남았고 355° 를 보면 11번 중심(330°) 까지는 왼쪽 25°
+  const onlyLast = Array(12).fill(2);
+  onlyLast[11] = 0;
+  const left = nextCoverageSector(onlyLast, 355);
+  assert.equal(left.sector, 11);
+  assert.equal(left.delta, -25);
+
+  // 15° 를 보고 있고 0번·1번 둘 다 반쯤 찼다 — 0번(-15°) 과 1번(+15°) 이 같은 거리 → 오른쪽(1번)
+  const half = Array(12).fill(2);
+  half[0] = 1;
+  half[1] = 1;
+  const tie = nextCoverageSector(half, 15);
+  assert.equal(tie.sector, 1);
+  assert.equal(tie.delta, 15);
+
+  // 90° 보고 있을 때 가장 가까운 빈 섹터는 3번(90°) — 정확히 그 방향
+  const only3 = Array(12).fill(2);
+  only3[3] = 0;
+  const exact = nextCoverageSector(only3, 90);
+  assert.equal(exact.sector, 3);
+  assert.equal(exact.delta, 0);
+});
+
+test('360° 가이드 문구: 각도는 5° 단위 · 머무름 · 문·계단·옆 칸 이동', () => {
+  assert.equal(roundTurnDeg(42), 40);
+  assert.equal(roundTurnDeg(43), 45);
+  assert.equal(roundTurnDeg(2), 5);
+  assert.equal(roundTurnDeg(NaN), 0);
+
+  // 회전 안내
+  assert.equal(walkGuideText('turn_right', { turnDeg: 42 }), '여기서 머무르세요 — 오른쪽으로 40°만 더 돌아 주세요.');
+  assert.equal(walkGuideText('turn_left', { turnDeg: 88 }), '여기서 머무르세요 — 왼쪽으로 90°만 더 돌아 주세요.');
+  assert.match(walkGuideText('hold_still'), /여기서 머무르세요/);
+  assert.match(walkGuideText('hold_still'), /잠깐/);
+
+  // 다 찍은 칸 — 문·계단·옆 칸 이동
+  assert.match(walkGuideText('move_door'), /문 밖으로 나가/);
+  assert.match(walkGuideText('move_stairs'), /계단으로 올라가/);
+  assert.equal(walkGuideText('move_next', { moveDeg: 8 }), '이 구역은 360° 다 찍었어요 — 앞으로 1~2m 이동해 보세요.');
+  assert.equal(
+    walkGuideText('move_next', { moveDeg: 47 }),
+    '이 구역은 360° 다 찍었어요 — 오른쪽으로 45° 틀어 1~2m 이동해 보세요.',
+  );
+  assert.equal(
+    walkGuideText('move_next', { moveDeg: -70 }),
+    '이 구역은 360° 다 찍었어요 — 왼쪽으로 70° 틀어 1~2m 이동해 보세요.',
+  );
+  assert.match(walkGuideText('move_next'), /문 밖이나 계단/);
+
+  // walkHintText 도 가이드 정보를 받으면 각도를 붙여 준다
+  assert.equal(walkHintText('turn_right', { turnDeg: 30 }), '여기서 머무르세요 — 오른쪽으로 30°만 더 돌아 주세요.');
+  assert.equal(walkHintText('turn_right'), WALK_HINTS.turn_right);
+  assert.equal(walkHintText('limited', { turnDeg: 30 }), WALK_HINTS.limited);
+  assert.equal(walkGuideText('no_such_hint'), '천천히 걸으며 공간을 비춰 주세요.');
+
+  // 새 hint 코드 모두 한국어 안내가 있다
+  for (const code of ['turn_right', 'turn_left', 'hold_still', 'move_door', 'move_stairs', 'move_next']) {
+    assert.ok(WALK_HINTS[code] && WALK_HINTS[code].length > 8, code);
+  }
+});
+
+test('360° 가이드 결과 요약: 다 찍은 구역 · 방향 수', () => {
+  assert.equal(
+    walkCoverageSummary({ cellsVisited: 3, cellsComplete: 2, sectorsFilled: 28, sectorsTotal: 36 }),
+    '360° 다 찍은 구역 2/3 · 방향 28/36',
+  );
+  assert.equal(walkCoverageSummary({ cellsVisited: 1, cellsComplete: 1, sectorsFilled: 12, sectorsTotal: 12 }), '360° 다 찍은 구역 1/1 · 방향 12/12');
+  assert.equal(walkCoverageSummary({ cellsVisited: 0, cellsComplete: 0, sectorsFilled: 0, sectorsTotal: 0 }), '');
+  assert.equal(walkCoverageSummary(null), '');
+  assert.equal(walkCoverageSummary(undefined), '');
 });
