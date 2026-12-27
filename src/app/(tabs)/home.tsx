@@ -28,10 +28,7 @@ import { HomeCommandSheet } from '@/components/HomeCommandSheet';
 import { LocationSheet } from '@/components/LocationSheet';
 import { NotificationBell } from '@/components/NotificationBell';
 import { PressableScale } from '@/components/PressableScale';
-import { SpatialHero, type SpatialDims } from '@/components/SpatialHero';
-import { PYEONG } from '@/domain/roomplan';
-import { loadStoredScans } from '@/domain/scanStorage';
-import type { StoredScan } from '@/domain/scanStore';
+import { SpatialHero } from '@/components/SpatialHero';
 import { timeAgo } from '@/domain/format';
 import {
   walkSplatCardLines,
@@ -79,43 +76,17 @@ function jobPayText(payType: PayType, amount: number): string {
   return payManShort(amount);
 }
 
-/** 최근 스캔(방 스캔 → 걸으며 3D 순)이 있으면 실제 치수를, 없으면 대표 그래픽 치수를 히어로 태그에 쓴다 */
-function buildHeroDims(scan: StoredScan | null, results: WalkSplatResult[]): SpatialDims {
-  const fmtM = (v: number | undefined) => (v && v > 0 ? `${v.toFixed(1)}m` : null);
-  const fromWidths = (ws: number[]): [string, string, string] => {
-    const sorted = ws.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => b - a);
-    return [fmtM(sorted[0]) ?? '3.4m', fmtM(sorted[1]) ?? '2.8m', fmtM(sorted[2]) ?? '2.1m'];
-  };
-  if (scan && scan.summary) {
-    const s = scan.summary;
-    const pyeong =
-      typeof s.floorSqm === 'number' && s.floorSqm > 0
-        ? `${Math.max(1, Math.round(s.floorSqm / PYEONG))}평`
-        : '17평';
-    return { pyeong, widths: fromWidths((s.walls ?? []).map((w) => w.widthM)) };
-  }
-  const r = results[0];
-  if (r) {
-    const area = r.dims.find((d) => d.unit === 'm2');
-    const m = area?.note?.match(/(\d+(?:\.\d+)?)평/);
-    const pyeong = m ? `${Math.max(1, Math.round(Number(m[1])))}평` : '17평';
-    const walls = r.dims.filter((d) => d.unit === 'm' && d.name.startsWith('벽')).map((d) => d.value);
-    return { pyeong, widths: fromWidths(walls) };
-  }
-  return { pyeong: '17평', widths: ['3.4m', '2.8m', '2.1m'] };
-}
-
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width: winW } = useWindowDimensions();
+  const { height: winH } = useWindowDimensions();
   const { state, mode, blocked, refresh } = useApp();
 
   const [locOpen, setLocOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [latestScan, setLatestScan] = useState<StoredScan | null>(null);
+  const [heroOff, setHeroOff] = useState(false);
 
   // 홈 모션 설정(관리자 콘솔) — 못 받으면 기본 ON
   const { config, reload: reloadConfig } = useHomeConfig();
@@ -157,21 +128,6 @@ export default function HomeScreen() {
     useCallback(() => {
       if (mode === 'live') refresh();
     }, [mode, refresh]),
-  );
-
-  // 최근 저장된 방 스캔(LiDAR) — 있으면 히어로 치수 태그에 실제 치수를 반영한다
-  useFocusEffect(
-    useCallback(() => {
-      let alive = true;
-      loadStoredScans()
-        .then((list) => {
-          if (alive) setLatestScan(list[0] ?? null);
-        })
-        .catch(() => {});
-      return () => {
-        alive = false;
-      };
-    }, []),
   );
 
   const dong = getDong(state);
@@ -234,8 +190,6 @@ export default function HomeScreen() {
     return parts.join(' · ');
   }, [jobItems.length, seekerItems.length, maxDailyPay]);
 
-  const heroDims = useMemo(() => buildHeroDims(latestScan, splatResults), [latestScan, splatResults]);
-
   // 커뮤니티 — 종류를 가리지 않고 최신 글 순으로 (맨 아래 가볍게 2건)
   const latestPosts = useMemo(
     () =>
@@ -270,13 +224,22 @@ export default function HomeScreen() {
     }
   };
 
-  const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const next = e.nativeEvent.contentOffset.y > 26;
-    setScrolled((prev) => (prev === next ? prev : next));
-  }, []);
-
   const headerPadTop = insets.top + 2;
   const headerH = insets.top + 54;
+  // 히어로 필름 높이 — 화면 높이의 70% (작은 기기 500, 큰 기기 660 상한)
+  const heroH = Math.round(Math.min(Math.max(winH * 0.7, 500), 660));
+
+  const onScroll = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = e.nativeEvent.contentOffset.y;
+      const next = y > 26;
+      setScrolled((prev) => (prev === next ? prev : next));
+      // 히어로 필름이 화면 밖으로 거의 빠지면 영상을 일시정지해 배터리 · 발열을 아낀다
+      const off = y > heroH - 40;
+      setHeroOff((prev) => (prev === off ? prev : off));
+    },
+    [heroH],
+  );
 
   return (
     <View style={styles.root}>
@@ -291,7 +254,7 @@ export default function HomeScreen() {
       <ScrollView
         style={styles.flex}
         contentContainerStyle={{
-          paddingTop: headerH + 4,
+          paddingTop: 0,
           paddingBottom: 132,
         }}
         showsVerticalScrollIndicator={false}
@@ -308,12 +271,14 @@ export default function HomeScreen() {
           />
         }>
         {/* ── 첫 화면: Spatial Canvas ── */}
-        <View style={styles.hero}>
-          <SpatialHero dims={heroDims} motion={motion} maxWidth={Math.min(winW, 600)} />
-          <Text style={styles.headline}>{'현장을 스캔하고,\n바로 연결하세요.'}</Text>
-          <Text style={styles.subline} numberOfLines={1}>
-            {subline}
-          </Text>
+        <View style={[styles.hero, { height: heroH }]}>
+          <SpatialHero motion={motion} active={!heroOff} />
+          <View style={styles.heroCopy} pointerEvents="none">
+            <Text style={styles.headline}>{'현장을 스캔하고,\n바로 연결하세요.'}</Text>
+            <Text style={styles.subline} numberOfLines={1}>
+              {subline}
+            </Text>
+          </View>
         </View>
 
         {/* ── 살짝 아래로 스크롤하면 올라오는 실전 덱 ── */}
@@ -960,10 +925,19 @@ const styles = StyleSheet.create({
     color: SPATIAL.text,
   },
 
-  /* 히어로 */
+  /* 히어로 — 브랜드 필름(SpatialHero)이 화면 위쪽을 가득 채우고, 그 아래 어두운 비네팅 위에 카피를 얹는다 */
   hero: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+    backgroundColor: SPATIAL.bg,
+  },
+  heroCopy: {
     alignItems: 'center',
-    paddingTop: 10,
+    paddingHorizontal: 20,
+    paddingBottom: 26,
   },
   headline: {
     marginTop: 4,
@@ -991,7 +965,7 @@ const styles = StyleSheet.create({
     maxWidth: 560,
     alignSelf: 'center',
     paddingHorizontal: 16,
-    paddingTop: 36,
+    paddingTop: 18,
     gap: 24,
   },
   secHead: {

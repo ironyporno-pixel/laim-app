@@ -1,165 +1,156 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, AppState, Easing, Platform, StyleSheet, View, type AppStateStatus } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useFocusEffect } from 'expo-router';
+import { useEvent } from 'expo';
+import { useVideoPlayer, VideoView } from 'expo-video';
 
 import { SPATIAL } from '@/theme/spatial';
 
-/** 홈 첫 화면 히어로 — 깔끔한 아이소메트릭 3D 도면 와이어프레임 (투명 배경 PNG, 코드로 생성한 라인 아트) */
-const HERO_IMAGE = require('@/assets/home/spatial-hero.png');
-/** 와이어프레임 뒤에 깔리는 방사형 에메랄드-라임 대기 글로우 */
-const GLOW_IMAGE = require('@/assets/home/spatial-glow.png');
+/** 브랜드 필름 — 깊은 옵시디언 공간에 떠서 천천히 도는 반투명 유리 건축 볼륨 (무음 · 720×1280 · 20초 핑퐁 루프) */
+const LOOP_VIDEO = require('@/assets/home/brand-loop.mp4');
+/** 0ms 즉시 표시용 첫 프레임 포스터 (영상과 같은 첫 프레임) */
+const POSTER_IMAGE = require('@/assets/home/brand-loop-poster.jpg');
 
-/** 원본 에셋 비율 (1511 × 1142) */
-const HERO_ASPECT = 1142 / 1511;
-
-export interface SpatialDims {
-  /** '17평' — 최근 스캔이 있으면 그 면적, 없으면 대표 그래픽 값 */
-  pyeong: string;
-  /** '3.4m' · '2.8m' · '2.1m' — 왼쪽 · 오른쪽 · 아래쪽 치수 태그 */
-  widths: [string, string, string];
-}
-
-/** 모션(부유 · 호흡)은 네이티브 드라이버로 — 웹에서는 JS 드라이버 */
+/** 페이드인은 네이티브 드라이버로 — 웹에서는 JS 드라이버 */
 const NATIVE_DRIVER = Platform.OS !== 'web';
 
 /**
- * SpatialHero — 첫 화면 가운데 공중에 떠 있는 3D 아파트 와이어프레임
- * · 위아래로 아주 천천히 떠다니고(부유) 살짝 커졌다 작아지는 호흡 (약 5.2초 주기)
- * · 뒤쪽 글로우가 은은하게 밝아졌다 어두워진다
- * · 치수 태그(17평 · 3.4m · 2.1m · 2.8m)는 유리 칩으로 도면 가장자리에 겹쳐 놓는다
+ * SpatialHero — 라임 홈 첫 화면의 브랜드 이미지 배경
+ * · 영상 위에 아무것도 얹지 않는 순수 배경 필름(글자·숫자·치수 태그 없음)
+ * · 포스터를 바로 아래에 깔아 0ms 즉시 표시하고, 영상이 준비(readyToPlay / 첫 프레임)되면 부드럽게 페이드인
+ * · 홈 탭 포커스가 빠지거나(useFocusEffect) 앱이 백그라운드로 가면(AppState) 일시정지 → 복귀 시 자동 재생
+ * · motionEnabled === false 또는 동작 줄이기(reduceMotion)면 포스터만 보여 준다
+ * · 상·하단 어두운 비네팅 그라데이션으로 헤더 · 헤드라인 · 서브 요약 줄 가독성을 확보하고
+ *   아래쪽은 덱 배경(#050608)과 끊김 없이 이어지게 한다
  */
-export function SpatialHero({
-  dims,
-  motion,
-  maxWidth = 600,
-}: {
-  dims: SpatialDims;
-  motion: boolean;
-  maxWidth?: number;
-}) {
-  const { width: winW } = useWindowDimensions();
-  const w = Math.min(winW, maxWidth) - 4;
-  const h = Math.round(w * HERO_ASPECT);
+export function SpatialHero({ motion, active = true }: { motion: boolean; active?: boolean }) {
+  const [focused, setFocused] = useState(true);
+  const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
+  const [firstFrame, setFirstFrame] = useState(false);
 
-  const float = useRef(new Animated.Value(0)).current;
-  const breathe = useRef(new Animated.Value(0)).current;
+  const player = useVideoPlayer(LOOP_VIDEO, (p) => {
+    p.loop = true;
+    p.muted = true;
+    p.volume = 0;
+  });
+
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const { isPlaying } = useEvent(player, 'playingChange', { isPlaying: player.playing });
+  const ready = status === 'readyToPlay' || isPlaying || firstFrame;
+
+  const fade = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(fade, {
+      toValue: motion && ready ? 1 : 0,
+      duration: motion && ready ? 420 : 0,
+      easing: Easing.out(Easing.quad),
+      useNativeDriver: NATIVE_DRIVER,
+    }).start();
+  }, [motion, ready, fade]);
+
+  // 홈 탭에 포커스가 있을 때만 재생 — 다른 탭/화면으로 빠지면 일시정지
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true);
+      return () => setFocused(false);
+    }, []),
+  );
+
+  // 앱이 백그라운드·비활성으로 가면 일시정지, 다시 활성화되면 자동 재생
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next: AppStateStatus) => {
+      setAppActive(next === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  const shouldPlay = motion && active && focused && appActive;
 
   useEffect(() => {
-    if (!motion) {
-      float.setValue(0);
-      breathe.setValue(0);
-      return;
+    if (shouldPlay) {
+      player.play();
+    } else {
+      player.pause();
     }
-    const floatLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(float, {
-          toValue: 1,
-          duration: 2600,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: NATIVE_DRIVER,
-        }),
-        Animated.timing(float, {
-          toValue: 0,
-          duration: 2600,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: NATIVE_DRIVER,
-        }),
-      ]),
-    );
-    const glowLoop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(breathe, {
-          toValue: 1,
-          duration: 2200,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: NATIVE_DRIVER,
-        }),
-        Animated.timing(breathe, {
-          toValue: 0,
-          duration: 2200,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: NATIVE_DRIVER,
-        }),
-      ]),
-    );
-    floatLoop.start();
-    glowLoop.start();
-    return () => {
-      floatLoop.stop();
-      glowLoop.stop();
-    };
-  }, [motion, float, breathe]);
-
-  const translateY = float.interpolate({ inputRange: [0, 1], outputRange: [0, -7] });
-  const scale = float.interpolate({ inputRange: [0, 1], outputRange: [1, 1.018] });
-  const glowOpacity = breathe.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] });
+  }, [shouldPlay, player]);
 
   return (
-    <View style={[styles.wrap, { width: w, height: h }]}>
-      {/* 뒤쪽 대기 글로우 */}
-      <Animated.View style={[styles.glowWrap, { opacity: glowOpacity }]} pointerEvents="none">
-        <Image source={GLOW_IMAGE} style={styles.glowImage} contentFit="contain" transition={0} />
-      </Animated.View>
+    <View style={styles.wrap} pointerEvents="none">
+      {/* 포스터 — 영상이 준비되기 전 0ms부터 즉시 보이는 첫 프레임 */}
+      <Image source={POSTER_IMAGE} style={StyleSheet.absoluteFill} contentFit="cover" transition={0} />
 
-      {/* 떠 있는 와이어프레임 */}
-      <Animated.View style={{ width: w, height: h, transform: [{ translateY }, { scale }] }}>
-        <Image source={HERO_IMAGE} style={styles.heroImage} contentFit="contain" transition={0} />
-      </Animated.View>
+      {/* 브랜드 필름 — 준비되면 부드럽게 페이드인 */}
+      {motion ? (
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity: fade }]}>
+          <VideoView
+            style={StyleSheet.absoluteFill}
+            player={player}
+            nativeControls={false}
+            contentFit="cover"
+            fullscreenOptions={{ enable: false }}
+            allowsPictureInPicture={false}
+            allowsVideoFrameAnalysis={false}
+            playsInline
+            pointerEvents="none"
+            onFirstFrameRender={() => setFirstFrame(true)}
+          />
+        </Animated.View>
+      ) : null}
 
-      {/* 치수 태그 — 도면 가장자리에 살짝 걸친 유리 칩 */}
-      <View style={[styles.tag, styles.tagPyeong]}>
-        <Text style={styles.tagText}>{dims.pyeong}</Text>
-      </View>
-      <View style={[styles.tag, styles.tagLeft]}>
-        <Text style={styles.tagText}>{dims.widths[0]}</Text>
-      </View>
-      <View style={[styles.tag, styles.tagRight]}>
-        <Text style={styles.tagText}>{dims.widths[1]}</Text>
-      </View>
-      <View style={[styles.tag, styles.tagBottom]}>
-        <Text style={styles.tagText}>{dims.widths[2]}</Text>
-      </View>
+      {/* 상단 어두운 비네팅 — 상태 표시줄 · LAIM 헤더 가독성 */}
+      <LinearGradient
+        colors={['rgba(5,6,8,0.94)', 'rgba(5,6,8,0.60)', 'rgba(5,6,8,0)']}
+        locations={[0, 0.42, 1]}
+        style={styles.topScrim}
+        pointerEvents="none"
+      />
+
+      {/* 좌우 은은한 비네팅 — 화면 가장자리로 시선을 모은다 */}
+      <LinearGradient
+        colors={['rgba(5,6,8,0.50)', 'rgba(5,6,8,0)', 'rgba(5,6,8,0.50)']}
+        locations={[0, 0.5, 1]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+
+      {/* 하단 어두운 비네팅 — 헤드라인 · 서브 요약 줄 가독성 + 아래 덱 배경(#050608)으로 자연스럽게 연결 */}
+      <LinearGradient
+        colors={['rgba(5,6,8,0)', 'rgba(5,6,8,0.55)', 'rgba(5,6,8,0.92)', SPATIAL.bg]}
+        locations={[0, 0.42, 0.8, 1]}
+        style={styles.bottomScrim}
+        pointerEvents="none"
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: {
-    alignSelf: 'center',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  glowWrap: {
     position: 'absolute',
-    left: '-16%',
-    right: '-16%',
-    top: '-10%',
-    bottom: '-14%',
-    alignItems: 'center',
-    justifyContent: 'center',
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    overflow: 'hidden',
   },
-  glowImage: { width: '100%', height: '100%' },
-  heroImage: { width: '100%', height: '100%' },
-  tag: {
+  topScrim: {
     position: 'absolute',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: 'rgba(11,16,13,0.86)',
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.24)',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: '34%',
   },
-  tagText: {
-    fontSize: 11.5,
-    lineHeight: 15,
-    fontWeight: '800',
-    letterSpacing: 0.1,
-    color: '#E2FFB4',
+  bottomScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '52%',
   },
-  tagPyeong: { top: '11%', right: '11%' },
-  tagLeft: { top: '47%', left: '1%' },
-  tagRight: { top: '42%', right: '0%' },
-  tagBottom: { bottom: '17%', left: '22%' },
 });
 
 export default SpatialHero;
