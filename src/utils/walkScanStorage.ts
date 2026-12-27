@@ -12,12 +12,20 @@ import { Platform } from 'react-native';
 
 import {
   WALK_LAST_SCAN_KEY,
+  WALK_SPLAT_JOB_KEY,
+  WALK_SPLAT_RESULTS_KEY,
   deserializeWalkSavedScan,
+  deserializeWalkSplatJob,
+  deserializeWalkSplatResults,
   serializeWalkSavedScan,
+  serializeWalkSplatJob,
+  serializeWalkSplatResults,
   walkSnapshotFromStop,
   type SplatQuality,
   type WalkSavedScan,
   type WalkScanSnapshot,
+  type WalkSplatJob,
+  type WalkSplatResult,
 } from '@/domain/walkScan';
 
 function frameExists(uri: string): boolean {
@@ -84,4 +92,53 @@ export async function clearLastWalkScan(): Promise<void> {
   } catch {
     /* 무시 */
   }
+}
+
+/* ───────────── 백그라운드 3D 생성 잡 · 완성 저장 목록 (빌드 23 OTA · 2026-12-27) ───────────── */
+
+/** 진행 중인 3D 생성 잡 불러오기 — 없거나 너무 오래됐으면 null */
+export async function loadWalkSplatJob(): Promise<WalkSplatJob | null> {
+  try {
+    const raw = await AsyncStorage.getItem(WALK_SPLAT_JOB_KEY);
+    return deserializeWalkSplatJob(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** 진행 중인 잡 저장 — null 이면 지운다 */
+export async function saveWalkSplatJob(job: WalkSplatJob | null): Promise<void> {
+  try {
+    if (!job) {
+      await AsyncStorage.removeItem(WALK_SPLAT_JOB_KEY);
+      return;
+    }
+    await AsyncStorage.setItem(WALK_SPLAT_JOB_KEY, serializeWalkSplatJob(job));
+  } catch {
+    /* 저장 실패는 흐름을 막지 않는다 */
+  }
+}
+
+/** 완성돼 저장 목록에 남는 3D 스캔 불러오기 */
+export async function loadWalkSplatResults(): Promise<WalkSplatResult[]> {
+  try {
+    const raw = await AsyncStorage.getItem(WALK_SPLAT_RESULTS_KEY);
+    return deserializeWalkSplatResults(raw);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveWalkSplatResults(list: WalkSplatResult[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(WALK_SPLAT_RESULTS_KEY, serializeWalkSplatResults(list));
+  } catch {
+    /* 무시 */
+  }
+}
+
+/** 남아 있는 프레임만 추린다 — 앱을 다시 열었을 때 사라진 프레임은 빼고 이어 간다 */
+export function walkFramesStillOnDisk(frames: string[]): string[] {
+  if (!Array.isArray(frames)) return [];
+  return frames.filter((uri) => typeof uri === 'string' && uri.length > 0 && frameExists(uri));
 }

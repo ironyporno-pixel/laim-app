@@ -48,13 +48,41 @@ import {
   splatViewerUrl,
   torchModeLabel,
   viewerErrorText,
+  WALK_CALM_HINT,
+  WALK_SPLAT_DONE_BANNER_TEXT,
+  WALK_SPLAT_JOB_MAX_AGE_MS,
+  WALK_SPLAT_NOTICE_BODY,
+  WALK_SPLAT_NOTICE_TITLE,
+  WALK_SPLAT_RESULTS_MAX,
+  WALK_SPLAT_RESULTS_VERSION,
+  WALK_SPLAT_POLL_MAX_MS,
+  WALK_SPLAT_RESULT_FAILED_TEXT,
+  createWalkSplatJob,
+  deserializeWalkSplatJob,
+  deserializeWalkSplatResults,
+  findWalkSplatResult,
+  removeWalkSplatResult,
+  serializeWalkSplatJob,
+  serializeWalkSplatResults,
+  upsertWalkSplatResult,
+  walkCaptureBannerText,
   walkCaptureSummary,
+  walkCaptureWarning,
   walkCoverageSummary,
   walkFrameCapVisible,
   walkGuideText,
   walkHintText,
   walkLensName,
   walkScanTitle,
+  walkSplatCardLines,
+  walkSplatElapsedSec,
+  walkSplatIsActive,
+  walkSplatPollOutcome,
+  walkSplatResultFromJob,
+  walkSplatResultTitle,
+  walkSplatStepLabel,
+  walkSplatTimeAgo,
+  walkSplatWakeOutcome,
   zoomForSliderFraction,
   zoomSliderFraction,
 } from '../src/domain/walkScan.ts';
@@ -739,4 +767,280 @@ test('360° 가이드 전체화면 노란 막: 12방향 섹터를 가로 시야�
   // 잘못된 값도 안전하게 처리
   assert.equal(guideSectorSpan(0, NaN).centerDelta, 0);
   assert.equal(guideSectorSpan(12, 0).sector, 0);
+});
+
+/* ───────────── 3D 생성 백그라운드 잡 · 완성 저장 목록 · 자유 걷기 모드 (빌드 23 OTA · 2026-12-27) ───────────── */
+
+const scanOf = (n) => ({
+  dir: '/tmp/walk',
+  count: n,
+  frames: Array.from({ length: n }, (_, i) => `file:///tmp/walk/frame_${i}.jpg`),
+  elapsed: 75,
+  distance: 12.5,
+  mode: 'ar',
+});
+
+test('백그라운드 3D 잡: 모은 프레임으로 바로 waking 잡을 만들고, 안내 문구는 대표님 요청 원문 그대로다', () => {
+  const now = Date.UTC(2026, 11, 27, 7, 45);
+  const job = createWalkSplatJob({ scan: scanOf(12), quality: 'standard', dims: [{ name: '바닥 면적', value: 33.1, unit: 'm2' }], now });
+  assert.equal(job.phase, 'waking');
+  assert.equal(job.frameCount, 12);
+  assert.equal(job.frames.length, 12);
+  assert.equal(job.jobId, null);
+  assert.equal(job.createdAt, now);
+  assert.equal(job.wakeStartedAt, now);
+  assert.ok(job.etaMinSec > 0 && job.etaMaxSec > job.etaMinSec);
+  assert.equal(job.dims.length, 1);
+  assert.match(job.title, /^걸으며 3D \d\d-\d\d \d\d:\d\d$/);
+
+  // 잘못된 품질·빈 값도 안전하게 기본값으로
+  const fallback = createWalkSplatJob({ scan: { frames: ['a', '', 'b'] }, quality: 'nope', now });
+  assert.equal(fallback.quality, 'standard');
+  assert.equal(fallback.frameCount, 2);
+  assert.equal(fallback.dims.length, 0);
+
+  // 안내 카드 문구 — 대표님이 요청한 그대로
+  assert.equal(WALK_SPLAT_NOTICE_TITLE, '3D 모델을 만들고 있어요');
+  assert.equal(
+    WALK_SPLAT_NOTICE_BODY,
+    '보통 4~7분 정도 걸릴 예정이에요. 완성되면 3D 스캔 아래쪽에 자동으로 저장돼요. 그동안 라임을 계속 이용하셔도 됩니다.',
+  );
+  assert.equal(WALK_SPLAT_DONE_BANNER_TEXT, '3D 스캔이 완성돼 아래쪽에 저장됐어요');
+});
+
+test('백그라운드 3D 잡: 단계 이름 · 진행 카드 문구 · 경과 시간', () => {
+  const now = 1_000_000;
+  const job = createWalkSplatJob({ scan: scanOf(30), quality: 'quality', now });
+  assert.equal(walkSplatIsActive('waking'), true);
+  assert.equal(walkSplatIsActive('uploading'), true);
+  assert.equal(walkSplatIsActive('processing'), true);
+  assert.equal(walkSplatIsActive('error'), false);
+  assert.equal(walkSplatIsActive('done'), false);
+  assert.equal(walkSplatIsActive(null), false);
+
+  assert.equal(walkSplatStepLabel('waking'), '3D 서버 켜는 중…');
+  assert.equal(walkSplatStepLabel('uploading'), '프레임 올리는 중…');
+  assert.equal(walkSplatStepLabel('processing'), '3D 만드는 중…');
+  assert.equal(walkSplatStepLabel('error'), '3D 만들기를 멈췄어요');
+
+  // waking: 경과 0:30 → 보통 4~7분 안내 + 진행률 0~1
+  const waking = walkSplatCardLines(job, now + 30_000);
+  assert.equal(waking.label, '3D 서버 켜는 중…');
+  assert.match(waking.detail, /0:30/);
+  assert.match(waking.detail, /보통 4~7분/);
+  assert.ok(typeof waking.progress === 'number' && waking.progress > 0 && waking.progress <= 1);
+
+  // 7분이 지났으면 예상보다 조금 오래 걸리는 문구 + 서버 경과가 더 크면 그 값을 쓴다
+  const late = walkSplatCardLines({ ...job, serverElapsedSec: 500 }, now + 10_000);
+  assert.match(late.detail, /8:20/);
+  assert.match(late.detail, /조금만 더/);
+
+  // uploading: 프레임 장수 안내 (진행 막대는 없음)
+  const uploading = walkSplatCardLines({ ...job, phase: 'uploading', uploadStartedAt: now + 1000, frames: [] }, now + 5000);
+  assert.equal(uploading.label, '프레임 올리는 중…');
+  assert.match(uploading.detail, /30장/);
+  assert.equal(uploading.progress, null);
+
+  // processing: 진행률 % + 단계 라벨 + 경과 시간
+  const processing = walkSplatCardLines(
+    { ...job, phase: 'processing', jobId: JOB, processingStartedAt: now + 1000, frames: [], progress: 0.42, stage: 'training' },
+    now + 6000,
+  );
+  assert.equal(processing.label, '3D 만드는 중… 42%');
+  assert.match(processing.detail, /3D 공간 학습/);
+  assert.match(processing.detail, /0:05/);
+  assert.equal(processing.progress, 0.42);
+
+  // error: 오류 문구를 그대로 보여 준다
+  const failed = walkSplatCardLines({ ...job, phase: 'error', errorText: '네트워크를 확인해 주세요.' }, now);
+  assert.equal(failed.label, '3D 만들기를 멈췄어요');
+  assert.equal(failed.detail, '네트워크를 확인해 주세요.');
+  assert.equal(walkSplatElapsedSec({ ...job, processingStartedAt: now + 2000 }, now + 5000), 3);
+});
+
+test('백그라운드 3D 잡: 서버 상태 → 다음 동작 (ready→업로드 · starting→대기 · 실패/미지원/12분 초과→오류)', () => {
+  const now = 5_000_000;
+  const job = createWalkSplatJob({ scan: scanOf(20), quality: 'standard', now });
+  const server = (over) => ({
+    state: 'starting',
+    autoPower: true,
+    elapsedSec: 10,
+    etaMinSec: 240,
+    etaMaxSec: 420,
+    leaseLeftSec: 0,
+    activeJobId: null,
+    storage: null,
+    ...over,
+  });
+
+  const ready = walkSplatWakeOutcome(job, server({ state: 'ready' }), now + 1000);
+  assert.equal(ready.action, 'upload');
+  assert.equal(ready.etaMaxSec, 420);
+
+  const wait = walkSplatWakeOutcome(job, server({ elapsedSec: 55, etaMinSec: 300, etaMaxSec: 600 }), now + 1000);
+  assert.equal(wait.action, 'wait');
+  assert.equal(wait.serverElapsedSec, 55);
+  assert.equal(wait.etaMinSec, 300);
+  assert.equal(wait.etaMaxSec, 600);
+  assert.equal(walkSplatWakeOutcome(job, null, now + 1000).action, 'wait');
+
+  assert.equal(walkSplatWakeOutcome(job, server({ state: 'failed' }), now).action, 'error');
+  const unavailable = walkSplatWakeOutcome(job, server({ state: 'unavailable' }), now);
+  assert.equal(unavailable.action, 'error');
+  assert.ok(unavailable.errorText.length > 0);
+
+  // 12분(720초)이 넘으면 오류 — 서버 경과가 아니라 기기에서 잰 시간으로도 판정
+  const timeout = walkSplatWakeOutcome(job, server({ state: 'starting' }), now + 12 * 60 * 1000 + 1000);
+  assert.equal(timeout.action, 'error');
+  assert.match(timeout.errorText, /12분/);
+
+  // 그 사이 서버가 ready 가 됐으면 12분이 지났어도 업로드로 넘어간다
+  assert.equal(walkSplatWakeOutcome(job, server({ state: 'ready' }), now + 20 * 60 * 1000).action, 'upload');
+});
+
+test('백그라운드 3D 잡: 복원 상태 → done/failed/wait/25분 초과 오류', () => {
+  const now = 8_000_000;
+  const job = createWalkSplatJob({ scan: scanOf(20), quality: 'fast', now });
+  const processing = { ...job, phase: 'processing', jobId: JOB, processingStartedAt: now + 1000, frames: [] };
+  const st = (over) => ({
+    jobId: JOB,
+    status: 'running',
+    stage: 'colmap',
+    progress: 0.3,
+    error: null,
+    gaussians: null,
+    resultUrl: null,
+    ...over,
+  });
+
+  const done = walkSplatPollOutcome(processing, st({ status: 'done', progress: 1, stage: 'done', gaussians: 123456 }), now + 5000);
+  assert.equal(done.action, 'done');
+  assert.equal(done.progress, 1);
+
+  const failed = walkSplatPollOutcome(processing, st({ status: 'failed' }), now + 5000);
+  assert.equal(failed.action, 'error');
+  assert.equal(failed.errorText, WALK_SPLAT_RESULT_FAILED_TEXT);
+
+  const wait = walkSplatPollOutcome(processing, st({ progress: 1.7 }), now + 5000);
+  assert.equal(wait.action, 'wait');
+  assert.equal(wait.progress, 1);
+  assert.equal(wait.stage, 'colmap');
+
+  const late = walkSplatPollOutcome(processing, st({}), now + 1000 + WALK_SPLAT_POLL_MAX_MS + 1);
+  assert.equal(late.action, 'error');
+  assert.match(late.errorText, /너무 길어/);
+
+  // 완료는 시간이 조금 넘겼어도 완료로 본다
+  assert.equal(walkSplatPollOutcome(processing, st({ status: 'done' }), now + WALK_SPLAT_POLL_MAX_MS + 99999).action, 'done');
+});
+
+test('백그라운드 3D 잡: 저장 → 복원 왕복 · 업로드 뒤에는 프레임을 빼고 저장 · 오래된 잡은 버린다', () => {
+  const now = 9_000_000;
+  const job = createWalkSplatJob({ scan: scanOf(15), quality: 'standard', dims: [{ name: '바닥 면적', value: 21.5, unit: 'm2', note: '6.5평' }], now });
+  const raw = serializeWalkSplatJob(job);
+  const back = deserializeWalkSplatJob(raw, now + 5000);
+  assert.deepEqual(back, job);
+
+  // processing 으로 넘어가면 프레임 목록은 저장하지 않는다 (저장 크기 절약)
+  const processing = { ...job, phase: 'processing', jobId: JOB, frames: [], processingStartedAt: now + 1000, progress: 0.25, stage: 'training' };
+  const raw2 = serializeWalkSplatJob(processing);
+  assert.equal(JSON.parse(raw2).frames.length, 0);
+  const back2 = deserializeWalkSplatJob(raw2, now + 60_000);
+  assert.equal(back2.jobId, JOB);
+  assert.equal(back2.phase, 'processing');
+  assert.equal(back2.progress, 0.25);
+  assert.equal(back2.dims[0].note, '6.5평');
+
+  // 깨진 값 · 다른 버전 · 24시간 지난 잡은 이어서 폴링하지 않는다
+  assert.equal(deserializeWalkSplatJob(null), null);
+  assert.equal(deserializeWalkSplatJob('not json'), null);
+  assert.equal(deserializeWalkSplatJob(JSON.stringify({ v: 99, id: 'ws-1', phase: 'waking', createdAt: now }), now), null);
+  assert.equal(deserializeWalkSplatJob(JSON.stringify({ v: 1, id: 'ws-1', phase: 'nope', createdAt: now }), now), null);
+  assert.equal(deserializeWalkSplatJob(raw, now + WALK_SPLAT_JOB_MAX_AGE_MS + 1), null);
+
+  // 잘못된 jobId 는 null, 잘못된 dims 는 버린다
+  const messy = deserializeWalkSplatJob(
+    JSON.stringify({ v: 1, id: 'ws-2', phase: 'processing', createdAt: now, jobId: 'bad', dims: [{ name: 'x', value: 'no', unit: 'm' }, { name: 'ok', value: 1, unit: 'm' }], frames: 'x' }),
+    now,
+  );
+  assert.equal(messy.jobId, null);
+  assert.equal(messy.frames.length, 0);
+  assert.deepEqual(messy.dims, [{ name: 'ok', value: 1, unit: 'm' }]);
+  assert.equal(messy.quality, 'standard');
+  assert.ok(messy.title.length > 0);
+});
+
+test('완성 저장 목록: 결과 변환 · 같은 jobId 는 하나만(최신순) · 최대 개수 · 삭제 · 왕복', () => {
+  const now = 12_000_000;
+  const job = createWalkSplatJob({ scan: scanOf(40), quality: 'quality', dims: [{ name: '총 벽 면적', value: 88.2, unit: 'm2' }], now });
+  const processing = { ...job, phase: 'processing', jobId: JOB, frames: [] };
+  const status = { jobId: JOB, status: 'done', stage: 'done', progress: 1, error: null, gaussians: 512000, resultUrl: null };
+  const result = walkSplatResultFromJob(processing, status, now + 300_000);
+  assert.equal(result.jobId, JOB);
+  assert.equal(result.title, job.title);
+  assert.equal(result.frameCount, 40);
+  assert.equal(result.quality, 'quality');
+  assert.equal(result.gaussians, 512000);
+  assert.equal(result.completedAt, now + 300_000);
+  assert.equal(result.dims.length, 1);
+
+  // jobId 가 없으면 저장하지 않는다
+  assert.deepEqual(upsertWalkSplatResult([], { ...result, jobId: '' }), []);
+
+  // 같은 jobId 두 번 → 하나만
+  const r1 = upsertWalkSplatResult([], result);
+  const r2 = upsertWalkSplatResult(r1, { ...result, completedAt: now + 400_000 });
+  assert.equal(r2.length, 1);
+  assert.equal(r2[0].completedAt, now + 400_000);
+
+  // 최신이 맨 앞, 최대 WALK_SPLAT_RESULTS_MAX 개
+  let list = [];
+  for (let i = 0; i < WALK_SPLAT_RESULTS_MAX + 5; i += 1) {
+    const id = i.toString(16).padStart(24, '0');
+    list = upsertWalkSplatResult(list, { ...result, jobId: id, completedAt: now + i });
+  }
+  assert.equal(list.length, WALK_SPLAT_RESULTS_MAX);
+  assert.equal(list[0].completedAt, now + WALK_SPLAT_RESULTS_MAX + 4);
+
+  const trimmed = removeWalkSplatResult(list, list[0].jobId);
+  assert.equal(trimmed.length, WALK_SPLAT_RESULTS_MAX - 1);
+  assert.equal(findWalkSplatResult(trimmed, list[0].jobId), null);
+  assert.ok(findWalkSplatResult(trimmed, trimmed[3].jobId));
+  assert.equal(findWalkSplatResult(trimmed, null), null);
+
+  // 직렬화 왕복 + 깨진 항목은 버리고 최신순 정렬
+  const raw = serializeWalkSplatResults([{ ...result, jobId: '000000000000000000000001', completedAt: now + 10 }, { ...result, jobId: '000000000000000000000002', completedAt: now + 20 }]);
+  assert.equal(JSON.parse(raw).v, WALK_SPLAT_RESULTS_VERSION);
+  const back = deserializeWalkSplatResults(raw);
+  assert.equal(back.length, 2);
+  assert.equal(back[0].jobId, '000000000000000000000002');
+  assert.equal(deserializeWalkSplatResults(null).length, 0);
+  assert.equal(deserializeWalkSplatResults('broken').length, 0);
+  const withBad = deserializeWalkSplatResults(JSON.stringify({ v: 1, results: [{ jobId: 'bad' }, result] }));
+  assert.equal(withBad.length, 1);
+  assert.equal(withBad[0].jobId, JOB);
+  assert.equal(withBad[0].gaussians, 512000);
+});
+
+test('완성 시각 표기 · 3D 제목', () => {
+  const now = 100 * 3600 * 1000;
+  assert.equal(walkSplatTimeAgo(now - 10_000, now), '방금 전');
+  assert.equal(walkSplatTimeAgo(now - 5 * 60_000, now), '5분 전');
+  assert.equal(walkSplatTimeAgo(now - 3 * 3600_000, now), '3시간 전');
+  assert.equal(walkSplatTimeAgo(0, now), '');
+  const d = new Date(2026, 11, 27, 16, 45);
+  assert.equal(walkSplatResultTitle(d), '걸으며 3D 12-27 16:45');
+});
+
+test('자유 걷기 모드: 회전·머무름 지시는 띄우지 않고 평온한 한 줄만 — limited·ar_paused 만 주의 문구', () => {
+  assert.equal(WALK_CALM_HINT, '천천히 걸으며 공간을 훑어 주세요');
+  for (const hint of ['turn_right', 'turn_left', 'hold_still', 'move_door', 'move_stairs', 'move_next', 'ok', 'slow_down', 'keep_moving', null, undefined, '']) {
+    assert.equal(walkCaptureBannerText(hint), WALK_CALM_HINT, `${hint} → 평온한 한 줄`);
+    assert.equal(walkCaptureWarning(hint), false);
+  }
+  assert.equal(walkCaptureBannerText('limited'), WALK_HINTS.limited);
+  assert.equal(walkCaptureBannerText('ar_paused'), WALK_HINTS.ar_paused);
+  assert.equal(walkCaptureWarning('limited'), true);
+  assert.equal(walkCaptureWarning('ar_paused'), true);
+  assert.ok(!/도세요|머무르세요/.test(WALK_CALM_HINT));
 });

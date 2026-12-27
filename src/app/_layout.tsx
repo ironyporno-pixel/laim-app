@@ -8,9 +8,11 @@ import { StatusBar } from 'expo-status-bar';
 import { Platform } from 'react-native';
 
 import { LaserLevel } from '@/components/LaserLevel';
+import { WalkSplatOverlay } from '@/components/WalkSplatOverlay';
 import { CallOverlay } from '@/call/CallOverlay';
 import { CallProvider } from '@/call/CallProvider';
 import { AppProvider, useApp } from '@/store/AppStore';
+import { WalkSplatProvider } from '@/store/WalkSplatStore';
 import { colors, getThemeSkin, useThemeVersion } from '@/theme/tokens';
 import { badgeCountForUnread, routeForNotificationData } from '@/utils/pushLinks';
 
@@ -31,9 +33,13 @@ export default function RootLayout() {
   return (
     <AppProvider>
       <CallProvider>
-        <RootNavigator />
-        {/* 앱 내 1:1 음성 통화 화면 — 수신 벨은 어느 화면에 있어도 이 오버레이로 뜬다 */}
-        <CallOverlay />
+        <WalkSplatProvider>
+          <RootNavigator />
+          {/* 앱 내 1:1 음성 통화 화면 — 수신 벨은 어느 화면에 있어도 이 오버레이로 뜬다 */}
+          <CallOverlay />
+          {/* 걸으며 3D 스캔 백그라운드 생성 — 완료 배너 + 전역 3D 뷰어 (어느 화면에 있어도) */}
+          <WalkSplatOverlay />
+        </WalkSplatProvider>
       </CallProvider>
     </AppProvider>
   );

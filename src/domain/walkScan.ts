@@ -1003,3 +1003,432 @@ export function guideVisibleSectorSpans(
   }
   return out.sort((a, b) => a.left - b.left);
 }
+
+/* ───────────────────── 3D 생성 백그라운드 잡 · 완성 저장 목록 (빌드 23 OTA · 2026-12-27) ─────────────────────
+ *
+ *  [3D로 만들기] 를 누르면 앱이 전면 로딩 화면으로 막지 않고, 이 잡을 전역 매니저(WalkSplatStore)에
+ *  등록한 뒤 안내 카드를 한 번 띄우고 바로 라임을 계속 쓸 수 있다.
+ *  · phase  waking(3D 서버 자동 켜기) → uploading(프레임 업로드) → processing(복원 상태 폴링) → done / error
+ *  · 잡은 AsyncStorage(laim:walk:splatJob:v1)에 저장돼 앱을 껐다 켜도 이어서 폴링한다
+ *  · 완성되면 결과(jobId·제목·시각·치수)를 저장 목록(laim:walk:splatResults:v1)에 남긴다
+ */
+
+export type WalkSplatPhase = 'idle' | 'waking' | 'uploading' | 'processing' | 'done' | 'error';
+
+const WALK_SPLAT_PHASES: WalkSplatPhase[] = ['idle', 'waking', 'uploading', 'processing', 'done', 'error'];
+
+export const WALK_SPLAT_JOB_KEY = 'laim:walk:splatJob:v1';
+export const WALK_SPLAT_JOB_VERSION = 1;
+export const WALK_SPLAT_RESULTS_KEY = 'laim:walk:splatResults:v1';
+export const WALK_SPLAT_RESULTS_VERSION = 1;
+/** 완성본 저장 목록 최대 개수 (최신순) */
+export const WALK_SPLAT_RESULTS_MAX = 30;
+/** 저장된 진행 잡을 이어서 폴링하는 최대 나이 */
+export const WALK_SPLAT_JOB_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** 예전 버전에서 남은 '마지막 스캔의 jobId' 를 백그라운드 잡으로 이어받는 최대 나이 */
+export const WALK_SPLAT_ADOPT_MAX_AGE_MS = 60 * 60 * 1000;
+
+/** 백그라운드 3D 복원 폴링 간격 · 최대 대기 */
+export const WALK_SPLAT_POLL_INTERVAL_MS = 3000;
+export const WALK_SPLAT_WAKE_POLL_INTERVAL_MS = 4000;
+export const WALK_SPLAT_WAKE_REWAKE_MS = 30000;
+export const WALK_SPLAT_POLL_MAX_MS = 25 * 60 * 1000;
+/** 완료 배너 자동으로 닫히는 시간 */
+export const WALK_SPLAT_BANNER_MS = 20000;
+
+/** [3D로 만들기] 직후 한 번 뜨는 안내 (대표님 요청 문구) */
+export const WALK_SPLAT_NOTICE_TITLE = '3D 모델을 만들고 있어요';
+export const WALK_SPLAT_NOTICE_BODY =
+  '보통 4~7분 정도 걸릴 예정이에요. 완성되면 3D 스캔 아래쪽에 자동으로 저장돼요. 그동안 라임을 계속 이용하셔도 됩니다.';
+/** 앱 어디에 있어도 뜨는 완료 배너 문구 */
+export const WALK_SPLAT_DONE_BANNER_TEXT = '3D 스캔이 완성돼 아래쪽에 저장됐어요';
+/** 복원이 너무 오래 걸려 확인을 멈췄을 때 */
+export const WALK_SPLAT_POLL_TIMEOUT_TEXT =
+  '3D 변환 시간이 너무 길어 확인을 멈췄어요. 잠시 후 다시 시도해 주세요.';
+export const WALK_SPLAT_NOT_FOUND_TEXT =
+  '3D 요청을 찾지 못했어요. 보관 기간(14일)이 지났거나 서버에서 지워졌어요. 모은 프레임으로 다시 만들 수 있어요.';
+export const WALK_SPLAT_RESULT_FAILED_TEXT =
+  '3D 공간을 만들지 못했어요. 흔들림이 크거나 겹치는 부분이 적으면 실패할 수 있어요. 천천히 다시 찍어 보세요.';
+export const WALK_SPLAT_NO_FRAMES_TEXT =
+  '모은 프레임이 기기에 남아 있지 않아 이어서 만들 수 없어요. 다시 찍어 주세요.';
+
+/** 걸으며 3D 결과 제목 (예: '걸으며 3D 12-27 16:45') */
+export function walkSplatResultTitle(now: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `걸으며 3D ${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}`;
+}
+
+/** 진행 중(백그라운드에서 돌고 있는) 단계인지 */
+export function walkSplatIsActive(phase: WalkSplatPhase | null | undefined): boolean {
+  return phase === 'waking' || phase === 'uploading' || phase === 'processing';
+}
+
+/** 단계 한 줄 이름 */
+export function walkSplatStepLabel(phase: WalkSplatPhase | null | undefined): string {
+  switch (phase) {
+    case 'waking':
+      return '3D 서버 켜는 중…';
+    case 'uploading':
+      return '프레임 올리는 중…';
+    case 'processing':
+      return '3D 만드는 중…';
+    case 'done':
+      return '3D 스캔 완성';
+    case 'error':
+      return '3D 만들기를 멈췄어요';
+    default:
+      return '3D 대기';
+  }
+}
+
+/** 진행 중이거나 실패한 3D 생성 잡 */
+export interface WalkSplatJob {
+  id: string;
+  phase: WalkSplatPhase;
+  createdAt: number;
+  wakeStartedAt: number | null;
+  uploadStartedAt: number | null;
+  processingStartedAt: number | null;
+  quality: SplatQuality;
+  frameCount: number;
+  /** 업로드·재시도에 쓸 프레임 URI (업로드가 끝나면 비운다) */
+  frames: string[];
+  /** 뷰어 '이름으로 묻기'에 붙일 실측 치수 */
+  dims: ViewerDim[];
+  /** 서버 잡 ID (업로드가 끝나면 채워진다) */
+  jobId: string | null;
+  /** 0~1 (복원 진행률) */
+  progress: number;
+  stage: string | null;
+  etaMinSec: number;
+  etaMaxSec: number;
+  /** 서버가 알려 준 기동 경과(초) */
+  serverElapsedSec: number | null;
+  errorText: string | null;
+  title: string;
+}
+
+/** 완성돼 저장 목록에 남는 3D 스캔 */
+export interface WalkSplatResult {
+  jobId: string;
+  title: string;
+  createdAt: number;
+  completedAt: number;
+  quality: SplatQuality;
+  frameCount: number;
+  gaussians: number | null;
+  dims: ViewerDim[];
+}
+
+/** 모은 프레임으로 백그라운드 3D 생성 잡을 만든다 (서버 켜기 대기부터 시작) */
+export function createWalkSplatJob(input: {
+  scan: WalkScanSnapshot;
+  quality: SplatQuality;
+  dims?: ViewerDim[];
+  now?: number;
+}): WalkSplatJob {
+  const now = typeof input.now === 'number' && Number.isFinite(input.now) ? input.now : Date.now();
+  const frames = Array.isArray(input.scan?.frames)
+    ? input.scan.frames.filter((f): f is string => typeof f === 'string' && f.length > 0)
+    : [];
+  return {
+    id: `ws-${now.toString(36)}`,
+    phase: 'waking',
+    createdAt: now,
+    wakeStartedAt: now,
+    uploadStartedAt: null,
+    processingStartedAt: null,
+    quality: (WALK_QUALITY_KEYS as string[]).includes(String(input.quality)) ? input.quality : 'standard',
+    frameCount: frames.length,
+    frames,
+    dims: Array.isArray(input.dims) ? input.dims : [],
+    jobId: null,
+    progress: 0,
+    stage: null,
+    etaMinSec: SPLAT_WAKE_ETA_MIN_SEC,
+    etaMaxSec: SPLAT_WAKE_ETA_MAX_SEC,
+    serverElapsedSec: null,
+    errorText: null,
+    title: walkSplatResultTitle(new Date(now)),
+  };
+}
+
+/** 진행 카드에 쓸 문구 — 단계 이름 · 보조 설명 · 진행률(0~1, null 이면 막대 생략) */
+export interface WalkSplatCardLines {
+  label: string;
+  detail: string;
+  progress: number | null;
+}
+
+export function walkSplatElapsedSec(job: WalkSplatJob, now: number): number {
+  const start = job.processingStartedAt ?? job.createdAt;
+  return Math.max(0, Math.floor((now - start) / 1000));
+}
+
+export function walkSplatCardLines(job: WalkSplatJob, now: number): WalkSplatCardLines {
+  const etaMin = job.etaMinSec > 0 ? job.etaMinSec : SPLAT_WAKE_ETA_MIN_SEC;
+  const etaMax = job.etaMaxSec > 0 ? job.etaMaxSec : SPLAT_WAKE_ETA_MAX_SEC;
+  const lo = Math.max(1, Math.round(etaMin / 60));
+  const hi = Math.max(lo, Math.round(etaMax / 60));
+  switch (job.phase) {
+    case 'waking': {
+      const el = wakeElapsedSec(job.wakeStartedAt, job.serverElapsedSec, now);
+      const elTxt = formatElapsed(el);
+      let detail: string;
+      if (el < etaMin) detail = `지금 ${elTxt} 지남 · 보통 ${lo}~${hi}분 걸려요`;
+      else if (el < etaMax) {
+        const left = Math.max(1, Math.ceil((etaMax - el) / 60));
+        detail = `지금 ${elTxt} · 약 ${left}분 남았어요`;
+      } else detail = `지금 ${elTxt} · 조금만 더 기다려 주세요`;
+      return { label: '3D 서버 켜는 중…', detail, progress: splatWakeProgress(el, etaMax) };
+    }
+    case 'uploading':
+      return {
+        label: '프레임 올리는 중…',
+        detail: `${job.frameCount}장 보내는 중 · 지금 ${formatElapsed(walkSplatElapsedSec(job, now))}`,
+        progress: null,
+      };
+    case 'processing': {
+      const pct = Math.round((Number.isFinite(job.progress) ? job.progress : 0) * 100);
+      const stage = job.stage ? splatStageLabel(job.stage) : '차례 기다리는 중';
+      return {
+        label: `3D 만드는 중… ${pct}%`,
+        detail: `${stage} · 지금 ${formatElapsed(walkSplatElapsedSec(job, now))} · 보통 4~7분 걸려요`,
+        progress: Math.max(0, Math.min(1, job.progress || 0)),
+      };
+    }
+    case 'error':
+      return { label: '3D 만들기를 멈췄어요', detail: job.errorText ?? '잠시 후 다시 시도해 주세요.', progress: 0 };
+    case 'done':
+      return { label: '3D 스캔 완성', detail: '아래 3D 스캔 목록에 저장됐어요', progress: 1 };
+    default:
+      return { label: '3D 대기', detail: '', progress: 0 };
+  }
+}
+
+/** 기동 대기 중 서버 상태를 받았을 때 다음 동작 (순수 함수 — 단위 테스트) */
+export interface WalkSplatWakeOutcome {
+  action: 'upload' | 'wait' | 'error';
+  errorText?: string;
+  etaMinSec: number;
+  etaMaxSec: number;
+  serverElapsedSec: number | null;
+}
+
+export function walkSplatWakeOutcome(
+  job: WalkSplatJob,
+  server: SplatServerStatus | null,
+  now: number,
+): WalkSplatWakeOutcome {
+  const etaMinSec = server && server.etaMinSec > 0 ? server.etaMinSec : job.etaMinSec > 0 ? job.etaMinSec : SPLAT_WAKE_ETA_MIN_SEC;
+  const etaMaxSec = server && server.etaMaxSec > 0 ? server.etaMaxSec : job.etaMaxSec > 0 ? job.etaMaxSec : SPLAT_WAKE_ETA_MAX_SEC;
+  const serverElapsedSec =
+    server && typeof server.elapsedSec === 'number' && Number.isFinite(server.elapsedSec)
+      ? Math.max(0, Math.floor(server.elapsedSec))
+      : job.serverElapsedSec;
+  const base = { etaMinSec, etaMaxSec, serverElapsedSec };
+  const elapsed = wakeElapsedSec(job.wakeStartedAt, serverElapsedSec, now);
+  if (server) {
+    if (server.state === 'ready') return { action: 'upload', ...base };
+    if (server.state === 'failed') return { action: 'error', errorText: splatErrorText(0, 'splat_wake_failed'), ...base };
+    if (server.state === 'unavailable') {
+      return { action: 'error', errorText: splatErrorText(0, 'splat_power_unavailable'), ...base };
+    }
+  }
+  if (splatWakeTimedOut(elapsed)) return { action: 'error', errorText: splatWakeTimeoutText(), ...base };
+  return { action: 'wait', ...base };
+}
+
+/** 복원 상태(잡) 응답을 받았을 때 다음 동작 (순수 함수 — 단위 테스트) */
+export interface WalkSplatPollOutcome {
+  action: 'done' | 'wait' | 'error';
+  errorText?: string;
+  progress: number;
+  stage: string | null;
+}
+
+export function walkSplatPollOutcome(job: WalkSplatJob, status: SplatJobStatus, now: number): WalkSplatPollOutcome {
+  const progress = Math.max(0, Math.min(1, Number.isFinite(status.progress) ? status.progress : 0));
+  if (status.status === 'done') return { action: 'done', progress: 1, stage: status.stage ?? 'done' };
+  if (status.status === 'failed') {
+    return { action: 'error', errorText: WALK_SPLAT_RESULT_FAILED_TEXT, progress, stage: status.stage };
+  }
+  const startedAt = job.processingStartedAt ?? job.createdAt;
+  if (Number.isFinite(now) && now - startedAt > WALK_SPLAT_POLL_MAX_MS) {
+    return { action: 'error', errorText: WALK_SPLAT_POLL_TIMEOUT_TEXT, progress, stage: status.stage };
+  }
+  return { action: 'wait', progress, stage: status.stage };
+}
+
+/** 완성된 잡 → 저장 목록 항목 */
+export function walkSplatResultFromJob(job: WalkSplatJob, status: SplatJobStatus | null, now: number): WalkSplatResult {
+  return {
+    jobId: job.jobId ?? status?.jobId ?? '',
+    title: job.title,
+    createdAt: job.createdAt,
+    completedAt: now,
+    quality: job.quality,
+    frameCount: job.frameCount,
+    gaussians: status && typeof status.gaussians === 'number' ? status.gaussians : null,
+    dims: Array.isArray(job.dims) ? job.dims : [],
+  };
+}
+
+/** 완성 목록에 추가 — 같은 jobId 는 하나만, 최신순, 최대 WALK_SPLAT_RESULTS_MAX 개 */
+export function upsertWalkSplatResult(list: WalkSplatResult[], result: WalkSplatResult): WalkSplatResult[] {
+  const prev = Array.isArray(list) ? list : [];
+  if (!result || !isValidSplatJobId(result.jobId)) return prev;
+  const rest = prev.filter((r) => r && r.jobId !== result.jobId);
+  return [result, ...rest].slice(0, WALK_SPLAT_RESULTS_MAX);
+}
+
+export function removeWalkSplatResult(list: WalkSplatResult[], jobId: string): WalkSplatResult[] {
+  return (Array.isArray(list) ? list : []).filter((r) => r && r.jobId !== jobId);
+}
+
+export function findWalkSplatResult(list: WalkSplatResult[], jobId: string | null | undefined): WalkSplatResult | null {
+  if (!jobId || !Array.isArray(list)) return null;
+  return list.find((r) => r && r.jobId === jobId) ?? null;
+}
+
+/** 잡 → 저장 문자열 (업로드가 끝난 뒤에는 프레임 목록을 빼서 저장 크기를 줄인다) */
+export function serializeWalkSplatJob(job: WalkSplatJob): string {
+  const frames = job.phase === 'processing' || job.phase === 'done' ? [] : job.frames;
+  return JSON.stringify({ v: WALK_SPLAT_JOB_VERSION, ...job, frames });
+}
+
+function parseViewerDims(raw: unknown): ViewerDim[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ViewerDim[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const d = item as Record<string, unknown>;
+    if (typeof d.name !== 'string') continue;
+    if (typeof d.value !== 'number' || !Number.isFinite(d.value)) continue;
+    if (d.unit !== 'm' && d.unit !== 'm2' && d.unit !== 'm3') continue;
+    out.push({
+      name: d.name,
+      value: d.value,
+      unit: d.unit,
+      ...(typeof d.note === 'string' ? { note: d.note } : {}),
+    });
+  }
+  return out;
+}
+
+/** AsyncStorage 문자열 → 진행 잡 (형식이 틀리거나 너무 오래됐으면 null) */
+export function deserializeWalkSplatJob(raw: string | null | undefined, now: number = Date.now()): WalkSplatJob | null {
+  if (!raw) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const p = parsed as Record<string, unknown>;
+  if (p.v !== WALK_SPLAT_JOB_VERSION) return null;
+  const id = typeof p.id === 'string' && p.id ? p.id : null;
+  const phase = typeof p.phase === 'string' && (WALK_SPLAT_PHASES as string[]).includes(p.phase) ? (p.phase as WalkSplatPhase) : null;
+  if (!id || !phase) return null;
+  const createdAt = typeof p.createdAt === 'number' && Number.isFinite(p.createdAt) ? p.createdAt : 0;
+  if (!createdAt) return null;
+  if (now - createdAt > WALK_SPLAT_JOB_MAX_AGE_MS) return null;
+  const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const frames = Array.isArray(p.frames) ? p.frames.filter((f): f is string => typeof f === 'string' && f.length > 0) : [];
+  const quality: SplatQuality = (WALK_QUALITY_KEYS as string[]).includes(String(p.quality))
+    ? (p.quality as SplatQuality)
+    : 'standard';
+  const progressRaw = typeof p.progress === 'number' && Number.isFinite(p.progress) ? p.progress : 0;
+  return {
+    id,
+    phase,
+    createdAt,
+    wakeStartedAt: numOrNull(p.wakeStartedAt),
+    uploadStartedAt: numOrNull(p.uploadStartedAt),
+    processingStartedAt: numOrNull(p.processingStartedAt),
+    quality,
+    frameCount: typeof p.frameCount === 'number' && Number.isFinite(p.frameCount) ? Math.max(0, Math.floor(p.frameCount)) : frames.length,
+    frames,
+    dims: parseViewerDims(p.dims),
+    jobId: typeof p.jobId === 'string' && isValidSplatJobId(p.jobId) ? p.jobId : null,
+    progress: Math.max(0, Math.min(1, progressRaw)),
+    stage: typeof p.stage === 'string' ? p.stage : null,
+    etaMinSec: typeof p.etaMinSec === 'number' && p.etaMinSec > 0 ? p.etaMinSec : SPLAT_WAKE_ETA_MIN_SEC,
+    etaMaxSec: typeof p.etaMaxSec === 'number' && p.etaMaxSec > 0 ? p.etaMaxSec : SPLAT_WAKE_ETA_MAX_SEC,
+    serverElapsedSec: numOrNull(p.serverElapsedSec),
+    errorText: typeof p.errorText === 'string' ? p.errorText : null,
+    title: typeof p.title === 'string' && p.title ? p.title : walkSplatResultTitle(new Date(createdAt)),
+  };
+}
+
+export function serializeWalkSplatResults(list: WalkSplatResult[]): string {
+  return JSON.stringify({ v: WALK_SPLAT_RESULTS_VERSION, results: Array.isArray(list) ? list : [] });
+}
+
+/** AsyncStorage 문자열 → 완성 저장 목록 (형식이 틀린 항목은 버린다) */
+export function deserializeWalkSplatResults(raw: string | null | undefined): WalkSplatResult[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!parsed || typeof parsed !== 'object') return [];
+  const p = parsed as Record<string, unknown>;
+  if (p.v !== WALK_SPLAT_RESULTS_VERSION || !Array.isArray(p.results)) return [];
+  const out: WalkSplatResult[] = [];
+  for (const item of p.results) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const jobId = typeof r.jobId === 'string' && isValidSplatJobId(r.jobId) ? r.jobId : '';
+    if (!jobId) continue;
+    const createdAt = typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? r.createdAt : 0;
+    const completedAt = typeof r.completedAt === 'number' && Number.isFinite(r.completedAt) ? r.completedAt : createdAt;
+    if (!createdAt) continue;
+    const quality: SplatQuality = (WALK_QUALITY_KEYS as string[]).includes(String(r.quality))
+      ? (r.quality as SplatQuality)
+      : 'standard';
+    out.push({
+      jobId,
+      title: typeof r.title === 'string' && r.title ? r.title : walkSplatResultTitle(new Date(createdAt)),
+      createdAt,
+      completedAt,
+      quality,
+      frameCount: typeof r.frameCount === 'number' && Number.isFinite(r.frameCount) ? Math.max(0, Math.floor(r.frameCount)) : 0,
+      gaussians: typeof r.gaussians === 'number' && Number.isFinite(r.gaussians) ? r.gaussians : null,
+      dims: parseViewerDims(r.dims),
+    });
+  }
+  out.sort((a, b) => b.completedAt - a.completedAt);
+  return out.slice(0, WALK_SPLAT_RESULTS_MAX);
+}
+
+/* ───────────────────── 자유 걷기 모드 — 캡처 중 한 줄 안내 (빌드 23 OTA · 2026-12-27) ─────────────────────
+ * 숙제처럼 지시하는 문구(오른쪽으로 도세요 · 여기서 머무르세요 …)는 기본으로 띄우지 않고,
+ * 평온한 한 줄만 보여 준다. 트래킹이 약할 때(limited · ar_paused)만 짧은 주의 문구로 바꾼다.
+ */
+export const WALK_CALM_HINT = '천천히 걸으며 공간을 훑어 주세요';
+
+export function walkCaptureBannerText(hint: string | null | undefined): string {
+  if (hint === 'limited' || hint === 'ar_paused') return WALK_HINTS[hint];
+  return WALK_CALM_HINT;
+}
+
+/** 캡처 중 주의 문구인지 (색·아이콘을 경고로 바꾼다) */
+export function walkCaptureWarning(hint: string | null | undefined): boolean {
+  return hint === 'limited' || hint === 'ar_paused';
+}
+
+/** 완성 시각 표기 — 방금 전 · N분 전 · N시간 전 · 그 밖에는 'M-D HH:mm' */
+export function walkSplatTimeAgo(ts: number, now: number = Date.now()): string {
+  if (!Number.isFinite(ts) || ts <= 0) return '';
+  const diffSec = Math.max(0, Math.floor((now - ts) / 1000));
+  if (diffSec < 60) return '방금 전';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}분 전`;
+  if (diffSec < 24 * 3600) return `${Math.floor(diffSec / 3600)}시간 전`;
+  const d = new Date(ts);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}-${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}

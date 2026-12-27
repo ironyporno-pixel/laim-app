@@ -1,0 +1,647 @@
+/**
+ * 걸으며 3D 스캔 — 백그라운드 3D 생성 매니저 (WalkSplatProvider, 빌드 23 OTA · 2026-12-27)
+ *
+ *  [3D로 만들기] 를 누르면 WalkScanModal 은 바로 닫히고, 이 전역 매니저가 화면과 무관하게
+ *     3D 서버 자동 켜기(wake) → 준비되면 프레임 업로드(upload) → 복원 상태 폴링(processing) → 완성/실패
+ *  을 이어서 돌린다. 모달이 언마운트돼도 작업이 끊기지 않는다.
+ *
+ *  · 진행 상태는 AsyncStorage(laim:walk:splatJob:v1)에 저장돼 앱을 껐다 켜도 이어서 폴링한다
+ *    (iOS 가 앱을 완전히 멈춘 동안에는 폴링도 멈췄다가, 다시 열면 이어서 확인한다)
+ *  · 완성되면 결과(jobId·제목·시각·치수)를 저장 목록(laim:walk:splatResults:v1)에 남기고
+ *    앱 어디에 있어도 완료 배너([보기]/[닫기])를 띄운다 — 3D 스캔 모달이 열려 있으면 중복으로 띄우지 않는다
+ *  · 실패하면 조용히 사라지지 않고 ScanTool 아래쪽 진행 카드에 [다시 시도]를 남긴다
+ */
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+
+import {
+  SPLAT_WAKE_ETA_MAX_SEC,
+  SPLAT_WAKE_ETA_MIN_SEC,
+  WALK_MIN_FRAMES,
+  WALK_SPLAT_ADOPT_MAX_AGE_MS,
+  WALK_SPLAT_BANNER_MS,
+  WALK_SPLAT_NO_FRAMES_TEXT,
+  WALK_SPLAT_NOT_FOUND_TEXT,
+  WALK_SPLAT_POLL_INTERVAL_MS,
+  WALK_SPLAT_WAKE_POLL_INTERVAL_MS,
+  WALK_SPLAT_WAKE_REWAKE_MS,
+  createWalkSplatJob,
+  findWalkSplatResult,
+  removeWalkSplatResult,
+  splatErrorText,
+  upsertWalkSplatResult,
+  walkSplatIsActive,
+  walkSplatPollOutcome,
+  walkSplatResultFromJob,
+  walkSplatResultTitle,
+  walkSplatWakeOutcome,
+  type SplatQuality,
+  type SplatServerStatus,
+  type ViewerDim,
+  type WalkScanSnapshot,
+  type WalkSplatJob,
+  type WalkSplatResult,
+} from '@/domain/walkScan';
+import {
+  SplatClientError,
+  fetchSplatJob,
+  fetchSplatServer,
+  uploadWalkFrames,
+  wakeSplatServer,
+} from '@/utils/splatApi';
+import {
+  attachJobToLastWalkScan,
+  clearLastWalkScan,
+  loadLastWalkScan,
+  loadWalkSplatJob,
+  loadWalkSplatResults,
+  saveLastWalkScan,
+  saveWalkSplatJob,
+  saveWalkSplatResults,
+  walkFramesStillOnDisk,
+} from '@/utils/walkScanStorage';
+
+export interface WalkSplatViewerTarget {
+  jobId: string;
+  dims: ViewerDim[];
+}
+
+export interface WalkSplatContextValue {
+  /** 진행 중이거나 실패한 3D 생성 잡 (없으면 null) */
+  job: WalkSplatJob | null;
+  /** 완성돼 저장 목록에 남는 3D 스캔 (최신순) */
+  results: WalkSplatResult[];
+  /** 방금 막 완성된 결과 — 모달이 열려 있어 배너를 못 띄운 동안 모달 안에서 안내한다 */
+  recentDone: WalkSplatResult | null;
+  /** 앱 어디에 있어도 뜨는 완료 배너 */
+  banner: WalkSplatResult | null;
+  /** [보기] 로 연 전역 뷰어 */
+  viewer: WalkSplatViewerTarget | null;
+  hydrated: boolean;
+  /** [3D로 만들기] — 백그라운드 잡을 시작한다. 이미 진행 중이면 그 잡을, 프레임이 부족하면 null 을 돌려준다 */
+  startJob: (scan: WalkScanSnapshot, quality: SplatQuality, dims?: ViewerDim[]) => WalkSplatJob | null;
+  /** 실패한 잡을 마지막 단계부터 다시 시도 */
+  retryJob: () => Promise<void>;
+  /** 실패한 잡 카드 닫기 (진행 중인 잡은 닫지 않는다) */
+  dismissJob: () => void;
+  /** 저장된 3D 결과 삭제 */
+  removeResult: (jobId: string) => void;
+  /** WalkScanModal 이 열려 있는지 알려 준다 — 열려 있으면 완료 배너 대신 모달 안에서 안내 */
+  setWalkModalOpen: (open: boolean) => void;
+  openViewer: (jobId: string, dims?: ViewerDim[]) => void;
+  openResultViewer: (result: WalkSplatResult) => void;
+  closeViewer: () => void;
+  dismissBanner: () => void;
+  /** ScanTool 이 열려 있을 때 '물량 계산기로' 버튼을 연결한다 (뷰어 안 버튼) */
+  setCalcHandler: (fn: (() => void) | null) => void;
+  /** 뷰어의 '물량 계산기로' — 뷰어를 닫고 등록된 핸들러를 부른다 */
+  goCalcFromViewer: () => void;
+  hasCalcHandler: boolean;
+}
+
+const WalkSplatContext = createContext<WalkSplatContextValue | null>(null);
+
+export function useWalkSplat(): WalkSplatContextValue {
+  const ctx = useContext(WalkSplatContext);
+  if (!ctx) throw new Error('useWalkSplat must be used inside <WalkSplatProvider>');
+  return ctx;
+}
+
+interface WakeMeta {
+  jobId: string | null;
+  didWake: boolean;
+  lastWakeAt: number;
+}
+
+export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
+  const [job, setJobState] = useState<WalkSplatJob | null>(null);
+  const jobRef = useRef<WalkSplatJob | null>(null);
+  const [results, setResultsState] = useState<WalkSplatResult[]>([]);
+  const resultsRef = useRef<WalkSplatResult[]>([]);
+  const [recentDone, setRecentDoneState] = useState<WalkSplatResult | null>(null);
+  const recentDoneRef = useRef<WalkSplatResult | null>(null);
+  const [banner, setBannerState] = useState<WalkSplatResult | null>(null);
+  const bannerRef = useRef<WalkSplatResult | null>(null);
+  const [viewer, setViewer] = useState<WalkSplatViewerTarget | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const walkModalOpenRef = useRef(false);
+  const wakeMetaRef = useRef<WakeMeta>({ jobId: null, didWake: false, lastWakeAt: 0 });
+  const calcHandlerRef = useRef<(() => void) | null>(null);
+  const [hasCalcHandler, setHasCalcHandler] = useState(false);
+
+  const applyJob = useCallback((next: WalkSplatJob | null, persist: boolean) => {
+    jobRef.current = next;
+    setJobState(next);
+    if (persist) void saveWalkSplatJob(next);
+  }, []);
+  const applyResults = useCallback((next: WalkSplatResult[]) => {
+    resultsRef.current = next;
+    setResultsState(next);
+    void saveWalkSplatResults(next);
+  }, []);
+  const applyBanner = useCallback((next: WalkSplatResult | null) => {
+    bannerRef.current = next;
+    setBannerState(next);
+  }, []);
+  const applyRecentDone = useCallback((next: WalkSplatResult | null) => {
+    recentDoneRef.current = next;
+    setRecentDoneState(next);
+  }, []);
+
+  const failJob = useCallback(
+    (id: string, errorText: string, opts?: { clearJobId?: boolean }) => {
+      const cur = jobRef.current;
+      if (!cur || cur.id !== id) return;
+      const next: WalkSplatJob = {
+        ...cur,
+        phase: 'error',
+        errorText,
+        jobId: opts?.clearJobId ? null : cur.jobId,
+      };
+      applyJob(next, true);
+    },
+    [applyJob],
+  );
+
+  const completeJob = useCallback(
+    (cur: WalkSplatJob, status: Parameters<typeof walkSplatResultFromJob>[1]) => {
+      const result = walkSplatResultFromJob(cur, status, Date.now());
+      if (!result.jobId) {
+        failJob(cur.id, splatErrorText(0, 'splat_invalid_response'));
+        return;
+      }
+      const list = upsertWalkSplatResult(resultsRef.current, result);
+      applyResults(list);
+      applyJob(null, true);
+      applyRecentDone(result);
+      if (!walkModalOpenRef.current) applyBanner(result);
+    },
+    [applyBanner, applyJob, applyRecentDone, applyResults, failJob],
+  );
+
+  /* ── 앱을 열 때: 저장된 완성 목록 · 진행 중이던 잡 복원 ── */
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const savedResults = await loadWalkSplatResults();
+      if (!alive) return;
+      resultsRef.current = savedResults;
+      setResultsState(savedResults);
+
+      const savedJob = await loadWalkSplatJob();
+      if (!alive) return;
+      let restored: WalkSplatJob | null = null;
+      let persistRestored = false;
+      if (savedJob) {
+        if (walkSplatIsActive(savedJob.phase)) {
+          if (savedJob.phase === 'waking' || savedJob.phase === 'uploading') {
+            let frames = walkFramesStillOnDisk(savedJob.frames);
+            if (frames.length < WALK_MIN_FRAMES) {
+              const last = await loadLastWalkScan();
+              if (!alive) return;
+              if (last && last.scan.frames.length >= WALK_MIN_FRAMES) frames = walkFramesStillOnDisk(last.scan.frames);
+            }
+            if (!alive) return;
+            if (frames.length >= WALK_MIN_FRAMES) {
+              // 앱을 다시 연 시점부터 기동 대기 시간을 새로 센다 (서버 경과는 서버가 알려 주는 값과 큰 쪽을 쓴다)
+              restored = {
+                ...savedJob,
+                frames,
+                frameCount: frames.length,
+                phase: 'waking' as const,
+                wakeStartedAt: Date.now(),
+                serverElapsedSec: null,
+              };
+              persistRestored = true;
+            } else if (savedJob.jobId) {
+              // 프레임은 사라졌지만 서버 잡은 이미 있으니 그 결과만 이어서 확인한다
+              restored = {
+                ...savedJob,
+                phase: 'processing',
+                frames: [],
+                processingStartedAt: Date.now(),
+                errorText: null,
+              };
+              persistRestored = true;
+            } else {
+              restored = { ...savedJob, phase: 'error', frames: [], jobId: null, errorText: WALK_SPLAT_NO_FRAMES_TEXT };
+              persistRestored = true;
+            }
+          } else if (savedJob.jobId) {
+            // processing — 앱을 다시 연 시점부터 폴링 시간을 새로 센다
+            restored = { ...savedJob, processingStartedAt: Date.now() };
+            persistRestored = true;
+          } else {
+            restored = { ...savedJob, phase: 'error', errorText: savedJob.errorText ?? WALK_SPLAT_NO_FRAMES_TEXT };
+            persistRestored = true;
+          }
+        } else {
+          restored = savedJob;
+        }
+      } else {
+        // 예전 버전(모달 안에서 만들던 방식)에서 남은 '마지막 스캔의 jobId' 를 이어받는다
+        const last = await loadLastWalkScan();
+        if (!alive) return;
+        if (
+          last &&
+          last.jobId &&
+          !findWalkSplatResult(savedResults, last.jobId) &&
+          Date.now() - last.savedAt <= WALK_SPLAT_ADOPT_MAX_AGE_MS
+        ) {
+          restored = {
+            id: `ws-adopt-${last.jobId.slice(0, 8)}`,
+            phase: 'processing',
+            createdAt: last.savedAt,
+            wakeStartedAt: null,
+            uploadStartedAt: null,
+            processingStartedAt: Date.now(),
+            quality: last.quality,
+            frameCount: last.scan.count,
+            frames: [],
+            dims: [],
+            jobId: last.jobId,
+            progress: 0,
+            stage: null,
+            etaMinSec: SPLAT_WAKE_ETA_MIN_SEC,
+            etaMaxSec: SPLAT_WAKE_ETA_MAX_SEC,
+            serverElapsedSec: null,
+            errorText: null,
+            title: walkSplatResultTitle(new Date(last.savedAt)),
+          };
+          persistRestored = true;
+        }
+      }
+      if (!alive) return;
+      if (restored) {
+        jobRef.current = restored;
+        setJobState(restored);
+        if (persistRestored) void saveWalkSplatJob(restored);
+      }
+      setHydrated(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  /* ── 1) 3D 서버 자동 켜기 (waking) ── */
+  useEffect(() => {
+    const current = jobRef.current;
+    if (!hydrated || !current || current.phase !== 'waking') return;
+    const jobId = current.id;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (wakeMetaRef.current.jobId !== jobId) {
+      wakeMetaRef.current = { jobId, didWake: false, lastWakeAt: 0 };
+    }
+
+    const tick = async () => {
+      const cur = jobRef.current;
+      if (!alive || !cur || cur.id !== jobId || cur.phase !== 'waking') return;
+      const meta = wakeMetaRef.current;
+      const now = Date.now();
+      let st: SplatServerStatus | null = null;
+      try {
+        if (!meta.didWake || now - meta.lastWakeAt > WALK_SPLAT_WAKE_REWAKE_MS) {
+          // 처음 한 번, 그리고 꺼진 채로 보이면 30초마다 다시 켜기 요청
+          meta.didWake = true;
+          meta.lastWakeAt = now;
+          st = await wakeSplatServer();
+        } else {
+          st = await fetchSplatServer();
+        }
+      } catch (err) {
+        if (!alive) return;
+        if (
+          err instanceof SplatClientError &&
+          (err.code === 'splat_power_unavailable' ||
+            err.code === 'splat_wake_failed' ||
+            err.code === 'splat_not_configured')
+        ) {
+          failJob(jobId, err.message);
+          return;
+        }
+        // 일시적 네트워크 오류 — 다음 폴링에서 다시 확인
+      }
+      if (!alive) return;
+      const latest = jobRef.current;
+      if (!latest || latest.id !== jobId || latest.phase !== 'waking') return;
+      if (st && st.state === 'stopped') meta.lastWakeAt = 0; // wake 가 반영되지 않았다 — 다음 tick 에 다시 wake
+      const out = walkSplatWakeOutcome(latest, st, Date.now());
+      if (out.action === 'upload') {
+        applyJob(
+          {
+            ...latest,
+            phase: 'uploading',
+            uploadStartedAt: Date.now(),
+            errorText: null,
+            etaMinSec: out.etaMinSec,
+            etaMaxSec: out.etaMaxSec,
+            serverElapsedSec: out.serverElapsedSec,
+          },
+          true,
+        );
+        return;
+      }
+      if (out.action === 'error') {
+        failJob(jobId, out.errorText ?? splatErrorText(0, 'splat_wake_failed'));
+        return;
+      }
+      if (
+        st &&
+        (latest.etaMinSec !== out.etaMinSec ||
+          latest.etaMaxSec !== out.etaMaxSec ||
+          latest.serverElapsedSec !== out.serverElapsedSec)
+      ) {
+        applyJob(
+          { ...latest, etaMinSec: out.etaMinSec, etaMaxSec: out.etaMaxSec, serverElapsedSec: out.serverElapsedSec },
+          false,
+        );
+      }
+      timer = setTimeout(() => void tick(), WALK_SPLAT_WAKE_POLL_INTERVAL_MS);
+    };
+
+    void tick();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [hydrated, job?.id, job?.phase, applyJob, failJob]);
+
+  /* ── 2) 프레임 업로드 (uploading) ── */
+  useEffect(() => {
+    const current = jobRef.current;
+    if (!hydrated || !current || current.phase !== 'uploading') return;
+    const jobId = current.id;
+    let alive = true;
+    (async () => {
+      const cur = jobRef.current;
+      if (!cur || cur.id !== jobId || cur.phase !== 'uploading') return;
+      if (cur.frames.length < WALK_MIN_FRAMES) {
+        failJob(jobId, WALK_SPLAT_NO_FRAMES_TEXT);
+        return;
+      }
+      try {
+        const id = await uploadWalkFrames(cur.frames, cur.quality);
+        if (!alive) return;
+        const latest = jobRef.current;
+        if (!latest || latest.id !== jobId) return;
+        applyJob(
+          {
+            ...latest,
+            phase: 'processing',
+            jobId: id,
+            processingStartedAt: Date.now(),
+            frames: [],
+            progress: 0,
+            stage: null,
+            errorText: null,
+          },
+          true,
+        );
+        void attachJobToLastWalkScan(id);
+      } catch (err) {
+        if (!alive) return;
+        const latest = jobRef.current;
+        if (!latest || latest.id !== jobId) return;
+        if (err instanceof SplatClientError && err.code === 'splat_waking') {
+          // 그 사이 서버가 다시 잠들었다 — 기동 대기로 돌아가 다시 확인
+          applyJob({ ...latest, phase: 'waking', wakeStartedAt: Date.now(), serverElapsedSec: null, errorText: null }, true);
+          return;
+        }
+        failJob(latest.id, err instanceof SplatClientError ? err.message : splatErrorText(0, 'unknown'));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [hydrated, job?.id, job?.phase, applyJob, failJob]);
+
+  /* ── 3) 복원 상태 폴링 (processing) ── */
+  useEffect(() => {
+    const current = jobRef.current;
+    if (!hydrated || !current || current.phase !== 'processing' || !current.jobId) return;
+    const jobId = current.id;
+    const serverJobId = current.jobId;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const tick = async () => {
+      const cur = jobRef.current;
+      if (!alive || !cur || cur.id !== jobId || cur.phase !== 'processing') return;
+      try {
+        const st = await fetchSplatJob(serverJobId);
+        if (!alive) return;
+        const latest = jobRef.current;
+        if (!latest || latest.id !== jobId) return;
+        const out = walkSplatPollOutcome(latest, st, Date.now());
+        if (out.action === 'done') {
+          completeJob(latest, st);
+          return;
+        }
+        if (out.action === 'error') {
+          failJob(latest.id, out.errorText ?? splatErrorText(0, 'unknown'));
+          return;
+        }
+        if (latest.progress !== out.progress || latest.stage !== out.stage) {
+          applyJob({ ...latest, progress: out.progress, stage: out.stage }, false);
+        }
+      } catch (err) {
+        if (!alive) return;
+        const latest = jobRef.current;
+        if (!latest || latest.id !== jobId) return;
+        if (err instanceof SplatClientError && (err.status === 404 || err.code === 'not_found')) {
+          failJob(latest.id, WALK_SPLAT_NOT_FOUND_TEXT, { clearJobId: true });
+          return;
+        }
+        // 일시적 네트워크 오류 — 다음 폴링에서 다시 확인
+      }
+      if (alive) timer = setTimeout(() => void tick(), WALK_SPLAT_POLL_INTERVAL_MS);
+    };
+
+    void tick();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, [hydrated, job?.id, job?.phase, job?.jobId, applyJob, completeJob, failJob]);
+
+  /* ── 완료 배너 자동 닫힘 ── */
+  useEffect(() => {
+    if (!banner) return;
+    const id = banner.jobId;
+    const timer = setTimeout(() => {
+      if (bannerRef.current && bannerRef.current.jobId === id) applyBanner(null);
+    }, WALK_SPLAT_BANNER_MS);
+    return () => clearTimeout(timer);
+  }, [banner, applyBanner]);
+
+  const startJob = useCallback(
+    (scan: WalkScanSnapshot, quality: SplatQuality, dims?: ViewerDim[]): WalkSplatJob | null => {
+      const existing = jobRef.current;
+      if (existing && walkSplatIsActive(existing.phase)) return existing;
+      const frames = Array.isArray(scan?.frames) ? scan.frames.filter((f) => typeof f === 'string' && f.length > 0) : [];
+      if (frames.length < WALK_MIN_FRAMES) return null;
+      const next = createWalkSplatJob({ scan, quality, dims: dims ?? [], now: Date.now() });
+      wakeMetaRef.current = { jobId: next.id, didWake: false, lastWakeAt: 0 };
+      applyJob(next, true);
+      applyBanner(null);
+      applyRecentDone(null);
+      // 앱을 껐다 켜도 재시도·이어하기가 되도록 모은 프레임을 한 번 더 기록해 둔다
+      void saveLastWalkScan(scan, quality, null);
+      return next;
+    },
+    [applyBanner, applyJob, applyRecentDone],
+  );
+
+  const retryJob = useCallback(async () => {
+    const cur = jobRef.current;
+    if (!cur || cur.phase !== 'error') return;
+    const now = Date.now();
+    if (cur.jobId) {
+      applyJob(
+        { ...cur, phase: 'processing', processingStartedAt: now, progress: 0, stage: null, errorText: null },
+        true,
+      );
+      return;
+    }
+    let frames = cur.frames.length >= WALK_MIN_FRAMES ? walkFramesStillOnDisk(cur.frames) : [];
+    if (frames.length < WALK_MIN_FRAMES) {
+      const last = await loadLastWalkScan();
+      frames = last && last.scan.frames.length >= WALK_MIN_FRAMES ? walkFramesStillOnDisk(last.scan.frames) : [];
+    }
+    if (frames.length < WALK_MIN_FRAMES) {
+      applyJob({ ...cur, errorText: WALK_SPLAT_NO_FRAMES_TEXT, frames: [] }, true);
+      return;
+    }
+    const next: WalkSplatJob = {
+      ...cur,
+      phase: 'waking',
+      wakeStartedAt: now,
+      uploadStartedAt: null,
+      processingStartedAt: null,
+      serverElapsedSec: null,
+      progress: 0,
+      stage: null,
+      errorText: null,
+      frames,
+      frameCount: frames.length,
+    };
+    wakeMetaRef.current = { jobId: next.id, didWake: false, lastWakeAt: 0 };
+    applyJob(next, true);
+  }, [applyJob]);
+
+  const dismissJob = useCallback(() => {
+    const cur = jobRef.current;
+    if (!cur || walkSplatIsActive(cur.phase)) return;
+    applyJob(null, true);
+  }, [applyJob]);
+
+  const removeResult = useCallback(
+    (jobId: string) => {
+      const list = removeWalkSplatResult(resultsRef.current, jobId);
+      applyResults(list);
+      setViewer((cur) => (cur && cur.jobId === jobId ? null : cur));
+      if (bannerRef.current && bannerRef.current.jobId === jobId) applyBanner(null);
+      if (recentDoneRef.current && recentDoneRef.current.jobId === jobId) applyRecentDone(null);
+    },
+    [applyBanner, applyRecentDone, applyResults],
+  );
+
+  const setWalkModalOpen = useCallback(
+    (open: boolean) => {
+      walkModalOpenRef.current = open;
+      if (!open && recentDoneRef.current) {
+        const done = recentDoneRef.current;
+        applyRecentDone(null);
+        if (!bannerRef.current) applyBanner(done);
+      }
+    },
+    [applyBanner, applyRecentDone],
+  );
+
+  const openViewer = useCallback(
+    (jobId: string, dims?: ViewerDim[]) => {
+      if (!jobId) return;
+      setViewer({ jobId, dims: dims ?? [] });
+      if (bannerRef.current && bannerRef.current.jobId === jobId) applyBanner(null);
+      if (recentDoneRef.current && recentDoneRef.current.jobId === jobId) applyRecentDone(null);
+      // 본 뒤에는 저장해 둔 '마지막 스캔' 이 이 결과와 같으면 지워 다음에 열면 카메라부터 시작한다
+      void (async () => {
+        try {
+          const last = await loadLastWalkScan();
+          if (last && last.jobId === jobId) await clearLastWalkScan();
+        } catch {
+          /* 무시 */
+        }
+      })();
+    },
+    [applyBanner, applyRecentDone],
+  );
+
+  const openResultViewer = useCallback((result: WalkSplatResult) => openViewer(result.jobId, result.dims), [openViewer]);
+  const closeViewer = useCallback(() => setViewer(null), []);
+  const dismissBanner = useCallback(() => applyBanner(null), [applyBanner]);
+  const setCalcHandler = useCallback((fn: (() => void) | null) => {
+    calcHandlerRef.current = fn;
+    setHasCalcHandler(!!fn);
+  }, []);
+  const goCalcFromViewer = useCallback(() => {
+    const fn = calcHandlerRef.current;
+    setViewer(null);
+    if (fn) fn();
+  }, []);
+
+  const value = useMemo<WalkSplatContextValue>(
+    () => ({
+      job,
+      results,
+      recentDone,
+      banner,
+      viewer,
+      hydrated,
+      startJob,
+      retryJob,
+      dismissJob,
+      removeResult,
+      setWalkModalOpen,
+      openViewer,
+      openResultViewer,
+      closeViewer,
+      dismissBanner,
+      setCalcHandler,
+      goCalcFromViewer,
+      hasCalcHandler,
+    }),
+    [
+      job,
+      results,
+      recentDone,
+      banner,
+      viewer,
+      hydrated,
+      startJob,
+      retryJob,
+      dismissJob,
+      removeResult,
+      setWalkModalOpen,
+      openViewer,
+      openResultViewer,
+      closeViewer,
+      dismissBanner,
+      setCalcHandler,
+      goCalcFromViewer,
+      hasCalcHandler,
+    ],
+  );
+
+  return <WalkSplatContext.Provider value={value}>{children}</WalkSplatContext.Provider>;
+}

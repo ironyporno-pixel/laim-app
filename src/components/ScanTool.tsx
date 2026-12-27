@@ -8,6 +8,8 @@ import { PressableScale } from '@/components/PressableScale';
 import { RoomPlanDiagram } from '@/components/RoomPlanDiagram';
 import { ScanPhotoViewer } from '@/components/ScanPhotoViewer';
 import { SensorFallback } from '@/components/SensorFallback';
+import { WalkSplatPanel } from '@/components/WalkSplatPanel';
+import { useWalkSplat } from '@/store/WalkSplatStore';
 import { Chip, ResultRow, SumCell, tapHaptic, toolStyles as styles } from '@/components/toolKit';
 import {
   PYEONG,
@@ -134,6 +136,7 @@ export function ScanTool({
   const [readingJson, setReadingJson] = useState(false);
 
   // ── 걸으며 3D 스캔 (빌드 21+ LaimWalk 네이티브 모듈) ──
+  const { setCalcHandler } = useWalkSplat();
   const [walkOpen, setWalkOpen] = useState(false);
   const [WalkModal, setWalkModal] = useState<WalkScanModalComponent | null>(null);
   const [walkNotice, setWalkNotice] = useState<string | null>(null);
@@ -166,6 +169,16 @@ export function ScanTool({
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     noticeTimerRef.current = setTimeout(() => setSavedNotice(null), ms);
   };
+
+  // 전역 3D 뷰어의 '물량 계산기로' — 이 화면이 열려 있을 때 방 스캔 요약을 물량 계산기로 넘긴다
+  useEffect(() => {
+    setCalcHandler(() => {
+      const summary = scansRef.current[0]?.summary ?? null;
+      const seed = summary ? buildCalcSeed(summary) : null;
+      if (seed) onSendToCalc(seed);
+    });
+    return () => setCalcHandler(null);
+  }, [setCalcHandler, onSendToCalc]);
 
   // 앱을 열면 저장 목록과 스캔 설정(내보내기 방식)을 불러온다 (최신순 · 최대 40건)
   useEffect(() => {
@@ -1043,6 +1056,9 @@ export function ScanTool({
           방을 한 바퀴 돌며 모서리까지 비춰 주세요. 결과는 자동 저장돼요.
         </Text>
       </View>
+
+      {/* 걷며 3D 스캔 — 백그라운드 생성 진행 카드 + 완성 저장 목록 (탭하면 3D 뷰어) */}
+      <WalkSplatPanel />
 
       {renderSavedScans()}
       {photoViewer}
