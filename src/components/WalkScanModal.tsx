@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
-import { ActivityIndicator, Modal, PanResponder, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, PanResponder, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
@@ -169,6 +169,8 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   const [wakeEta, setWakeEta] = useState({ min: SPLAT_WAKE_ETA_MIN_SEC, max: SPLAT_WAKE_ETA_MAX_SEC });
   const [restoring, setRestoring] = useState(true);
   const [resumeNote, setResumeNote] = useState<string | null>(null);
+  // '모은 프레임' 확인 화면 — 상세 데이터 펼침(기본은 접힘)
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   // 빌드 22: 후면 렌즈(0.5×·1×·2×…)와 수동 줌 — 이 기기의 렌즈 목록은 네이티브가 알려 준다
   const [caps, setCaps] = useState<WalkCameraCapabilities>(() => getWalkCameraCapabilities());
@@ -273,6 +275,11 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
       if (torchAvailable) setWalkTorch(false);
     };
   }, [torchAvailable]);
+
+  // '모은 프레임' 상세 데이터 펼침은 다른 단계로 가면 접는다
+  useEffect(() => {
+    if (phase !== 'confirm') setDetailsOpen(false);
+  }, [phase]);
 
   const onNativeStatus = useCallback((e: { nativeEvent: WalkStatusEvent }) => {
     setStatus(e.nativeEvent);
@@ -644,6 +651,37 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
   const bannerText = walkHintText(bannerHint, guideInfo);
   const bannerIcon = guideHintIcon(guideActive ? guide?.hint : progress?.hint, guideActive);
 
+  // '모은 프레임' 확인 화면 데이터 — 360° 커버리지 진행률 · 실제로 저장된 항목 칩 · 이어하기 배지 · 서버 상태 한 줄
+  const cov = stopResult?.coverage;
+  const covVisited = cov ? Math.max(0, Number(cov.cellsVisited) || 0) : 0;
+  const covComplete = cov ? Math.max(0, Number(cov.cellsComplete) || 0) : 0;
+  const covFilled = cov ? Math.max(0, Number(cov.sectorsFilled) || 0) : 0;
+  const covTotal = cov ? Math.max(0, Number(cov.sectorsTotal) || 0) : 0;
+  const covPct = covTotal > 0 ? Math.max(0, Math.min(100, Math.round((covFilled / covTotal) * 100))) : 0;
+  const showCoverageCard = covVisited > 0 && covTotal > 0;
+  const savedChips: string[] = [];
+  if (stopResult?.worldMap) savedChips.push('공간지도');
+  if (stopResult?.mesh) savedChips.push('LiDAR 메시');
+  if (stopResult?.planes && (stopResult.planeCount ?? 0) > 0) savedChips.push(`평면 ${stopResult.planeCount}개`);
+  const resumeBadge = resumeNote
+    ? resumeNote.includes('찾지 못했')
+      ? '지난번 요청 없음 · 이어서 3D 제작 가능'
+      : '지난번 스캔본 · 이어서 3D 제작 가능'
+    : null;
+  let serverBadge: { text: string; dot: string } | null = null;
+  if (splatReady === false) {
+    serverBadge = { text: '3D 복원 서버 준비 중 · 프레임은 기기에 저장돼 있어요', dot: colors.gold };
+  } else if (splatReady === true && serverStatus && serverAwake) {
+    serverBadge = { text: '3D 서버 준비됨 · 바로 3D로 만들 수 있어요', dot: colors.lime };
+  } else if (splatReady === true && serverStatus && !serverAwake) {
+    serverBadge =
+      serverStatus.state === 'starting'
+        ? { text: '3D 서버 켜는 중 · 누르면 자동 시작', dot: colors.lime }
+        : serverStatus.autoPower
+          ? { text: '3D 서버 꺼져 있음 · 누르면 자동 시작 (보통 4~7분)', dot: colors.lime }
+          : { text: '3D 서버 꺼져 있음 · 잠시 후 다시 시도해 주세요', dot: colors.gold };
+  }
+
   // 오른쪽 세로 렌즈 칩 (0.5× · 1× · 2× — 이 기기에 있는 렌즈만)
   const lensRail =
     showCamera && canPickLens ? (
@@ -695,7 +733,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
           style={StyleSheet.absoluteFill}
         />
 
-        {/* 빌드 23: 360° 가이드 — 노란 야간 투시 링 (미채운 섹터만 노랗게, 채운 섹터는 투명) */}
+        {/* 빌드 23: 360° 가이드 — 화면 전체를 덮는 노란 야간 투시 막 (미채운 방향만 노랗게, 채운 방향은 막이 걷혀 카메라가 그대로) */}
         {guideActive && guide ? <WalkGuideOverlay guide={guide} /> : null}
 
         {/* 초광각·줌(AR 추적 일시 중지) 안내 — 스캔 중에는 아래 힌트 배너가 대신 알린다 */}
@@ -772,7 +810,7 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
               <Text style={styles.sheetTitle}>시작 지점에 서서 [스캔 시작]</Text>
               <Text style={styles.sheetText}>
                 현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 서서 한 바퀴 돌아도 방향마다
-                프레임이 모여요. 노란 가이드 링이 아직 안 찍은 방향을 알려 주고, 다 찍은 방향은 링이 사라져요.
+                프레임이 모여요. 노란 가이드 막이 아직 안 찍은 방향을 덮고 있고, 다 찍은 방향은 막이 걷혀 카메라 화면이 그대로 보여요.
                 지하부터 위층까지 이어 걸어도 장수 상한 없이 계속 모아요 — 다 찍으면 [스캔 끝내기]를 누르면 돼요.
               </Text>
               {hasUltraWide ? (
@@ -872,112 +910,163 @@ export function WalkScanModal({ onClose, roomSummary, onGoCalc }: Props) {
           </>
         ) : null}
 
-        {/* 3) 모은 프레임 확인 */}
+        {/* 3) 모은 프레임 확인 — 요약 카드 · 360° 커버리지 · 저장 항목 칩 · 접힘 상세 */}
         {phase === 'confirm' && stopResult ? (
-          <View style={styles.cover}>
-            <SafeAreaView style={styles.coverInner} edges={['top', 'bottom']}>
-              <Text style={styles.coverTitle}>모은 프레임</Text>
-              {resumeNote ? (
-                <View style={styles.resumeBox}>
-                  <Ionicons name="time-outline" size={16} color={colors.limeInk} />
-                  <Text style={styles.resumeText}>{resumeNote}</Text>
-                </View>
-              ) : null}
-              <View style={styles.coverStats}>
-                <View style={styles.coverStat}>
-                  <Text style={styles.coverVal}>{count}장</Text>
-                  <Text style={styles.coverLabel}>프레임</Text>
-                </View>
-                <View style={styles.coverStat}>
-                  <Text style={styles.coverVal}>{formatElapsed(stopResult.elapsed)}</Text>
-                  <Text style={styles.coverLabel}>걸은 시간</Text>
-                </View>
-                <View style={styles.coverStat}>
-                  <Text style={styles.coverVal}>{formatWalkDistance(stopResult.distance)}</Text>
-                  <Text style={styles.coverLabel}>걸은 거리</Text>
-                </View>
+          <View style={styles.confirmRoot}>
+            <SafeAreaView style={styles.confirmSafe} edges={['top', 'bottom']}>
+              {/* 헤더 — 가운데 제목, 오른쪽 닫기 X */}
+              <View style={styles.confirmHeader}>
+                <View style={styles.confirmHeaderSide} />
+                <Text style={styles.confirmTitle}>모은 프레임</Text>
+                <PressableScale
+                  onPress={onClose}
+                  style={styles.confirmClose}
+                  haptic="light"
+                  accessibilityRole="button"
+                  accessibilityLabel="닫기"
+                >
+                  <Ionicons name="close" size={26} color="#FFFFFF" />
+                </PressableScale>
               </View>
-              <Text style={styles.coverSub}>
-                {walkCaptureSummary({
-                  mode: stopResult.mode,
-                  lens: stopResult.lens,
-                  zoom: stopResult.zoom,
-                  opticalFactor:
-                    activeLensCap && activeLensCap.id === stopResult.lens ? activeLensCap.opticalFactor : undefined,
-                  arFrames: stopResult.arFrames,
-                  cameraFrames: stopResult.cameraFrames,
-                  worldMap: stopResult.worldMap,
-                })}
-              </Text>
-              {stopResult.coverage && walkCoverageSummary(stopResult.coverage) ? (
-                <Text style={styles.coverSub}>360° 가이드 — {walkCoverageSummary(stopResult.coverage)}</Text>
-              ) : null}
-              {stopResult.mesh ? (
-                <Text style={styles.coverSub}>LiDAR 메시(mesh.json)도 AR 위치와 같은 좌표로 저장했어요.</Text>
-              ) : null}
-              {stopResult.planes && (stopResult.planeCount ?? 0) > 0 ? (
-                <Text style={styles.coverSub}>
-                  AR 평면 {stopResult.planeCount}개
-                  {stopResult.planeClasses ? `(${planeClassesSummary(stopResult.planeClasses)})` : ''}도 저장했어요 — 벽·바닥·천장
-                  면 나누기에 써요.
-                </Text>
-              ) : null}
 
-              {tooFew ? (
-                <View style={styles.warnBox}>
-                  <Ionicons name="alert-circle-outline" size={17} color={colors.gold} />
-                  <Text style={styles.warnText}>
-                    프레임이 {WALK_MIN_FRAMES}장보다 적어요. 공간 전체가 나오도록 조금 더 길게 걸어 주세요.
-                  </Text>
+              <ScrollView style={styles.confirmScroll} contentContainerStyle={styles.confirmBody} showsVerticalScrollIndicator={false}>
+                {/* 이어하기 배지 — 한 줄 알약 */}
+                {resumeBadge ? (
+                  <View style={styles.confirmBadge}>
+                    <Ionicons name="time-outline" size={15} color={colors.limeInk} />
+                    <Text style={styles.confirmBadgeText} numberOfLines={1}>
+                      {resumeBadge}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {/* 핵심 수치 3개 */}
+                <View style={styles.confirmStats}>
+                  <View style={styles.confirmStat}>
+                    <Text style={styles.confirmStatVal}>{count}장</Text>
+                    <Text style={styles.confirmStatLabel}>프레임</Text>
+                  </View>
+                  <View style={styles.confirmStat}>
+                    <Text style={styles.confirmStatVal}>{formatElapsed(stopResult.elapsed)}</Text>
+                    <Text style={styles.confirmStatLabel}>걸은 시간</Text>
+                  </View>
+                  <View style={styles.confirmStat}>
+                    <Text style={styles.confirmStatVal}>{formatWalkDistance(stopResult.distance)}</Text>
+                    <Text style={styles.confirmStatLabel}>걸은 거리</Text>
+                  </View>
                 </View>
-              ) : null}
 
-              {splatReady === false ? (
-                <View style={styles.warnBox}>
-                  <Ionicons name="cloud-offline-outline" size={17} color={colors.gold} />
-                  <Text style={styles.warnText}>
-                    3D 복원 서버가 아직 준비 중이에요. 모은 프레임은 이 기기에 저장돼 있어 서버가 켜진 뒤 다시 열면 그대로
-                    이어서 만들 수 있어요.
-                  </Text>
-                </View>
-              ) : null}
+                {/* 360° 커버리지 진행 바 카드 — 커버리지 데이터가 있을 때만 */}
+                {showCoverageCard ? (
+                  <View style={styles.confirmCard}>
+                    <View style={styles.confirmCardHead}>
+                      <Text style={styles.confirmCardTitle}>360° 커버리지</Text>
+                      <Text style={styles.confirmCardPct}>{covPct}%</Text>
+                    </View>
+                    <View style={styles.confirmBarTrack}>
+                      <View style={[styles.confirmBarFill, { width: `${Math.max(3, covPct)}%` }]} />
+                    </View>
+                    <Text style={styles.confirmCardSub}>
+                      구역 {covComplete}/{covVisited} · 방향 {covFilled}/{covTotal}
+                    </Text>
+                  </View>
+                ) : null}
 
-              {splatReady === true && serverStatus && !serverAwake ? (
-                <View style={styles.infoBox}>
-                  <Ionicons name="power-outline" size={16} color={colors.limeInk} />
-                  <Text style={styles.infoText}>
-                    {serverStatus.state === 'starting'
-                      ? '3D 서버를 켜는 중이에요. [3D로 만들기]를 누르면 준비되는 대로 이어서 올려요.'
-                      : serverStatus.autoPower
-                        ? '3D 서버가 꺼져 있어요. [3D로 만들기]를 누르면 자동으로 켜요 (보통 4~7분).'
-                        : '3D 서버가 꺼져 있어요. 잠시 후 다시 시도해 주세요.'}
-                  </Text>
-                </View>
-              ) : null}
+                {/* 실제로 저장된 항목만 체크 칩으로 */}
+                {savedChips.length > 0 ? (
+                  <View style={styles.savedChipRow}>
+                    {savedChips.map((chip) => (
+                      <View key={chip} style={styles.savedChip}>
+                        <Text style={styles.savedChipText}>{chip}</Text>
+                        <Ionicons name="checkmark" size={15} color={colors.limeInk} />
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
 
-              {errorText ? <Text style={styles.errorInline}>{errorText}</Text> : null}
-
-              <PressableScale
-                onPress={makeSplat}
-                style={[styles.primaryBtn, (tooFew || splatReady === false) && styles.primaryBtnOff]}
-                haptic="medium"
-                disabled={tooFew || splatReady === false}
-              >
-                <Ionicons name="cube-outline" size={19} color={colors.onLime} />
-                <Text style={styles.primaryBtnText}>3D로 만들기</Text>
-              </PressableScale>
-              <View style={styles.btnRow}>
-                <PressableScale onPress={retake} style={styles.ghostBtn} haptic="light">
-                  <Text style={styles.ghostBtnText}>다시 찍기</Text>
+                {/* 상세 데이터 보기 — 탭할 때만 펼친다 */}
+                <PressableScale
+                  onPress={() => setDetailsOpen((v) => !v)}
+                  style={styles.detailsToggle}
+                  haptic="light"
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: detailsOpen }}
+                >
+                  <Text style={styles.detailsToggleText}>상세 데이터 보기</Text>
+                  <Ionicons name={detailsOpen ? 'chevron-up' : 'chevron-down'} size={16} color="rgba(255,255,255,0.62)" />
                 </PressableScale>
-                <PressableScale onPress={onClose} style={styles.ghostBtn} haptic="light">
-                  <Text style={styles.ghostBtnText}>닫기</Text>
+
+                {detailsOpen ? (
+                  <View style={styles.confirmDetails}>
+                    <Text style={styles.detailText}>
+                      {walkCaptureSummary({
+                        mode: stopResult.mode,
+                        lens: stopResult.lens,
+                        zoom: stopResult.zoom,
+                        opticalFactor:
+                          activeLensCap && activeLensCap.id === stopResult.lens ? activeLensCap.opticalFactor : undefined,
+                        arFrames: stopResult.arFrames,
+                        cameraFrames: stopResult.cameraFrames,
+                        worldMap: stopResult.worldMap,
+                      })}
+                    </Text>
+                    {stopResult.coverage && walkCoverageSummary(stopResult.coverage) ? (
+                      <Text style={styles.detailText}>360° 가이드 — {walkCoverageSummary(stopResult.coverage)}</Text>
+                    ) : null}
+                    {stopResult.mesh ? (
+                      <Text style={styles.detailText}>LiDAR 메시(mesh.json)도 AR 위치와 같은 좌표로 저장했어요.</Text>
+                    ) : null}
+                    {stopResult.planes && (stopResult.planeCount ?? 0) > 0 ? (
+                      <Text style={styles.detailText}>
+                        AR 평면 {stopResult.planeCount}개
+                        {stopResult.planeClasses ? `(${planeClassesSummary(stopResult.planeClasses)})` : ''}도 저장했어요 — 벽·바닥·천장
+                        면 나누기에 써요.
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
+
+                {tooFew ? (
+                  <View style={styles.warnBox}>
+                    <Ionicons name="alert-circle-outline" size={17} color={colors.gold} />
+                    <Text style={styles.warnText}>
+                      프레임이 {WALK_MIN_FRAMES}장보다 적어요. 공간 전체가 나오도록 조금 더 길게 걸어 주세요.
+                    </Text>
+                  </View>
+                ) : null}
+
+                {errorText ? <Text style={styles.confirmError}>{errorText}</Text> : null}
+              </ScrollView>
+
+              {/* 하단 — 서버 상태 한 줄 · 풀폭 [3D로 만들기] · 다시 찍기 / 닫기 */}
+              <View style={styles.confirmFooter}>
+                {serverBadge ? (
+                  <View style={styles.serverBadge}>
+                    <View style={[styles.serverDot, { backgroundColor: serverBadge.dot }]} />
+                    <Text style={styles.serverBadgeText}>{serverBadge.text}</Text>
+                  </View>
+                ) : null}
+                <PressableScale
+                  onPress={makeSplat}
+                  style={[styles.confirmPrimary, (tooFew || splatReady === false) && styles.primaryBtnOff]}
+                  haptic="medium"
+                  disabled={tooFew || splatReady === false}
+                >
+                  <Ionicons name="cube-outline" size={21} color={colors.onLime} />
+                  <Text style={styles.confirmPrimaryText}>3D로 만들기</Text>
                 </PressableScale>
+                <View style={styles.btnRow}>
+                  <PressableScale onPress={retake} style={styles.confirmGhost} haptic="light">
+                    <Text style={styles.confirmGhostText}>다시 찍기</Text>
+                  </PressableScale>
+                  <PressableScale onPress={onClose} style={styles.confirmGhost} haptic="light">
+                    <Text style={styles.confirmGhostText}>닫기</Text>
+                  </PressableScale>
+                </View>
               </View>
             </SafeAreaView>
           </View>
         ) : null}
-
         {/* 4) 서버 기동 · 업로드 · 변환 · 오류 */}
         {phase === 'waking' || phase === 'uploading' || phase === 'processing' || phase === 'error' ? (
           <View style={styles.cover}>
@@ -1284,18 +1373,137 @@ const styles = themedStyles(() =>
       paddingHorizontal: sp.lg,
       gap: 12,
     },
-    coverTitle: { fontSize: 24, fontWeight: '800', color: '#FFFFFF' },
-    coverStats: { flexDirection: 'row', gap: 8, alignSelf: 'stretch' },
-    coverStat: {
+    // ── '모은 프레임' 확인 화면 (디자인 시안 2026-12-27) ──
+    confirmRoot: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#111214' },
+    confirmSafe: { flex: 1 },
+    confirmHeader: {
+      height: 52,
+      marginTop: 4,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 8,
+    },
+    confirmHeaderSide: { width: 44, height: 44 },
+    confirmTitle: { flex: 1, textAlign: 'center', fontSize: 26, fontWeight: '800', color: '#FFFFFF', letterSpacing: 0.2 },
+    confirmClose: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+    confirmScroll: { flex: 1 },
+    confirmBody: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 18, gap: 14, alignItems: 'stretch' },
+    confirmBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'center',
+      gap: 6,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    confirmBadgeText: { fontSize: 14.5, fontWeight: '700', color: colors.limeInk, letterSpacing: 0.1 },
+    confirmStats: { flexDirection: 'row', gap: 10 },
+    confirmStat: {
       flex: 1,
       alignItems: 'center',
-      paddingVertical: 10,
-      borderRadius: radius.md,
-      backgroundColor: 'rgba(255,255,255,0.06)',
+      paddingVertical: 14,
+      borderRadius: 16,
+      backgroundColor: '#1B1D20',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.08)',
     },
-    coverVal: { fontSize: 20, fontWeight: '800', color: colors.limeInk },
-    coverLabel: { fontSize: 11.5, fontWeight: '600', color: 'rgba(255,255,255,0.62)', marginTop: 1 },
-    coverSub: { fontSize: 13, lineHeight: 19, fontWeight: '600', color: 'rgba(255,255,255,0.78)', textAlign: 'center' },
+    confirmStatVal: { fontSize: 26, fontWeight: '800', color: colors.limeInk },
+    confirmStatLabel: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.62)', marginTop: 2 },
+    confirmCard: {
+      paddingHorizontal: 16,
+      paddingVertical: 14,
+      borderRadius: 16,
+      backgroundColor: '#1B1D20',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.08)',
+    },
+    confirmCardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    confirmCardTitle: { fontSize: 17, fontWeight: '800', color: '#FFFFFF' },
+    confirmCardPct: { fontSize: 19, fontWeight: '800', color: colors.limeInk },
+    confirmBarTrack: {
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: 'rgba(255,255,255,0.12)',
+      overflow: 'hidden',
+      marginTop: 12,
+      marginBottom: 10,
+    },
+    confirmBarFill: { height: 8, borderRadius: 4, backgroundColor: colors.lime },
+    confirmCardSub: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.62)' },
+    savedChipRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8 },
+    savedChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 13,
+      paddingVertical: 8,
+      borderRadius: 999,
+      backgroundColor: '#1B1D20',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.14)',
+    },
+    savedChipText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+    detailsToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'center',
+      gap: 4,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+    },
+    detailsToggleText: { fontSize: 15, fontWeight: '700', color: 'rgba(255,255,255,0.62)' },
+    confirmDetails: {
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 14,
+      backgroundColor: 'rgba(255,255,255,0.04)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.08)',
+    },
+    detailText: { fontSize: 13, lineHeight: 19, fontWeight: '600', color: 'rgba(255,255,255,0.72)' },
+    confirmError: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.danger, textAlign: 'center' },
+    confirmFooter: {
+      paddingHorizontal: 16,
+      paddingTop: 12,
+      paddingBottom: 8,
+      gap: 10,
+      borderTopWidth: 1,
+      borderTopColor: 'rgba(255,255,255,0.08)',
+      backgroundColor: '#111214',
+    },
+    serverBadge: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingVertical: 2 },
+    serverDot: { width: 8, height: 8, borderRadius: 4 },
+    serverBadgeText: { fontSize: 13.5, fontWeight: '600', color: 'rgba(255,255,255,0.72)', textAlign: 'center' },
+    confirmPrimary: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+      alignSelf: 'stretch',
+      width: '100%',
+      minHeight: 56,
+      paddingHorizontal: 20,
+      borderRadius: 14,
+      backgroundColor: colors.lime,
+    },
+    confirmPrimaryText: { fontSize: 19, fontWeight: '800', color: colors.onLime },
+    confirmGhost: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: 52,
+      paddingHorizontal: 12,
+      borderRadius: 14,
+      backgroundColor: '#15171A',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.16)',
+    },
+    confirmGhostText: { fontSize: 16.5, fontWeight: '800', color: '#FFFFFF' },
     warnBox: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1308,32 +1516,6 @@ const styles = themedStyles(() =>
       borderColor: 'rgba(242,227,166,0.4)',
     },
     warnText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.gold },
-    // 이어하기 안내 · 서버 꺼짐 안내 (빌드 22 OTA)
-    resumeBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 7,
-      alignSelf: 'stretch',
-      paddingHorizontal: 12,
-      paddingVertical: 9,
-      borderRadius: radius.md,
-      backgroundColor: colors.limeDim,
-      borderWidth: 1,
-      borderColor: colors.limeLine,
-    },
-    resumeText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.limeInk },
-    infoBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
-      borderRadius: radius.md,
-      backgroundColor: 'rgba(255,255,255,0.06)',
-      borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.16)',
-    },
-    infoText: { flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700', color: '#FFFFFF' },
     btnRow: { flexDirection: 'row', gap: 8, alignSelf: 'stretch' },
     ghostBtn: {
       flex: 1,

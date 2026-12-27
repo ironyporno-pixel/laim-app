@@ -12,6 +12,7 @@ import {
   WALK_COVERAGE_SECTOR_DEG,
   WALK_FRAME_CAP_WARN_RATIO,
   WALK_HINTS,
+  WALK_GUIDE_HFOV_DEG,
   WALK_MAX_FRAMES,
   WALK_MIN_FRAMES,
   WALK_PRESETS,
@@ -27,6 +28,8 @@ import {
   formatElapsed,
   formatMeasureMeters,
   formatWalkDistance,
+  guideSectorSpan,
+  guideVisibleSectorSpans,
   isValidSplatJobId,
   measureSegments,
   nextCoverageSector,
@@ -669,4 +672,71 @@ test('360° 가이드 결과 요약: 다 찍은 구역 · 방향 수', () => {
   assert.equal(walkCoverageSummary({ cellsVisited: 0, cellsComplete: 0, sectorsFilled: 0, sectorsTotal: 0 }), '');
   assert.equal(walkCoverageSummary(null), '');
   assert.equal(walkCoverageSummary(undefined), '');
+});
+
+test('360° 가이드 전체화면 노란 막: 12방향 섹터를 가로 시야각(64°) 안의 세로 띠로 매핑한다', () => {
+  assert.equal(WALK_GUIDE_HFOV_DEG, 64);
+
+  // 정면(yaw 0°) — 0번 섹터(0°)가 화면 한가운데, 좌우 ±15° 만큼 폭을 가진다
+  const s0 = guideSectorSpan(0, 0);
+  assert.equal(s0.sector, 0);
+  assert.equal(s0.centerDelta, 0);
+  assert.ok(Math.abs(s0.left - (0.5 - 15 / 64)) < 1e-9);
+  assert.ok(Math.abs(s0.right - (0.5 + 15 / 64)) < 1e-9);
+  assert.equal(s0.visible, true);
+
+  // 오른쪽 1번 섹터(30°)는 화면 오른쪽으로, 왼쪽 11번 섹터(-30°)는 왼쪽으로 — 경계가 맞닿는다
+  const s1 = guideSectorSpan(1, 0);
+  const s11 = guideSectorSpan(11, 0);
+  assert.ok(Math.abs(s1.left - s0.right) < 1e-9);
+  assert.ok(Math.abs(s11.right - s0.left) < 1e-9);
+  assert.equal(s1.centerDelta, 30);
+  assert.equal(s11.centerDelta, -30);
+  assert.ok(s1.right > 1 && s1.visible); // 오른쪽 끝엔 일부만 걸침
+  assert.ok(s11.left < 0 && s11.visible);
+
+  // 지금 화면(64°)에 걸치는 건 11 · 0 · 1 세 방향 (왼쪽부터 순서대로)
+  const vis0 = guideVisibleSectorSpans(0);
+  assert.deepEqual(
+    vis0.map((v) => v.sector),
+    [11, 0, 1],
+  );
+  // 화면에 걸치는 띠들은 빈틈·겹침 없이 이어져 화면 전체(0~1)를 덮는다
+  for (let k = 0; k + 1 < vis0.length; k += 1) {
+    assert.ok(Math.abs(vis0[k + 1].left - vis0[k].right) < 1e-9, `visible boundary ${k}`);
+  }
+  assert.ok(vis0[0].left <= 0 && vis0[vis0.length - 1].right >= 1);
+
+  // yaw 15° — 화면 가운데가 0번과 1번의 경계라 두 섹터가 반반씩
+  const mid0 = guideSectorSpan(0, 15);
+  const mid1 = guideSectorSpan(1, 15);
+  assert.ok(Math.abs(mid0.right - 0.5) < 1e-9);
+  assert.ok(Math.abs(mid1.left - 0.5) < 1e-9);
+
+  // 오른쪽으로 돌면(yaw 증가) 세상은 화면 왼쪽으로 흐른다 — 0번 섹터가 왼쪽으로 이동
+  assert.ok(guideSectorSpan(0, 30).centerDelta === -30);
+  assert.ok(guideSectorSpan(0, 30).right < guideSectorSpan(0, 0).right);
+
+  // 350°→0° 처럼 360° 를 넘나들어도 최단 회전각으로 계산 (0번 섹터는 중심에서 +10° 오른쪽)
+  const wrap = guideSectorSpan(0, 350);
+  assert.equal(wrap.centerDelta, 10);
+
+  // 뒤를 보고 있으면(yaw 180°) 화면에 6번 섹터가 보인다
+  assert.deepEqual(
+    guideVisibleSectorSpans(180).map((v) => v.sector),
+    [5, 6, 7],
+  );
+  assert.equal(guideSectorSpan(6, 180).centerDelta, 0);
+
+  // 시야각을 바꾸면 띠 폭이 바뀐다 — 30° 시야면 한 섹터가 정확히 화면 전체
+  const full = guideSectorSpan(0, 0, 30);
+  assert.ok(Math.abs(full.left - 0) < 1e-9 && Math.abs(full.right - 1) < 1e-9);
+  assert.deepEqual(
+    guideVisibleSectorSpans(0, 30).map((v) => v.sector),
+    [0],
+  );
+
+  // 잘못된 값도 안전하게 처리
+  assert.equal(guideSectorSpan(0, NaN).centerDelta, 0);
+  assert.equal(guideSectorSpan(12, 0).sector, 0);
 });

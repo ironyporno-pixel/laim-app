@@ -950,3 +950,56 @@ export function walkCoverageSummary(
   if (total > 0) parts.push(`방향 ${filled}/${total}`);
   return parts.join(' · ');
 }
+
+/* ───────────────────── 360° 가이드 화면 매핑 (빌드 23 OTA — 전체화면 노란 막) ─────────────────────
+ *
+ * 카메라(세로 화면)의 가로 시야각 안에 12방향 섹터(30°씩)가 화면 어디에 걸치는지 계산한다.
+ *  · 화면 가운데(0.5) = 지금 보고 있는 방향(yaw). 오른쪽 끝 = 1, 왼쪽 끝 = 0.
+ *  · 오른쪽(시계 방향)으로 돌면(yaw 증가) 세상은 화면 왼쪽으로 흐르므로,
+ *    어떤 방향의 화면 위치 = 0.5 + (그 방향 − yaw) / 가로 시야각.
+ *  · 세로로 든 아이폰 후면 광각(1×) 카메라의 가로 화면 기준 시야각 ≈ 64° (30° 섹터가 화면 폭의 약 47%).
+ *  · 섹터의 왼/오른 경계는 화면 밖(<0, >1)일 수도 있다 — 그 섹터는 그만큼 화면 밖에 있다.
+ */
+export const WALK_GUIDE_HFOV_DEG = 64;
+
+export interface WalkGuideSectorSpan {
+  /** 섹터 index (0~11) */
+  sector: number;
+  /** 지금 보는 방향(yaw)에서 이 섹터 중심까지의 각도 차 (오른쪽 +, -180~180) */
+  centerDelta: number;
+  /** 화면 왼쪽 끝 = 0, 오른쪽 끝 = 1 (화면 밖이면 0 미만 / 1 초과) */
+  left: number;
+  right: number;
+  /** 화면에 조금이라도 걸치는지 */
+  visible: boolean;
+}
+
+/** 섹터 하나가 지금 카메라 화면의 가로 몇 %~몇 %를 덮는지 (화면 밖이면 0~1 밖의 값) */
+export function guideSectorSpan(
+  sector: number,
+  yawDeg: number,
+  hfovDeg: number = WALK_GUIDE_HFOV_DEG,
+): WalkGuideSectorSpan {
+  const fov = Number.isFinite(hfovDeg) && hfovDeg > 1 ? hfovDeg : WALK_GUIDE_HFOV_DEG;
+  const n = Math.round(Number.isFinite(sector) ? sector : 0);
+  const normSector = ((n % WALK_COVERAGE_SECTORS) + WALK_COVERAGE_SECTORS) % WALK_COVERAGE_SECTORS;
+  const center = coverageSectorCenter(normSector);
+  const centerDelta = signedAngleDelta(yawDeg, center);
+  const half = WALK_COVERAGE_SECTOR_DEG / 2;
+  const left = 0.5 + (centerDelta - half) / fov;
+  const right = 0.5 + (centerDelta + half) / fov;
+  return { sector: normSector, centerDelta, left, right, visible: right > 0 && left < 1 };
+}
+
+/** 지금 화면(가로 시야각)에 걸치는 섹터만 — 화면 왼쪽부터 순서대로 */
+export function guideVisibleSectorSpans(
+  yawDeg: number,
+  hfovDeg: number = WALK_GUIDE_HFOV_DEG,
+): WalkGuideSectorSpan[] {
+  const out: WalkGuideSectorSpan[] = [];
+  for (let i = 0; i < WALK_COVERAGE_SECTORS; i += 1) {
+    const span = guideSectorSpan(i, yawDeg, hfovDeg);
+    if (span.visible) out.push(span);
+  }
+  return out.sort((a, b) => a.left - b.left);
+}
