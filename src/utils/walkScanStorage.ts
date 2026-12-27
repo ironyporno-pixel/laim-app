@@ -12,39 +12,64 @@ import { Platform } from 'react-native';
 
 import {
   WALK_LAST_SCAN_KEY,
+  WALK_MIN_FRAMES,
   WALK_SPLAT_JOB_KEY,
   WALK_SPLAT_RESULTS_KEY,
   deserializeWalkSavedScan,
   deserializeWalkSplatJob,
   deserializeWalkSplatResults,
+  inspectWalkFrameList,
   serializeWalkSavedScan,
   serializeWalkSplatJob,
   serializeWalkSplatResults,
+  walkSavedScanIsResumable,
   walkSnapshotFromStop,
   type SplatQuality,
+  type WalkFrameFileInfo,
   type WalkSavedScan,
   type WalkScanSnapshot,
   type WalkSplatJob,
   type WalkSplatResult,
 } from '@/domain/walkScan';
 
-function frameExists(uri: string): boolean {
-  if (Platform.OS === 'web') return true;
+/** 로컬 파일 하나를 실제로 확인한다 — 존재 여부 + 바이트 크기 */
+export function statWalkFrame(uri: string): { exists: boolean; bytes: number | null } {
+  if (Platform.OS === 'web') return { exists: true, bytes: null };
   try {
-    return new File(uri).exists;
+    const file = new File(uri);
+    const exists = file.exists;
+    if (!exists) return { exists: false, bytes: null };
+    const size = typeof file.size === 'number' && Number.isFinite(file.size) && file.size > 0 ? file.size : null;
+    return { exists: true, bytes: size };
   } catch {
-    return false;
+    return { exists: false, bytes: null };
   }
 }
 
-/** 저장된 마지막 스캔 — 남아 있는 프레임만 남긴다. 쓸 게 없으면 null */
+function frameExists(uri: string): boolean {
+  if (Platform.OS === 'web') return true;
+  return statWalkFrame(uri).exists;
+}
+
+/** 모은 프레임들의 파일 목록 · 존재 여부 · 크기 — '파일 목록' 화면과 업로드 전 점검에 같이 쓴다 */
+export function inspectWalkFrames(frames: string[]): WalkFrameFileInfo[] {
+  return inspectWalkFrameList(frames, statWalkFrame);
+}
+
+/** 저장된 마지막 스캔 — 남아 있는 프레임만 남긴다. 쓸 게 없거나 오래됐으면 지우고 null */
 export async function loadLastWalkScan(): Promise<WalkSavedScan | null> {
   try {
     const raw = await AsyncStorage.getItem(WALK_LAST_SCAN_KEY);
     const saved = deserializeWalkSavedScan(raw);
     if (!saved) return null;
+    // 지난번 스캔본은 24시간이 지나면 '이어서 3D 제작 가능'으로 꺼내지 않고 깔끔히 정리한다
+    if (!walkSavedScanIsResumable(saved.savedAt, Date.now())) {
+      await AsyncStorage.removeItem(WALK_LAST_SCAN_KEY);
+      return null;
+    }
     const frames = saved.scan.frames.filter(frameExists);
-    if (frames.length === 0) return null;
+    // 남은 사진이 너무 적으면 이어서 만들 수 없다 — 지난 스캔본을 정리하고 새로 찍게 둔다
+    if (frames.length < WALK_MIN_FRAMES) return null;
     return { ...saved, scan: { ...saved.scan, frames, count: frames.length } };
   } catch {
     return null;

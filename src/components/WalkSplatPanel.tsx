@@ -16,6 +16,7 @@ import { tapHaptic, toolStyles as ts } from '@/components/toolKit';
 import {
   WALK_PRESETS,
   walkSplatCardLines,
+  walkSplatErrorCta,
   walkSplatIsActive,
   walkSplatTimeAgo,
   type WalkSplatResult,
@@ -51,6 +52,7 @@ export function WalkSplatPanel() {
   if (!job && results.length === 0) return null;
 
   const lines = job ? walkSplatCardLines(job, now) : null;
+  const errCta = failed && job ? walkSplatErrorCta(job) : 'none';
   const pct = lines && lines.progress !== null ? Math.max(4, Math.min(100, Math.round(lines.progress * 100))) : null;
 
   const confirmDelete = (r: WalkSplatResult) => {
@@ -105,21 +107,27 @@ export function WalkSplatPanel() {
           ) : null}
           {failed ? (
             <View style={ls.jobActions}>
+              {errCta === 'retry' ? (
+                <PressableScale
+                  onPress={() => {
+                    tapHaptic();
+                    void retryJob();
+                  }}
+                  style={ls.retryBtn}
+                  haptic="medium"
+                  accessibilityRole="button"
+                  accessibilityLabel="3D 만들기 다시 시도"
+                >
+                  <Ionicons name="refresh" size={15} color={colors.onLime} />
+                  <Text style={ls.retryText}>다시 시도</Text>
+                </PressableScale>
+              ) : null}
               <PressableScale
-                onPress={() => {
-                  tapHaptic();
-                  void retryJob();
-                }}
-                style={ls.retryBtn}
-                haptic="medium"
-                accessibilityRole="button"
-                accessibilityLabel="3D 만들기 다시 시도"
+                onPress={dismissJob}
+                style={[ls.dismissBtn, errCta !== 'retry' && { flex: 1 }]}
+                haptic="light"
               >
-                <Ionicons name="refresh" size={15} color={colors.onLime} />
-                <Text style={ls.retryText}>다시 시도</Text>
-              </PressableScale>
-              <PressableScale onPress={dismissJob} style={ls.dismissBtn} haptic="light">
-                <Text style={ls.dismissText}>닫기</Text>
+                <Text style={ls.dismissText}>{errCta === 'retry' ? '닫기' : '확인'}</Text>
               </PressableScale>
             </View>
           ) : null}

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
-import { ActivityIndicator, Modal, PanResponder, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, PanResponder, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
@@ -21,9 +21,11 @@ import {
   effectiveZoomForRelative,
   formatEffectiveZoom,
   formatElapsed,
+  formatFileSizeKb,
   formatWalkDistance,
   nextTorchMode,
   planeClassesSummary,
+  summarizeWalkFrameFiles,
   torchModeLabel,
   walkCaptureBannerText,
   walkCaptureSummary,
@@ -31,6 +33,7 @@ import {
   walkCoverageSummary,
   walkFrameCapVisible,
   walkSplatCardLines,
+  walkSplatErrorCta,
   walkSplatIsActive,
   zoomForSliderFraction,
   zoomSliderFraction,
@@ -38,12 +41,14 @@ import {
   type SplatServerStatus,
   type TorchMode,
   type ViewerDim,
+  type WalkFrameFileInfo,
   type WalkLensId,
   type WalkScanSnapshot,
 } from '@/domain/walkScan';
 import { fetchSplatJobsInfo, fetchSplatServer } from '@/utils/splatApi';
 import {
   clearLastWalkScan,
+  inspectWalkFrames,
   loadLastWalkScan,
   saveLastWalkScan,
 } from '@/utils/walkScanStorage';
@@ -105,7 +110,7 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   const viewRef = useRef<WalkCaptureRef>(null);
 
   // 앱 전역 백그라운드 3D 생성 매니저 — 모달이 닫혀도 서버 켜기·업로드·폴링을 이어서 돌린다
-  const { job, recentDone, startJob, retryJob, setWalkModalOpen, openViewer } = useWalkSplat();
+  const { job, recentDone, startJob, retryJob, dismissJob, setWalkModalOpen, openViewer } = useWalkSplat();
   const jobLiveRef = useRef(job);
   jobLiveRef.current = job;
 
@@ -128,6 +133,8 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   const [resumeNote, setResumeNote] = useState<string | null>(null);
   // '모은 프레임' 확인 화면 — 상세 데이터 펼침(기본은 접힘)
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // 파일 목록 — 기본은 5장 미리보기, '전체 보기'를 누르면 전체 목록
+  const [filesExpanded, setFilesExpanded] = useState(false);
   // [3D로 만들기] 직후 한 번 뜨는 안내 카드 — [확인] 을 누르면 안내와 모달을 함께 닫는다
   const [noticeOpen, setNoticeOpen] = useState(false);
   // 진행 카드의 경과 시간을 1초마다 다시 그린다
@@ -153,6 +160,12 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   const dims = useMemo<ViewerDim[]>(() => buildViewerDims(roomSummary), [roomSummary]);
   const activeJob = job && walkSplatIsActive(job.phase) ? job : null;
   const jobFailed = !!job && job.phase === 'error';
+  // 확인 화면의 '파일 목록' — 업로드 전 점검(inspectWalkFrames)과 같은 확인 결과를 그대로 보여 준다
+  const frameFiles = useMemo<WalkFrameFileInfo[]>(() => {
+    if (phase !== 'confirm' || !stopResult) return [];
+    return inspectWalkFrames(stopResult.frames);
+  }, [phase, stopResult, job?.phase, job?.id]);
+  const frameFilesSummary = useMemo(() => summarizeWalkFrameFiles(frameFiles), [frameFiles]);
 
   const activeLensCap = useMemo<WalkLensCapability | null>(() => {
     const found = caps.lenses.find((l) => l.id === lens);
@@ -446,12 +459,58 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   if (stopResult?.worldMap) savedChips.push('공간지도');
   if (stopResult?.mesh) savedChips.push('LiDAR 메시');
   if (stopResult?.planes && (stopResult.planeCount ?? 0) > 0) savedChips.push(`평면 ${stopResult.planeCount}개`);
-  const resumeBadge = resumeNote;
+  const resumeBadge = activeJob ? '3D를 백그라운드에서 만들고 있어요' : jobFailed && resumeNote ? '지난번 스캔본' : resumeNote;
   const jobLines = job && (activeJob || jobFailed) ? walkSplatCardLines(job, clock) : null;
+  // 실패했을 때 하단 메인 버튼 하나가 할 일 — 사진이 사라졌으면 [다시 찍기], 그 밖에는 [다시 시도]
+  const errCta = jobFailed && job ? walkSplatErrorCta(job) : 'none';
+  const primaryCta: 'active' | 'retry' | 'retake' | 'make' = activeJob
+    ? 'active'
+    : errCta === 'retry'
+      ? 'retry'
+      : errCta === 'retake'
+        ? 'retake'
+        : 'make';
+  const primaryLabel =
+    primaryCta === 'active'
+      ? '3D 모델 만드는 중이에요'
+      : primaryCta === 'retry'
+        ? '다시 시도'
+        : primaryCta === 'retake'
+          ? '다시 찍기'
+          : '3D로 만들기';
+  const primaryIcon =
+    primaryCta === 'active'
+      ? 'hourglass-outline'
+      : primaryCta === 'retry'
+        ? 'refresh'
+        : primaryCta === 'retake'
+          ? 'camera-outline'
+          : 'cube-outline';
+  const primaryDisabled = primaryCta === 'active' || (primaryCta === 'make' && (tooFew || splatReady === false));
+  const onPrimaryPress = () => {
+    if (primaryCta === 'retry') {
+      void retryJob();
+      return;
+    }
+    if (primaryCta === 'retake') {
+      retake();
+      return;
+    }
+    if (primaryCta === 'make') makeSplat();
+  };
   // 진행 중인 3D 가 있으면 서버 상태 한 줄은 숨긴다 (진행 카드가 대신 알려 준다)
   let serverBadge: { text: string; dot: string } | null = null;
   if (activeJob) {
     serverBadge = null;
+  } else if (jobFailed) {
+    // 에러 상태에서 서버가 ready 라고 "바로 3D로 만들 수 있어요" 라고 모순되게 띄우지 않는다
+    if (errCta === 'retry') {
+      serverBadge = serverAwake
+        ? { text: '3D 서버는 준비돼 있어요 · [다시 시도]를 누르면 이어서 만들어요', dot: colors.lime }
+        : { text: '다시 시도하면 3D 서버를 자동으로 켜서 이어서 만들어요', dot: colors.gold };
+    } else {
+      serverBadge = null;
+    }
   } else if (splatReady === false) {
     serverBadge = { text: '3D 복원 서버 준비 중 · 프레임은 기기에 저장돼 있어요', dot: colors.gold };
   } else if (splatReady === true && serverStatus && serverAwake) {
@@ -717,20 +776,16 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
                 ) : null}
 
                 {/* 백그라운드 3D 생성 진행 상태 — 차단 로딩 화면 대신 여기서 가볍게 보여 준다 */}
-                {job && jobLines ? (
-                  <View style={[styles.jobCard, jobFailed && styles.jobCardErr]}>
+                {activeJob && jobLines ? (
+                  <View style={styles.jobCard}>
                     <View style={styles.jobCardHead}>
-                      {activeJob ? (
-                        <ActivityIndicator size="small" color={colors.limeInk} />
-                      ) : (
-                        <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
-                      )}
-                      <Text style={[styles.jobCardTitle, jobFailed && { color: colors.danger }]} numberOfLines={2}>
+                      <ActivityIndicator size="small" color={colors.limeInk} />
+                      <Text style={styles.jobCardTitle} numberOfLines={2}>
                         {jobLines.label}
                       </Text>
                     </View>
-                    <Text style={[styles.jobCardSub, jobFailed && { color: colors.danger }]}>{jobLines.detail}</Text>
-                    {activeJob && jobLines.progress !== null ? (
+                    <Text style={styles.jobCardSub}>{jobLines.detail}</Text>
+                    {jobLines.progress !== null ? (
                       <View style={styles.confirmBarTrack}>
                         <View
                           style={[
@@ -740,24 +795,31 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
                         />
                       </View>
                     ) : null}
-                    {activeJob ? (
-                      <Text style={styles.jobCardNote}>
-                        완성되면 저장된 3D 스캔 목록에 자동으로 저장돼요. 이 화면을 닫아도 계속 만들어요.
+                    <Text style={styles.jobCardNote}>
+                      완성되면 저장된 3D 스캔 목록에 자동으로 저장돼요. 이 화면을 닫아도 계속 만들어요.
+                    </Text>
+                  </View>
+                ) : null}
+
+                {/* 실패 안내 — 얇고 가벼운 두 줄 (원인 + 닫기). 하단 라임 버튼 하나만 남긴다 */}
+                {jobFailed && jobLines ? (
+                  <View style={styles.errNotice}>
+                    <Ionicons name="alert-circle-outline" size={17} color={colors.danger} style={{ marginTop: 1 }} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.errNoticeTitle} numberOfLines={1}>
+                        {jobLines.label}
                       </Text>
-                    ) : (
-                      <PressableScale
-                        onPress={() => {
-                          void retryJob();
-                        }}
-                        style={styles.jobActionBtn}
-                        haptic="medium"
-                        accessibilityRole="button"
-                        accessibilityLabel="3D 만들기 다시 시도"
-                      >
-                        <Ionicons name="refresh" size={15} color={colors.onLime} />
-                        <Text style={styles.jobActionText}>다시 시도</Text>
-                      </PressableScale>
-                    )}
+                      <Text style={styles.errNoticeDetail}>{jobLines.detail}</Text>
+                    </View>
+                    <PressableScale
+                      onPress={dismissJob}
+                      style={styles.errNoticeClose}
+                      haptic="light"
+                      accessibilityRole="button"
+                      accessibilityLabel="오류 안내 닫기"
+                    >
+                      <Text style={styles.errNoticeCloseText}>닫기</Text>
+                    </PressableScale>
                   </View>
                 ) : null}
 
@@ -791,6 +853,88 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
                     <Text style={styles.confirmStatLabel}>걸은 거리</Text>
                   </View>
                 </View>
+
+                {/* 파일 목록 — 업로드 전에 확인한 기기의 프레임 파일 (있음/없음 · 크기) */}
+                {frameFiles.length > 0 ? (
+                  <View style={styles.fileCard}>
+                    <View style={styles.fileCardHead}>
+                      <Text style={styles.fileCardTitle}>파일 목록 ({frameFiles.length}개)</Text>
+                      <Text style={[styles.fileCardSummary, frameFilesSummary.missing > 0 && { color: colors.danger }]}>
+                        {frameFilesSummary.text}
+                      </Text>
+                    </View>
+
+                    {/* 미리보기 스트립 — 기본은 앞 5장만 */}
+                    <View style={styles.fileStrip}>
+                      {frameFiles.slice(0, 5).map((f) => (
+                        <View key={f.uri} style={styles.fileThumbCell}>
+                          {f.exists ? (
+                            <Image source={{ uri: f.uri }} style={styles.fileThumbImg} resizeMode="cover" />
+                          ) : (
+                            <View style={[styles.fileThumbImg, styles.fileThumbMissing]}>
+                              <Ionicons name="image-outline" size={16} color="rgba(255,255,255,0.45)" />
+                              <Text style={styles.fileThumbMissingText}>파일 없음</Text>
+                            </View>
+                          )}
+                          <Text style={styles.fileThumbName} numberOfLines={1}>
+                            {f.name}
+                          </Text>
+                        </View>
+                      ))}
+                      {frameFiles.length > 5 ? (
+                        <View style={[styles.fileThumbCell, styles.fileMoreCell]}>
+                          <Text style={styles.fileMoreText}>+{frameFiles.length - 5}</Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    <PressableScale
+                      onPress={() => setFilesExpanded((v) => !v)}
+                      style={styles.fileToggle}
+                      haptic="light"
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: filesExpanded }}
+                    >
+                      <Text style={styles.fileToggleText}>
+                        {filesExpanded ? '접기' : `전체 보기 (${frameFiles.length}개)`}
+                      </Text>
+                      <Ionicons
+                        name={filesExpanded ? 'chevron-up' : 'chevron-down'}
+                        size={16}
+                        color="rgba(255,255,255,0.62)"
+                      />
+                    </PressableScale>
+
+                    {filesExpanded ? (
+                      <View style={styles.fileList}>
+                        {frameFiles.map((f) => (
+                          <View key={f.uri} style={styles.fileRow}>
+                            {f.exists ? (
+                              <Image source={{ uri: f.uri }} style={styles.fileRowThumb} resizeMode="cover" />
+                            ) : (
+                              <View style={[styles.fileRowThumb, styles.fileThumbMissing]}>
+                                <Ionicons name="image-outline" size={14} color="rgba(255,255,255,0.45)" />
+                              </View>
+                            )}
+                            <Text
+                              style={[styles.fileRowName, !f.exists && { color: 'rgba(255,255,255,0.42)' }]}
+                              numberOfLines={1}
+                            >
+                              {f.name}
+                            </Text>
+                            {f.exists ? (
+                              <Text style={styles.fileRowMeta}>
+                                {formatFileSizeKb(f.bytes) ? `${formatFileSizeKb(f.bytes)} · ` : ''}있음 ✓
+                              </Text>
+                            ) : (
+                              <Text style={[styles.fileRowMeta, { color: colors.danger }]}>파일 없음</Text>
+                            )}
+                          </View>
+                        ))}
+                      </View>
+                    ) : null}
+                  </View>
+                ) : null}
 
                 {/* 360° 커버리지 진행 바 카드 — 커버리지 데이터가 있을 때만 */}
                 {showCoverageCard ? (
@@ -883,18 +1027,15 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
                   </View>
                 ) : null}
                 <PressableScale
-                  onPress={makeSplat}
-                  style={[
-                    styles.confirmPrimary,
-                    (tooFew || splatReady === false || !!activeJob) && styles.primaryBtnOff,
-                  ]}
+                  onPress={onPrimaryPress}
+                  style={[styles.confirmPrimary, primaryDisabled && styles.primaryBtnOff]}
                   haptic="medium"
-                  disabled={tooFew || splatReady === false || !!activeJob}
+                  disabled={primaryDisabled}
+                  accessibilityRole="button"
+                  accessibilityLabel={primaryLabel}
                 >
-                  <Ionicons name={activeJob ? 'hourglass-outline' : 'cube-outline'} size={21} color={colors.onLime} />
-                  <Text style={styles.confirmPrimaryText}>
-                    {activeJob ? '3D 모델 만드는 중이에요' : '3D로 만들기'}
-                  </Text>
+                  <Ionicons name={primaryIcon} size={21} color={colors.onLime} />
+                  <Text style={styles.confirmPrimaryText}>{primaryLabel}</Text>
                 </PressableScale>
                 <View style={styles.btnRow}>
                   <PressableScale onPress={retake} style={styles.confirmGhost} haptic="light">
@@ -1197,6 +1338,78 @@ const styles = themedStyles(() =>
     jobCardTitle: { flex: 1, minWidth: 0, fontSize: 16, fontWeight: '800', color: '#FFFFFF' },
     jobCardSub: { fontSize: 13.5, lineHeight: 19, fontWeight: '600', color: 'rgba(255,255,255,0.82)' },
     jobCardNote: { fontSize: 12, lineHeight: 17, fontWeight: '600', color: 'rgba(255,255,255,0.62)' },
+    // 실패 안내 — 얇고 가벼운 두 줄 (빨간 카드 안 라임 [다시 시도] 중복 제거 · 하단 버튼 하나만)
+    errNotice: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 14,
+      backgroundColor: colors.dangerDim,
+      borderWidth: 1,
+      borderColor: 'rgba(255,128,114,0.5)',
+    },
+    errNoticeTitle: { fontSize: 14.5, fontWeight: '800', color: colors.danger },
+    errNoticeDetail: { fontSize: 12.5, lineHeight: 17.5, fontWeight: '600', color: 'rgba(255,255,255,0.82)', marginTop: 2 },
+    errNoticeClose: {
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 10,
+      backgroundColor: 'rgba(255,255,255,0.08)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.16)',
+    },
+    errNoticeCloseText: { fontSize: 12.5, fontWeight: '800', color: 'rgba(255,255,255,0.86)' },
+    // 파일 목록 (업로드 전 기기 확인 결과)
+    fileCard: {
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: 16,
+      backgroundColor: '#1B1D20',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.08)',
+      gap: 10,
+    },
+    fileCardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    fileCardTitle: { fontSize: 16, fontWeight: '800', color: '#FFFFFF' },
+    fileCardSummary: { flex: 1, textAlign: 'right', fontSize: 12.5, fontWeight: '700', color: colors.limeInk },
+    fileStrip: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+    fileThumbCell: { width: 56, alignItems: 'center', gap: 4 },
+    fileThumbImg: {
+      width: 56,
+      height: 56,
+      borderRadius: 12,
+      backgroundColor: '#23262A',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.10)',
+    },
+    fileThumbMissing: { alignItems: 'center', justifyContent: 'center', gap: 2, backgroundColor: '#24272B' },
+    fileThumbMissingText: { fontSize: 8.5, fontWeight: '700', color: 'rgba(255,255,255,0.45)' },
+    fileThumbName: { fontSize: 9.5, fontWeight: '600', color: 'rgba(255,255,255,0.55)' },
+    fileMoreCell: { justifyContent: 'center' },
+    fileMoreText: { fontSize: 15, fontWeight: '800', color: colors.limeInk },
+    fileToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'center',
+      gap: 4,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    fileToggleText: { fontSize: 14, fontWeight: '700', color: 'rgba(255,255,255,0.62)' },
+    fileList: { gap: 6, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.08)', paddingTop: 10 },
+    fileRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    fileRowThumb: {
+      width: 34,
+      height: 34,
+      borderRadius: 8,
+      backgroundColor: '#23262A',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.08)',
+    },
+    fileRowName: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '700', color: 'rgba(255,255,255,0.86)' },
+    fileRowMeta: { fontSize: 12, fontWeight: '700', color: 'rgba(255,255,255,0.62)' },
     jobActionBtn: {
       flexDirection: 'row',
       alignItems: 'center',

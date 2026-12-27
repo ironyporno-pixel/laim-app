@@ -57,13 +57,24 @@ import {
   WALK_SPLAT_RESULTS_VERSION,
   WALK_SPLAT_POLL_MAX_MS,
   WALK_SPLAT_RESULT_FAILED_TEXT,
+  WALK_SPLAT_NO_FRAMES_TEXT,
+  WALK_RESUME_MAX_AGE_MS,
+  WALK_SPLAT_UPLOAD_MAX_IMAGES,
+  WALK_SPLAT_UPLOAD_MAX_BYTES,
+  WALK_SPLAT_UPLOAD_RETRIES,
+  WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS,
   createWalkSplatJob,
   deserializeWalkSplatJob,
   deserializeWalkSplatResults,
   findWalkSplatResult,
+  formatFileSizeKb,
+  frameFileName,
+  inspectWalkFrameList,
+  planWalkUploadFrames,
   removeWalkSplatResult,
   serializeWalkSplatJob,
   serializeWalkSplatResults,
+  summarizeWalkFrameFiles,
   upsertWalkSplatResult,
   walkCaptureBannerText,
   walkCaptureSummary,
@@ -73,9 +84,12 @@ import {
   walkGuideText,
   walkHintText,
   walkLensName,
+  walkSavedScanIsResumable,
   walkScanTitle,
   walkSplatCardLines,
   walkSplatElapsedSec,
+  walkSplatErrorCta,
+  walkSplatErrorRetryable,
   walkSplatIsActive,
   walkSplatPollOutcome,
   walkSplatResultFromJob,
@@ -1043,4 +1057,189 @@ test('자유 걷기 모드: 회전·머무름 지시는 띄우지 않고 평온�
   assert.equal(walkCaptureWarning('limited'), true);
   assert.equal(walkCaptureWarning('ar_paused'), true);
   assert.ok(!/도세요|머무르세요/.test(WALK_CALM_HINT));
+});
+
+/* ───────────── 업로드 안정화 · 파일 목록 · 오류 행동 (IMG_5142 수정 · 빌드 23 OTA · 2026-12-27) ───────────── */
+
+test('오류 문구 구분: 연결 끊김 · 타임아웃 · 파일 없음 · 서버 오류를 서로 다른 문장으로 안내한다', () => {
+  const network = splatErrorText(0, 'upload_network');
+  const timeout = splatErrorText(408, 'upload_timeout');
+  const missing = splatErrorText(400, 'files_missing');
+  const upstream = splatErrorText(502, 'splat_upstream_error');
+  const invalid = splatErrorText(502, 'splat_invalid_response');
+  const server = splatErrorText(500, 'server_error');
+  // 서로 뭉개지 않는다
+  const all = new Set([network, timeout, missing, upstream, invalid, server]);
+  assert.equal(all.size, 6);
+  assert.match(network, /올리는 중에 연결이 끊겼/);
+  assert.match(timeout, /시간이 너무 오래 걸려/);
+  assert.equal(missing, WALK_SPLAT_NO_FRAMES_TEXT);
+  assert.match(missing, /지워졌어요/);
+  assert.match(missing, /새로 찍어 주세요/);
+  assert.match(upstream, /잠시 문제/);
+  assert.match(invalid, /해석하지 못했어요/);
+  assert.match(server, /잠시 문제/);
+  // 예전 코드도 그대로 유지
+  assert.match(splatErrorText(502, 'splat_unreachable'), /연결하지 못했어요/);
+  assert.match(splatErrorText(413, 'payload_too_large'), /너무 많거나 커요/);
+  // 413 은 상태 코드만으로도 용량 문구
+  assert.match(splatErrorText(413, 'anything_unknown'), /너무 많거나 커요/);
+});
+
+test('자동 재시도 판정: 일시적 실패(연결 끊김 · 타임아웃 · 5xx)만 재시도, 413 · 파일 없음 · 인증은 바로 중단', () => {
+  assert.equal(WALK_SPLAT_UPLOAD_RETRIES, 2);
+  assert.equal(WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS.length >= WALK_SPLAT_UPLOAD_RETRIES, true);
+  assert.equal(walkSplatErrorRetryable(0, 'upload_network'), true);
+  assert.equal(walkSplatErrorRetryable(408, 'upload_timeout'), true);
+  assert.equal(walkSplatErrorRetryable(502, 'splat_unreachable'), true);
+  assert.equal(walkSplatErrorRetryable(502, 'splat_upstream_error'), true);
+  assert.equal(walkSplatErrorRetryable(502, 'splat_invalid_response'), true);
+  assert.equal(walkSplatErrorRetryable(500, 'server_error'), true);
+  assert.equal(walkSplatErrorRetryable(504, 'unknown'), true);
+  assert.equal(walkSplatErrorRetryable(413, 'payload_too_large'), false);
+  assert.equal(walkSplatErrorRetryable(400, 'files_missing'), false);
+  assert.equal(walkSplatErrorRetryable(400, 'splat_bad_request'), false);
+  assert.equal(walkSplatErrorRetryable(502, 'splat_auth'), false);
+  assert.equal(walkSplatErrorRetryable(429, 'splat_busy'), false);
+  assert.equal(walkSplatErrorRetryable(503, 'splat_not_configured'), false);
+  assert.equal(walkSplatErrorRetryable(503, 'splat_power_unavailable'), false);
+  assert.equal(walkSplatErrorRetryable(503, 'splat_waking'), false);
+  assert.equal(walkSplatErrorRetryable(404, 'not_found'), false);
+});
+
+test('실패한 잡의 하단 버튼: 파일이 사라졌으면 [다시 찍기], 그 밖의 실패는 [다시 시도]', () => {
+  const now = 3_000_000;
+  const job = createWalkSplatJob({ scan: scanOf(49), quality: 'standard', now });
+  // 진행 중 · 성공 · 빈 잡에서도 안전하게
+  assert.equal(walkSplatErrorCta(job), 'none');
+  assert.equal(walkSplatErrorCta(null), 'none');
+  assert.equal(walkSplatErrorCta({ ...job, phase: 'processing', jobId: JOB }), 'none');
+  // 연결 끊김 → 다시 시도
+  assert.equal(walkSplatErrorCta({ ...job, phase: 'error', errorText: 'x', errorCode: 'upload_network' }), 'retry');
+  // 예전 저장 잡(errorCode 없음)도 다시 시도로
+  assert.equal(walkSplatErrorCta({ ...job, phase: 'error', errorText: 'x' }), 'retry');
+  // 사라진 파일 → 다시 찍기
+  assert.equal(walkSplatErrorCta({ ...job, phase: 'error', errorText: 'x', errorCode: 'files_missing' }), 'retake');
+  assert.equal(walkSplatErrorCta({ ...job, phase: 'error', errorCode: null }), 'retry');
+});
+
+test('프레임 파일 목록: 파일 이름 · 존재 여부 · 크기 요약', () => {
+  assert.equal(frameFileName('file:///var/mobile/…/frames/frame_0001.jpg'), 'frame_0001.jpg');
+  assert.equal(frameFileName('file:///a/b/my%20photo.jpg?x=1'), 'my photo.jpg');
+  assert.equal(frameFileName(''), 'frame');
+  assert.equal(frameFileName(null), 'frame');
+
+  assert.equal(formatFileSizeKb(412 * 1024), '412KB');
+  assert.equal(formatFileSizeKb(12_500_000), '11.9MB');
+  assert.equal(formatFileSizeKb(0), '');
+  assert.equal(formatFileSizeKb(null), '');
+  assert.equal(formatFileSizeKb(NaN), '');
+
+  const frames = ['file:///w/frame_0001.jpg', 'file:///w/frame_0002.jpg', 'file:///w/frame_0003.jpg', 'file:///w/frame_0004.jpg'];
+  const stats = {
+    'file:///w/frame_0001.jpg': { exists: true, bytes: 400 * 1024 },
+    'file:///w/frame_0002.jpg': { exists: false, bytes: null },
+    'file:///w/frame_0003.jpg': { exists: true, bytes: 600 * 1024 },
+    'file:///w/frame_0004.jpg': { exists: true, bytes: null },
+  };
+  const files = inspectWalkFrameList(frames, (uri) => stats[uri]);
+  assert.equal(files.length, 4);
+  assert.equal(files[0].name, 'frame_0001.jpg');
+  assert.equal(files[0].exists, true);
+  assert.equal(files[0].bytes, 400 * 1024);
+  assert.equal(files[1].exists, false);
+  assert.equal(files[1].bytes, null);
+  assert.equal(files[3].bytes, null);
+
+  // 확인 함수가 던져도 죽지 않는다
+  const thrown = inspectWalkFrameList(['file:///w/a.jpg'], () => {
+    throw new Error('boom');
+  });
+  assert.equal(thrown[0].exists, false);
+
+  const s = summarizeWalkFrameFiles(files);
+  assert.equal(s.total, 4);
+  assert.equal(s.present, 3);
+  assert.equal(s.missing, 1);
+  assert.equal(s.totalBytes, 1000 * 1024);
+  assert.equal(s.text, '3장 있음 · 1장 없음');
+
+  assert.equal(summarizeWalkFrameFiles([{ uri: 'a', name: 'a', exists: true, bytes: 1024 * 1024 }]).text, '1장 모두 있음 · 1.0MB');
+  assert.match(summarizeWalkFrameFiles([{ uri: 'a', name: 'a', exists: false, bytes: null }]).text, /모두 없음/);
+  assert.equal(summarizeWalkFrameFiles([]).text, '파일이 없어요');
+});
+
+test('업로드 프레임 추리기: 120장 상한 안이면 그대로 · 넘으면 처음과 끝을 살려 고르게 · 용량 넘으면 더 드문드문', () => {
+  assert.equal(WALK_SPLAT_UPLOAD_MAX_IMAGES, 120);
+  assert.ok(WALK_SPLAT_UPLOAD_MAX_BYTES < 80 * 1024 * 1024);
+
+  const frames49 = Array.from({ length: 49 }, (_, i) => `file:///w/frame_${String(i + 1).padStart(4, '0')}.jpg`);
+  assert.deepEqual(planWalkUploadFrames(frames49), frames49);
+
+  // 300장 → 120장 고르게(첫 · 끝 포함, 중복 없음, 순서 유지)
+  const frames300 = Array.from({ length: 300 }, (_, i) => `file:///w/frame_${String(i + 1).padStart(4, '0')}.jpg`);
+  const picked = planWalkUploadFrames(frames300);
+  assert.equal(picked.length, 120);
+  assert.equal(picked[0], frames300[0]);
+  assert.equal(picked[picked.length - 1], frames300[299]);
+  assert.equal(new Set(picked).size, 120);
+  let prevIdx = -1;
+  for (const uri of picked) {
+    const idx = frames300.indexOf(uri);
+    assert.ok(idx > prevIdx, '순서 유지');
+    prevIdx = idx;
+  }
+  // 간격이 거의 고르다 (2~3장 간격)
+  assert.ok(frames300.indexOf(picked[1]) - frames300.indexOf(picked[0]) <= 3);
+
+  // 용량: 120장 × 1MB = 120MB → 76MB 안으로 들어오게 더 줄인다
+  const bigSizes = frames300.map(() => 1024 * 1024);
+  const byBytes = planWalkUploadFrames(frames300, { sizes: bigSizes });
+  assert.ok(byBytes.length <= 120 && byBytes.length >= 8);
+  assert.ok(byBytes.length * 1024 * 1024 <= WALK_SPLAT_UPLOAD_MAX_BYTES);
+  assert.equal(byBytes[0], frames300[0]);
+  assert.equal(byBytes[byBytes.length - 1], frames300[299]);
+
+  // 상한 안 + 용량 안이면 그대로
+  assert.equal(planWalkUploadFrames(frames49, { sizes: frames49.map(() => 300 * 1024) }).length, 49);
+  assert.deepEqual(planWalkUploadFrames([]), []);
+  assert.deepEqual(planWalkUploadFrames(null), []);
+});
+
+test('업로드 재시도 카드 문구 · 잡에 오류 코드·시도 횟수 저장(왕복)', () => {
+  const now = 4_000_000;
+  const job = createWalkSplatJob({ scan: scanOf(20), quality: 'standard', now });
+  assert.equal(job.errorCode, null);
+  assert.equal(job.uploadAttempt, 0);
+
+  const first = walkSplatCardLines({ ...job, phase: 'uploading', uploadStartedAt: now }, now + 2000);
+  assert.equal(first.label, '프레임 올리는 중…');
+  assert.match(first.detail, /20장/);
+  assert.ok(!/다시 연결/.test(first.detail));
+
+  const retry = walkSplatCardLines({ ...job, phase: 'uploading', uploadStartedAt: now, uploadAttempt: 1 }, now + 5000);
+  assert.equal(retry.label, '프레임 다시 올리는 중…');
+  assert.match(retry.detail, /2번째 시도/);
+
+  const failed = { ...job, phase: 'error', errorText: splatErrorText(0, 'upload_network'), errorCode: 'upload_network', uploadAttempt: 2 };
+  const back = deserializeWalkSplatJob(serializeWalkSplatJob(failed), now + 1000);
+  assert.equal(back.errorCode, 'upload_network');
+  assert.equal(back.uploadAttempt, 2);
+  assert.equal(back.errorText, failed.errorText);
+  assert.equal(walkSplatErrorCta(back), 'retry');
+
+  // 깨진 값은 기본값으로
+  const messy = deserializeWalkSplatJob(JSON.stringify({ v: 1, id: 'ws-x', phase: 'error', createdAt: now, errorCode: 123, uploadAttempt: -4 }), now);
+  assert.equal(messy.errorCode, null);
+  assert.equal(messy.uploadAttempt, 0);
+});
+
+test('지난번 스캔본 유효 기간: 24시간이 지나면 이어서 만들지 않고 정리한다', () => {
+  const now = 10_000_000_000;
+  assert.equal(WALK_RESUME_MAX_AGE_MS, 24 * 60 * 60 * 1000);
+  assert.equal(walkSavedScanIsResumable(now - 1000, now), true);
+  assert.equal(walkSavedScanIsResumable(now - WALK_RESUME_MAX_AGE_MS, now), true);
+  assert.equal(walkSavedScanIsResumable(now - WALK_RESUME_MAX_AGE_MS - 1, now), false);
+  assert.equal(walkSavedScanIsResumable(0, now), false);
+  assert.equal(walkSavedScanIsResumable(NaN, now), false);
 });

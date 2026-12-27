@@ -284,6 +284,19 @@ export function splatErrorText(status: number, code: string, fallback?: string):
       return '사진이 너무 많거나 커요. 화질을 낮추거나 장수를 줄여 주세요.';
     case 'splat_unreachable':
       return '3D 복원 서버에 연결하지 못했어요. 네트워크를 확인해 주세요.';
+    // ── 빌드 23 OTA(2026-12-27): 원인을 뭉개지 않고 구분한다 (앱이 실제로 받은 실패를 짧고 정확하게) ──
+    case 'upload_network':
+      return '사진을 올리는 중에 연결이 끊겼어요. Wi-Fi나 데이터가 잘 터지는 곳에서 다시 시도해 주세요.';
+    case 'upload_timeout':
+      return '사진을 올리는 데 시간이 너무 오래 걸려 멈췄어요. 다시 시도해 주세요.';
+    case 'files_missing':
+      return WALK_SPLAT_NO_FRAMES_TEXT;
+    case 'splat_upstream_error':
+      return '3D 복원 서버가 잠시 문제가 있어요. 잠시 후 다시 시도해 주세요.';
+    case 'splat_invalid_response':
+      return '3D 복원 서버 응답을 해석하지 못했어요. 잠시 후 다시 시도해 주세요.';
+    case 'server_error':
+      return '3D 서버가 잠시 문제가 있어요. 잠시 후 다시 시도해 주세요.';
     case 'splat_auth':
       return '3D 복원 서버 인증 설정에 문제가 있어요. 잠시 후 관리자에게 알려 주세요.';
     case 'splat_not_ready':
@@ -1050,7 +1063,214 @@ export const WALK_SPLAT_NOT_FOUND_TEXT =
 export const WALK_SPLAT_RESULT_FAILED_TEXT =
   '3D 공간을 만들지 못했어요. 흔들림이 크거나 겹치는 부분이 적으면 실패할 수 있어요. 천천히 다시 찍어 보세요.';
 export const WALK_SPLAT_NO_FRAMES_TEXT =
-  '모은 프레임이 기기에 남아 있지 않아 이어서 만들 수 없어요. 다시 찍어 주세요.';
+  '지난 스캔 사진이 기기에서 지워졌어요. 새로 찍어 주세요.';
+
+/* ───────────────────── 업로드 안정화 · 파일 목록 · 오류 행동 (빌드 23 OTA · 2026-12-27) ─────────────────────
+ *
+ *  IMG_5142: 49장을 한 번에 올리던 중 연결이 끊겼는데 `catch {}` 가 원인을 삼켜
+ *  "네트워크를 확인해 주세요" 한 줄로 뭉갠 데다, 서버는 ready 라고 맞은편에 떠 있는 모순까지 있었다.
+ *  · 업로드 전 기기의 프레임 파일을 실제로 확인한다 (없으면 files_missing → [다시 찍기]).
+ *  · 서버 상한(120장 · 80MB)에 맞춰 프레임을 고르게 추린다 (장수만 빠짐없이 골라 담는다).
+ *  · 일시적 네트워크·타임아웃·5xx 는 조용히 두 번 더 시도하고, 그래도 안 되면 원인을 정확히 보여 준다.
+ */
+
+/** 서버 GET /api/splat/jobs 의 maxImages 와 맞춘 한 번에 올릴 수 있는 최대 장수 */
+export const WALK_SPLAT_UPLOAD_MAX_IMAGES = 120;
+/** 서버 상한(80MB)보다 조금 낮게 잡은 총 용량 선 (멀티파트 헤더 여유분 포함) */
+export const WALK_SPLAT_UPLOAD_MAX_BYTES = 76 * 1024 * 1024;
+/** 일시적 실패 시 조용히 다시 해 보는 횟수와 기다리는 시간(ms) */
+export const WALK_SPLAT_UPLOAD_RETRIES = 2;
+export const WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS = [1200, 3000] as const;
+/** 지난번 스캔본을 '이어서 3D 제작 가능'으로 다시 꺼내 보여 주는 최대 나이 (24시간) */
+export const WALK_RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+export function walkSavedScanIsResumable(savedAt: number, now: number = Date.now()): boolean {
+  if (!Number.isFinite(savedAt) || savedAt <= 0) return false;
+  return now - savedAt <= WALK_RESUME_MAX_AGE_MS;
+}
+
+/** 모은 프레임 파일 하나의 확인 결과 (파일 목록 화면 · 업로드 전 점검에 같이 쓴다) */
+export interface WalkFrameFileInfo {
+  uri: string;
+  /** 표시용 파일 이름 (frame_0001.jpg) */
+  name: string;
+  exists: boolean;
+  /** 바이트 크기 — 알 수 없으면 null */
+  bytes: number | null;
+}
+
+/** file:// …/frame_0001.jpg → frame_0001.jpg */
+export function frameFileName(uri: string): string {
+  const raw = String(uri ?? '');
+  const cut = raw.split(/[?#]/)[0];
+  const seg = cut.substring(cut.lastIndexOf('/') + 1);
+  let name = seg;
+  try {
+    name = decodeURIComponent(seg);
+  } catch {
+    name = seg;
+  }
+  return name || 'frame';
+}
+
+/** 412000 → '402KB' · 12500000 → '11.9MB' */
+export function formatFileSizeKb(bytes: number | null | undefined): string {
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))}KB`;
+}
+
+/** 프레임 URI 목록 + 파일 확인 함수 → 파일 목록 (순수 함수 — 단위 테스트) */
+export function inspectWalkFrameList(
+  frames: string[],
+  stat: (uri: string) => { exists: boolean; bytes: number | null },
+): WalkFrameFileInfo[] {
+  if (!Array.isArray(frames)) return [];
+  const out: WalkFrameFileInfo[] = [];
+  for (const uri of frames) {
+    if (typeof uri !== 'string' || !uri) continue;
+    let s: { exists: boolean; bytes: number | null } = { exists: false, bytes: null };
+    try {
+      s = stat(uri);
+    } catch {
+      s = { exists: false, bytes: null };
+    }
+    const exists = !!s?.exists;
+    const bytes = exists && typeof s?.bytes === 'number' && Number.isFinite(s.bytes) && s.bytes > 0 ? s.bytes : null;
+    out.push({ uri, name: frameFileName(uri), exists, bytes });
+  }
+  return out;
+}
+
+export interface WalkFrameFilesSummary {
+  total: number;
+  present: number;
+  missing: number;
+  totalBytes: number;
+  /** '49장 모두 있음 · 17.2MB' / '45장 있음 · 4장 없음' */
+  text: string;
+}
+
+export function summarizeWalkFrameFiles(files: WalkFrameFileInfo[]): WalkFrameFilesSummary {
+  const list = Array.isArray(files) ? files : [];
+  let present = 0;
+  let totalBytes = 0;
+  for (const f of list) {
+    if (!f?.exists) continue;
+    present += 1;
+    if (typeof f.bytes === 'number' && Number.isFinite(f.bytes) && f.bytes > 0) totalBytes += f.bytes;
+  }
+  const total = list.length;
+  const missing = total - present;
+  const sizeTxt = formatFileSizeKb(totalBytes);
+  let text: string;
+  if (total === 0) text = '파일이 없어요';
+  else if (missing === 0) text = `${present}장 모두 있음${sizeTxt ? ` · ${sizeTxt}` : ''}`;
+  else if (present === 0) text = `${missing}장 모두 없음 — 새로 찍어 주세요`;
+  else text = `${present}장 있음 · ${missing}장 없음`;
+  return { total, present, missing, totalBytes, text };
+}
+
+/**
+ * 서버 상한(장수 · 총 용량)에 맞춰 프레임을 고르게 추린다.
+ *  · 상한 안이면 그대로 전부 돌려준다.
+ *  · 넘으면 처음·끝을 살리고 같은 간격으로 maxImages 장을 고른다.
+ *  · sizes(바이트)가 있으면 총 용량도 maxBytes 아래로 들어오게 더 드문드문 고른다.
+ */
+export function planWalkUploadFrames(
+  frames: string[],
+  opts?: { sizes?: (number | null | undefined)[]; maxImages?: number; maxBytes?: number; minFrames?: number },
+): string[] {
+  const list = Array.isArray(frames) ? frames.filter((f): f is string => typeof f === 'string' && f.length > 0) : [];
+  const n = list.length;
+  if (n === 0) return [];
+  const maxImages = Math.max(1, Math.floor(opts?.maxImages ?? WALK_SPLAT_UPLOAD_MAX_IMAGES));
+  const maxBytes = Math.max(1, Math.floor(opts?.maxBytes ?? WALK_SPLAT_UPLOAD_MAX_BYTES));
+  const minFrames = Math.max(1, Math.min(maxImages, Math.floor(opts?.minFrames ?? 1)));
+  const sizes = Array.isArray(opts?.sizes) ? opts!.sizes! : [];
+  const sizeAt = (i: number): number => {
+    const b = sizes[i];
+    return typeof b === 'number' && Number.isFinite(b) && b > 0 ? b : 0;
+  };
+
+  const pickEven = (count: number): string[] => {
+    const m = Math.min(n, Math.max(1, count));
+    if (m >= n) return list.slice();
+    const out: string[] = [];
+    let lastIdx = -1;
+    for (let j = 0; j < m; j += 1) {
+      let idx = Math.round((j * (n - 1)) / (m - 1));
+      if (idx <= lastIdx) idx = lastIdx + 1;
+      if (idx >= n) idx = n - 1;
+      lastIdx = idx;
+      out.push(list[idx]);
+    }
+    return out;
+  };
+  const bytesOf = (pickedCount: number): number => {
+    // 고른 개수로 원래 인덱스를 다시 계산해 크기를 합한다 (idx 계산은 pickEven 과 같은 규칙)
+    if (pickedCount >= n) return sizes.length ? list.reduce((s, _, i) => s + sizeAt(i), 0) : 0;
+    let sum = 0;
+    let lastIdx = -1;
+    for (let j = 0; j < pickedCount; j += 1) {
+      let idx = Math.round((j * (n - 1)) / (pickedCount - 1));
+      if (idx <= lastIdx) idx = lastIdx + 1;
+      if (idx >= n) idx = n - 1;
+      lastIdx = idx;
+      sum += sizeAt(idx);
+    }
+    return sum;
+  };
+
+  let count = Math.min(n, maxImages);
+  if (!sizes.length) return pickEven(count);
+  if (count >= n && bytesOf(count) <= maxBytes) return list.slice();
+  let guard = 0;
+  while (count > minFrames && bytesOf(count) > maxBytes && guard < 64) {
+    count = Math.max(minFrames, Math.floor(count * 0.85));
+    guard += 1;
+  }
+  return pickEven(count);
+}
+
+/** 이 실패를 조용히 다시 시도해 볼 만한지 (일시적 네트워크 · 타임아웃 · 5xx) */
+export function walkSplatErrorRetryable(status: number, code: string): boolean {
+  if (
+    code === 'upload_network' ||
+    code === 'upload_timeout' ||
+    code === 'splat_unreachable' ||
+    code === 'splat_upstream_error' ||
+    code === 'splat_invalid_response'
+  ) {
+    return true;
+  }
+  if (
+    code === 'splat_not_configured' ||
+    code === 'splat_power_unavailable' ||
+    code === 'splat_wake_failed' ||
+    code === 'splat_auth' ||
+    code === 'splat_bad_request' ||
+    code === 'bad_request' ||
+    code === 'payload_too_large' ||
+    code === 'splat_busy' ||
+    code === 'splat_waking' ||
+    code === 'not_found' ||
+    code === 'splat_not_ready' ||
+    code === 'files_missing'
+  ) {
+    return false;
+  }
+  return status >= 500;
+}
+
+/** 실패한 잡에서 하단 메인 버튼이 할 일 — 'retry'(다시 시도) · 'retake'(다시 찍기) · 'none' */
+export type WalkSplatErrorCta = 'retry' | 'retake' | 'none';
+
+export function walkSplatErrorCta(job: WalkSplatJob | null | undefined): WalkSplatErrorCta {
+  if (!job || job.phase !== 'error') return 'none';
+  if (job.errorCode === 'files_missing') return 'retake';
+  return 'retry';
+}
 
 /** 걸으며 3D 결과 제목 (예: '걸으며 3D 12-27 16:45') */
 export function walkSplatResultTitle(now: Date): string {
@@ -1105,6 +1325,10 @@ export interface WalkSplatJob {
   /** 서버가 알려 준 기동 경과(초) */
   serverElapsedSec: number | null;
   errorText: string | null;
+  /** 실패 원인 코드 (upload_network · upload_timeout · files_missing …) — 하단 버튼이 다시 시도/다시 찍기를 고른다 */
+  errorCode?: string | null;
+  /** 업로드 재시도 횟수 (0 = 첫 시도) */
+  uploadAttempt?: number;
   title: string;
 }
 
@@ -1149,6 +1373,8 @@ export function createWalkSplatJob(input: {
     etaMaxSec: SPLAT_WAKE_ETA_MAX_SEC,
     serverElapsedSec: null,
     errorText: null,
+    errorCode: null,
+    uploadAttempt: 0,
     title: walkSplatResultTitle(new Date(now)),
   };
 }
@@ -1182,12 +1408,15 @@ export function walkSplatCardLines(job: WalkSplatJob, now: number): WalkSplatCar
       } else detail = `지금 ${elTxt} · 조금만 더 기다려 주세요`;
       return { label: '3D 서버 켜는 중…', detail, progress: splatWakeProgress(el, etaMax) };
     }
-    case 'uploading':
+    case 'uploading': {
+      const attempt = typeof job.uploadAttempt === 'number' && job.uploadAttempt > 0 ? Math.floor(job.uploadAttempt) : 0;
+      const retryNote = attempt > 0 ? ` · 다시 연결하는 중 (${attempt + 1}번째 시도)` : '';
       return {
-        label: '프레임 올리는 중…',
-        detail: `${job.frameCount}장 보내는 중 · 지금 ${formatElapsed(walkSplatElapsedSec(job, now))}`,
+        label: attempt > 0 ? '프레임 다시 올리는 중…' : '프레임 올리는 중…',
+        detail: `${job.frameCount}장 보내는 중 · 지금 ${formatElapsed(walkSplatElapsedSec(job, now))}${retryNote}`,
         progress: null,
       };
+    }
     case 'processing': {
       const pct = Math.round((Number.isFinite(job.progress) ? job.progress : 0) * 100);
       const stage = job.stage ? splatStageLabel(job.stage) : '차례 기다리는 중';
@@ -1358,6 +1587,11 @@ export function deserializeWalkSplatJob(raw: string | null | undefined, now: num
     etaMaxSec: typeof p.etaMaxSec === 'number' && p.etaMaxSec > 0 ? p.etaMaxSec : SPLAT_WAKE_ETA_MAX_SEC,
     serverElapsedSec: numOrNull(p.serverElapsedSec),
     errorText: typeof p.errorText === 'string' ? p.errorText : null,
+    errorCode: typeof p.errorCode === 'string' && p.errorCode ? p.errorCode : null,
+    uploadAttempt:
+      typeof p.uploadAttempt === 'number' && Number.isFinite(p.uploadAttempt)
+        ? Math.max(0, Math.floor(p.uploadAttempt))
+        : 0,
     title: typeof p.title === 'string' && p.title ? p.title : walkSplatResultTitle(new Date(createdAt)),
   };
 }

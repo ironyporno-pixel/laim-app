@@ -31,13 +31,19 @@ import {
   WALK_SPLAT_NO_FRAMES_TEXT,
   WALK_SPLAT_NOT_FOUND_TEXT,
   WALK_SPLAT_POLL_INTERVAL_MS,
+  WALK_SPLAT_UPLOAD_MAX_BYTES,
+  WALK_SPLAT_UPLOAD_MAX_IMAGES,
+  WALK_SPLAT_UPLOAD_RETRIES,
+  WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS,
   WALK_SPLAT_WAKE_POLL_INTERVAL_MS,
   WALK_SPLAT_WAKE_REWAKE_MS,
   createWalkSplatJob,
   findWalkSplatResult,
+  planWalkUploadFrames,
   removeWalkSplatResult,
   splatErrorText,
   upsertWalkSplatResult,
+  walkSplatErrorRetryable,
   walkSplatIsActive,
   walkSplatPollOutcome,
   walkSplatResultFromJob,
@@ -60,6 +66,7 @@ import {
 import {
   attachJobToLastWalkScan,
   clearLastWalkScan,
+  inspectWalkFrames,
   loadLastWalkScan,
   loadWalkSplatJob,
   loadWalkSplatResults,
@@ -157,13 +164,14 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const failJob = useCallback(
-    (id: string, errorText: string, opts?: { clearJobId?: boolean }) => {
+    (id: string, errorText: string, opts?: { clearJobId?: boolean; errorCode?: string | null }) => {
       const cur = jobRef.current;
       if (!cur || cur.id !== id) return;
       const next: WalkSplatJob = {
         ...cur,
         phase: 'error',
         errorText,
+        errorCode: opts?.errorCode ?? null,
         jobId: opts?.clearJobId ? null : cur.jobId,
       };
       applyJob(next, true);
@@ -219,6 +227,9 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
                 phase: 'waking' as const,
                 wakeStartedAt: Date.now(),
                 serverElapsedSec: null,
+                errorText: null,
+                errorCode: null,
+                uploadAttempt: 0,
               };
               persistRestored = true;
             } else if (savedJob.jobId) {
@@ -229,10 +240,18 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
                 frames: [],
                 processingStartedAt: Date.now(),
                 errorText: null,
+                errorCode: null,
               };
               persistRestored = true;
             } else {
-              restored = { ...savedJob, phase: 'error', frames: [], jobId: null, errorText: WALK_SPLAT_NO_FRAMES_TEXT };
+              restored = {
+                ...savedJob,
+                phase: 'error',
+                frames: [],
+                jobId: null,
+                errorText: WALK_SPLAT_NO_FRAMES_TEXT,
+                errorCode: 'files_missing',
+              };
               persistRestored = true;
             }
           } else if (savedJob.jobId) {
@@ -326,7 +345,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
             err.code === 'splat_wake_failed' ||
             err.code === 'splat_not_configured')
         ) {
-          failJob(jobId, err.message);
+          failJob(jobId, err.message, { errorCode: err.code });
           return;
         }
         // 일시적 네트워크 오류 — 다음 폴링에서 다시 확인
@@ -343,6 +362,8 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
             phase: 'uploading',
             uploadStartedAt: Date.now(),
             errorText: null,
+            errorCode: null,
+            uploadAttempt: 0,
             etaMinSec: out.etaMinSec,
             etaMaxSec: out.etaMaxSec,
             serverElapsedSec: out.serverElapsedSec,
@@ -376,52 +397,112 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrated, job?.id, job?.phase, applyJob, failJob]);
 
-  /* ── 2) 프레임 업로드 (uploading) ── */
+  /* ── 2) 프레임 업로드 (uploading) ──
+   *  IMG_5142(2026-12-27): 49장을 한 번에 올리다 연결이 끊겼는데 catch {} 가 원인을 삼켰다.
+   *  ① 올리기 전에 기기의 프레임 파일을 실제로 확인 (없으면 files_missing → [다시 찍기])
+   *  ② 서버 상한(120장 · 80MB)에 맞춰 고르게 추림 (긴 스캔도 413 없이 올라간다)
+   *  ③ 연결 끊김·타임아웃·5xx 는 조용히 두 번 더 시도한 뒤에만 사용자에게 보여 준다
+   */
   useEffect(() => {
     const current = jobRef.current;
     if (!hydrated || !current || current.phase !== 'uploading') return;
     const jobId = current.id;
     let alive = true;
-    (async () => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let wakeWait: (() => void) | null = null;
+
+    const run = async () => {
       const cur = jobRef.current;
-      if (!cur || cur.id !== jobId || cur.phase !== 'uploading') return;
-      if (cur.frames.length < WALK_MIN_FRAMES) {
-        failJob(jobId, WALK_SPLAT_NO_FRAMES_TEXT);
+      if (!alive || !cur || cur.id !== jobId || cur.phase !== 'uploading') return;
+
+      // ① 업로드 전 기기 안의 프레임 파일 확인
+      const files = inspectWalkFrames(cur.frames);
+      const present = files.filter((f) => f.exists);
+      if (present.length < WALK_MIN_FRAMES) {
+        failJob(jobId, WALK_SPLAT_NO_FRAMES_TEXT, { clearJobId: true, errorCode: 'files_missing' });
         return;
       }
-      try {
-        const id = await uploadWalkFrames(cur.frames, cur.quality);
+
+      // ② 서버 상한에 맞춰 고르게 추림 — 장수가 상한 안이면 모두 그대로 올린다
+      const plan = planWalkUploadFrames(
+        present.map((f) => f.uri),
+        {
+          sizes: present.map((f) => f.bytes),
+          maxImages: WALK_SPLAT_UPLOAD_MAX_IMAGES,
+          maxBytes: WALK_SPLAT_UPLOAD_MAX_BYTES,
+        },
+      );
+      if (plan.length < WALK_MIN_FRAMES) {
+        failJob(jobId, WALK_SPLAT_NO_FRAMES_TEXT, { clearJobId: true, errorCode: 'files_missing' });
+        return;
+      }
+
+      // ③ 업로드 + 일시적 실패 자동 재시도
+      const maxAttempts = 1 + WALK_SPLAT_UPLOAD_RETRIES;
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
         if (!alive) return;
-        const latest = jobRef.current;
-        if (!latest || latest.id !== jobId) return;
-        applyJob(
-          {
-            ...latest,
-            phase: 'processing',
-            jobId: id,
-            processingStartedAt: Date.now(),
-            frames: [],
-            progress: 0,
-            stage: null,
-            errorText: null,
-          },
-          true,
-        );
-        void attachJobToLastWalkScan(id);
-      } catch (err) {
-        if (!alive) return;
-        const latest = jobRef.current;
-        if (!latest || latest.id !== jobId) return;
-        if (err instanceof SplatClientError && err.code === 'splat_waking') {
-          // 그 사이 서버가 다시 잠들었다 — 기동 대기로 돌아가 다시 확인
-          applyJob({ ...latest, phase: 'waking', wakeStartedAt: Date.now(), serverElapsedSec: null, errorText: null }, true);
+        try {
+          const id = await uploadWalkFrames(plan, cur.quality);
+          if (!alive) return;
+          const latest = jobRef.current;
+          if (!latest || latest.id !== jobId) return;
+          applyJob(
+            {
+              ...latest,
+              phase: 'processing',
+              jobId: id,
+              processingStartedAt: Date.now(),
+              frames: [],
+              progress: 0,
+              stage: null,
+              errorText: null,
+              errorCode: null,
+              uploadAttempt: 0,
+            },
+            true,
+          );
+          void attachJobToLastWalkScan(id);
+          return;
+        } catch (err) {
+          if (!alive) return;
+          const latest = jobRef.current;
+          if (!latest || latest.id !== jobId) return;
+          if (err instanceof SplatClientError && err.code === 'splat_waking') {
+            // 그 사이 서버가 다시 잠들었다 — 기동 대기로 돌아가 다시 확인
+            applyJob(
+              { ...latest, phase: 'waking', wakeStartedAt: Date.now(), serverElapsedSec: null, errorText: null, errorCode: null, uploadAttempt: 0 },
+              true,
+            );
+            return;
+          }
+          const code = err instanceof SplatClientError ? err.code : 'unknown';
+          const status = err instanceof SplatClientError ? err.status : 0;
+          const message = err instanceof SplatClientError ? err.message : splatErrorText(0, 'unknown');
+          if (attempt < maxAttempts - 1 && walkSplatErrorRetryable(status, code)) {
+            // 조용히 잠깐 쉬었다가 다시 올린다 — 이 동안에는 에러를 띄우지 않는다
+            const delay = WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS[Math.min(attempt, WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS.length - 1)];
+            applyJob({ ...latest, uploadAttempt: attempt + 1, errorText: null, errorCode: null }, true);
+            await new Promise<void>((resolve) => {
+              wakeWait = resolve;
+              timer = setTimeout(() => {
+                wakeWait = null;
+                resolve();
+              }, delay);
+            });
+            timer = null;
+            continue;
+          }
+          failJob(latest.id, message, { errorCode: code });
           return;
         }
-        failJob(latest.id, err instanceof SplatClientError ? err.message : splatErrorText(0, 'unknown'));
       }
-    })();
+    };
+
+    void run();
     return () => {
       alive = false;
+      if (timer) clearTimeout(timer);
+      wakeWait?.();
     };
   }, [hydrated, job?.id, job?.phase, applyJob, failJob]);
 
@@ -459,7 +540,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
         const latest = jobRef.current;
         if (!latest || latest.id !== jobId) return;
         if (err instanceof SplatClientError && (err.status === 404 || err.code === 'not_found')) {
-          failJob(latest.id, WALK_SPLAT_NOT_FOUND_TEXT, { clearJobId: true });
+          failJob(latest.id, WALK_SPLAT_NOT_FOUND_TEXT, { clearJobId: true, errorCode: 'not_found' });
           return;
         }
         // 일시적 네트워크 오류 — 다음 폴링에서 다시 확인
@@ -508,7 +589,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
     const now = Date.now();
     if (cur.jobId) {
       applyJob(
-        { ...cur, phase: 'processing', processingStartedAt: now, progress: 0, stage: null, errorText: null },
+        { ...cur, phase: 'processing', processingStartedAt: now, progress: 0, stage: null, errorText: null, errorCode: null },
         true,
       );
       return;
@@ -519,7 +600,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       frames = last && last.scan.frames.length >= WALK_MIN_FRAMES ? walkFramesStillOnDisk(last.scan.frames) : [];
     }
     if (frames.length < WALK_MIN_FRAMES) {
-      applyJob({ ...cur, errorText: WALK_SPLAT_NO_FRAMES_TEXT, frames: [] }, true);
+      applyJob({ ...cur, errorText: WALK_SPLAT_NO_FRAMES_TEXT, errorCode: 'files_missing', frames: [] }, true);
       return;
     }
     const next: WalkSplatJob = {
@@ -532,6 +613,8 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       progress: 0,
       stage: null,
       errorText: null,
+      errorCode: null,
+      uploadAttempt: 0,
       frames,
       frameCount: frames.length,
     };

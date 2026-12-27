@@ -23,13 +23,38 @@ import {
 export class SplatClientError extends Error {
   code: string;
   status: number;
+  /** 실제로 받은 원문 오류 (진단용 · 화면에는 안 보여 준다) */
+  detail?: string;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, detail?: string) {
     super(message);
     this.name = 'SplatClientError';
     this.status = status;
     this.code = code;
+    this.detail = detail;
   }
+}
+
+function isAbortLike(err: unknown): boolean {
+  const e = err as { name?: string; message?: string } | null | undefined;
+  if (!e) return false;
+  if (e.name === 'AbortError' || e.name === 'TimeoutError') return true;
+  return typeof e.message === 'string' && /abort/i.test(e.message);
+}
+
+function rawErrorDetail(err: unknown): string {
+  if (!err) return '';
+  const e = err as { name?: string; message?: string };
+  const msg = typeof e?.message === 'string' ? e.message : String(err);
+  return `${e?.name ? `${e.name}: ` : ''}${msg}`.slice(0, 200);
+}
+
+/** fetch 자체가 실패(연결 끊김 · 타임아웃)했을 때 — 원인을 뭉개지 않고 코드로 남긴다 */
+function fetchFailure(err: unknown, opts: { timeoutCode: string; networkCode: string }): SplatClientError {
+  if (isAbortLike(err)) {
+    return new SplatClientError(408, opts.timeoutCode, splatErrorText(408, opts.timeoutCode), rawErrorDetail(err));
+  }
+  return new SplatClientError(0, opts.networkCode, splatErrorText(0, opts.networkCode), rawErrorDetail(err));
 }
 
 /**
@@ -44,16 +69,26 @@ const JOB_STATUS_TIMEOUT_MS = 60000;
 const SERVER_TIMEOUT_MS = 25000;
 
 async function errorFromResponse(res: Response): Promise<SplatClientError> {
-  let code = 'unknown';
+  let code = '';
   let message = '';
+  let raw = '';
   try {
-    const payload = (await res.json()) as { code?: unknown; error?: unknown };
+    const text = await res.text();
+    raw = text.slice(0, 200);
+    const payload = JSON.parse(text) as { code?: unknown; error?: unknown };
     if (typeof payload?.code === 'string') code = payload.code;
     if (typeof payload?.error === 'string') message = payload.error;
   } catch {
-    /* JSON 이 아닌 응답 */
+    /* JSON 이 아닌 응답 (Cloudflare 오류 페이지 등) — 상태 코드로 원인을 정한다 */
   }
-  return new SplatClientError(res.status, code, splatErrorText(res.status, code, message));
+  if (!code) {
+    if (res.status === 413) code = 'payload_too_large';
+    else if (res.status === 404) code = 'not_found';
+    else if (res.status === 400) code = 'bad_request';
+    else if (res.status >= 500) code = 'server_error';
+    else code = 'unknown';
+  }
+  return new SplatClientError(res.status, code, splatErrorText(res.status, code, message), raw || message);
 }
 
 /**
@@ -127,8 +162,8 @@ export async function wakeSplatServer(): Promise<SplatServerStatus> {
       headers: { Accept: 'application/json' },
       signal: controller?.signal,
     });
-  } catch {
-    throw new SplatClientError(0, 'splat_unreachable', splatErrorText(0, 'splat_unreachable'));
+  } catch (err) {
+    throw fetchFailure(err, { timeoutCode: 'splat_unreachable', networkCode: 'splat_unreachable' });
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -166,12 +201,9 @@ export async function uploadWalkFrames(frames: string[], quality: SplatQuality):
       body: form,
       signal: controller?.signal,
     });
-  } catch {
-    throw new SplatClientError(
-      0,
-      'splat_unreachable',
-      splatErrorText(0, 'splat_unreachable'),
-    );
+  } catch (err) {
+    // 연결 끊김(Network request failed)과 업로드 타임아웃을 구분한다 — "네트워크를 확인해 주세요"로 뭉개지 않는다
+    throw fetchFailure(err, { timeoutCode: 'upload_timeout', networkCode: 'upload_network' });
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -200,8 +232,8 @@ export async function fetchSplatJob(jobId: string): Promise<SplatJobStatus> {
       headers: { Accept: 'application/json' },
       signal: controller?.signal,
     });
-  } catch {
-    throw new SplatClientError(0, 'splat_unreachable', splatErrorText(0, 'splat_unreachable'));
+  } catch (err) {
+    throw fetchFailure(err, { timeoutCode: 'splat_unreachable', networkCode: 'splat_unreachable' });
   } finally {
     if (timer) clearTimeout(timer);
   }
