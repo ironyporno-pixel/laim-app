@@ -8,7 +8,7 @@ import { unreadNoticeCount, useApp } from '@/store/AppStore';
 import { colors, themedStyles } from '@/theme/tokens';
 
 /** 상단 바 알림 종 — 안 읽은 알림 수를 숫자 뱃지(9+)로 띄우고, 누르면 알림 화면으로 이동 */
-export function NotificationBell({ size = 42 }: { size?: number }) {
+export function NotificationBell({ size = 42, color }: { size?: number; color?: string }) {
   const router = useRouter();
   const { state } = useApp();
   const count = unreadNoticeCount(state);
@@ -21,7 +21,7 @@ export function NotificationBell({ size = 42 }: { size?: number }) {
       accessibilityLabel={count > 0 ? `알림 ${count}개, 알림 화면 열기` : '알림 화면 열기'}
       style={[styles.btn, { width: size, height: size, borderRadius: size / 2 }]}>
       <View>
-        <Ionicons name="notifications-outline" size={24} color={colors.ink} />
+        <Ionicons name="notifications-outline" size={24} color={color ?? colors.ink} />
         {count > 0 ? (
           <View style={styles.badge}>
             <Text style={styles.badgeText}>{count > 9 ? '9+' : count}</Text>

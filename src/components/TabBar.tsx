@@ -86,7 +86,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
               <Ionicons
                 name={focused ? meta.active : meta.icon}
                 size={24}
-                color={focused ? colors.lime : colors.limeInk}
+                color={focused ? colors.lime : colors.ink4}
               />
               {route.name === 'chats' && unread > 0 ? (
                 <View style={styles.badge}>
@@ -107,16 +107,16 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
 const styles = themedStyles(() => StyleSheet.create({
   bar: {
     flexDirection: 'row',
-    backgroundColor: colors.bg2,
+    backgroundColor: colors.bg,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.cardBorder,
-    paddingTop: 8,
+    borderTopColor: colors.line,
+    paddingTop: 7,
   },
   indicator: {
     position: 'absolute',
     top: 0,
     left: 0,
-    height: 3,
+    height: 2.5,
     borderRadius: 2,
     backgroundColor: colors.lime,
   },
