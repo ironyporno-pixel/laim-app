@@ -14,6 +14,7 @@ import {
 
 import { PressableScale } from '@/components/PressableScale';
 import { RoadviewTourViewer } from '@/components/RoadviewTourViewer';
+import { TourSweepModal, type TourSweepMeta, type TourSweepPick } from '@/components/TourSweepModal';
 import {
   TOUR_FLOORS,
   TOUR_SHOOT_TIP,
@@ -41,11 +42,15 @@ import {
 } from '@/domain/tourStorage';
 import { pickScanImages } from '@/utils/scanPhotoPicker';
 import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme/tokens';
+import { isWalkNativeAvailable } from '../../modules/laim-walk';
 
 /**
  * 360° 로드뷰 투어 도구 — 무료·GPU 없음
  *
- *  · 현장(투어)을 만들고, 지점마다 그 자리에서 한 바퀴 돌며 사진을 찍어 붙인다.
+ *  · 현장(투어)을 만들고, 지점마다 그 자리에서 찍어 붙인다.
+ *    - 「360° 한 바퀴 돌며 찍기」: 누르고 제자리에서 한 바퀴 돌면 TourSweepModal 이 프레임을 모아
+ *      하나의 360° 파노라마로 이어 붙여(무료 · 기기 안 WebView 캔버스) 그 지점 사진으로 저장한다.
+ *    - 「찍기」/「앨범에서」: 사진 한 장을 고르는 예전 방식 (파노라마 모드는 360° 로 이어 돌려 본다).
  *  · 뷰어(RoadviewTourViewer)에서 보는 방향에 화살표를 놓아 다음 지점으로 이어 준다.
  *  · 촬영 지점 안내 코치 — 기본 순서(현관 → 거실 → 주방 → 방 … → 욕실 → 베란다 → 계단)로
  *    다음에 찍을 곳을 한 줄로 알려 주고, 찍은 곳은 체크된다. 직접 이름을 넣거나 칸을 건너뛰어도 된다.
@@ -76,6 +81,8 @@ export function TourTool() {
   const [viewer, setViewer] = useState<{ tourId: string; spotId: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** 360° 한 바퀴 스윕 촬영 모달 — 열려 있으면 그 지점(tourId·이름)을 들고 있다 */
+  const [sweep, setSweep] = useState<{ tourId: string; name: string } | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const apply = (list: Tour[]) => {
@@ -199,6 +206,43 @@ export function TourTool() {
     } finally {
       setBusy(false);
     }
+  };
+
+  /* ───────── 360° 한 바퀴 스윕 촬영 ───────── */
+
+  /** 이 바이너리(빌드 21+ LaimWalk)에서 한 바퀴 회전 캡처를 쓸 수 있는지 (웹 미리보기 제외) */
+  const sweepAvailable = Platform.OS !== 'web' && isWalkNativeAvailable();
+
+  const startSweep = (tour: Tour, name?: string) => {
+    tick();
+    if (busy) return;
+    if (!sweepAvailable) {
+      showNotice('360° 한 바퀴 촬영은 아이폰 앱 새 빌드에서 열려요');
+      return;
+    }
+    setSweep({ tourId: tour.id, name: name?.trim() || customName.trim() || suggestSpotName(tour) });
+  };
+
+  /** 스윕 모달이 파노라마(또는 실패 시 한 장 사진)를 넘겨주면 지점으로 저장한다 */
+  const handleSweepDone = async (pick: TourSweepPick, meta: TourSweepMeta) => {
+    const target = sweep;
+    if (!target) return;
+    const res = await addSpotToStore(toursRef.current, target.tourId, pick, {
+      name: target.name,
+      photoType: meta.sweep ? 'pano' : undefined,
+    });
+    if (res.full) {
+      showNotice('지점은 투어당 60곳까지 찍을 수 있어요');
+      return;
+    }
+    if (!res.spot) return;
+    apply(res.list);
+    setCustomName('');
+    showNotice(
+      meta.sweep
+        ? `'${res.spot.name}' 지점을 360° 파노라마로 추가했어요`
+        : `'${res.spot.name}' 지점을 사진 한 장으로 추가했어요`,
+    );
   };
 
   const beginEditSpot = (spot: TourSpot) => {
@@ -442,16 +486,37 @@ export function TourTool() {
             placeholderTextColor={colors.ink4}
             style={styles.input}
           />
+          <PressableScale
+            onPress={() => startSweep(tour, nameToUse)}
+            style={[styles.sweepBtn, busy && styles.btnDim]}
+            haptic="medium"
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel={`${nameToUse} 자리 360도 한 바퀴 촬영`}
+          >
+            <View style={styles.sweepIcon}>
+              <Ionicons name="sync-outline" size={19} color={colors.onLime} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.sweepBtnText} numberOfLines={1}>
+                360° 한 바퀴 돌며 찍기
+              </Text>
+              <Text style={styles.sweepBtnSub} numberOfLines={1}>
+                누르고 제자리에서 한 바퀴 돌면 파노라마로 이어 붙여요
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.onLime} />
+          </PressableScale>
           <View style={styles.row2}>
             <PressableScale
               onPress={() => void addSpot(tour, 'camera', customName || suggested)}
-              style={[styles.subBtn, styles.subBtnOn, busy && styles.btnDim]}
+              style={[styles.subBtn, busy && styles.btnDim]}
               haptic="medium"
               disabled={busy}
             >
-              <Ionicons name="camera-outline" size={17} color={colors.limeInk} />
-              <Text style={styles.subBtnTextOn} numberOfLines={1}>
-                {nameToUse} 찍기
+              <Ionicons name="camera-outline" size={17} color={colors.ink2} />
+              <Text style={styles.subBtnText} numberOfLines={1}>
+                {nameToUse} 한 장
               </Text>
             </PressableScale>
             <PressableScale
@@ -598,7 +663,7 @@ export function TourTool() {
         </View>
 
         <Text style={styles.hintBottom}>
-          360° 사진은 좌우로 끝없이 돌려 볼 수 있어요. 일반 사진으로 찍어도 그대로 투어를 만들 수 있어요.
+          360° 한 바퀴 촬영본은 좌우로 끝없이 돌려 볼 수 있어요. 사진 한 장으로 찍어도 그대로 투어를 만들 수 있어요.
         </Text>
       </>
     );
@@ -628,6 +693,16 @@ export function TourTool() {
           }}
           onAddLink={handleAddLink}
           onRemoveLink={handleRemoveLink}
+        />
+      ) : null}
+      {sweep ? (
+        <TourSweepModal
+          spotName={sweep.name}
+          onClose={() => {
+            tick();
+            setSweep(null);
+          }}
+          onDone={handleSweepDone}
         />
       ) : null}
     </View>
@@ -758,6 +833,26 @@ const styles = themedStyles(() =>
     subBtnOn: { backgroundColor: colors.limeDim, borderColor: colors.limeLine },
     subBtnText: { ...type.small, fontSize: 13.5, fontWeight: '700', color: colors.ink2 },
     subBtnTextOn: { ...type.small, fontSize: 13.5, fontWeight: '800', color: colors.limeInk },
+    sweepBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      minHeight: 60,
+      marginTop: 4,
+      paddingHorizontal: 12,
+      borderRadius: radius.md,
+      backgroundColor: colors.lime,
+    },
+    sweepIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: 'rgba(14,15,16,0.12)',
+    },
+    sweepBtnText: { fontSize: 16, fontWeight: '800', color: colors.onLime },
+    sweepBtnSub: { fontSize: 12, fontWeight: '700', color: 'rgba(14,15,16,0.72)', marginTop: 1 },
     btnDim: { opacity: 0.5 },
     panel: {
       gap: sp.sm,
