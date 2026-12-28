@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingLeft: 17,
     paddingRight: 7,
-    backgroundColor: 'rgba(15,19,17,0.94)',
+    backgroundColor: 'rgba(14,16,20,0.86)',
     borderWidth: 1,
     borderColor: 'rgba(200,255,62,0.22)',
     overflow: 'hidden',

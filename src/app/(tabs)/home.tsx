@@ -13,7 +13,6 @@ import {
   NativeSyntheticEvent,
   Platform,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -86,7 +85,8 @@ export default function HomeScreen() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
-  const [heroOff, setHeroOff] = useState(false);
+  // 스크롤 값(px) — 고정 배경 필름의 딤·상단 헤더 스크롬이 이 값을 따라 움직인다
+  const scrollY = useRef(new Animated.Value(0)).current;
 
   // 홈 모션 설정(관리자 콘솔) — 못 받으면 기본 ON
   const { config, reload: reloadConfig } = useHomeConfig();
@@ -226,32 +226,39 @@ export default function HomeScreen() {
 
   const headerPadTop = insets.top + 2;
   const headerH = insets.top + 54;
-  // 히어로 필름 높이 — 화면 높이의 70% (작은 기기 500, 큰 기기 660 상한)
+  // 히어로 카피 영역 높이 — 화면 높이의 70% (작은 기기 500, 큰 기기 660 상한)
   const heroH = Math.round(Math.min(Math.max(winH * 0.7, 500), 660));
 
-  const onScroll = useCallback(
-    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const y = e.nativeEvent.contentOffset.y;
-      const next = y > 26;
-      setScrolled((prev) => (prev === next ? prev : next));
-      // 히어로 필름이 화면 밖으로 거의 빠지면 영상을 일시정지해 배터리 · 발열을 아낀다
-      const off = y > heroH - 40;
-      setHeroOff((prev) => (prev === off ? prev : off));
-    },
-    [heroH],
+  // 스크롤 값 추적 — 네이티브 드라이버로 scrollY(Animated.Value)를 갱신하고,
+  // 리스너에서는 헤더 상태(scrolled)만 가볍게 바꾼다.
+  // 배경 영상은 이제 화면에 고정되어 계속 보이므로 스크롤 이탈 시 멈추지 않는다(탭 이탈 · 백그라운드에서만 일시정지).
+  const onScroll = useMemo(
+    () =>
+      Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
+        useNativeDriver: NATIVE_DRIVER,
+        listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+          const next = e.nativeEvent.contentOffset.y > 26;
+          setScrolled((prev) => (prev === next ? prev : next));
+        },
+      }),
+    [scrollY],
+  );
+
+  // 상단 헤더 뒤 어두운 그라데이션 — 스크롤 0 → 48px 에서 0 → 1 로 차오른다
+  const headerScrimOpacity = useMemo(
+    () =>
+      scrollY.interpolate({ inputRange: [0, 48], outputRange: [0, 1], extrapolate: 'clamp' }),
+    [scrollY],
   );
 
   return (
     <View style={styles.root}>
-      {/* 배경 — 깊은 옵시디언 + 위쪽 은은한 에메랄드 대기 */}
-      <LinearGradient
-        colors={['#07130C', '#050A08', SPATIAL.bg, SPATIAL.bg]}
-        locations={[0, 0.24, 0.5, 1]}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
+      {/* 배경 — 화면 전체에 고정된 브랜드 3D 루프 필름 (스크롤과 무관하게 제자리에서 재생, 스크롤하면 딤이 차오른다) */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <SpatialHero motion={motion} scrollY={scrollY} />
+      </View>
 
-      <ScrollView
+      <Animated.ScrollView
         style={styles.flex}
         contentContainerStyle={{
           paddingTop: 0,
@@ -272,7 +279,6 @@ export default function HomeScreen() {
         }>
         {/* ── 첫 화면: Spatial Canvas ── */}
         <View style={[styles.hero, { height: heroH }]}>
-          <SpatialHero motion={motion} active={!heroOff} />
           <View style={styles.heroCopy} pointerEvents="none">
             <Text style={styles.headline}>{'현장을 스캔하고,\n바로 연결하세요.'}</Text>
             <Text style={styles.subline} numberOfLines={1}>
@@ -342,9 +348,20 @@ export default function HomeScreen() {
 
           <BrandFoot />
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
 
-      {/* ── 상단 투명 미니멀 헤더 (스크롤하면 은은하게 배경이 깔린다) ── */}
+      {/* ── 상단 헤더 스크롬 — 스크롤하면 헤더 뒤로 어두운 그라데이션이 깔려 글자가 영상에 묻히지 않는다 ── */}
+      <Animated.View
+        style={[styles.headerScrim, { height: headerH + 28, opacity: headerScrimOpacity }]}
+        pointerEvents="none">
+        <LinearGradient
+          colors={['rgba(5,6,8,0.96)', 'rgba(5,6,8,0.82)', 'rgba(5,6,8,0)']}
+          locations={[0, 0.6, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+
+      {/* ── 상단 미니멀 헤더 (스크롤하면 은은하게 배경이 깔린다) ── */}
       <View
         style={[
           styles.header,
@@ -881,9 +898,16 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   headerSolid: {
-    backgroundColor: 'rgba(5,6,8,0.88)',
+    backgroundColor: 'rgba(5,6,8,0.72)',
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.06)',
+    borderBottomColor: 'rgba(255,255,255,0.08)',
+  },
+  headerScrim: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    zIndex: 19,
   },
   brandRow: {
     flexDirection: 'row',
@@ -925,14 +949,12 @@ const styles = StyleSheet.create({
     color: SPATIAL.text,
   },
 
-  /* 히어로 — 브랜드 필름(SpatialHero)이 화면 위쪽을 가득 채우고, 그 아래 어두운 비네팅 위에 카피를 얹는다 */
+  /* 히어로 — 고정 브랜드 필름(SpatialHero) 배경 위로 카피가 스크롤되며 올라간다 (자체 배경 없음) */
   hero: {
     width: '100%',
     maxWidth: 600,
     alignSelf: 'center',
     justifyContent: 'flex-end',
-    overflow: 'hidden',
-    backgroundColor: SPATIAL.bg,
   },
   heroCopy: {
     alignItems: 'center',
@@ -947,6 +969,9 @@ const styles = StyleSheet.create({
     letterSpacing: -1.0,
     color: '#FFFFFF',
     textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.55)',
+    textShadowRadius: 14,
+    textShadowOffset: { width: 0, height: 2 },
   },
   subline: {
     marginTop: 10,
@@ -955,8 +980,11 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     fontWeight: '600',
     letterSpacing: -0.1,
-    color: 'rgba(255,255,255,0.62)',
+    color: 'rgba(255,255,255,0.72)',
     textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.55)',
+    textShadowRadius: 10,
+    textShadowOffset: { width: 0, height: 1 },
   },
 
   /* 실전 덱 */
@@ -981,6 +1009,9 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: -0.4,
     color: '#FFFFFF',
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowRadius: 10,
+    textShadowOffset: { width: 0, height: 1 },
   },
   secMoreBtn: {
     flexDirection: 'row',
@@ -1176,7 +1207,7 @@ const styles = StyleSheet.create({
   },
   scanCardErr: {
     borderColor: 'rgba(255,138,122,0.45)',
-    backgroundColor: 'rgba(30,18,16,0.74)',
+    backgroundColor: 'rgba(30,18,16,0.86)',
   },
   scanRow: {
     flexDirection: 'row',
@@ -1379,8 +1410,11 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: '500',
     textAlign: 'center',
-    color: SPATIAL.text4,
+    color: SPATIAL.text3,
     paddingHorizontal: 12,
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowRadius: 8,
+    textShadowOffset: { width: 0, height: 1 },
   },
   footBrand: { alignItems: 'center', marginTop: 8, paddingHorizontal: 16, paddingVertical: 6 },
   footLaim: {
@@ -1396,7 +1430,10 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontWeight: '500',
     letterSpacing: 0.2,
-    color: SPATIAL.text4,
+    color: SPATIAL.text3,
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowRadius: 8,
+    textShadowOffset: { width: 0, height: 1 },
   },
 
   /* 떠 있는 커맨드 바 */

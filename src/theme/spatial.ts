@@ -7,11 +7,11 @@
 export const SPATIAL = {
   /** 첫 화면 바닥 — 깊은 옵시디언 */
   bg: '#050608',
-  /** 유리 카드 바탕 (반투명 다크 글래스) */
-  panel: 'rgba(19,24,21,0.74)',
+  /** 유리 카드 바탕 (고정 영상이 은은히 비치는 다크 반투명 글래스) */
+  panel: 'rgba(14,16,20,0.80)',
   panelSolid: '#0D120F',
   panelSoft: 'rgba(255,255,255,0.045)',
-  border: 'rgba(255,255,255,0.10)',
+  border: 'rgba(255,255,255,0.11)',
   borderSoft: 'rgba(255,255,255,0.07)',
   borderLime: 'rgba(200,255,62,0.30)',
   lime: '#C8FF3E',

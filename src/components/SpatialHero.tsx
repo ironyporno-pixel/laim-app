@@ -1,5 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Platform, StyleSheet, View, type AppStateStatus } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated,
+  AppState,
+  Easing,
+  Platform,
+  StyleSheet,
+  View,
+  type AppStateStatus,
+} from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect } from 'expo-router';
@@ -13,19 +21,23 @@ const LOOP_VIDEO = require('@/assets/home/brand-loop.mp4');
 /** 0ms 즉시 표시용 첫 프레임 포스터 (영상과 같은 첫 프레임) */
 const POSTER_IMAGE = require('@/assets/home/brand-loop-poster.jpg');
 
-/** 페이드인은 네이티브 드라이버로 — 웹에서는 JS 드라이버 */
+/** 페이드인 · 딤은 네이티브 드라이버로 — 웹에서는 JS 드라이버 */
 const NATIVE_DRIVER = Platform.OS !== 'web';
 
+/** 스크롤 딤 범위 — 0px 선명 → 120px 0.18 → 420px 0.72 (그 뒤로는 0.72 유지) */
+export const HERO_DIM_INPUT: number[] = [0, 120, 420];
+export const HERO_DIM_OUTPUT: number[] = [0, 0.18, 0.72];
+
 /**
- * SpatialHero — 라임 홈 첫 화면의 브랜드 이미지 배경
+ * SpatialHero — 라임 홈 화면 전체에 고정된 브랜드 필름 배경 (ScrollView 뒤에 absolute 로 깔린다)
  * · 영상 위에 아무것도 얹지 않는 순수 배경 필름(글자·숫자·치수 태그 없음)
  * · 포스터를 바로 아래에 깔아 0ms 즉시 표시하고, 영상이 준비(readyToPlay / 첫 프레임)되면 부드럽게 페이드인
  * · 홈 탭 포커스가 빠지거나(useFocusEffect) 앱이 백그라운드로 가면(AppState) 일시정지 → 복귀 시 자동 재생
- * · motionEnabled === false 또는 동작 줄이기(reduceMotion)면 포스터만 보여 준다
- * · 상·하단 어두운 비네팅 그라데이션으로 헤더 · 헤드라인 · 서브 요약 줄 가독성을 확보하고
- *   아래쪽은 덱 배경(#050608)과 끊김 없이 이어지게 한다
+ * · motion === false 또는 동작 줄이기(reduceMotion)면 포스터만 보여 준다
+ * · 상·하단 어두운 비네팅 그라데이션(스크롤 0px 에서는 이 비네팅만) 위로,
+ *   스크롤 값(scrollY)이 내려가면 어두운 딤(#050608)이 0.18 → 0.72 까지 차올라 카드·글씨 가독성을 살린다
  */
-export function SpatialHero({ motion, active = true }: { motion: boolean; active?: boolean }) {
+export function SpatialHero({ motion, scrollY }: { motion: boolean; scrollY?: Animated.Value }) {
   const [focused, setFocused] = useState(true);
   const [appActive, setAppActive] = useState(() => AppState.currentState === 'active');
   const [firstFrame, setFirstFrame] = useState(false);
@@ -66,7 +78,7 @@ export function SpatialHero({ motion, active = true }: { motion: boolean; active
     return () => sub.remove();
   }, []);
 
-  const shouldPlay = motion && active && focused && appActive;
+  const shouldPlay = motion && focused && appActive;
 
   useEffect(() => {
     if (shouldPlay) {
@@ -75,6 +87,19 @@ export function SpatialHero({ motion, active = true }: { motion: boolean; active
       player.pause();
     }
   }, [shouldPlay, player]);
+
+  // 스크롤 딤 — 배경이 고정되어 계속 보이므로, 스크롤한 만큼 어두워져 위로 지나가는 카드·글씨를 받쳐 준다
+  const dimOpacity = useMemo(
+    () =>
+      scrollY
+        ? scrollY.interpolate({
+            inputRange: HERO_DIM_INPUT,
+            outputRange: HERO_DIM_OUTPUT,
+            extrapolate: 'clamp',
+          })
+        : null,
+    [scrollY],
+  );
 
   return (
     <View style={styles.wrap} pointerEvents="none">
@@ -101,7 +126,7 @@ export function SpatialHero({ motion, active = true }: { motion: boolean; active
 
       {/* 상단 어두운 비네팅 — 상태 표시줄 · LAIM 헤더 가독성 */}
       <LinearGradient
-        colors={['rgba(5,6,8,0.94)', 'rgba(5,6,8,0.60)', 'rgba(5,6,8,0)']}
+        colors={['rgba(5,6,8,0.94)', 'rgba(5,6,8,0.58)', 'rgba(5,6,8,0)']}
         locations={[0, 0.42, 1]}
         style={styles.topScrim}
         pointerEvents="none"
@@ -117,13 +142,21 @@ export function SpatialHero({ motion, active = true }: { motion: boolean; active
         pointerEvents="none"
       />
 
-      {/* 하단 어두운 비네팅 — 헤드라인 · 서브 요약 줄 가독성 + 아래 덱 배경(#050608)으로 자연스럽게 연결 */}
+      {/* 하단 어두운 비네팅 — 헤드라인 · 서브 요약 줄 가독성 (화면 맨 아래 기준) */}
       <LinearGradient
-        colors={['rgba(5,6,8,0)', 'rgba(5,6,8,0.55)', 'rgba(5,6,8,0.92)', SPATIAL.bg]}
-        locations={[0, 0.42, 0.8, 1]}
+        colors={['rgba(5,6,8,0)', 'rgba(5,6,8,0.52)', 'rgba(5,6,8,0.88)', 'rgba(5,6,8,0.94)']}
+        locations={[0, 0.16, 0.44, 1]}
         style={styles.bottomScrim}
         pointerEvents="none"
       />
+
+      {/* 스크롤 연동 딤 — 0px 0 → 120px 0.18 → 420px 0.72 */}
+      {dimOpacity ? (
+        <Animated.View
+          style={[StyleSheet.absoluteFill, styles.dim, { opacity: dimOpacity }]}
+          pointerEvents="none"
+        />
+      ) : null}
     </View>
   );
 }
@@ -136,13 +169,14 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     overflow: 'hidden',
+    backgroundColor: SPATIAL.bg,
   },
   topScrim: {
     position: 'absolute',
     left: 0,
     right: 0,
     top: 0,
-    height: '34%',
+    height: '30%',
   },
   bottomScrim: {
     position: 'absolute',
@@ -150,6 +184,9 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: '52%',
+  },
+  dim: {
+    backgroundColor: '#050608',
   },
 });
 
