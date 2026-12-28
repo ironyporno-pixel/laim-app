@@ -24,6 +24,7 @@ import { ago } from '@/components/CommunityCard';
 import { CommandBar } from '@/components/CommandBar';
 import { GlassCard } from '@/components/GlassCard';
 import { HomeCommandSheet } from '@/components/HomeCommandSheet';
+import type { HomeCommandTab, HomeJobDraft, HomeJobFilter } from '@/domain/homeCommand';
 import { LocationSheet } from '@/components/LocationSheet';
 import { NotificationBell } from '@/components/NotificationBell';
 import { PressableScale } from '@/components/PressableScale';
@@ -79,7 +80,18 @@ export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
-  const { state, mode, blocked, refresh } = useApp();
+  const {
+    state,
+    mode,
+    blocked,
+    refresh,
+    setProcess,
+    setRole,
+    setUrgentOnly,
+    setDateFilter,
+    setQuery,
+    setDongFilter,
+  } = useApp();
 
   const [locOpen, setLocOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -140,6 +152,7 @@ export default function HomeScreen() {
       process: '전체' as const,
       role: '전체' as const,
       urgentOnly: false,
+      dongFilter: [] as string[],
       dateFilter: '전체' as const,
     }),
     [state],
@@ -221,6 +234,70 @@ export default function HomeScreen() {
       router.navigate({ pathname: '/(tabs)/tools', params: { tool, t: String(Date.now()) } } as never);
     } else {
       router.navigate({ pathname: '/(tabs)/tools' } as never);
+    }
+  };
+
+  /** 홈 커맨드(AI · 규칙)의 filter_jobs 실행 — 구인구직 탭에 조건을 걸고 바로 이동한다 */
+  const applyJobFilter = (f: HomeJobFilter) => {
+    setProcess((f.process as never) ?? '전체');
+    setRole((f.role as never) ?? '전체');
+    setUrgentOnly(!!f.urgent);
+    setDateFilter((f.dateFilter as never) ?? '전체');
+    setQuery(f.query ?? '');
+    setDongFilter(f.dongs ?? []);
+    router.navigate({ pathname: '/(tabs)/jobs', params: { board: 'jobs', t: String(Date.now()) } } as never);
+  };
+
+  /** 홈 커맨드 draft_job 실행 — 구인 등록 화면에 초안을 미리 채워 연다 */
+  const openDraftJob = (d: HomeJobDraft) => {
+    const params: Record<string, string> = { t: String(Date.now()) };
+    if (d.process) params.process = d.process;
+    if (d.role) params.role = d.role;
+    if (d.title) params.title = d.title;
+    if (d.pay) params.pay = String(d.pay);
+    if (d.date) params.date = d.date;
+    if (d.dong) params.dong = d.dong;
+    if (d.urgent) params.urgent = '1';
+    router.push({ pathname: '/register', params } as never);
+  };
+
+  /** 홈 커맨드 open_tab 실행 */
+  const openTab = (tab: HomeCommandTab) => {
+    const t = String(Date.now());
+    switch (tab) {
+      case 'home':
+        router.navigate({ pathname: '/(tabs)/home', params: { t } } as never);
+        break;
+      case 'jobs':
+        router.navigate({ pathname: '/(tabs)/jobs', params: { board: 'jobs', t } } as never);
+        break;
+      case 'community':
+        router.navigate({ pathname: '/(tabs)/community', params: { t } } as never);
+        break;
+      case 'tools':
+        router.navigate({ pathname: '/(tabs)/tools', params: { t } } as never);
+        break;
+      case 'chats':
+        router.navigate({ pathname: '/(tabs)/chats', params: { t } } as never);
+        break;
+      case 'my':
+        router.navigate({ pathname: '/(tabs)/my', params: { t } } as never);
+        break;
+      case 'info':
+        router.push('/info' as never);
+        break;
+      case 'notifications':
+        router.push('/notifications' as never);
+        break;
+      case 'profile':
+        router.push('/profile' as never);
+        break;
+      case 'register':
+        router.push('/register' as never);
+        break;
+      case 'ledger':
+        router.push('/ledger' as never);
+        break;
     }
   };
 
@@ -408,6 +485,9 @@ export default function HomeScreen() {
         onOpenCommunity={(kind) => goCommunity(kind)}
         onQuickTool={(id) => goTools(id)}
         onWriteJob={() => router.push('/register' as never)}
+        onApplyJobFilter={applyJobFilter}
+        onOpenDraftJob={openDraftJob}
+        onOpenTab={openTab}
       />
     </View>
   );

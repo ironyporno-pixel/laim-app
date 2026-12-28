@@ -547,3 +547,54 @@ export function apiWsEndpointBases(): string[] {
   if (!isLocal) bases.push('wss://laim-ws.km9008.workers.dev/api/ws');
   return bases;
 }
+
+/* ───────────── 홈 하이브리드 AI 검색 · 음성 커맨드 (2단계) ───────────── */
+
+export interface HomeCommandApiResponse {
+  ok: true;
+  action: string;
+  query?: string;
+  dong?: string;
+  process?: string;
+  role?: string;
+  urgent?: boolean;
+  toolId?: string;
+  tab?: string;
+  draftTitle?: string;
+  draftPay?: number;
+  draftDate?: string;
+  dateFilter?: string;
+  reply?: string;
+  model?: string;
+  latencyMs?: number;
+}
+
+/**
+ * POST /api/home/command — 복잡한 자연어 의도 해석 (laim-web · Gemini 3.5 Flash Lite).
+ * · 앱 안 규칙 파서(domain/homeCommand.ts)가 먼저 처리하면 이 API 는 부르지 않는다.
+ * · 429 · 503 · 타임아웃 · 네트워크 오류는 ApiClientError 로 던진다 — 호출한 홈 커맨드 시트가
+ *   기존 글자 검색 결과 + 안내 문구로 폴백한다.
+ */
+export function apiHomeCommand(text: string): Promise<HomeCommandApiResponse> {
+  return request<HomeCommandApiResponse>('/home/command', { method: 'POST', body: { text }, timeoutMs: 14000 });
+}
+
+export interface HomeTranscribeApiResponse {
+  ok: true;
+  transcript: string;
+  engine: string;
+  model?: string;
+  latencyMs?: number;
+}
+
+/**
+ * POST /api/home/transcribe — 짧은 음성 녹음을 글로 받아쓰기.
+ * · 서버는 Workers AI Whisper(env.AI)를 먼저 쓰고, 없거나 실패하면 Gemini 오디오 전사로 폴백한다.
+ */
+export function apiHomeTranscribe(audioBase64: string, mimeType: string): Promise<HomeTranscribeApiResponse> {
+  return request<HomeTranscribeApiResponse>('/home/transcribe', {
+    method: 'POST',
+    body: { audioBase64, mimeType },
+    timeoutMs: 30000,
+  });
+}

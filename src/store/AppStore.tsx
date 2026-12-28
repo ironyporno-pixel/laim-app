@@ -269,6 +269,8 @@ export interface AppState {
   process: ProcessFilter;
   role: RoleFilter;
   urgentOnly: boolean;
+  /** 동네 이름 필터 (빈 배열 = 전체) — 홈 커맨드의 "송파 도배" 같은 필터가 채운다 */
+  dongFilter: string[];
   sortMode: '추천순' | '가까운 순' | '날짜 순';
   query: string;
   jobs: Job[];
@@ -296,6 +298,7 @@ export function createInitialState(): AppState {
     process: '전체',
     role: '전체',
     urgentOnly: false,
+    dongFilter: [],
     sortMode: '가까운 순',
     query: '',
     jobs: buildSeedJobs(now),
@@ -354,6 +357,7 @@ export function filteredJobItems(state: AppState): JobItem[] {
     if (state.process !== '전체' && job.process !== state.process) return false;
     if (state.role !== '전체' && !splitRoles(job.role).includes(state.role)) return false;
     if (state.urgentOnly && !job.urgent) return false;
+    if (state.dongFilter.length > 0 && !state.dongFilter.includes(job.dong)) return false;
     if (state.dateFilter === '오늘' && job.startInDays !== 0) return false;
     if (state.dateFilter === '내일' && job.startInDays !== 1) return false;
     if (state.dateFilter === '이번 주' && job.startInDays > 7) return false;
@@ -401,6 +405,7 @@ export function seekerScore(p: SeekerPost): number {
 export function filteredSeekerPosts(state: AppState): SeekerPost[] {
   const q = state.query.trim().toLowerCase();
   let list = state.process === '전체' ? state.seekerPosts : state.seekerPosts.filter((p) => p.process === state.process);
+  if (state.dongFilter.length > 0) list = list.filter((p) => state.dongFilter.includes(p.dong ?? ''));
   if (q) {
     list = list.filter((p) =>
       [p.name, p.title, p.body, p.process, p.role, p.dong].some((v) => (v ?? '').toLowerCase().includes(q)),
@@ -534,6 +539,8 @@ interface AppContextValue {
   setProcess: (p: ProcessFilter) => void;
   setRole: (r: RoleFilter) => void;
   setUrgentOnly: (v: boolean) => void;
+  /** 동네 이름 필터 설정 (빈 배열 = 전체) */
+  setDongFilter: (dongs: string[]) => void;
   setSortMode: (m: '추천순' | '가까운 순' | '날짜 순') => void;
   setQuery: (q: string) => void;
   toggleFavorite: (jobId: string) => void;
@@ -1148,6 +1155,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const setProcess = useCallback((p: ProcessFilter) => setState((prev) => ({ ...prev, process: p })), []);
   const setRole = useCallback((r: RoleFilter) => setState((prev) => ({ ...prev, role: r })), []);
   const setUrgentOnly = useCallback((v: boolean) => setState((prev) => ({ ...prev, urgentOnly: v })), []);
+  const setDongFilter = useCallback((dongs: string[]) => setState((prev) => ({ ...prev, dongFilter: [...dongs] })), []);
   const setSortMode = useCallback(
     (m: '추천순' | '가까운 순' | '날짜 순') => setState((prev) => ({ ...prev, sortMode: m })),
     [],
@@ -1325,6 +1333,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         role: '전체',
         dateFilter: '전체',
         urgentOnly: false,
+        dongFilter: [],
         sortMode: '가까운 순',
         query: '',
         notices: [
@@ -1384,6 +1393,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       role: '전체',
       dateFilter: '전체',
       urgentOnly: false,
+      dongFilter: [],
       sortMode: '가까운 순',
       query: '',
       notices: [
@@ -2325,6 +2335,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setProcess,
       setRole,
       setUrgentOnly,
+      setDongFilter,
       setSortMode,
       setQuery,
       toggleFavorite,
@@ -2386,6 +2397,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setProcess,
       setRole,
       setUrgentOnly,
+      setDongFilter,
       setSortMode,
       setQuery,
       toggleFavorite,

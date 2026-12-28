@@ -40,6 +40,7 @@ export default function JobsScreen() {
     setProcess,
     setRole,
     setUrgentOnly,
+    setDongFilter,
     setSortMode,
     setDateFilter,
     setQuery,
@@ -90,6 +91,7 @@ export default function JobsScreen() {
     state.process !== '전체' ||
     state.role !== '전체' ||
     state.urgentOnly ||
+    state.dongFilter.length > 0 ||
     state.dateFilter !== '전체' ||
     state.sortMode !== '가까운 순' ||
     state.query.trim().length > 0;
@@ -98,19 +100,25 @@ export default function JobsScreen() {
     setProcess('전체');
     setRole('전체');
     setUrgentOnly(false);
+    setDongFilter([]);
     setDateFilter('전체');
     setSortMode('가까운 순');
     setQuery('');
   };
 
-  // 구직은 공정 · 검색어 · 기본(추천순)이 아닌 정렬이 걸렸을 때만 필터 초기화를 보여 준다
+  // 구직은 공정 · 동네 · 검색어 · 기본(추천순)이 아닌 정렬이 걸렸을 때만 필터 초기화를 보여 준다
   const hasSeekerFilter =
-    state.process !== '전체' || state.query.trim().length > 0 || seekerSort !== '추천순';
+    state.process !== '전체' ||
+    state.dongFilter.length > 0 ||
+    state.query.trim().length > 0 ||
+    seekerSort !== '추천순';
   const resetSeekerFilters = () => {
     setProcess('전체');
+    setDongFilter([]);
     setQuery('');
     setSeekerSort('추천순');
   };
+  const dongFilterLabel = state.dongFilter.join(' · ');
 
   return (
     <View style={styles.root}>
@@ -197,6 +205,15 @@ export default function JobsScreen() {
                 style={styles.filterScroll}
                 contentContainerStyle={styles.filterRow}
                 keyboardShouldPersistTaps="handled">
+                {state.dongFilter.length > 0 ? (
+                  <FilterChip
+                    label={`동네: ${dongFilterLabel}`}
+                    icon="location-outline"
+                    active
+                    onPress={() => setDongFilter([])}
+                    compact
+                  />
+                ) : null}
                 <FilterChip
                   label="추천순"
                   icon="sparkles-outline"
@@ -232,7 +249,8 @@ export default function JobsScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.secTitle}>지금 진행 중인 구인 목록</Text>
                   <Text style={styles.secSub}>
-                    {dong.name} {formatRadiusLabel(state.radiusKm)} · {items.length}건
+                    {dong.name} {formatRadiusLabel(state.radiusKm)}
+                    {state.dongFilter.length > 0 ? ` · ${dongFilterLabel}` : ''} · {items.length}건
                   </Text>
                 </View>
                 {hasFilter ? (
@@ -284,6 +302,15 @@ export default function JobsScreen() {
                 style={styles.filterScroll}
                 contentContainerStyle={styles.filterRow}
                 keyboardShouldPersistTaps="handled">
+                {state.dongFilter.length > 0 ? (
+                  <FilterChip
+                    label={`동네: ${dongFilterLabel}`}
+                    icon="location-outline"
+                    active
+                    onPress={() => setDongFilter([])}
+                    compact
+                  />
+                ) : null}
                 {SEEKER_SORTS.map((s) => (
                   <FilterChip
                     key={s.key}
