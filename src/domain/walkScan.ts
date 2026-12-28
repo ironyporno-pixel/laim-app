@@ -1053,6 +1053,11 @@ export const WALK_SPLAT_ADOPT_MAX_AGE_MS = 60 * 60 * 1000;
 export const WALK_SPLAT_POLL_INTERVAL_MS = 3000;
 export const WALK_SPLAT_WAKE_POLL_INTERVAL_MS = 4000;
 export const WALK_SPLAT_WAKE_REWAKE_MS = 30000;
+/**
+ * 기동 대기 tick 사이가 이보다 벌어지면 앱이 백그라운드에 있어 JS 타이머가 멈춰 있던 시간으로 본다.
+ * (정상 폴링 간격은 4초 — 응답이 조금 늦어도 30초 안에 다음 tick 이 돈다)
+ */
+export const WALK_SPLAT_WAKE_SLEEP_GAP_MS = 30000;
 export const WALK_SPLAT_POLL_MAX_MS = 25 * 60 * 1000;
 /** 완료 배너 자동으로 닫히는 시간 */
 export const WALK_SPLAT_BANNER_MS = 20000;
@@ -1540,6 +1545,25 @@ export function walkSplatWakeOutcome(
   }
   if (splatWakeTimedOut(elapsed)) return { action: 'error', errorText: splatWakeTimeoutText(), ...base };
   return { action: 'wait', ...base };
+}
+
+/**
+ * 앱이 백그라운드에 있어 JS 타이머가 멈춰 있던 시간(sleepGapMs)은 기동 대기 12분 경과에서 뺀다.
+ *
+ *  2026-12-28 16:28 스캔(IMG_5179): [3D로 만들기] 직후 다른 앱(통화)으로 돌아가면 iOS 가 이 앱의 JS 타이머를 멈춘다.
+ *  20분 뒤 앱으로 돌아오면 첫 tick 이 (30초 넘게 지났으므로) 서버를 다시 깨우면서, 멈추기 전 wakeStartedAt 으로
+ *  20분31초를 경과로 세어 곧바로 '3D 서버가 12분 안에 켜지지 않았어요' 로 실패시켰다 — 서버는 그때 막 켜진 상태였다.
+ *  잠시 멈춰 있던 시간만큼 wakeStartedAt 을 뒤로 밀어, 깨어난 뒤 실제로 기다린 시간만 세게 한다.
+ *  (sleepGapMs 가 임계값 이하이면 정상 폴링이므로 잡을 그대로 돌려준다)
+ */
+export function excludeWalkSplatWakeSleep(job: WalkSplatJob, sleepGapMs: number): WalkSplatJob {
+  if (!job || typeof job.wakeStartedAt !== 'number' || !Number.isFinite(job.wakeStartedAt)) return job;
+  if (!Number.isFinite(sleepGapMs) || sleepGapMs <= WALK_SPLAT_WAKE_SLEEP_GAP_MS) return job;
+  return {
+    ...job,
+    wakeStartedAt: job.wakeStartedAt + Math.floor(sleepGapMs),
+    serverElapsedSec: null,
+  };
 }
 
 /** 복원 상태(잡) 응답을 받았을 때 다음 동작 (순수 함수 — 단위 테스트) */

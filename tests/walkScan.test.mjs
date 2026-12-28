@@ -72,7 +72,9 @@ import {
   WALK_SPLAT_UPLOAD_MAX_BYTES,
   WALK_SPLAT_UPLOAD_RETRIES,
   WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS,
+  WALK_SPLAT_WAKE_SLEEP_GAP_MS,
   createWalkSplatJob,
+  excludeWalkSplatWakeSleep,
   deserializeWalkSplatJob,
   deserializeWalkSplatResults,
   findWalkSplatResult,
@@ -920,6 +922,63 @@ test('백그라운드 3D 잡: 서버 상태 → 다음 동작 (ready→업로드
   // 그 사이 서버가 ready 가 됐으면 12분이 지났어도 업로드로 넘어간다
   assert.equal(walkSplatWakeOutcome(job, server({ state: 'ready' }), now + 20 * 60 * 1000).action, 'upload');
 });
+
+test('백그라운드 3D 잡: 앱이 백그라운드에 있던 시간은 기동 대기 12분 경과에서 뺀다 (2026-12-28 16:28 실패)', () => {
+  const t0 = 1_798_440_000_000; // 2026-12-28 16:20:00 KST 쯤
+  const wakeAt = t0 + 8 * 60 * 1000 + 35_000; // 16:28:35 [3D로 만들기]
+  const job = createWalkSplatJob({ scan: scanOf(20), quality: 'standard', now: wakeAt });
+  assert.equal(job.wakeStartedAt, wakeAt);
+  const server = (over) => ({
+    state: 'starting',
+    autoPower: true,
+    elapsedSec: 0,
+    etaMinSec: 240,
+    etaMaxSec: 420,
+    leaseLeftSec: 700,
+    activeJobId: null,
+    storage: 'd1',
+    ...over,
+  });
+
+  // 백그라운드에 20분 있다가 돌아온 첫 tick (16:49:07) — 서버를 다시 깨서 starting, 서버 경과는 0초
+  const resumeAt = wakeAt + 20 * 60 * 1000 + 31_000;
+  const sleepGap = resumeAt - wakeAt;
+  assert.ok(sleepGap > WALK_SPLAT_WAKE_SLEEP_GAP_MS);
+
+  // 고치기 전: 멈추기 전 wakeStartedAt 으로 20분31초를 세어 곧바로 타임아웃 오류가 났다
+  const before = walkSplatWakeOutcome(job, server(), resumeAt);
+  assert.equal(before.action, 'error');
+  assert.match(before.errorText, /12분/);
+
+  // 고친 뒤: 잠시 멈춰 있던 시간만큼 wakeStartedAt 을 뒤로 밀어 경과가 새로 시작된다 → 대기
+  const shifted = excludeWalkSplatWakeSleep(job, sleepGap);
+  assert.notEqual(shifted, job);
+  assert.equal(shifted.wakeStartedAt, wakeAt + Math.floor(sleepGap));
+  assert.equal(shifted.serverElapsedSec, null);
+  assert.equal(shifted.phase, job.phase);
+  assert.equal(shifted.id, job.id);
+  assert.equal(shifted.frames.length, job.frames.length);
+  const after = walkSplatWakeOutcome(shifted, server(), resumeAt);
+  assert.equal(after.action, 'wait');
+  assert.ok(wakeElapsedAfter(shifted, resumeAt) < 60);
+
+  // 정상 폴링 간격(4초)처럼 짧은 간격은 그대로 — 잡을 건드리지 않는다
+  assert.equal(excludeWalkSplatWakeSleep(job, 4000), job);
+  assert.equal(excludeWalkSplatWakeSleep(job, WALK_SPLAT_WAKE_SLEEP_GAP_MS), job);
+  // wakeStartedAt 이 없는 잡도 그대로
+  assert.equal(excludeWalkSplatWakeSleep({ ...job, wakeStartedAt: null }, sleepGap).wakeStartedAt, null);
+  // 엄청 오래 멈춰 있다 돌아와 서버가 이미 ready 면 그대로 업로드
+  assert.equal(walkSplatWakeOutcome(shifted, server({ state: 'ready' }), resumeAt).action, 'upload');
+  // 깨어난 뒤 실제로 다시 12분이 지나면 여전히 타임아웃된다
+  const late = wakeElapsedAfter(shifted, shifted.wakeStartedAt + 12 * 60 * 1000 + 1000);
+  assert.ok(splatWakeTimedOut(late));
+  assert.equal(walkSplatWakeOutcome(shifted, server({ elapsedSec: 0 }), shifted.wakeStartedAt + 12 * 60 * 1000 + 1000).action, 'error');
+});
+
+/** 시험용 — 보정된 wakeStartedAt 으로 잰 기기 경과(초) */
+function wakeElapsedAfter(job, now) {
+    return Math.max(0, Math.floor((now - job.wakeStartedAt) / 1000));
+}
 
 test('백그라운드 3D 잡: 복원 상태 → done/failed/wait/25분 초과 오류', () => {
   const now = 8_000_000;

@@ -37,7 +37,9 @@ import {
   WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS,
   WALK_SPLAT_WAKE_POLL_INTERVAL_MS,
   WALK_SPLAT_WAKE_REWAKE_MS,
+  WALK_SPLAT_WAKE_SLEEP_GAP_MS,
   createWalkSplatJob,
+  excludeWalkSplatWakeSleep,
   findWalkSplatResult,
   planWalkUploadFrames,
   removeWalkSplatResult,
@@ -126,6 +128,8 @@ interface WakeMeta {
   jobId: string | null;
   didWake: boolean;
   lastWakeAt: number;
+  /** 마지막 waking tick 이 돈 시각 — 앱이 백그라운드에 있던(타이머가 멈춘) 시간을 기동 대기 경과에서 빼는 데 쓴다 */
+  lastTickAt: number;
 }
 
 export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
@@ -140,7 +144,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
   const [viewer, setViewer] = useState<WalkSplatViewerTarget | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const walkModalOpenRef = useRef(false);
-  const wakeMetaRef = useRef<WakeMeta>({ jobId: null, didWake: false, lastWakeAt: 0 });
+  const wakeMetaRef = useRef<WakeMeta>({ jobId: null, didWake: false, lastWakeAt: 0, lastTickAt: 0 });
   const calcHandlerRef = useRef<(() => void) | null>(null);
   const [hasCalcHandler, setHasCalcHandler] = useState(false);
 
@@ -321,14 +325,28 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     if (wakeMetaRef.current.jobId !== jobId) {
-      wakeMetaRef.current = { jobId, didWake: false, lastWakeAt: 0 };
+      wakeMetaRef.current = { jobId, didWake: false, lastWakeAt: 0, lastTickAt: 0 };
     }
 
     const tick = async () => {
-      const cur = jobRef.current;
+      let cur = jobRef.current;
       if (!alive || !cur || cur.id !== jobId || cur.phase !== 'waking') return;
       const meta = wakeMetaRef.current;
       const now = Date.now();
+      // 2026-12-28(IMG_5179): 앱이 백그라운드에 있어 타이머가 멈춰 있던 시간은 대기 경과에서 뺀다.
+      //   돌아온 첫 tick 이 30초 넘게 벌어졌으면 서버를 다시 깨우게 되는데, 그때 멈추기 전 wakeStartedAt 으로
+      //   20분을 경과로 세어 곧바로 '12분 초과' 타임아웃으로 실패하던 문제를 막는다.
+      if (meta.lastTickAt > 0) {
+        const sleepGap = now - meta.lastTickAt;
+        if (sleepGap > WALK_SPLAT_WAKE_SLEEP_GAP_MS) {
+          const shifted = excludeWalkSplatWakeSleep(cur, sleepGap);
+          if (shifted !== cur) {
+            applyJob(shifted, true);
+            cur = shifted;
+          }
+        }
+      }
+      meta.lastTickAt = now;
       let st: SplatServerStatus | null = null;
       try {
         if (!meta.didWake || now - meta.lastWakeAt > WALK_SPLAT_WAKE_REWAKE_MS) {
@@ -608,7 +626,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       const frames = Array.isArray(scan?.frames) ? scan.frames.filter((f) => typeof f === 'string' && f.length > 0) : [];
       if (frames.length < WALK_MIN_FRAMES) return null;
       const next = createWalkSplatJob({ scan, quality, dims: dims ?? [], now: Date.now() });
-      wakeMetaRef.current = { jobId: next.id, didWake: false, lastWakeAt: 0 };
+      wakeMetaRef.current = { jobId: next.id, didWake: false, lastWakeAt: 0, lastTickAt: 0 };
       applyJob(next, true);
       applyBanner(null);
       applyRecentDone(null);
@@ -654,7 +672,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       frames,
       frameCount: frames.length,
     };
-    wakeMetaRef.current = { jobId: next.id, didWake: false, lastWakeAt: 0 };
+    wakeMetaRef.current = { jobId: next.id, didWake: false, lastWakeAt: 0, lastTickAt: 0 };
     applyJob(next, true);
   }, [applyJob]);
 
