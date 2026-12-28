@@ -43,6 +43,8 @@ function renderGlyph(id: ToolId): React.ReactNode {
       return <MappingGlyph />;
     case 'docscan':
       return <DocScanGlyph />;
+    case 'tour':
+      return <TourGlyph />;
     case 'unit':
       return <UnitGlyph />;
     case 'stair':
@@ -58,6 +60,19 @@ function renderGlyph(id: ToolId): React.ReactNode {
     default:
       return null;
   }
+}
+
+/* 360° 로드뷰 — 둥근 파노라마 띠 + 걸어가는 화살표 */
+function TourGlyph() {
+  return (
+    <View style={glyphStyles.center}>
+      <MaterialCommunityIcons name="panorama-wide-angle" size={58} color={colors.lime} />
+      <View style={glyphStyles.tourArrow}>
+        <Ionicons name="arrow-forward" size={13} color={colors.onLime} />
+      </View>
+      <Text style={glyphStyles.tour360}>360°</Text>
+    </View>
+  );
 }
 
 /* 일당·정산 — 지폐 다발 */
@@ -193,6 +208,29 @@ const glyphStyles = themedStyles(() =>
   StyleSheet.create({
     canvas: { width: 84, height: 84 },
     center: { width: 84, height: 84, alignItems: 'center', justifyContent: 'center' },
+
+    // 360° 로드뷰
+    tourArrow: {
+      position: 'absolute',
+      right: 16,
+      top: 16,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      backgroundColor: colors.lime,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    tour360: {
+      position: 'absolute',
+      left: 14,
+      bottom: 14,
+      fontSize: 13,
+      lineHeight: 16,
+      fontWeight: '900',
+      letterSpacing: 0.3,
+      color: colors.lime,
+    },
 
     // 일당·정산
     won: {

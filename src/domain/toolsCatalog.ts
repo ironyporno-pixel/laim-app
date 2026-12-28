@@ -18,6 +18,7 @@ export type ToolId =
   | 'stud'
   | 'mapping'
   | 'docscan'
+  | 'tour'
   | 'unit'
   | 'stair'
   | 'tile'
@@ -193,6 +194,27 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     },
   },
   {
+    id: 'tour',
+    label: '360° 로드뷰',
+    title: '360° 로드뷰',
+    open: 'sheet',
+    guide: {
+      first: [
+        '지점마다 한 바퀴 돌며 찍은 사진 위에 화살표를 놓아 걸어 다니며 보는 무료 투어예요.',
+        '「새 현장 투어 만들기」로 시작하고, 안내하는 다음 지점을 그 자리에서 찍으세요.',
+      ],
+      manual: [
+        '「새 현장 투어 만들기」로 현장을 하나 만들고, 지점 이름 칸을 채워요.',
+        '기본 순서(현관 → 거실 → 주방 → 방 1 · 방 2 → 욕실 → 베란다 → 계단)로 다음에 찍을 곳을 알려 줘요. 다른 이름은 직접 넣거나 칸을 건너뛰면 돼요.',
+        '그 자리에 서서 제자리에서 한 바퀴 돌며 찍어요. 360° 사진은 좌우로 끝없이 돌려 볼 수 있고, 일반 사진도 그대로 투어에 쓸 수 있어요.',
+        '뷰어에서 보고 있는 방향에 「화살표 놓기」를 누르면 그 자리에 다음 지점으로 가는 화살표가 생겨요.',
+        '화살표를 누르면 살짝 확대되며 그 지점으로 이동하고, 아래 지점 칩으로도 바로 점프해요.',
+        '지점 이름·층은 「이름·층」에서 바꾸고, 지점을 지우면 이어져 있던 화살표도 함께 정리돼요.',
+      ],
+      caution: '360° 사진은 아이폰 파노라마·360° 카메라로 찍은 사진이 가장 좋아요. 사진을 이어 붙이는 자동 스티칭은 하지 않아요.',
+    },
+  },
+  {
     id: 'unit',
     label: '평·헤베·루베',
     title: '평·헤베·루베',
@@ -319,7 +341,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
     id: 'sensor',
     title: '카메라·센서 계기',
-    items: ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan'],
+    items: ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour'],
   },
   {
     id: 'calc',
@@ -417,6 +439,16 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
     return {
       title: FALLBACK_TITLE,
       body: '각재 찾기는 자기 센서가 있는 휴대폰 앱에서만 써요. 웹에서는 열 수 없어요.',
+      manualTool: null,
+      manualLabel: null,
+    };
+  }
+
+  if (id === 'tour') {
+    if (!web) return null;
+    return {
+      title: FALLBACK_TITLE,
+      body: '360° 로드뷰 투어는 사진을 찍는 휴대폰 앱에서만 써요. 웹에서는 열 수 없어요.',
       manualTool: null,
       manualLabel: null,
     };

@@ -42,9 +42,12 @@ const SEED = {
   floorEstimated: false,
 };
 
-test('도구 카탈로그 — 11개 도구, id 중복 없음, 라벨·제목이 있다', () => {
-  assert.equal(TOOL_CATALOG.length, 11);
-  assert.equal(new Set(TOOL_IDS).size, 11);
+test('도구 카탈로그 — 12개 도구(360° 로드뷰 포함), id 중복 없음, 라벨·제목이 있다', () => {
+  assert.equal(TOOL_CATALOG.length, 12);
+  assert.equal(new Set(TOOL_IDS).size, 12);
+  assert.equal(getTool('tour').label, '360° 로드뷰');
+  assert.equal(getTool('tour').title, '360° 로드뷰');
+  assert.equal(getTool('tour').open, 'sheet');
   for (const t of TOOL_CATALOG) {
     assert.ok(t.label.length > 0 && t.label.length <= 8, `짧은 이름: ${t.label}`);
     assert.ok(t.title.length > 0);
@@ -54,14 +57,14 @@ test('도구 카탈로그 — 11개 도구, id 중복 없음, 라벨·제목이 
   }
 });
 
-test('두 묶음 — 위: 카메라·센서 계기 6개(문서 스캔 포함), 아래: 계산·기록 5개', () => {
+test('두 묶음 — 위: 카메라·센서 계기 7개(문서 스캔·360° 로드뷰 포함), 아래: 계산·기록 5개', () => {
   assert.deepEqual(
     TOOL_GROUPS.map((g) => g.id),
     ['sensor', 'calc'],
   );
   const sensor = TOOL_GROUPS.find((g) => g.id === 'sensor');
   const calc = TOOL_GROUPS.find((g) => g.id === 'calc');
-  assert.deepEqual([...sensor.items], ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan']);
+  assert.deepEqual([...sensor.items], ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour']);
   assert.deepEqual([...calc.items], ['pay', 'unit', 'stair', 'tile', 'calc']);
   // 모든 도구가 정확히 한 묶음에만 들어간다
   const all = [...sensor.items, ...calc.items].sort();
@@ -70,7 +73,7 @@ test('두 묶음 — 위: 카메라·센서 계기 6개(문서 스캔 포함), �
   for (const id of calc.items) assert.equal(isSensorTool(id), false);
 });
 
-test('그리드 줄 나누기 — 2열 기본, 카메라·센서 6개는 2·2·2, 계산·기록 5개는 2·2·1', () => {
+test('그리드 줄 나누기 — 2열 기본, 카메라·센서 7개는 2·2·2·1, 계산·기록 5개는 2·2·1', () => {
   assert.equal(TOOL_GRID_COLUMNS, 2);
   assert.deepEqual(chunkRows([1, 2, 3, 4, 5]), [[1, 2], [3, 4], [5]]);
   assert.deepEqual(chunkRows([1, 2, 3, 4], 3), [[1, 2, 3], [4]]);
@@ -82,12 +85,13 @@ test('그리드 줄 나누기 — 2열 기본, 카메라·센서 6개는 2·2·2
   assert.deepEqual(
     groups.map((g) => g.rows.map((r) => r.length)),
     [
-      [2, 2, 2],
+      [2, 2, 2, 1],
       [2, 2, 1],
     ],
   );
   assert.equal(groups[0].rows[0][0].id, 'scan');
   assert.equal(groups[0].rows[2][1].id, 'docscan');
+  assert.equal(groups[0].rows[3][0].id, 'tour');
   assert.equal(groups[1].rows[0][0].id, 'pay');
   assert.equal(gridItemWidthPercent(2), '50%');
   assert.equal(gridItemWidthPercent(4), '25%');
@@ -231,4 +235,11 @@ test('기기 지원 안내 — 계산 도구는 어디서나, 카메라·센서 
   assert.ok(toolFallbackNotice('docscan', { platform: 'android' }));
   assert.equal(toolFallbackNotice('docscan', iosFull), null);
   assert.equal(toolFallbackNotice('docscan', iosOld), null);
+
+  // 360° 로드뷰(사진 촬영·앨범): 웹만 안내 / 아이폰 앱은 그대로
+  const tourWeb = toolFallbackNotice('tour', web);
+  assert.ok(tourWeb);
+  assert.equal(tourWeb.manualTool, null);
+  assert.equal(toolFallbackNotice('tour', iosFull), null);
+  assert.equal(toolFallbackNotice('tour', { platform: 'android' }), null);
 });
