@@ -29,7 +29,7 @@ function previewOf(room: ChatRoom): string {
   if (!last) return '아직 메시지가 없어요';
   if (last.kind === 'confirm') return '✓ 작업 확정 카드';
   if (last.kind === 'review') {
-    return last.review?.direction === 'to-me' ? '상대가 추천 태그를 남겼어요' : '추천 태그를 남겼어요';
+    return last.review?.direction === 'to-me' ? '상대가 평판을 남겼어요' : '평판을 남겼어요';
   }
   if (last.kind === 'system') return last.text;
   return `${last.from === 'me' ? '나: ' : ''}${last.text.replace(/\n/g, ' ')}`;

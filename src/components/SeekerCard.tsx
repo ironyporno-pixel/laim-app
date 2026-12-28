@@ -9,16 +9,16 @@ import { formatPay } from '@/domain/format';
 import type { SeekerPost } from '@/domain/types';
 import { colors, radius, themedStyles } from '@/theme/tokens';
 
-/** 신뢰도 한 줄 — '신뢰도 42.8 · 추천 태그 12' (있는 값만, 없으면 null) */
+/** 신뢰도 한 줄 — '신뢰도 42.8 · 평판 12' (있는 값만, 없으면 null) */
 function reliabilityLine(p: SeekerPost): string | null {
   const parts: string[] = [];
   if (typeof p.temp === 'number') parts.push(`신뢰도 ${p.temp.toFixed(1)}`);
-  if (typeof p.tagsCount === 'number') parts.push(`추천 태그 ${p.tagsCount}`);
+  if (typeof p.tagsCount === 'number') parts.push(`평판 ${p.tagsCount}`);
   return parts.length ? parts.join(' · ') : null;
 }
 
 /**
- * 구직 카드 — 이름 아래에 신뢰도·추천 태그 줄과 공정·경력·지역 줄을 나눠 여유 있게 읽히게 한다.
+ * 구직 카드 — 이름 아래에 신뢰도·평판 줄과 공정·경력·지역 줄을 나눠 여유 있게 읽히게 한다.
  * (글자 13.5/19 · 색 대비 ink2~ink3 · 제목은 한글 어절 단위로 줄바꿈)
  */
 export function SeekerCard({ post: p, onPress }: { post: SeekerPost; onPress?: () => void }) {

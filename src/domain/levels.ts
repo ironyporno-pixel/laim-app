@@ -95,7 +95,7 @@ export function nextLevelInfo(m: LevelMetrics): NextLevelInfo {
   const parts: string[] = [];
   if (remaining.jobs > 0) parts.push(`작업 ${remaining.jobs}건`);
   if (remaining.rehires > 0) parts.push(`재요청 ${remaining.rehires}회`);
-  if (remaining.tags > 0) parts.push(`추천 태그 ${remaining.tags}개`);
+  if (remaining.tags > 0) parts.push(`평판 ${remaining.tags}개`);
   if (remaining.temp > 0) parts.push(`신뢰도 ${remaining.temp.toFixed(1)}`);
   const name =
     next.key === 'standard'
@@ -112,12 +112,14 @@ export function nextLevelInfo(m: LevelMetrics): NextLevelInfo {
   return { current, next, progress, remaining, summary };
 }
 
-/** 긍정 추천 태그 5종 (plan §3-4) */
+/** 긍정 평판 7종 (plan §3-4) */
 export const REVIEW_TAGS = [
   '시간 약속을 잘 지켜요',
   '마감이 깔끔해요',
   '현장 소통이 빨라요',
   '뒷정리가 좋아요',
+  '작업 속도가 빨라요',
+  '정교해요',
   '다시 부르고 싶어요',
 ] as const;
 

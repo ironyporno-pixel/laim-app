@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { apiOpsTicket, getStoredToken } from '@/api/client';
@@ -62,6 +63,8 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
   const myLevel = levelOf(metrics);
   const next = nextLevelInfo(metrics);
   const nextSpec = next.next;
+  /** '메이커 등급' 섹션 — 기본은 접힘, 헤더를 누르면 5단계 설명이 펼쳐진다 */
+  const [levelOpen, setLevelOpen] = useState(false);
 
   const tagCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -219,19 +222,18 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
           <View style={styles.statRow}>
             <Stat label="완료 작업" value={`${me.completedJobs}건`} />
             <Stat label="재호출" value={`${me.rehires}회`} />
-            <Stat label="받은 추천" value={`${me.tagsReceived.length}개`} />
+            <Stat label="받은 평판" value={`${me.tagsReceived.length}개`} />
             <Stat label="노쇼" value="0건" />
           </View>
         </View>
 
-        {/* 받은 추천 태그 */}
+        {/* 받은 평판 */}
         <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>받은 추천 태그</Text>
-          <Text style={styles.sectionSub}>다음 지원자 카드에 신뢰 자산으로 보여요</Text>
+          <Text style={styles.sectionTitle}>받은 평판</Text>
         </View>
         {tagCounts.length === 0 ? (
           <View style={styles.emptyTags}>
-            <Text style={styles.emptyTagsText}>아직 받은 추천 태그가 없어요. 작업을 완료하면 서로 태그를 남길 수 있어요.</Text>
+            <Text style={styles.emptyTagsText}>아직 받은 평판이 없어요. 작업을 완료하면 서로 남길 수 있어요.</Text>
           </View>
         ) : (
           <View style={styles.tagWrap}>
@@ -245,35 +247,48 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
           </View>
         )}
 
-        {/* 등급 안내 */}
-        <View style={styles.sectionHead}>
-          <Text style={styles.sectionTitle}>메이커 등급</Text>
-          <Text style={styles.sectionSub}>베이직 → 스탠다드 → 프로 → 마스터 → 그랜드마스터</Text>
-        </View>
-        <View style={styles.levelList}>
-          {LEVELS.map((spec) => {
-            const cur = spec.key === myLevel;
-            return (
-              <View key={spec.key} style={[styles.levelRow, cur && styles.levelRowCur]}>
-                <LevelBadge level={spec.key} size="sm" />
-                <Text style={styles.levelCond} numberOfLines={2}>
-                  {spec.key === 'rookie'
-                    ? '가입 완료'
-                    : [
-                        spec.minJobs > 0 ? `완료 ${spec.minJobs}건+` : null,
-                        spec.minTemp > 0 ? `신뢰도 ${spec.minTemp}+` : null,
-                        spec.minRehires > 0 ? `재호출 ${spec.minRehires}회+` : null,
-                        spec.minTags > 0 ? `추천 ${spec.minTags}개+` : null,
-                        spec.key === 'master' ? '노쇼 0건' : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                </Text>
-                {cur ? <Text style={styles.levelCurrent}>현재</Text> : null}
-              </View>
-            );
-          })}
-        </View>
+        {/* 등급 안내 — 기본은 접힘, 누르면 5단계 설명이 펼쳐진다 */}
+        <PressableScale
+          style={styles.levelHead}
+          onPress={() => setLevelOpen((open) => !open)}
+          haptic="selection"
+          accessibilityRole="button"
+          accessibilityState={{ expanded: levelOpen }}
+          accessibilityLabel={levelOpen ? '메이커 등급 설명 접기' : '메이커 등급 설명 펼치기'}>
+          <Text style={styles.levelHeadTitle}>메이커 등급</Text>
+          <LevelBadge level={myLevel} size="sm" />
+          <View style={{ flex: 1 }} />
+          <Ionicons name={levelOpen ? 'chevron-up' : 'chevron-down'} size={18} color={colors.ink3} />
+        </PressableScale>
+        {levelOpen ? (
+          <Animated.View entering={FadeInDown.duration(220)} exiting={FadeOutUp.duration(140)}>
+            <Text style={styles.levelSub}>베이직 → 스탠다드 → 프로 → 마스터 → 그랜드마스터</Text>
+            <View style={styles.levelList}>
+              {LEVELS.map((spec) => {
+                const cur = spec.key === myLevel;
+                return (
+                  <View key={spec.key} style={[styles.levelRow, cur && styles.levelRowCur]}>
+                    <LevelBadge level={spec.key} size="sm" />
+                    <Text style={styles.levelCond} numberOfLines={2}>
+                      {spec.key === 'rookie'
+                        ? '가입 완료'
+                        : [
+                            spec.minJobs > 0 ? `완료 ${spec.minJobs}건+` : null,
+                            spec.minTemp > 0 ? `신뢰도 ${spec.minTemp}+` : null,
+                            spec.minRehires > 0 ? `재호출 ${spec.minRehires}회+` : null,
+                            spec.minTags > 0 ? `평판 ${spec.minTags}개+` : null,
+                            spec.key === 'master' ? '노쇼 0건' : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                    </Text>
+                    {cur ? <Text style={styles.levelCurrent}>현재</Text> : null}
+                  </View>
+                );
+              })}
+            </View>
+          </Animated.View>
+        ) : null}
 
         {/* 메뉴 */}
         <View style={styles.menuCard}>
@@ -288,7 +303,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
           <MenuRow
             icon="chatbubble-ellipses-outline"
             label="받은 후기"
-            sub={`받은 후기 ${reviewsCount}건 · 추천 태그 ${me.tagsReceived.length}개`}
+            sub={`받은 후기 ${reviewsCount}건 · 평판 ${me.tagsReceived.length}개`}
             onPress={() => navigate(() => router.push('/reviews' as never))}
           />
           <MenuRow
@@ -700,6 +715,23 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '700',
     color: colors.limeInk,
     opacity: 0.85,
+  },
+  levelHead: {
+    marginTop: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+  },
+  levelHeadTitle: {
+    ...type.header,
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  levelSub: {
+    ...type.small,
+    marginTop: 2,
+    marginBottom: 10,
   },
   levelList: {
     gap: 6,

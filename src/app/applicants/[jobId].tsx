@@ -162,7 +162,7 @@ export default function ApplicantsScreen() {
                     </View>
                   </View>
 
-                  {/* 받은 추천 태그 */}
+                  {/* 받은 평판 */}
                   {a.tags.length > 0 ? (
                     <View style={styles.tagPill}>
                       <Ionicons name="thumbs-up" size={13} color={colors.limeInk} />
@@ -286,7 +286,7 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
         </View>
         <View style={styles.statBox}>
           <Text style={styles.statValue}>{a.tagsCount}개</Text>
-          <Text style={styles.statLabel}>받은 추천</Text>
+          <Text style={styles.statLabel}>받은 평판</Text>
         </View>
         <View style={styles.statBox}>
           <Text style={styles.statValue}>{a.noShows ?? 0}건</Text>
@@ -296,7 +296,7 @@ function ApplicantDetail({ applicant: a, job }: { applicant: Applicant; job: Job
 
       {a.tags.length > 0 ? (
         <View style={{ gap: 6 }}>
-          <Text style={styles.detailLabel}>받은 추천 태그</Text>
+          <Text style={styles.detailLabel}>받은 평판</Text>
           <View style={styles.chipWrap}>
             {a.tags.map((t) => (
               <View key={t} style={styles.tagPill}>

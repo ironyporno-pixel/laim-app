@@ -1733,7 +1733,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             id: uid('msg'),
             from: 'them',
             kind: 'text',
-            text: '수고하셨습니다! 오늘 작업 어떠셨나요? 추천 태그를 남겨 주세요.',
+            text: '수고하셨습니다! 오늘 작업 어떠셨나요? 평판을 남겨 주세요.',
             time,
             createdAt: now + 1,
           },
@@ -1801,7 +1801,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             id: uid('msg'),
             from: 'me',
             kind: 'review',
-            text: '추천 태그를 남겼어요',
+            text: '평판을 남겼어요',
             time,
             createdAt: now,
             review: { tags: tags2, delta, direction: 'to-them', note },
@@ -1864,7 +1864,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               id: uid('msg'),
               from: 'them',
               kind: 'text',
-              text: '감사합니다! 저도 추천 태그 남겼어요.',
+              text: '감사합니다! 저도 평판 남겼어요.',
               time: t,
               createdAt: tNow,
             },
@@ -1872,7 +1872,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               id: uid('msg'),
               from: 'them',
               kind: 'review',
-              text: '추천 태그를 남겼어요',
+              text: '평판을 남겼어요',
               time: t,
               createdAt: tNow + 1,
               review: { tags: counterTags, delta: counterDelta, direction: 'to-me' },
@@ -1901,7 +1901,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             },
           };
         });
-        notify(`나도 추천 태그를 받았어요! 신뢰도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
+        notify(`나도 평판을 받았어요! 신뢰도 ${before.toFixed(1)}° → ${after.toFixed(1)}°`);
       }, 1600);
     },
     [notify, refresh],

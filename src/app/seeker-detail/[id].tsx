@@ -191,7 +191,7 @@ export default function SeekerDetailScreen() {
                   <Ionicons name="shield-checkmark-outline" size={18} color={colors.limeInk} />
                   <Text style={styles.infoText}>
                     {typeof post.temp === 'number' ? `신뢰도 ${post.temp.toFixed(1)}` : '신뢰도 —'}
-                    {typeof post.tagsCount === 'number' ? ` · 추천 태그 ${post.tagsCount}` : ''}
+                    {typeof post.tagsCount === 'number' ? ` · 평판 ${post.tagsCount}` : ''}
                     {post.createdAt ? ` · ${ago(post.createdAt)} 등록` : ''}
                   </Text>
                 </View>

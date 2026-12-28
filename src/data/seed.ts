@@ -1506,7 +1506,7 @@ export function buildSeedRooms(now: number): ChatRoom[] {
           id: 'rm-10',
           from: 'me',
           kind: 'review',
-          text: '추천 태그를 남겼어요',
+          text: '평판을 남겼어요',
           time: timeAt(now, 3 * 24 * 60),
           createdAt: now - 3 * 24 * 3600_000,
           review: { tags: ['현장 정리가 깔끔해요', '시간 약속을 잘 지켜요'], delta: 1.0, direction: 'to-them', note: '폐기물 당일 반출도 깔끔했습니다.' },
@@ -1515,7 +1515,7 @@ export function buildSeedRooms(now: number): ChatRoom[] {
           id: 'rm-11',
           from: 'them',
           kind: 'review',
-          text: '추천 태그를 남겼어요',
+          text: '평판을 남겼어요',
           time: timeAt(now, 3 * 24 * 60 - 5),
           createdAt: now - 3 * 24 * 3600_000 + 60000,
           review: {
@@ -1564,7 +1564,7 @@ export const AUTO_REPLIES = {
     '주차는 현장 앞에 가능해요. 도착하시면 연락 주세요.',
     '자재는 제가 미리 준비해 둘게요.',
   ],
-  completed: ['수고하셨습니다! 오늘 작업 만족스러우셨으면 추천 태그 부탁드려요.'],
+  completed: ['수고하셨습니다! 오늘 작업 만족스러우셨으면 평판 부탁드려요.'],
 } as const;
 
 /** 상대가 나에게 남겨 주는 추천 태그 (후기 시뮬레이션) */
@@ -1619,7 +1619,7 @@ export const TERMS: Record<'terms' | 'location' | 'privacy', TermDoc> = {
       },
       {
         heading: '제9조 (신뢰도와 등급)',
-        body: '신뢰도는 작업 완료, 긍정 추천 태그, 재호출 등으로 올라가고 일방 취소·노쇼·부정 태그로 내려가는 누적형 지표입니다. 등급(베이직·스탠다드·프로·마스터)은 공개된 기준에 따라 부여되며, 어뷰징이 확인되면 일시 해제될 수 있습니다.',
+        body: '신뢰도는 작업 완료, 긍정 평판, 재호출 등으로 올라가고 일방 취소·노쇼·부정 평판으로 내려가는 누적형 지표입니다. 등급(베이직·스탠다드·프로·마스터)은 공개된 기준에 따라 부여되며, 어뷰징이 확인되면 일시 해제될 수 있습니다.',
       },
       {
         heading: '제10조 (유료 서비스)',

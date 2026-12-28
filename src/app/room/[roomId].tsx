@@ -198,7 +198,7 @@ export default function RoomScreen() {
       doIt();
       return;
     }
-    Alert.alert('작업을 완료할까요?', '완료 처리하면 신뢰도 +1.0 오르고, 서로 추천 태그를 남길 수 있어요.', [
+    Alert.alert('작업을 완료할까요?', '완료 처리하면 신뢰도 +1.0 오르고, 서로 평판을 남길 수 있어요.', [
       { text: '취소', style: 'cancel' },
       { text: '작업 완료', onPress: doIt },
     ]);
@@ -418,7 +418,7 @@ export default function RoomScreen() {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
           }
           setReviewOpen(false);
-          notify('추천 태그를 보냈어요');
+          notify('평판을 보냈어요');
         }}
       />
 
@@ -570,7 +570,7 @@ function ReviewBubble({ review, peerName, time }: { review: ReviewCard; peerName
       <View style={styles.reviewHead}>
         <Ionicons name="thumbs-up" size={16} color={colors.limeInk} />
         <Text style={styles.reviewTitle} numberOfLines={2}>
-          {mine ? '내가 남긴 추천 태그' : `${peerName}님이 나에게 남긴 추천 태그`}
+          {mine ? '내가 남긴 평판' : `${peerName}님이 나에게 남긴 평판`}
         </Text>
         <Text style={styles.reviewDelta}>+{review.delta.toFixed(1)}</Text>
       </View>
@@ -703,15 +703,15 @@ function ReviewSheet({
       visible={visible}
       onClose={onClose}
       title={`${room.peerName}님에게 후기 남기기`}
-      subtitle="탭 한 번으로 추천 태그를 남겨 보세요. 받은 태그는 다음 지원자 카드에 신뢰 자산으로 보여요."
+      subtitle="탭 한 번으로 평판을 남겨 보세요."
       footer={
         <PrimaryButton
-          label={selected.length ? `후기 보내기 (+${delta.toFixed(1)})` : '추천 태그를 골라 주세요'}
+          label={selected.length ? `후기 보내기 (+${delta.toFixed(1)})` : '평판을 골라 주세요'}
           disabled={selected.length === 0}
           onPress={() => onSubmit(selected, note.trim() || undefined)}
         />
       }>
-      <Text style={styles.fieldLabel}>추천 태그 (여러 개 선택 가능)</Text>
+      <Text style={styles.fieldLabel}>평판 (여러 개 선택 가능)</Text>
       <View style={styles.reviewChipWrap}>
         {REVIEW_TAGS.map((t) => (
           <FilterChip key={t} label={t} active={selected.includes(t)} onPress={() => toggle(t)} />
