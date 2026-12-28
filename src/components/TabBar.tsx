@@ -15,6 +15,7 @@ import { getTool, toolRoutePath, type ToolId } from '@/domain/toolsCatalog';
 import { useHomeCommandFlow } from '@/hooks/useHomeCommandFlow';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { unreadTotal, useApp } from '@/store/AppStore';
+import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { GLASS } from '@/theme/spatial';
 import { colors, themedStyles } from '@/theme/tokens';
 
@@ -55,6 +56,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
 
   const [plusOpen, setPlusOpen] = useState(false);
   const reduceMotion = useReduceMotion();
+  /** 헤더 알림·마이 오버레이 — + 시트와 서로 겹치지 않게 한쪽이 열리면 다른 쪽을 닫는다 */
+  const headerOverlay = useHeaderOverlay();
   /** + 버튼 모션 — 열 때 `+`가 45° 돌아 ×가 되고, 버튼이 살짝 튀어 오른다(1 → 1.10 → 1.04 유지) */
   const plusTurn = useRef(new Animated.Value(0)).current; // 0 → 1 (0° → 45°)
   const plusPop = useRef(new Animated.Value(1)).current; // 1 → 1.10 → 1.04
@@ -78,6 +81,14 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       timersRef.current = [];
     };
   }, []);
+
+  // + 시트 ↔ 헤더 오버레이(알림·마이) 는 서로 배타 — overlay 가 열리면 + 시트를 닫고, + 시트가 열리면 overlay 를 닫는다
+  useEffect(() => {
+    if (headerOverlay) setPlusOpen(false);
+  }, [headerOverlay]);
+  useEffect(() => {
+    if (plusOpen) setHeaderOverlay(null);
+  }, [plusOpen]);
 
   // + 시트가 열리고 닫힐 때의 + 버튼 모션 (동작 줄이기면 회전만 즉시·팝 생략)
   useEffect(() => {

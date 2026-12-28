@@ -1,10 +1,10 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 
+import { HeaderRightActions } from './HeaderRightActions';
 import { LocationSheet } from './LocationSheet';
-import { NotificationBell } from './NotificationBell';
 import { PressableScale } from './PressableScale';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { getDong, useApp } from '@/store/AppStore';
@@ -49,7 +49,6 @@ export function TabTopHeader({
   showLocation?: boolean;
   backdrop?: boolean;
 }) {
-  const router = useRouter();
   const reduceMotion = useReduceMotion();
   const { state } = useApp();
   const dong = getDong(state);
@@ -86,19 +85,8 @@ export function TabTopHeader({
           </PressableScale>
         ) : null}
         <View style={{ flex: 1 }} />
-        {/* 알림 종이 왼쪽 · 마이(프로필)가 맨 오른쪽 끝 — 홈 헤더와 같은 크기·색 (원형 유리 없이 맨 아이콘) */}
-        <NotificationBell size={40} color={SPATIAL.text} />
-        {showProfile ? (
-          <PressableScale
-            onPress={() => router.navigate({ pathname: '/(tabs)/my' } as never)}
-            haptic="selection"
-            pressedScale={0.94}
-            style={styles.profileBtn}
-            accessibilityRole="button"
-            accessibilityLabel="마이">
-            <Ionicons name="person-outline" size={23} color={SPATIAL.text} />
-          </PressableScale>
-        ) : null}
+        {/* 알림 종 · 마이(프로필) — 홈 헤더와 같은 공용 버튼 (누르면 그 자리에서 X 가 되고 알림/마이 오버레이 시트가 올린다) */}
+        <HeaderRightActions showProfile={showProfile} />
       </View>
 
       {/* 홈 헤더와 같은 위치 변경 시트 — 헤더의 동네 칩을 누르면 연다 */}
@@ -208,13 +196,6 @@ const styles = themedStyles(() =>
       letterSpacing: -0.2,
       color: SPATIAL.text,
       flexShrink: 1,
-    },
-    profileBtn: {
-      width: 40,
-      height: 40,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginRight: 2,
     },
   }),
 );

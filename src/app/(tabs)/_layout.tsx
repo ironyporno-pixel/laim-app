@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Easing } from 'react-native';
 import { Tabs } from 'expo-router/js-tabs';
 
+import { HeaderOverlayHost } from '@/components/HeaderOverlayHost';
 import { LaimTabBar } from '@/components/TabBar';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { colors, useThemeVersion } from '@/theme/tokens';
@@ -21,21 +22,25 @@ export default function TabsLayout() {
     [],
   );
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        sceneStyle: { backgroundColor: colors.bg },
-        // 내장 탭 전환 애니메이션(새 패키지·에셋 없음) · 동작 줄이기면 끔
-        animation: reduceMotion ? 'none' : 'fade',
-        transitionSpec,
-      }}
-      tabBar={(props) => <LaimTabBar {...props} />}>
-      <Tabs.Screen name="home" options={{ title: '홈' }} />
-      <Tabs.Screen name="jobs" options={{ title: '구인구직' }} />
-      <Tabs.Screen name="community" options={{ title: '커뮤니티' }} />
-      <Tabs.Screen name="tools" options={{ title: '도구' }} />
-      <Tabs.Screen name="chats" options={{ title: '채팅' }} />
-      <Tabs.Screen name="my" options={{ title: '마이' }} />
-    </Tabs>
+    <>
+      <Tabs
+        screenOptions={{
+          headerShown: false,
+          sceneStyle: { backgroundColor: colors.bg },
+          // 내장 탭 전환 애니메이션(새 패키지·에셋 없음) · 동작 줄이기면 끔
+          animation: reduceMotion ? 'none' : 'fade',
+          transitionSpec,
+        }}
+        tabBar={(props) => <LaimTabBar {...props} />}>
+        <Tabs.Screen name="home" options={{ title: '홈' }} />
+        <Tabs.Screen name="jobs" options={{ title: '구인구직' }} />
+        <Tabs.Screen name="community" options={{ title: '커뮤니티' }} />
+        <Tabs.Screen name="tools" options={{ title: '도구' }} />
+        <Tabs.Screen name="chats" options={{ title: '채팅' }} />
+        <Tabs.Screen name="my" options={{ title: '마이' }} />
+      </Tabs>
+      {/* 헤더 알림 · 마이 오버레이 시트 호스트 — 어느 탭에서든 헤더 아이콘으로 같은 시트를 연다 */}
+      <HeaderOverlayHost />
+    </>
   );
 }

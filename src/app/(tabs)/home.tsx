@@ -23,7 +23,7 @@ import { ago } from '@/components/CommunityCard';
 import { BrandFoot } from '@/components/BrandFoot';
 import { GlassCard } from '@/components/GlassCard';
 import { LocationSheet } from '@/components/LocationSheet';
-import { NotificationBell } from '@/components/NotificationBell';
+import { HeaderRightActions } from '@/components/HeaderRightActions';
 import { PressableScale } from '@/components/PressableScale';
 import { SpatialHero } from '@/components/SpatialHero';
 import { timeAgo } from '@/domain/format';
@@ -387,17 +387,8 @@ export default function HomeScreen() {
           <Ionicons name="chevron-down" size={13} color="rgba(255,255,255,0.62)" />
         </PressableScale>
         <View style={{ flex: 1 }} />
-        {/* 알림 종이 왼쪽 · 마이(프로필)가 맨 오른쪽 끝 — 둘 다 원형 유리 없이 맨 아이콘 */}
-        <NotificationBell size={40} color={SPATIAL.text} />
-        <PressableScale
-          onPress={() => router.navigate({ pathname: '/(tabs)/my' } as never)}
-          haptic="selection"
-          pressedScale={0.94}
-          style={styles.profileBtn}
-          accessibilityRole="button"
-          accessibilityLabel="마이">
-          <Ionicons name="person-outline" size={23} color={SPATIAL.text} />
-        </PressableScale>
+        {/* 알림 종이 왼쪽 · 마이(프로필)가 맨 오른쪽 끝 — 공용 버튼 (누르면 그 자리에서 X 가 되고 알림/마이 오버레이 시트가 올린다) */}
+        <HeaderRightActions />
       </View>
 
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />

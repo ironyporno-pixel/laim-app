@@ -60,6 +60,11 @@ interface BottomSheetProps {
    * + 메뉴 시트와 같은 아래 여백(floatingSheetBottomMargin)을 쓴다.
    */
   aboveDock?: boolean;
+  /**
+   * 떠 있는 판이 화면 위쪽에 비워 둘 높이 (세이프 에어리어 위에 더함) —
+   * 탭 상단 고정 헤더(TAB_HEADER_BAR) 자리는 가리지 않게 해서 헤더의 X 를 계속 보이게 한다.
+   */
+  topReserve?: number;
 }
 
 /** 올라올 때 살짝 튀며 자리 잡는 스프링 */
@@ -86,6 +91,7 @@ export function BottomSheet({
   showClose = false,
   glass = false,
   aboveDock = false,
+  topReserve = 0,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
@@ -245,7 +251,7 @@ export function BottomSheet({
 
   /** 떠 있는 판 모드: 도크 바로 위에 뜨고 화면 위로 넘치지 않게 최대 높이를 계산한다 */
   const floatBottom = floating ? floatingSheetBottomMargin(insets.bottom) : 0;
-  const floatMaxHeight = Math.max(300, winH - floatBottom - insets.top - 12);
+  const floatMaxHeight = Math.max(300, winH - floatBottom - insets.top - topReserve - 12);
   /** 유리 판 모드: 도크 자리를 비우지 않고 홈 인디케이터(세이프 에어리어)만큼만 띄운다 (aboveDock 이면 도크 위로) */
   const glassBottom = aboveDock ? floatingSheetBottomMargin(insets.bottom) : Math.max(insets.bottom, 12);
   const glassMaxHeight = Math.max(300, winH - glassBottom - insets.top - 12);
