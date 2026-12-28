@@ -87,6 +87,7 @@ import {
   formatFileSizeKb,
   frameFileName,
   inspectWalkFrameList,
+  planWalkSplatRetry,
   planWalkUploadFrames,
   removeWalkSplatResult,
   serializeWalkSplatJob,
@@ -107,9 +108,11 @@ import {
   walkSplatElapsedSec,
   walkSplatErrorCta,
   walkSplatErrorRetryable,
+  walkSplatFailedText,
   walkSplatIsActive,
   walkSplatPollOutcome,
   walkSplatResultFromJob,
+  walkSplatRetryKind,
   walkSplatResultTitle,
   walkSplatStepLabel,
   walkSplatTimeAgo,
@@ -1008,6 +1011,23 @@ test('백그라운드 3D 잡: 복원 상태 → done/failed/wait/25분 초과 �
   const failed = walkSplatPollOutcome(processing, st({ status: 'failed' }), now + 5000);
   assert.equal(failed.action, 'error');
   assert.equal(failed.errorText, WALK_SPLAT_RESULT_FAILED_TEXT);
+  assert.equal(failed.errorCode, 'splat_failed');
+
+  // 2026-12-29: 서버 error 요약이 있으면 원인을 그대로 보여 준다 (COLMAP 초기 쌍 실패)
+  const colmapErr =
+    'RuntimeError: COLMAP 카메라 포즈 추정 실패: 등록된 이미지 0/49장 · 시도: mapper_1=0장, mapper_2=0장, mapper_3=0장\n매칭 통계(1차): …';
+  const failedCause = walkSplatPollOutcome(processing, st({ status: 'failed', error: colmapErr }), now + 5000);
+  assert.equal(failedCause.action, 'error');
+  assert.match(failedCause.errorText, /겹쳐 보이는 부분이 너무 적어/);
+  assert.match(failedCause.errorText, /돌기보다 천천히 걸으며/);
+  assert.notEqual(failedCause.errorText, WALK_SPLAT_RESULT_FAILED_TEXT);
+  // 서버 요약이 '등록된 이미지 N/M장' 이어도 같은 안내 (3장 미만일 때만 서버가 실패로 올린다)
+  const partial = walkSplatFailedText('COLMAP 카메라 포즈 추정 실패: 등록된 이미지 2/49장 · 시도: mapper_1=2장');
+  assert.match(partial, /겹쳐 보이는 부분이 너무 적어/);
+  // 못 알아보는 오류는 기존 문구 그대로
+  assert.equal(walkSplatFailedText(null), WALK_SPLAT_RESULT_FAILED_TEXT);
+  assert.equal(walkSplatFailedText('RuntimeError: 학습 실패 (exit 1)'), WALK_SPLAT_RESULT_FAILED_TEXT);
+  assert.match(walkSplatFailedText('ERROR: failed to create sparse model'), /겹쳐 보이는 부분이 너무 적어/);
 
   const wait = walkSplatPollOutcome(processing, st({ progress: 1.7 }), now + 5000);
   assert.equal(wait.action, 'wait');
@@ -1017,6 +1037,7 @@ test('백그라운드 3D 잡: 복원 상태 → done/failed/wait/25분 초과 �
   const late = walkSplatPollOutcome(processing, st({}), now + 1000 + WALK_SPLAT_POLL_MAX_MS + 1);
   assert.equal(late.action, 'error');
   assert.match(late.errorText, /너무 길어/);
+  assert.equal(late.errorCode, 'poll_timeout');
 
   // 완료는 시간이 조금 넘겼어도 완료로 본다
   assert.equal(walkSplatPollOutcome(processing, st({ status: 'done' }), now + WALK_SPLAT_POLL_MAX_MS + 99999).action, 'done');
@@ -1196,6 +1217,108 @@ test('실패한 잡의 하단 버튼: 파일이 사라졌으면 [다시 찍기],
   // 사라진 파일 → 다시 찍기
   assert.equal(walkSplatErrorCta({ ...job, phase: 'error', errorText: 'x', errorCode: 'files_missing' }), 'retake');
   assert.equal(walkSplatErrorCta({ ...job, phase: 'error', errorCode: null }), 'retry');
+});
+
+test('실패한 잡 [다시 시도]: 서버가 실패로 끝낸 잡(jobId)은 새 업로드 세션으로 · 시간 초과만 같은 잡을 이어 폴링', () => {
+  const now = 6_000_000;
+  const frames = scanOf(49).frames;
+  const base = createWalkSplatJob({ scan: scanOf(49), quality: 'standard', now });
+  // 서버 복원이 실패한 잡 — 업로드가 끝나며 frames 는 비었고 jobId 는 남아 있다
+  const failedServer = {
+    ...base,
+    phase: 'error',
+    jobId: JOB,
+    frames: [],
+    processingStartedAt: now + 1000,
+    progress: 0.3,
+    stage: 'colmap',
+    errorText: '사진에서 같은 곳이 겹쳐 보이는 부분이 너무 적어 3D 위치를 잡지 못했어요.',
+    errorCode: 'splat_failed',
+  };
+  assert.equal(walkSplatRetryKind(failedServer), 'reupload');
+  // 예전 버전이 저장한 실패 잡(errorCode 없음 · jobId 있음)도 같은 실패 잡으로 보고 새 업로드
+  assert.equal(walkSplatRetryKind({ ...failedServer, errorCode: null }), 'reupload');
+  // 진행 중 · 성공한 잡 · 없는 잡은 다시 시도하지 않는다
+  assert.equal(walkSplatRetryKind({ ...base, phase: 'processing', jobId: JOB }), 'none');
+  assert.equal(walkSplatRetryKind(null), 'none');
+  assert.deepEqual(planWalkSplatRetry({ ...base, phase: 'processing', jobId: JOB }, frames, now), { kind: 'none', job: null });
+
+  const retryAt = now + 60_000;
+  const plan = planWalkSplatRetry(failedServer, frames, retryAt);
+  assert.equal(plan.kind, 'reupload');
+  assert.equal(plan.job.phase, 'waking');
+  assert.equal(plan.job.jobId, null, '실패한 예전 서버 잡을 비운다 — 새 업로드가 새 job 을 만든다');
+  assert.equal(plan.job.frames.length, 49);
+  assert.equal(plan.job.frameCount, 49);
+  assert.equal(plan.job.wakeStartedAt, retryAt);
+  assert.equal(plan.job.errorText, null);
+  assert.equal(plan.job.errorCode, null);
+  assert.equal(plan.job.progress, 0);
+  assert.equal(plan.job.uploadedCount, 0);
+  assert.equal(plan.job.uploadTotalCount, 0);
+  assert.equal(plan.job.uploadAttempt, 0);
+  // 같은 잡 id · 제목 · 화질 · 치수는 유지
+  assert.equal(plan.job.id, failedServer.id);
+  assert.equal(plan.job.title, failedServer.title);
+  assert.equal(plan.job.quality, 'standard');
+  // 저장 → 복원을 거쳐도 프레임이 남아 새 업로드가 이어진다
+  const back = deserializeWalkSplatJob(serializeWalkSplatJob(plan.job), retryAt + 1000);
+  assert.equal(back.phase, 'waking');
+  assert.equal(back.jobId, null);
+  assert.equal(back.frames.length, 49);
+  // 다음 단계(uploading)에서 폴링으로 넘어가 새 job 을 받는 흐름은 그대로
+  const uploading = { ...plan.job, phase: 'uploading', uploadStartedAt: retryAt };
+  const freshJob = 'abcdefabcdefabcdefabcdef';
+  const processing = { ...uploading, phase: 'processing', jobId: freshJob, frames: [], processingStartedAt: retryAt + 5000 };
+  const waited = walkSplatPollOutcome(
+    processing,
+    { jobId: freshJob, status: 'running', stage: 'colmap', progress: 0.1, error: null, gaussians: null, resultUrl: null },
+    retryAt + 8000,
+  );
+  assert.equal(waited.action, 'wait');
+  assert.equal(walkSplatPollOutcome(
+    processing,
+    { jobId: freshJob, status: 'done', stage: 'done', progress: 1, error: null, gaussians: 1000, resultUrl: null },
+    retryAt + 9000,
+  ).action, 'done');
+
+  // 업로드 실패처럼 jobId 가 애초에 없던 잡도 남은 프레임으로 새 업로드
+  const failedUpload = { ...base, phase: 'error', jobId: null, frames, errorText: 'x', errorCode: 'upload_network' };
+  assert.equal(walkSplatRetryKind(failedUpload), 'reupload');
+  const uploadPlan = planWalkSplatRetry(failedUpload, frames.slice(0, 20), retryAt);
+  assert.equal(uploadPlan.kind, 'reupload');
+  assert.equal(uploadPlan.job.jobId, null);
+  assert.equal(uploadPlan.job.frames.length, 20);
+  assert.equal(uploadPlan.job.frameCount, 20);
+
+  // 25분 확인 시간 초과 — 서버 잡이 살아 있을 수 있으니 같은 jobId 를 이어서 폴링한다
+  const timedOut = { ...failedServer, errorText: '3D 변환 시간이 너무 길어 확인을 멈췄어요.', errorCode: 'poll_timeout' };
+  assert.equal(walkSplatRetryKind(timedOut), 'resume');
+  const resumed = planWalkSplatRetry(timedOut, [], retryAt);
+  assert.equal(resumed.kind, 'resume');
+  assert.equal(resumed.job.phase, 'processing');
+  assert.equal(resumed.job.jobId, JOB, '시간 초과는 같은 서버 잡을 그대로 확인한다');
+  assert.equal(resumed.job.processingStartedAt, retryAt);
+  assert.equal(resumed.job.errorText, null);
+  assert.equal(resumed.job.errorCode, null);
+  assert.equal(resumed.job.progress, 0);
+  assert.equal(resumed.job.stage, null);
+  // 이어서 폴링하면 정상 흐름 그대로
+  assert.equal(walkSplatPollOutcome(
+    resumed.job,
+    { jobId: JOB, status: 'running', stage: 'train', progress: 0.7, error: null, gaussians: null, resultUrl: null },
+    retryAt + 4000,
+  ).action, 'wait');
+
+  // 남은 프레임이 모자라면 다시 찍기 (files_missing) — 실패한 jobId 도 비운다
+  const noFrames = planWalkSplatRetry(failedServer, frames.slice(0, WALK_MIN_FRAMES - 1), retryAt);
+  assert.equal(noFrames.kind, 'no-frames');
+  assert.equal(noFrames.job.phase, 'error');
+  assert.equal(noFrames.job.errorCode, 'files_missing');
+  assert.equal(noFrames.job.errorText, WALK_SPLAT_NO_FRAMES_TEXT);
+  assert.equal(noFrames.job.jobId, null);
+  assert.equal(noFrames.job.frames.length, 0);
+  assert.equal(walkSplatErrorCta(noFrames.job), 'retake');
 });
 
 test('프레임 파일 목록: 파일 이름 · 존재 여부 · 크기 요약', () => {

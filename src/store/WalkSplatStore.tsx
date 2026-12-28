@@ -42,12 +42,14 @@ import {
   excludeWalkSplatWakeSleep,
   findWalkSplatResult,
   planWalkUploadFrames,
+  planWalkSplatRetry,
   removeWalkSplatResult,
   splatErrorText,
   upsertWalkSplatResult,
   walkSplatErrorRetryable,
   walkSplatIsActive,
   walkSplatPollOutcome,
+  walkSplatRetryKind,
   walkSplatResultFromJob,
   walkSplatResultTitle,
   walkSplatWakeOutcome,
@@ -97,7 +99,7 @@ export interface WalkSplatContextValue {
   hydrated: boolean;
   /** [3D로 만들기] — 백그라운드 잡을 시작한다. 이미 진행 중이면 그 잡을, 프레임이 부족하면 null 을 돌려준다 */
   startJob: (scan: WalkScanSnapshot, quality: SplatQuality, dims?: ViewerDim[]) => WalkSplatJob | null;
-  /** 실패한 잡을 마지막 단계부터 다시 시도 */
+  /** 실패한 잡 다시 시도 — 서버가 실패로 끝낸 잡은 남은 프레임으로 새 업로드 세션을 시작하고, 확인 시간 초과는 같은 잡을 이어 폴링 */
   retryJob: () => Promise<void>;
   /** 실패한 잡 카드 닫기 (진행 중인 잡은 닫지 않는다) */
   dismissJob: () => void;
@@ -583,7 +585,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         if (out.action === 'error') {
-          failJob(latest.id, out.errorText ?? splatErrorText(0, 'unknown'));
+          failJob(latest.id, out.errorText ?? splatErrorText(0, 'unknown'), { errorCode: out.errorCode ?? null });
           return;
         }
         if (latest.progress !== out.progress || latest.stage !== out.stage) {
@@ -641,11 +643,11 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
     const cur = jobRef.current;
     if (!cur || cur.phase !== 'error') return;
     const now = Date.now();
-    if (cur.jobId) {
-      applyJob(
-        { ...cur, phase: 'processing', processingStartedAt: now, progress: 0, stage: null, errorText: null, errorCode: null },
-        true,
-      );
+    // 2026-12-29: 서버가 실패로 끝낸 잡(jobId)은 같은 잡을 다시 폴링하지 않는다 —
+    //   3초 뒤 같은 실패가 반복될 뿐이다. 남은 프레임으로 새 업로드 세션(chunk → commit → 새 job)을 시작한다.
+    if (walkSplatRetryKind(cur) === 'resume') {
+      const resumed = planWalkSplatRetry(cur, [], now).job;
+      if (resumed) applyJob(resumed, true);
       return;
     }
     let frames = cur.frames.length >= WALK_MIN_FRAMES ? walkFramesStillOnDisk(cur.frames) : [];
@@ -653,27 +655,15 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       const last = await loadLastWalkScan();
       frames = last && last.scan.frames.length >= WALK_MIN_FRAMES ? walkFramesStillOnDisk(last.scan.frames) : [];
     }
-    if (frames.length < WALK_MIN_FRAMES) {
-      applyJob({ ...cur, errorText: WALK_SPLAT_NO_FRAMES_TEXT, errorCode: 'files_missing', frames: [] }, true);
-      return;
+    // 기다리는 동안 잡이 닫혔거나 다른 잡이 시작됐으면 건드리지 않는다
+    const latest = jobRef.current;
+    if (!latest || latest.id !== cur.id || latest.phase !== 'error') return;
+    const plan = planWalkSplatRetry(latest, frames, now);
+    if (!plan.job) return;
+    if (plan.kind === 'reupload') {
+      wakeMetaRef.current = { jobId: plan.job.id, didWake: false, lastWakeAt: 0, lastTickAt: 0 };
     }
-    const next: WalkSplatJob = {
-      ...cur,
-      phase: 'waking',
-      wakeStartedAt: now,
-      uploadStartedAt: null,
-      processingStartedAt: null,
-      serverElapsedSec: null,
-      progress: 0,
-      stage: null,
-      errorText: null,
-      errorCode: null,
-      uploadAttempt: 0,
-      frames,
-      frameCount: frames.length,
-    };
-    wakeMetaRef.current = { jobId: next.id, didWake: false, lastWakeAt: 0, lastTickAt: 0 };
-    applyJob(next, true);
+    applyJob(plan.job, true);
   }, [applyJob]);
 
   const dismissJob = useCallback(() => {

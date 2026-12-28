@@ -1078,6 +1078,26 @@ export const WALK_SPLAT_RESULT_FAILED_TEXT =
 export const WALK_SPLAT_NO_FRAMES_TEXT =
   '지난 스캔 사진이 기기에서 지워졌어요. 새로 찍어 주세요.';
 
+/**
+ * 복원 실패(잡 status=failed)의 서버 error 요약을 앱 문구로 바꾼다 (2026-12-29).
+ *
+ *  지금까지는 status.error 를 버리고 늘 같은 문구(WALK_SPLAT_RESULT_FAILED_TEXT)만 보여줬다.
+ *  GPU 서버가 이제 error 앞머리에 원인을 요약한다 — 예)
+ *    "COLMAP 카메라 포즈 추정 실패: 등록된 이미지 0/49장 · 시도: mapper_1=0장 …"
+ *  원인을 알아보는 경우에만 짧게 바꿔 주고, 모르면 기존 문구 그대로.
+ */
+export function walkSplatFailedText(error: string | null | undefined): string {
+  const e = String(error ?? '');
+  if (
+    e.includes('COLMAP 카메라 포즈 추정 실패') ||
+    e.includes('No good initial image pair') ||
+    e.includes('failed to create sparse model')
+  ) {
+    return '사진에서 같은 곳이 겹쳐 보이는 부분이 너무 적어 3D 위치를 잡지 못했어요. 같은 자리에서 돌기보다 천천히 걸으며 같은 곳을 계속 비춰 주세요.';
+  }
+  return WALK_SPLAT_RESULT_FAILED_TEXT;
+}
+
 /* ───────────────────── 업로드 안정화 · 파일 목록 · 오류 행동 (빌드 23 OTA · 2026-12-27) ─────────────────────
  *
  *  IMG_5142: 49장을 한 번에 올리던 중 연결이 끊겼는데 `catch {}` 가 원인을 삼켜
@@ -1409,6 +1429,89 @@ export function walkSplatErrorCta(job: WalkSplatJob | null | undefined): WalkSpl
   return 'retry';
 }
 
+/* ───────────────────── [다시 시도] — 실패한 서버 잡을 새 업로드로 다시 시작 (2026-12-29) ─────────────────────
+ *
+ *  버그(2026-12-29 · 잡 55b97ee6739d8865402b02a4 COLMAP exit 1): 서버가 복원을 실패한 잡(=`jobId` 있음)에서
+ *  [다시 시도]를 누르면 `retryJob` 이 같은 (이미 failed 인) `jobId` 를 그대로 다시 폴링했다. 업로드가 끝나며
+ *  `frames` 를 비웠으니 다시 올리지도 못하고, 3초 뒤 같은 실패를 보고 → 같은 화면이 끝없이 반복됐다.
+ *  · 서버가 실패로 끝낸 잡(splat_failed · 예전 저장 잡의 errorCode null 포함) → 남은 프레임으로 **새 업로드 세션**
+ *    (chunk → commit → 새 job)을 시작한다. `jobId` 는 비운다.
+ *  · 25분 확인 시간 초과(poll_timeout)는 서버 잡이 아직 살아 있을 수 있으니 같은 `jobId` 를 이어서 폴링한다.
+ *  · 프레임이 기기에 남아 있지 않으면 files_missing → [다시 찍기].
+ */
+
+/** 실패한 잡의 [다시 시도] 가 할 일 — 'resume'(같은 서버 잡 이어 폴링) · 'reupload'(새 업로드 세션) · 'none' */
+export type WalkSplatRetryKind = 'resume' | 'reupload' | 'none';
+
+export function walkSplatRetryKind(job: WalkSplatJob | null | undefined): WalkSplatRetryKind {
+  if (!job || job.phase !== 'error') return 'none';
+  if (job.jobId && job.errorCode === 'poll_timeout') return 'resume';
+  return 'reupload';
+}
+
+/** [다시 시도] 로 이어 갈 다음 잡 상태 (순수 함수 — 남은 프레임 확인은 호출자가 해서 넘긴다) */
+export interface WalkSplatRetryPlan {
+  kind: WalkSplatRetryKind | 'no-frames';
+  job: WalkSplatJob | null;
+}
+
+export function planWalkSplatRetry(
+  job: WalkSplatJob | null | undefined,
+  frames: string[],
+  now: number,
+): WalkSplatRetryPlan {
+  const kind = walkSplatRetryKind(job);
+  if (!job || kind === 'none') return { kind: 'none', job: null };
+  if (kind === 'resume') {
+    return {
+      kind: 'resume',
+      job: {
+        ...job,
+        phase: 'processing',
+        processingStartedAt: now,
+        progress: 0,
+        stage: null,
+        errorText: null,
+        errorCode: null,
+      },
+    };
+  }
+  const present = Array.isArray(frames) ? frames.filter((f): f is string => typeof f === 'string' && f.length > 0) : [];
+  if (present.length < WALK_MIN_FRAMES) {
+    return {
+      kind: 'no-frames',
+      job: {
+        ...job,
+        jobId: null,
+        frames: [],
+        errorText: WALK_SPLAT_NO_FRAMES_TEXT,
+        errorCode: 'files_missing',
+      },
+    };
+  }
+  return {
+    kind: 'reupload',
+    job: {
+      ...job,
+      phase: 'waking',
+      wakeStartedAt: now,
+      uploadStartedAt: null,
+      processingStartedAt: null,
+      serverElapsedSec: null,
+      progress: 0,
+      stage: null,
+      errorText: null,
+      errorCode: null,
+      uploadAttempt: 0,
+      uploadedCount: 0,
+      uploadTotalCount: 0,
+      jobId: null,
+      frames: present,
+      frameCount: present.length,
+    },
+  };
+}
+
 /** 걸으며 3D 결과 제목 (예: '걸으며 3D 12-27 16:45') */
 export function walkSplatResultTitle(now: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
@@ -1648,6 +1751,8 @@ export function excludeWalkSplatWakeSleep(job: WalkSplatJob, sleepGapMs: number)
 export interface WalkSplatPollOutcome {
   action: 'done' | 'wait' | 'error';
   errorText?: string;
+  /** 'splat_failed'(서버 잡이 실패로 끝남) · 'poll_timeout'(확인 시간 초과 — 서버 잡은 살아 있을 수 있음) */
+  errorCode?: string | null;
   progress: number;
   stage: string | null;
 }
@@ -1656,11 +1761,17 @@ export function walkSplatPollOutcome(job: WalkSplatJob, status: SplatJobStatus, 
   const progress = Math.max(0, Math.min(1, Number.isFinite(status.progress) ? status.progress : 0));
   if (status.status === 'done') return { action: 'done', progress: 1, stage: status.stage ?? 'done' };
   if (status.status === 'failed') {
-    return { action: 'error', errorText: WALK_SPLAT_RESULT_FAILED_TEXT, progress, stage: status.stage };
+    return {
+      action: 'error',
+      errorText: walkSplatFailedText(status.error),
+      errorCode: 'splat_failed',
+      progress,
+      stage: status.stage,
+    };
   }
   const startedAt = job.processingStartedAt ?? job.createdAt;
   if (Number.isFinite(now) && now - startedAt > WALK_SPLAT_POLL_MAX_MS) {
-    return { action: 'error', errorText: WALK_SPLAT_POLL_TIMEOUT_TEXT, progress, stage: status.stage };
+    return { action: 'error', errorText: WALK_SPLAT_POLL_TIMEOUT_TEXT, errorCode: 'poll_timeout', progress, stage: status.stage };
   }
   return { action: 'wait', progress, stage: status.stage };
 }
