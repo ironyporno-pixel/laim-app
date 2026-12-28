@@ -24,7 +24,7 @@ import { GLASS } from '@/theme/spatial';
 /**
  * 온보딩(웰컴) — W1 글래스 시안 (`laim-welcome-glass-w1.png`, 2026-12-28 대표님 확정 "난 W1로 할게")
  *
- *  · 깊은 옵시디언(#050608) 바탕 + 블루프린트 히어로(hero-laim) + 안내선·모서리 라임 점
+ *  · 깊은 옵시디언(#050608) 바탕 + 블루프린트 히어로(hero-laim) + 안내선
  *  · 왼쪽 위 LAIM · 호흡하는 라임 점
  *  · 아래에는 `+` 시트와 한 세트인 떠 있는 다크 에메랄드 유리 판(좌우 DOCK_SIDE, 상단 라임 림 글로우)
  *      라임 LAIM · 인테리어 · 건축 · 시공 매칭 · Link. Architecture. Interior. Makers.
@@ -77,15 +77,11 @@ export default function WelcomeScreen() {
           locations={[0, 0.22, 0.62, 0.9, 1]}
           style={StyleSheet.absoluteFill}
         />
-        {/* 블루프린트 안내선 + 모서리 라임 점 */}
+        {/* 블루프린트 안내선 4개 (모서리 점은 2026-12-28 대표님 요청으로 제거) */}
         <View style={[styles.guideV, { left: guideW * 0.15, top: heroH * 0.15, height: heroH * 0.72 }]} />
         <View style={[styles.guideV, { left: guideW * 0.85, top: heroH * 0.15, height: heroH * 0.72 }]} />
         <View style={[styles.guideH, { top: heroH * 0.15 }]} />
         <View style={[styles.guideH, { top: heroH * 0.87 }]} />
-        <View style={[styles.guideDot, { left: guideW * 0.15 - 3.5, top: heroH * 0.15 - 3.5 }]} />
-        <View style={[styles.guideDot, { left: guideW * 0.85 - 3.5, top: heroH * 0.15 - 3.5 }]} />
-        <View style={[styles.guideDot, { left: guideW * 0.15 - 3.5, top: heroH * 0.87 - 3.5 }]} />
-        <View style={[styles.guideDot, { left: guideW * 0.85 - 3.5, top: heroH * 0.87 - 3.5 }]} />
       </View>
 
       <ScrollView
@@ -97,7 +93,7 @@ export default function WelcomeScreen() {
         showsVerticalScrollIndicator={false}>
         {/* 좌상단 LAIM · 호흡하는 라임 점 */}
         <View style={styles.topBar}>
-          <Text style={styles.logo}>LAIM</Text>
+          <Text style={styles.logo}>라임</Text>
           <BreathingDot animate={!reduceMotion} />
         </View>
 
@@ -127,7 +123,12 @@ export default function WelcomeScreen() {
           </View>
           <Text style={styles.brandSub}>인테리어 · 건축 · 시공 매칭</Text>
 
-          <Text style={styles.slogan}>Link. Architecture. Interior. Makers.</Text>
+          <Text style={styles.slogan}>
+            <Text style={styles.sloganInitial}>L</Text>ink.{' '}
+            <Text style={styles.sloganInitial}>A</Text>rchitecture.{' '}
+            <Text style={styles.sloganInitial}>I</Text>nterior.{' '}
+            <Text style={styles.sloganInitial}>M</Text>akers.
+          </Text>
 
           <View style={styles.headlineWrap}>
             <Text style={styles.headline}>내 주변 현장 일감,</Text>
@@ -246,17 +247,6 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: 'rgba(255,255,255,0.07)',
   },
-  guideDot: {
-    position: 'absolute',
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: GLASS.lime,
-    shadowColor: GLASS.lime,
-    shadowOpacity: 0.8,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 0 },
-  },
   content: {
     flexGrow: 1,
   },
@@ -267,9 +257,9 @@ const styles = StyleSheet.create({
   },
   logo: {
     fontSize: 25,
-    lineHeight: 30,
+    lineHeight: 31,
     fontWeight: '900',
-    letterSpacing: 0.6,
+    letterSpacing: -0.7,
     color: GLASS.text,
   },
   logoDot: {
@@ -349,6 +339,10 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     letterSpacing: 0.5,
     color: GLASS.text3,
+  },
+  /** 슬로건 약어 L·A·I·M 첫 글자만 라임 — 나머지 글자는 회색 그대로 */
+  sloganInitial: {
+    color: GLASS.lime,
   },
   headlineWrap: {
     marginTop: 10,

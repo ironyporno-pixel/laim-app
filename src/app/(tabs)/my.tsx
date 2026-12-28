@@ -11,6 +11,7 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
 import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
+import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
 import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
@@ -101,11 +102,15 @@ export default function MyScreen() {
   };
 
   return (
-    <SafeAreaView edges={['top']} style={styles.root}>
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
-        showsVerticalScrollIndicator={false}>
-        <Text style={styles.title}>마이</Text>
+    <View style={styles.root}>
+      <SafeAreaView edges={['top']} style={styles.safe}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            { paddingTop: tabTopHeaderContentPadTop(8), paddingBottom: tabScrollPaddingBottom(insets.bottom) },
+          ]}
+          showsVerticalScrollIndicator={false}>
+          <Text style={styles.title}>마이</Text>
 
         {/* 체험 모드일 때 — 로그인 · 회원가입 바로가기 */}
         {mode === 'demo' ? (
@@ -433,7 +438,11 @@ export default function MyScreen() {
           </>
         )}
       </BottomSheet>
-    </SafeAreaView>
+      </SafeAreaView>
+
+      {/* 마이 탭 — 라임 워드마크·호흡 점 + 알림 종만 (프로필 아이콘은 넣지 않는다) */}
+      <TabTopHeader topInset={insets.top} showProfile={false} backdrop />
+    </View>
   );
 }
 
@@ -477,6 +486,7 @@ function MenuRow({
 
 const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  safe: { flex: 1 },
   content: {
     paddingHorizontal: 16,
     paddingTop: 8,

@@ -5,7 +5,9 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
+import { BrandFoot } from '@/components/BrandFoot';
 import { PressableScale } from '@/components/PressableScale';
+import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { clockLabel } from '@/domain/format';
 import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import type { ChatRoom } from '@/domain/types';
@@ -55,11 +57,14 @@ export default function ChatsScreen() {
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingTop: tabTopHeaderContentPadTop(10),
+              paddingBottom: tabScrollPaddingBottom(insets.bottom),
+            },
+          ]}
           showsVerticalScrollIndicator={false}>
-          <Text style={styles.title}>채팅</Text>
-          <Text style={styles.subtitle}>현장 이야기와 작업 확정 카드가 오가는 곳이에요.</Text>
-
           {rooms.length === 0 ? (
             <View style={styles.empty}>
               <Ionicons name="chatbubble-ellipses-outline" size={32} color={colors.ink4} />
@@ -103,8 +108,13 @@ export default function ChatsScreen() {
               ))}
             </View>
           )}
+
+          <BrandFoot />
         </ScrollView>
       </SafeAreaView>
+
+      {/* 고정 상단 헤더 — 홈처럼 라임 워드마크·호흡 점 + 알림 종·마이 아이콘 (큰 제목 없이 목록이 바로 이어진다) */}
+      <TabTopHeader topInset={insets.top} backdrop />
     </View>
   );
 }

@@ -8,7 +8,6 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
-  Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
@@ -21,6 +20,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ago } from '@/components/CommunityCard';
+import { BrandFoot } from '@/components/BrandFoot';
 import { GlassCard } from '@/components/GlassCard';
 import { LocationSheet } from '@/components/LocationSheet';
 import { NotificationBell } from '@/components/NotificationBell';
@@ -343,7 +343,7 @@ export default function HomeScreen() {
             />
           </Reveal>
 
-          <BrandFoot />
+          <BrandFoot tone="dark" />
         </View>
       </Animated.ScrollView>
 
@@ -367,7 +367,7 @@ export default function HomeScreen() {
         ]}
         pointerEvents="box-none">
         <View style={styles.brandRow} pointerEvents="none">
-          <Text style={styles.brandLaim}>LAIM</Text>
+          <Text style={styles.brandLaim}>라임</Text>
           <BrandDot animate={!reduceMotion} />
         </View>
         <PressableScale
@@ -790,25 +790,6 @@ function CommunityLight({
 
 /* ───────────── 공용 부품 ───────────── */
 
-/** 홈 맨 아래 브랜드 푸터 — 슬로건 · LAIM 약자 · 링크 */
-function BrandFoot() {
-  return (
-    <View style={styles.foot}>
-      <Text style={styles.listFoot}>라임은 현장과 기술자를 가장 빠르게 이어 드려요.</Text>
-      <PressableScale
-        onPress={() => {
-          Linking.openURL('https://laim.co.kr').catch(() => {});
-        }}
-        accessibilityRole="link"
-        accessibilityLabel="라임 홈페이지 laim.co.kr 열기"
-        style={styles.footBrand}>
-        <Text style={styles.footLaim}>LAIM</Text>
-        <Text style={styles.footAcronym}>Link · Architecture · Interior · Makers</Text>
-      </PressableScale>
-    </View>
-  );
-}
-
 /* ───────────── 모션 ───────────── */
 
 /** 기기 '동작 줄이기' 설정을 존중한다 (설정이 바뀌면 즉시 따라간다) */
@@ -948,10 +929,10 @@ const styles = StyleSheet.create({
     marginRight: 2,
   },
   brandLaim: {
-    fontSize: 23,
-    lineHeight: 28,
+    fontSize: 24,
+    lineHeight: 30,
     fontWeight: '900',
-    letterSpacing: 0.4,
+    letterSpacing: -0.6,
     color: '#FFFFFF',
   },
   brandDot: {
@@ -1457,36 +1438,5 @@ const styles = StyleSheet.create({
   },
 
   /* 브랜드 푸터 */
-  foot: { alignItems: 'center', marginTop: 6, marginBottom: 8 },
-  listFoot: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    fontWeight: '500',
-    textAlign: 'center',
-    color: SPATIAL.text3,
-    paddingHorizontal: 12,
-    textShadowColor: 'rgba(0,0,0,0.6)',
-    textShadowRadius: 8,
-    textShadowOffset: { width: 0, height: 1 },
-  },
-  footBrand: { alignItems: 'center', marginTop: 8, paddingHorizontal: 16, paddingVertical: 6 },
-  footLaim: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: '900',
-    letterSpacing: 2.5,
-    color: SPATIAL.lime,
-  },
-  footAcronym: {
-    marginTop: 2,
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '500',
-    letterSpacing: 0.2,
-    color: SPATIAL.text3,
-    textShadowColor: 'rgba(0,0,0,0.6)',
-    textShadowRadius: 8,
-    textShadowOffset: { width: 0, height: 1 },
-  },
 
 });

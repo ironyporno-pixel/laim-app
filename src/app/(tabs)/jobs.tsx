@@ -1,18 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BrandFoot } from '@/components/BrandFoot';
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
 import { LocationSheet } from '@/components/LocationSheet';
+import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessBar } from '@/components/ProcessBar';
 import { SeekerCard } from '@/components/SeekerCard';
 import { SlidingTabs } from '@/components/SlidingTabs';
+import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { formatRadiusLabel } from '@/domain/format';
-import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { tabFabBottom, tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import {
   filteredJobItems,
   getDong,
@@ -20,7 +23,7 @@ import {
   useApp,
   type SeekerSortMode,
 } from '@/store/AppStore';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, shadow, type, themedStyles } from '@/theme/tokens';
 
 const SEEKER_SORTS: { key: SeekerSortMode; icon: 'sparkles-outline' | 'speedometer-outline' | 'briefcase-outline' | 'calendar-outline' }[] = [
   { key: '추천순', icon: 'sparkles-outline' },
@@ -51,6 +54,7 @@ export default function JobsScreen() {
   const [board, setBoard] = useState<'jobs' | 'seekers'>(params.board === 'seekers' ? 'seekers' : 'jobs');
   const [seekerSort, setSeekerSort] = useState<SeekerSortMode>('추천순');
   const [locOpen, setLocOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   // 공정 '전체' 타일을 눌러 '공정 선택' 패널이 펼쳐지는 상태 (2026-12-28: 등록 버튼은 하단 탭 바 중앙 + 로 옮겼다)
@@ -125,15 +129,20 @@ export default function JobsScreen() {
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingTop: tabTopHeaderContentPadTop(6),
+              paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
+            },
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={colors.limeInk} />
           }>
-          {/* 상단 바 — 구인구직 · 동네 · 검색 */}
+          {/* 상단 바 — 동네 · 검색 (큰 제목은 고정 헤더 LAIM 으로 대체) */}
           <View style={styles.topBar}>
-            <Text style={styles.brandKo}>구인구직</Text>
             <PressableScale
               onPress={() => setLocOpen(true)}
               style={styles.locBtn}
@@ -356,25 +365,29 @@ export default function JobsScreen() {
       </SafeAreaView>
 
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
-    </View>
-  );
-}
 
-/** 목록 맨 아래 브랜드 푸터 — 슬로건 · LAIM 약자 · 링크 */
-function BrandFoot() {
-  return (
-    <View style={styles.foot}>
-      <Text style={styles.listFoot}>라임은 현장과 기술자를 가장 빠르게 이어 드려요.</Text>
+      {/* 고정 상단 헤더 — 홈처럼 LAIM 워드마크·호흡 점 + 알림 종·마이 아이콘 (스크롤해도 제자리) */}
+      <TabTopHeader topInset={insets.top} backdrop />
+
+      {/* 우하단 구인 등록 플로팅 버튼 — 커뮤니티 글쓰기 버튼과 같은 모양·같은 자리 (도크 바로 위) */}
       <PressableScale
-        onPress={() => {
-          Linking.openURL('https://laim.co.kr').catch(() => {});
-        }}
-        accessibilityRole="link"
-        accessibilityLabel="라임 홈페이지 laim.co.kr 열기"
-        style={styles.footBrand}>
-        <Text style={styles.footLaim}>LAIM</Text>
-        <Text style={styles.footAcronym}>Link · Architecture · Interior · Makers</Text>
+        onPress={() => (mode === 'live' ? router.push('/register' as never) : setLoginOpen(true))}
+        haptic="medium"
+        style={[styles.writeBtn, { bottom: tabFabBottom(insets.bottom) }]}
+        accessibilityRole="button"
+        accessibilityLabel="구인 등록">
+        <Ionicons name="create-outline" size={24} color={colors.onLime} />
       </PressableScale>
+
+      <LoginSheet
+        visible={loginOpen}
+        aboveDock
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home' as never);
+        }}
+      />
     </View>
   );
 }
@@ -386,6 +399,22 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 4,
     paddingBottom: 120,
+  },
+  writeBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 18,
+    zIndex: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.lime,
+    ...shadow,
+    shadowColor: colors.lime,
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
   },
   topBar: {
     flexDirection: 'row',
@@ -483,17 +512,6 @@ const styles = themedStyles(() => StyleSheet.create({
   list: {
     gap: 10,
   },
-  foot: { alignItems: 'center', marginTop: 12, marginBottom: 8 },
-  listFoot: {
-    ...type.small,
-    lineHeight: 19,
-    textAlign: 'center',
-    color: colors.ink4,
-    paddingHorizontal: 12,
-  },
-  footBrand: { alignItems: 'center', marginTop: 8, paddingHorizontal: 16, paddingVertical: 6 },
-  footLaim: { fontSize: 22, lineHeight: 28, fontWeight: '900', color: colors.limeInk, letterSpacing: 2.5 },
-  footAcronym: { ...type.small, color: colors.ink4, letterSpacing: 0.2, marginTop: 2 },
   empty: {
     alignItems: 'center',
     paddingVertical: 34,

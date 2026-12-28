@@ -10,12 +10,16 @@ import {
   DOCK_TAB_NAMES,
   PLUS_MENU_METRICS,
   PLUS_MENU_TOOL_IDS,
+  TAB_FAB_GAP,
+  TAB_FAB_SIZE,
   dockBottomSpace,
   dockTabSlotWidth,
   floatingSheetBottomMargin,
   isCompactPlusMenu,
   plusMenuFits,
   plusMenuPanelHeight,
+  tabFabBottom,
+  tabFabScrollPaddingBottom,
   tabScrollPaddingBottom,
   toolCardWidth,
 } from '../src/domain/plusMenuLayout.ts';
@@ -109,4 +113,30 @@ test('떠 있는 도크 — 탭 화면 스크롤 끝 여백이 도크 높이 + �
   }
   // 세이프 에어리어 34 인 기기에서도 100pt 이상 — 마지막 카드가 도크 위로 완전히 올라온다
   assert.ok(tabScrollPaddingBottom(34) >= 100);
+});
+
+test('커뮤니티·구인구직 글쓰기 플로팅 버튼 — 도크 위로 뜨고, 스크롤 끝 여백이 버튼 위까지 덮는다', () => {
+  for (const safeBottom of [0, 20, 34]) {
+    // 버튼 아래 여백 = 도크 아래 여백 + 도크 높이 + 14pt 여유 → 도크 윗선 위에 뜬다
+    assert.equal(tabFabBottom(safeBottom), dockBottomSpace(safeBottom) + DOCK_HEIGHT + TAB_FAB_GAP);
+    assert.ok(tabFabBottom(safeBottom) >= dockBottomSpace(safeBottom) + DOCK_HEIGHT + 12);
+    // 스크롤 끝 여백은 버튼 윗선(아래 여백 + 버튼 높이)보다도 커야 맨 끝 카드가 버튼에 가리지 않는다
+    assert.ok(tabFabScrollPaddingBottom(safeBottom) >= tabFabBottom(safeBottom) + TAB_FAB_SIZE + 18);
+    assert.equal(tabFabScrollPaddingBottom(safeBottom), tabScrollPaddingBottom(safeBottom) + TAB_FAB_GAP + TAB_FAB_SIZE);
+  }
+  assert.equal(TAB_FAB_SIZE, 56);
+});
+
+test('+ 메뉴 등록 섹션은 3줄(구인 글 등록·구직 글 등록·커뮤니티 글쓰기)이고 부제 줄이 없다', () => {
+  assert.equal(PLUS_MENU_METRICS.regular.optionRows, 3);
+  assert.equal(PLUS_MENU_METRICS.compact.optionRows, 3);
+  // 부제 없는 제목 한 줄(19~21pt) + 아이콘(32/38)이 세로 가운데로 들어가는 최소 높이
+  assert.ok(PLUS_MENU_METRICS.regular.optionRow >= 38 + 12);
+  assert.ok(PLUS_MENU_METRICS.compact.optionRow >= 32 + 12);
+  // 옵션 3줄이 늘어난 만큼 + 메뉴 시트가 390 · SE 667 · 320×568 컴팩트에서도 스크롤 없이 피트한다
+  assert.equal(plusMenuFits(844, 34, 47), true);
+  assert.equal(plusMenuFits(667, 0, 20), true);
+  assert.equal(plusMenuFits(568, 0, 20), true);
+  // 390×844 기준 시트가 화면을 다 덥지 않아 배경이 보인다
+  assert.ok(plusMenuPanelHeight(false) <= 844 - floatingSheetBottomMargin(34) - 47);
 });

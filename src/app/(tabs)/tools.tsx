@@ -13,7 +13,9 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BrandFoot } from '@/components/BrandFoot';
 import { PressableScale } from '@/components/PressableScale';
+import { TabTopHeader, TAB_HEADER_BAR } from '@/components/TabTopHeader';
 import { ToolGlyph } from '@/components/ToolGlyph';
 import { formatScanDate, scanSpecPieces, type StoredScan } from '@/domain/scanStore';
 import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
@@ -166,14 +168,16 @@ export default function ToolsScreen() {
   const latestScan = savedScans[0] ?? null;
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.title}>현장 도구</Text>
-      </View>
+    <View style={styles.root}>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        {/* 제목은 그대로 — 고정 LAIM 헤더 아래로 내려 준다 */}
+        <View style={[styles.header, { paddingTop: TAB_HEADER_BAR + 4 }]}>
+          <Text style={styles.title}>현장 도구</Text>
+        </View>
 
-      <ScrollView
-        contentContainerStyle={[styles.body, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
-        showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={[styles.body, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
+          showsVerticalScrollIndicator={false}>
         {groups.map((group, gi) => (
           <View key={group.id} style={gi > 0 ? styles.groupNext : undefined}>
             <View style={styles.groupHead}>
@@ -223,14 +227,21 @@ export default function ToolsScreen() {
             <Ionicons name="chevron-forward" size={18} color={colors.ink3} />
           </PressableScale>
         ) : null}
+
+        <BrandFoot />
       </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+
+      {/* 고정 상단 헤더 — 라임 워드마크·호흡 점 + 알림 종·마이 (도구 제목은 그대로 아래에) */}
+      <TabTopHeader topInset={insets.top} />
+    </View>
   );
 }
 
 const styles = themedStyles(() =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
+    safe: { flex: 1 },
     header: { paddingHorizontal: sp.lg, paddingTop: sp.sm, paddingBottom: sp.sm },
     title: { fontSize: 26, lineHeight: 35, fontWeight: '800', letterSpacing: -0.6, color: colors.ink },
     body: { paddingHorizontal: sp.lg, paddingTop: sp.xs, paddingBottom: 110 },

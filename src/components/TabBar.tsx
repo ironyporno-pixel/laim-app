@@ -83,6 +83,21 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     afterClose(() => router.push(path as never));
   };
 
+  // 커뮤니티 글쓰기 — go 와 같은 규칙. 커뮤니티 탭으로 보내며 w nonce 로 글쓰기 시트를 바로 열게 한다
+  const openCommunityWrite = () => {
+    setPlusOpen(false);
+    if (mode !== 'live') {
+      afterClose(() => setLoginOpen(true));
+      return;
+    }
+    afterClose(() =>
+      router.navigate({
+        pathname: '/(tabs)/community',
+        params: { w: String(Date.now()) },
+      } as never),
+    );
+  };
+
   // 현장 도구 6칸 → 기존 도구 라우팅 그대로 (/tool/[id], 각재 찾기 같은 전용 라우트는 toolRoutePath)
   const openTool = (id: ToolId) => {
     setPlusOpen(false);
@@ -204,6 +219,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         onViewAllTools={viewAllTools}
         onRegister={() => go('/register')}
         onSeeker={() => go('/seeker')}
+        onCommunity={openCommunityWrite}
         onSubmitCommand={submitCommand}
         onStartVoice={startVoice}
       />

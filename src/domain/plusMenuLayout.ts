@@ -19,6 +19,10 @@ export const DOCK_PAD_BOTTOM_MIN = 10;
 /** + 메뉴 시트 판 바닥과 도크 윗선 사이의 여백 */
 export const DOCK_GAP_ABOVE = 12;
 
+/** 탭 화면 우하단에 뜨는 플로팅 글쓰기 버튼(커뮤니티·구인구직) 크기와 도크 윗선과의 간격 */
+export const TAB_FAB_SIZE = 56;
+export const TAB_FAB_GAP = 14;
+
 /** 도크에 표시하는 탭 이름 — 왼쪽 2개 · [+ 중앙] · 오른쪽 2개 (도구·마이는 도크에서 빠진다) */
 export const DOCK_TAB_NAMES = ['home', 'jobs', 'community', 'chats'] as const;
 export type DockTabName = (typeof DOCK_TAB_NAMES)[number];
@@ -37,7 +41,9 @@ export const PLUS_MENU_METRICS = {
     sectionGap: 8,
     toolCard: 70,
     gap: 8,
-    optionRow: 58,
+    optionRow: 52,
+    /** 등록 섹션 줄 수 — 구인 등록 · 구직글 쓰기 · 커뮤니티 글쓰기 (2026-12-28 3줄, 부제 없이 제목 한 줄) */
+    optionRows: 3,
     sectionBetween: 14,
     panelBottom: 14,
   },
@@ -49,7 +55,8 @@ export const PLUS_MENU_METRICS = {
     sectionGap: 6,
     toolCard: 60,
     gap: 8,
-    optionRow: 50,
+    optionRow: 44,
+    optionRows: 3,
     sectionBetween: 12,
     panelBottom: 12,
   },
@@ -75,7 +82,7 @@ export function plusMenuPanelHeight(compact: boolean): number {
     m.sectionBetween +
     m.sectionHead +
     m.sectionGap +
-    (m.optionRow * 2 + m.gap) +
+    (m.optionRow * m.optionRows + m.gap * (m.optionRows - 1)) +
     m.panelBottom
   );
 }
@@ -96,6 +103,22 @@ export function floatingSheetBottomMargin(safeBottom: number): number {
  */
 export function tabScrollPaddingBottom(safeBottom: number): number {
   return DOCK_HEIGHT + dockBottomSpace(safeBottom) + 18;
+}
+
+/**
+ * 탭 화면 우하단 플로팅 글쓰기 버튼의 아래 여백 — 떠 있는 도크 바로 위(14pt 여유).
+ * 도크가 화면 위에 절대 위치로 떠 있으므로 버튼도 도크 높이만큼 올려야 가리지 않는다.
+ */
+export function tabFabBottom(safeBottom: number): number {
+  return dockBottomSpace(safeBottom) + DOCK_HEIGHT + TAB_FAB_GAP;
+}
+
+/**
+ * 플로팅 글쓰기 버튼이 있는 탭 화면(커뮤니티·구인구직)의 스크롤 끝 여백 —
+ * 맨 끝 카드가 도크뿐 아니라 그 위에 뜬 버튼에도 가리지 않도록 버튼 높이만큼 더 잡는다.
+ */
+export function tabFabScrollPaddingBottom(safeBottom: number): number {
+  return tabScrollPaddingBottom(safeBottom) + TAB_FAB_GAP + TAB_FAB_SIZE;
 }
 
 /** + 메뉴 시트 전체가 주어진 화면 높이 안에 (스크롤 없이) 들어가는지 */

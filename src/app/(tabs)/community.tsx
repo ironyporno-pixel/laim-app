@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -6,16 +6,17 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomSheet } from '@/components/BottomSheet';
+import { BrandFoot } from '@/components/BrandFoot';
 import { FilterChip, PrimaryButton } from '@/components/Buttons';
 import { CommunityCard } from '@/components/CommunityCard';
 import { LoginSheet } from '@/components/LoginSheet';
-import { NotificationBell } from '@/components/NotificationBell';
 import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { SlidingTabs } from '@/components/SlidingTabs';
+import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import type { CommunityKind, MarketCategory, Process } from '@/domain/types';
-import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { tabFabBottom, tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
 import { colors, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
 import { pickImages } from '@/utils/photoPicker';
@@ -95,7 +96,7 @@ function isCommunityKind(v: unknown): v is CommunityKind {
 export default function CommunityScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ tab?: string; t?: string }>();
+  const params = useLocalSearchParams<{ tab?: string; t?: string; w?: string }>();
   const { state, mode, blocked, toggleCommunityLike, addCommunityPost } = useApp();
   const [tab, setTab] = useState<CommunityKind>(isCommunityKind(params.tab) ? params.tab : 'review');
   const [loginOpen, setLoginOpen] = useState(false);
@@ -114,6 +115,16 @@ export default function CommunityScreen() {
   useEffect(() => {
     if (isCommunityKind(params.tab)) setTab(params.tab);
   }, [params.tab, params.t]);
+
+  // + 시트 '커뮤니티 글쓰기' → /community?w=... 로 들어오면 글쓰기 시트를 바로 연다 (체험 모드는 LoginSheet, 같은 값으로 반복 열지 않는다)
+  const lastWriteReq = useRef<string | null>(null);
+  useEffect(() => {
+    const w = params.w;
+    if (!w || lastWriteReq.current === w) return;
+    lastWriteReq.current = w;
+    if (mode === 'live') setWriteOpen(true);
+    else setLoginOpen(true);
+  }, [params.w, mode]);
 
   const copy = TAB_COPY[tab];
   const curProc: ProcFilter = tab === 'market' ? '전체' : procFilter[tab];
@@ -157,15 +168,14 @@ export default function CommunityScreen() {
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
-          contentContainerStyle={[styles.content, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingTop: tabTopHeaderContentPadTop(6),
+              paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
+            },
+          ]}
           showsVerticalScrollIndicator={false}>
-          <View style={styles.headRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.title}>커뮤니티</Text>
-              <Text style={styles.subtitle}>{copy.sub}</Text>
-            </View>
-          </View>
-
           {/* 상단 슬라이딩 탭 4개 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 */}
           <SlidingTabs<CommunityKind>
             options={TABS}
@@ -197,7 +207,6 @@ export default function CommunityScreen() {
                 <Ionicons name="close-circle" size={18} color={colors.ink3} />
               </PressableScale>
             ) : null}
-            <NotificationBell size={34} />
           </View>
 
           {/* 탭 안쪽 필터 */}
@@ -246,14 +255,19 @@ export default function CommunityScreen() {
               />
             ))}
           </View>
+
+          <BrandFoot />
         </ScrollView>
       </SafeAreaView>
 
-      {/* 우하단 글쓰기 플로팅 버튼 — 홈의 등록 버튼과 같은 자리 */}
+      {/* 고정 상단 헤더 — 홈처럼 LAIM 워드마크·호흡 점 + 알림 종·마이 아이콘 (스크롤해도 제자리) */}
+      <TabTopHeader topInset={insets.top} backdrop />
+
+      {/* 우하단 글쓰기 플로팅 버튼 — 떠 있는 유리 도크 바로 위에 뜬다 (도크에 가리지 않게) */}
       <PressableScale
         onPress={() => (mode === 'live' ? setWriteOpen(true) : setLoginOpen(true))}
         haptic="medium"
-        style={styles.writeBtn}
+        style={[styles.writeBtn, { bottom: tabFabBottom(insets.bottom) }]}
         accessibilityRole="button"
         accessibilityLabel={copy.writeA11y}>
         <Ionicons name="create-outline" size={24} color={colors.onLime} />
@@ -482,6 +496,7 @@ const styles = themedStyles(() => StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: 18,
+    zIndex: 5,
     alignItems: 'center',
     justifyContent: 'center',
     width: 56,
