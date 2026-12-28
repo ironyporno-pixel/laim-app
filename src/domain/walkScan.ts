@@ -11,6 +11,14 @@ import { PYEONG, type RoomPlanSummary } from './roomplan.ts';
 
 export const SPLAT_API_BASE = 'https://laim.co.kr/api/splat';
 export const SPLAT_JOBS_URL = `${SPLAT_API_BASE}/jobs`;
+/** 나눠 올리기(chunked upload) — POST /api/splat/uploads → /:id/chunk → /:id/commit (2026-12-28) */
+export const SPLAT_UPLOADS_URL = `${SPLAT_API_BASE}/uploads`;
+export function splatUploadChunkUrl(uploadId: string): string {
+  return `${SPLAT_UPLOADS_URL}/${uploadId}/chunk`;
+}
+export function splatUploadCommitUrl(uploadId: string): string {
+  return `${SPLAT_UPLOADS_URL}/${uploadId}/commit`;
+}
 /** 3D 서버(GPU) 상태 · 자동 켜기 — GET/POST /api/splat/server(/wake) (빌드 22 OTA) */
 export const SPLAT_SERVER_URL = `${SPLAT_API_BASE}/server`;
 export const SPLAT_SERVER_WAKE_URL = `${SPLAT_API_BASE}/server/wake`;
@@ -1074,13 +1082,57 @@ export const WALK_SPLAT_NO_FRAMES_TEXT =
  *  · 일시적 네트워크·타임아웃·5xx 는 조용히 두 번 더 시도하고, 그래도 안 되면 원인을 정확히 보여 준다.
  */
 
-/** 서버 GET /api/splat/jobs 의 maxImages 와 맞춘 한 번에 올릴 수 있는 최대 장수 */
-export const WALK_SPLAT_UPLOAD_MAX_IMAGES = 120;
-/** 서버 상한(80MB)보다 조금 낮게 잡은 총 용량 선 (멀티파트 헤더 여유분 포함) */
-export const WALK_SPLAT_UPLOAD_MAX_BYTES = 76 * 1024 * 1024;
-/** 일시적 실패 시 조용히 다시 해 보는 횟수와 기다리는 시간(ms) */
+/** 서버 GET /api/splat/jobs · /api/splat/uploads 의 max_frames 와 맞춘 한 번에 올릴 수 있는 최대 장수
+ *  (2026-12-28 나눠 올리기: commit 재조립 메모리 안전 상한 100장 · 36MB → 앱은 여유 있게 100장 · 34MB) */
+export const WALK_SPLAT_UPLOAD_MAX_IMAGES = 100;
+/** 서버 스테이징 상한(36MB)보다 조금 낮게 잡은 총 용량 선 */
+export const WALK_SPLAT_UPLOAD_MAX_BYTES = 34 * 1024 * 1024;
+/** 나눠 올리기 한 묶음 최대 장수(서버 chunk_size 4) · 목표 용량(약 4MB) */
+export const SPLAT_UPLOAD_CHUNK_MAX_FRAMES = 4;
+export const SPLAT_UPLOAD_CHUNK_TARGET_BYTES = 4 * 1024 * 1024;
+/** 한 묶음이 실패했을 때 그 묶음만 조용히 다시 보내는 횟수 · 지수 백오프(ms) */
+export const WALK_SPLAT_CHUNK_RETRIES = 3;
+export const WALK_SPLAT_CHUNK_RETRY_DELAYS_MS = [800, 1600, 3200] as const;
+/** 일시적 실패 시 조용히 다시 해 보는 횟수와 기다리는 시간(ms) — 통째 업로드 폴백용 */
 export const WALK_SPLAT_UPLOAD_RETRIES = 2;
 export const WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS = [1200, 3000] as const;
+
+/**
+ * 나눠 올리기 묶음 나누기 — 프레임 indices(0-based)를 1~4장 · 약 4MB 이하 묶음으로 나눈다.
+ *  · 한 장이 목표 용량보다 커도 그 한 장은 혼자 한 묶음으로 보낸다.
+ *  · sizes 가 없거나 null 인 프레임은 0바이트로 보고 장수 상한(4장)만 지킨다.
+ */
+export function planSplatUploadChunks(
+  count: number,
+  sizes?: (number | null | undefined)[],
+  opts?: { maxFrames?: number; maxBytes?: number },
+): number[][] {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  const maxFrames = Math.max(1, Math.floor(opts?.maxFrames ?? SPLAT_UPLOAD_CHUNK_MAX_FRAMES));
+  const maxBytes = Math.max(1, Math.floor(opts?.maxBytes ?? SPLAT_UPLOAD_CHUNK_TARGET_BYTES));
+  const out: number[][] = [];
+  let cur: number[] = [];
+  let curBytes = 0;
+  for (let i = 0; i < n; i += 1) {
+    const raw = Array.isArray(sizes) ? sizes[i] : 0;
+    const b = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : 0;
+    if (cur.length > 0 && (cur.length >= maxFrames || curBytes + b > maxBytes)) {
+      out.push(cur);
+      cur = [];
+      curBytes = 0;
+    }
+    cur.push(i);
+    curBytes += b;
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+/** 묶음 재시도 대기 시간(ms) — 0.8s · 1.6s · 3.2s 지수 백오프 */
+export function splatChunkRetryDelayMs(attempt: number): number {
+  const i = Math.max(0, Math.floor(Number(attempt) || 0));
+  return WALK_SPLAT_CHUNK_RETRY_DELAYS_MS[Math.min(i, WALK_SPLAT_CHUNK_RETRY_DELAYS_MS.length - 1)];
+}
 /** 지난번 스캔본을 '이어서 3D 제작 가능'으로 다시 꺼내 보여 주는 최대 나이 (24시간) */
 export const WALK_RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -1240,7 +1292,9 @@ export function walkSplatErrorRetryable(status: number, code: string): boolean {
     code === 'upload_timeout' ||
     code === 'splat_unreachable' ||
     code === 'splat_upstream_error' ||
-    code === 'splat_invalid_response'
+    code === 'splat_invalid_response' ||
+    // 나눠 올리기 도중 업로드가 만료·정리됐다 → 처음부터 다시 올리면 된다
+    code === 'upload_not_found'
   ) {
     return true;
   }
@@ -1329,6 +1383,9 @@ export interface WalkSplatJob {
   errorCode?: string | null;
   /** 업로드 재시도 횟수 (0 = 첫 시도) */
   uploadAttempt?: number;
+  /** 나눠 올리기 진행 — 서버가 받은 장수 / 보내는 전체 장수 (0 이면 아직 시작 전) */
+  uploadedCount?: number;
+  uploadTotalCount?: number;
   title: string;
 }
 
@@ -1375,6 +1432,8 @@ export function createWalkSplatJob(input: {
     errorText: null,
     errorCode: null,
     uploadAttempt: 0,
+    uploadedCount: 0,
+    uploadTotalCount: 0,
     title: walkSplatResultTitle(new Date(now)),
   };
 }
@@ -1410,11 +1469,26 @@ export function walkSplatCardLines(job: WalkSplatJob, now: number): WalkSplatCar
     }
     case 'uploading': {
       const attempt = typeof job.uploadAttempt === 'number' && job.uploadAttempt > 0 ? Math.floor(job.uploadAttempt) : 0;
+      const total = Math.max(
+        0,
+        typeof job.uploadTotalCount === 'number' && job.uploadTotalCount > 0
+          ? Math.floor(job.uploadTotalCount)
+          : Math.floor(job.frameCount || 0),
+      );
+      const uploaded =
+        typeof job.uploadedCount === 'number' && job.uploadedCount > 0
+          ? Math.min(total, Math.floor(job.uploadedCount))
+          : 0;
       const retryNote = attempt > 0 ? ` · 다시 연결하는 중 (${attempt + 1}번째 시도)` : '';
+      const hasProgress = uploaded > 0 && total > 0;
       return {
-        label: attempt > 0 ? '프레임 다시 올리는 중…' : '프레임 올리는 중…',
-        detail: `${job.frameCount}장 보내는 중 · 지금 ${formatElapsed(walkSplatElapsedSec(job, now))}${retryNote}`,
-        progress: null,
+        label: hasProgress
+          ? `사진 올리는 중 ${uploaded} / ${total}장`
+          : attempt > 0
+            ? '프레임 다시 올리는 중…'
+            : '프레임 올리는 중…',
+        detail: `${total || job.frameCount}장 보내는 중 · 지금 ${formatElapsed(walkSplatElapsedSec(job, now))}${retryNote}`,
+        progress: hasProgress ? uploaded / total : null,
       };
     }
     case 'processing': {
@@ -1591,6 +1665,14 @@ export function deserializeWalkSplatJob(raw: string | null | undefined, now: num
     uploadAttempt:
       typeof p.uploadAttempt === 'number' && Number.isFinite(p.uploadAttempt)
         ? Math.max(0, Math.floor(p.uploadAttempt))
+        : 0,
+    uploadedCount:
+      typeof p.uploadedCount === 'number' && Number.isFinite(p.uploadedCount)
+        ? Math.max(0, Math.floor(p.uploadedCount))
+        : 0,
+    uploadTotalCount:
+      typeof p.uploadTotalCount === 'number' && Number.isFinite(p.uploadTotalCount)
+        ? Math.max(0, Math.floor(p.uploadTotalCount))
         : 0,
     title: typeof p.title === 'string' && p.title ? p.title : walkSplatResultTitle(new Date(createdAt)),
   };

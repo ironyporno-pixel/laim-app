@@ -230,6 +230,8 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
                 errorText: null,
                 errorCode: null,
                 uploadAttempt: 0,
+                uploadedCount: 0,
+                uploadTotalCount: 0,
               };
               persistRestored = true;
             } else if (savedJob.jobId) {
@@ -364,6 +366,8 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
             errorText: null,
             errorCode: null,
             uploadAttempt: 0,
+            uploadedCount: 0,
+            uploadTotalCount: 0,
             etaMinSec: out.etaMinSec,
             etaMaxSec: out.etaMaxSec,
             serverElapsedSec: out.serverElapsedSec,
@@ -438,11 +442,28 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       }
 
       // ③ 업로드 + 일시적 실패 자동 재시도
+      //   2026-12-28(IMG_5160): 1~4장(약 4MB)씩 나눠 올리고 진행률(받은 장수 / 전체 장수)을 카드에 보여 준다
+      const sizeByUri = new Map<string, number>();
+      for (const f of present) {
+        if (typeof f.bytes === 'number' && Number.isFinite(f.bytes) && f.bytes > 0) sizeByUri.set(f.uri, f.bytes);
+      }
+      const planSizes = plan.map((uri) => sizeByUri.get(uri) ?? null);
       const maxAttempts = 1 + WALK_SPLAT_UPLOAD_RETRIES;
       for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
         if (!alive) return;
         try {
-          const id = await uploadWalkFrames(plan, cur.quality);
+          const id = await uploadWalkFrames(plan, cur.quality, {
+            sizes: planSizes,
+            onProgress: (uploaded, total) => {
+              if (!alive) return;
+              const latest = jobRef.current;
+              if (!latest || latest.id !== jobId || latest.phase !== 'uploading') return;
+              const nextUploaded = Math.max(0, Math.floor(uploaded));
+              const nextTotal = Math.max(0, Math.floor(total));
+              if (latest.uploadedCount === nextUploaded && latest.uploadTotalCount === nextTotal) return;
+              applyJob({ ...latest, uploadedCount: nextUploaded, uploadTotalCount: nextTotal }, false);
+            },
+          });
           if (!alive) return;
           const latest = jobRef.current;
           if (!latest || latest.id !== jobId) return;
@@ -458,6 +479,8 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
               errorText: null,
               errorCode: null,
               uploadAttempt: 0,
+              uploadedCount: 0,
+              uploadTotalCount: 0,
             },
             true,
           );
@@ -470,7 +493,17 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
           if (err instanceof SplatClientError && err.code === 'splat_waking') {
             // 그 사이 서버가 다시 잠들었다 — 기동 대기로 돌아가 다시 확인
             applyJob(
-              { ...latest, phase: 'waking', wakeStartedAt: Date.now(), serverElapsedSec: null, errorText: null, errorCode: null, uploadAttempt: 0 },
+              {
+                ...latest,
+                phase: 'waking',
+                wakeStartedAt: Date.now(),
+                serverElapsedSec: null,
+                errorText: null,
+                errorCode: null,
+                uploadAttempt: 0,
+                uploadedCount: 0,
+                uploadTotalCount: 0,
+              },
               true,
             );
             return;
@@ -481,7 +514,10 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
           if (attempt < maxAttempts - 1 && walkSplatErrorRetryable(status, code)) {
             // 조용히 잠깐 쉬었다가 다시 올린다 — 이 동안에는 에러를 띄우지 않는다
             const delay = WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS[Math.min(attempt, WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS.length - 1)];
-            applyJob({ ...latest, uploadAttempt: attempt + 1, errorText: null, errorCode: null }, true);
+            applyJob(
+              { ...latest, uploadAttempt: attempt + 1, uploadedCount: 0, uploadTotalCount: plan.length, errorText: null, errorCode: null },
+              true,
+            );
             await new Promise<void>((resolve) => {
               wakeWait = resolve;
               timer = setTimeout(() => {

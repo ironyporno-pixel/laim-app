@@ -46,6 +46,15 @@ import {
   splatStageLabel,
   splatStatusText,
   splatViewerUrl,
+  SPLAT_UPLOAD_CHUNK_MAX_FRAMES,
+  SPLAT_UPLOAD_CHUNK_TARGET_BYTES,
+  WALK_SPLAT_CHUNK_RETRIES,
+  WALK_SPLAT_CHUNK_RETRY_DELAYS_MS,
+  planSplatUploadChunks,
+  splatChunkRetryDelayMs,
+  splatUploadChunkUrl,
+  splatUploadCommitUrl,
+  SPLAT_UPLOADS_URL,
   torchModeLabel,
   viewerErrorText,
   WALK_CALM_HINT,
@@ -1094,6 +1103,7 @@ test('자동 재시도 판정: 일시적 실패(연결 끊김 · 타임아웃 ·
   assert.equal(walkSplatErrorRetryable(502, 'splat_unreachable'), true);
   assert.equal(walkSplatErrorRetryable(502, 'splat_upstream_error'), true);
   assert.equal(walkSplatErrorRetryable(502, 'splat_invalid_response'), true);
+  assert.equal(walkSplatErrorRetryable(404, 'upload_not_found'), true);
   assert.equal(walkSplatErrorRetryable(500, 'server_error'), true);
   assert.equal(walkSplatErrorRetryable(504, 'unknown'), true);
   assert.equal(walkSplatErrorRetryable(413, 'payload_too_large'), false);
@@ -1169,33 +1179,34 @@ test('프레임 파일 목록: 파일 이름 · 존재 여부 · 크기 요약',
   assert.equal(summarizeWalkFrameFiles([]).text, '파일이 없어요');
 });
 
-test('업로드 프레임 추리기: 120장 상한 안이면 그대로 · 넘으면 처음과 끝을 살려 고르게 · 용량 넘으면 더 드문드문', () => {
-  assert.equal(WALK_SPLAT_UPLOAD_MAX_IMAGES, 120);
-  assert.ok(WALK_SPLAT_UPLOAD_MAX_BYTES < 80 * 1024 * 1024);
+test('업로드 프레임 추리기: 나눠 올리기 안전 상한(100장 · 34MB) 안이면 그대로 · 넘으면 처음과 끝을 살려 고르게 · 용량 넘으면 더 드문드문', () => {
+  assert.equal(WALK_SPLAT_UPLOAD_MAX_IMAGES, 100);
+  assert.equal(WALK_SPLAT_UPLOAD_MAX_BYTES, 34 * 1024 * 1024);
+  assert.ok(WALK_SPLAT_UPLOAD_MAX_BYTES < 36 * 1024 * 1024);
 
   const frames49 = Array.from({ length: 49 }, (_, i) => `file:///w/frame_${String(i + 1).padStart(4, '0')}.jpg`);
   assert.deepEqual(planWalkUploadFrames(frames49), frames49);
 
-  // 300장 → 120장 고르게(첫 · 끝 포함, 중복 없음, 순서 유지)
+  // 300장 → 100장 고르게(첫 · 끝 포함, 중복 없음, 순서 유지)
   const frames300 = Array.from({ length: 300 }, (_, i) => `file:///w/frame_${String(i + 1).padStart(4, '0')}.jpg`);
   const picked = planWalkUploadFrames(frames300);
-  assert.equal(picked.length, 120);
+  assert.equal(picked.length, 100);
   assert.equal(picked[0], frames300[0]);
   assert.equal(picked[picked.length - 1], frames300[299]);
-  assert.equal(new Set(picked).size, 120);
+  assert.equal(new Set(picked).size, 100);
   let prevIdx = -1;
   for (const uri of picked) {
     const idx = frames300.indexOf(uri);
     assert.ok(idx > prevIdx, '순서 유지');
     prevIdx = idx;
   }
-  // 간격이 거의 고르다 (2~3장 간격)
-  assert.ok(frames300.indexOf(picked[1]) - frames300.indexOf(picked[0]) <= 3);
+  // 간격이 거의 고르다 (3~4장 간격)
+  assert.ok(frames300.indexOf(picked[1]) - frames300.indexOf(picked[0]) <= 4);
 
-  // 용량: 120장 × 1MB = 120MB → 76MB 안으로 들어오게 더 줄인다
+  // 용량: 100장 × 1MB = 100MB → 34MB 안으로 들어오게 더 줄인다
   const bigSizes = frames300.map(() => 1024 * 1024);
   const byBytes = planWalkUploadFrames(frames300, { sizes: bigSizes });
-  assert.ok(byBytes.length <= 120 && byBytes.length >= 8);
+  assert.ok(byBytes.length <= 100 && byBytes.length >= 8);
   assert.ok(byBytes.length * 1024 * 1024 <= WALK_SPLAT_UPLOAD_MAX_BYTES);
   assert.equal(byBytes[0], frames300[0]);
   assert.equal(byBytes[byBytes.length - 1], frames300[299]);
@@ -1204,6 +1215,85 @@ test('업로드 프레임 추리기: 120장 상한 안이면 그대로 · 넘으
   assert.equal(planWalkUploadFrames(frames49, { sizes: frames49.map(() => 300 * 1024) }).length, 49);
   assert.deepEqual(planWalkUploadFrames([]), []);
   assert.deepEqual(planWalkUploadFrames(null), []);
+});
+
+test('나눠 올리기 묶음: 1~4장 · 약 4MB 목표로 나누고, 큰 한 장은 혼자 보낸다', () => {
+  assert.equal(SPLAT_UPLOAD_CHUNK_MAX_FRAMES, 4);
+  assert.equal(SPLAT_UPLOAD_CHUNK_TARGET_BYTES, 4 * 1024 * 1024);
+  assert.equal(WALK_SPLAT_CHUNK_RETRIES, 3);
+  assert.deepEqual(WALK_SPLAT_CHUNK_RETRY_DELAYS_MS, [800, 1600, 3200]);
+
+  // 크기를 모르면 4장씩
+  assert.deepEqual(planSplatUploadChunks(0), []);
+  assert.deepEqual(planSplatUploadChunks(1), [[0]]);
+  assert.deepEqual(planSplatUploadChunks(10), [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9]]);
+
+  // 48장 × 300KB → 12묶음 · 모두 4장 · 빠짐없이 순서대로
+  const chunks = planSplatUploadChunks(48, Array.from({ length: 48 }, () => 300 * 1024));
+  assert.equal(chunks.length, 12);
+  assert.ok(chunks.every((c) => c.length === 4));
+  assert.deepEqual(chunks.flat(), Array.from({ length: 48 }, (_, i) => i));
+  for (const c of chunks) {
+    const bytes = c.reduce((s, i) => s + 300 * 1024, 0);
+    assert.ok(bytes <= SPLAT_UPLOAD_CHUNK_TARGET_BYTES);
+  }
+
+  // 1.5MB × 6장 → 2장(3MB)씩 → [0,1] [2,3] [4,5]
+  const medium = planSplatUploadChunks(6, Array.from({ length: 6 }, () => 1.5 * 1024 * 1024));
+  assert.deepEqual(medium, [[0, 1], [2, 3], [4, 5]]);
+
+  // 한 장이 6MB 로 목표보다 커도 혼자 한 묶음으로 빠지지 않고 다음 장과 섞지 않는다
+  const huge = planSplatUploadChunks(3, [200 * 1024, 6 * 1024 * 1024, 200 * 1024]);
+  assert.deepEqual(huge, [[0], [1], [2]]);
+
+  // 크기 정보가 비어 있는 장은 0바이트로 보고 장수 상한만 지킨다
+  assert.deepEqual(planSplatUploadChunks(5, [null, undefined, NaN, -1, 0]), [[0, 1, 2, 3], [4]]);
+
+  // 지수 백오프 0.8s · 1.6s · 3.2s · 그 뒤엔 마지막 값 유지
+  assert.equal(splatChunkRetryDelayMs(0), 800);
+  assert.equal(splatChunkRetryDelayMs(1), 1600);
+  assert.equal(splatChunkRetryDelayMs(2), 3200);
+  assert.equal(splatChunkRetryDelayMs(9), 3200);
+
+  // 나눠 올리기 주소
+  assert.equal(SPLAT_UPLOADS_URL, 'https://laim.co.kr/api/splat/uploads');
+  assert.equal(splatUploadChunkUrl('0123456789abcdef01234567'), 'https://laim.co.kr/api/splat/uploads/0123456789abcdef01234567/chunk');
+  assert.equal(splatUploadCommitUrl('0123456789abcdef01234567'), 'https://laim.co.kr/api/splat/uploads/0123456789abcdef01234567/commit');
+});
+
+test('나눠 올리기 진행률: 사진 올리는 중 12 / 48장 · 막대 진행률 · 저장/복원 왕복', () => {
+  const now = 5_000_000;
+  const job = createWalkSplatJob({ scan: scanOf(48), quality: 'standard', now });
+  assert.equal(job.uploadedCount, 0);
+  assert.equal(job.uploadTotalCount, 0);
+
+  const mid = walkSplatCardLines({ ...job, phase: 'uploading', uploadStartedAt: now, uploadedCount: 12, uploadTotalCount: 48 }, now + 3000);
+  assert.equal(mid.label, '사진 올리는 중 12 / 48장');
+  assert.equal(mid.progress, 0.25);
+  assert.match(mid.detail, /48장 보내는 중/);
+
+  // 재시도 중에도 진행률이 있으면 진행률을 먼저 보여 준다
+  const retryMid = walkSplatCardLines({ ...job, phase: 'uploading', uploadStartedAt: now, uploadAttempt: 1, uploadedCount: 12, uploadTotalCount: 48 }, now + 9000);
+  assert.equal(retryMid.label, '사진 올리는 중 12 / 48장');
+  assert.match(retryMid.detail, /2번째 시도/);
+
+  // 다 올렸으면 48 / 48 · 막대 100%
+  const doneUp = walkSplatCardLines({ ...job, phase: 'uploading', uploadStartedAt: now, uploadedCount: 48, uploadTotalCount: 48 }, now + 12000);
+  assert.equal(doneUp.label, '사진 올리는 중 48 / 48장');
+  assert.equal(doneUp.progress, 1);
+
+  // 0장이면 옛 문구 그대로 (진행 막대 없음)
+  const zero = walkSplatCardLines({ ...job, phase: 'uploading', uploadStartedAt: now, uploadedCount: 0, uploadTotalCount: 48 }, now + 1000);
+  assert.equal(zero.label, '프레임 올리는 중…');
+  assert.equal(zero.progress, null);
+
+  // 저장 → 복원 왕복, 깨진 값은 0 으로
+  const saved = deserializeWalkSplatJob(serializeWalkSplatJob({ ...job, phase: 'uploading', uploadedCount: 12, uploadTotalCount: 48 }), now + 1000);
+  assert.equal(saved.uploadedCount, 12);
+  assert.equal(saved.uploadTotalCount, 48);
+  const messy = deserializeWalkSplatJob(JSON.stringify({ v: 1, id: 'ws-x', phase: 'uploading', createdAt: now, uploadedCount: -5, uploadTotalCount: 'lots' }), now + 1000);
+  assert.equal(messy.uploadedCount, 0);
+  assert.equal(messy.uploadTotalCount, 0);
 });
 
 test('업로드 재시도 카드 문구 · 잡에 오류 코드·시도 횟수 저장(왕복)', () => {

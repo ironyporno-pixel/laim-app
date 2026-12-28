@@ -8,12 +8,20 @@ import {
   SPLAT_JOBS_URL,
   SPLAT_SERVER_URL,
   SPLAT_SERVER_WAKE_URL,
+  SPLAT_UPLOADS_URL,
+  SPLAT_UPLOAD_CHUNK_MAX_FRAMES,
+  WALK_SPLAT_CHUNK_RETRIES,
   isValidSplatJobId,
   parseSplatJobsInfo,
   parseSplatJobStatus,
   parseSplatServerStatus,
+  planSplatUploadChunks,
+  splatChunkRetryDelayMs,
   splatErrorText,
   splatJobStatusUrl,
+  splatUploadChunkUrl,
+  splatUploadCommitUrl,
+  walkSplatErrorRetryable,
   type SplatJobStatus,
   type SplatJobsInfo,
   type SplatQuality,
@@ -179,15 +187,151 @@ export async function wakeSplatServer(): Promise<SplatServerStatus> {
   return status;
 }
 
-/** 걷기 스캔 프레임들(로컬 file:// URI)을 한 번에 올리고 job_id 를 받는다 */
-export async function uploadWalkFrames(frames: string[], quality: SplatQuality): Promise<string> {
-  if (!frames.length) throw new SplatClientError(400, 'bad_request', '올릴 사진이 없어요.');
+/** 걷기 스캔 프레임 업로드 진행 — 서버가 받은 장수 / 보내는 전체 장수 */
+export type SplatUploadProgress = (uploaded: number, total: number) => void;
+export interface SplatUploadOptions {
+  /** 프레임별 파일 바이트 (알 수 있으면 4MB 목표로 묶음을 나눈다) */
+  sizes?: (number | null | undefined)[];
+  onProgress?: SplatUploadProgress;
+}
 
+/** 한 묶음(1~4장) 업로드 타임아웃 · commit · 업로드 시작 */
+const CHUNK_TIMEOUT_MS = 120000;
+const COMMIT_TIMEOUT_MS = 180000;
+const UPLOAD_CREATE_TIMEOUT_MS = 60000;
+/** commit 재시도 횟수 (클라이언트가 서버에 닿지 못한 경우만 — 서버가 이미 받았으면 중복 commit 이 같은 잡을 돌려준다) */
+const COMMIT_RETRIES = 2;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function timedFetch(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  opts: { timeoutCode: string; networkCode: string },
+): Promise<Response> {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    return await fetch(url, { ...init, signal: controller?.signal });
+  } catch (err) {
+    throw fetchFailure(err, opts);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function retryAsync<T>(
+  fn: (attempt: number) => Promise<T>,
+  opts: { retries: number; retryable: (err: unknown) => boolean; onRetry?: (attempt: number) => void },
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= opts.retries; attempt += 1) {
+    try {
+      return await fn(attempt);
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= opts.retries || !opts.retryable(err)) break;
+      opts.onRetry?.(attempt);
+      await sleep(splatChunkRetryDelayMs(attempt));
+    }
+  }
+  throw lastErr;
+}
+
+function uploadErrorStatus(err: unknown): { status: number; code: string } {
+  if (err instanceof SplatClientError) return { status: err.status, code: err.code };
+  return { status: 0, code: 'unknown' };
+}
+
+/** 나눠 올리기 시작 — POST /api/splat/uploads → { uploadId } · 404 면 null (서버에 기능이 없어 기존 업로드로 폴백) */
+async function createChunkedUpload(quality: SplatQuality): Promise<{ uploadId: string; chunkSize: number } | null> {
+  const res = await timedFetch(
+    SPLAT_UPLOADS_URL,
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quality }),
+    },
+    UPLOAD_CREATE_TIMEOUT_MS,
+    { timeoutCode: 'splat_unreachable', networkCode: 'splat_unreachable' },
+  );
+  // 나눠 올리기 엔드포인트가 없는 구서버(404)일 때만 통째 업로드로 폴백한다
+  if (res.status === 404) return null;
+  if (!res.ok) throw await errorFromResponse(res);
+  let payload: { upload_id?: unknown; chunk_size?: unknown };
+  try {
+    payload = (await res.json()) as { upload_id?: unknown; chunk_size?: unknown };
+  } catch {
+    throw new SplatClientError(502, 'splat_invalid_response', splatErrorText(502, 'splat_invalid_response'));
+  }
+  const uploadId = typeof payload?.upload_id === 'string' ? payload.upload_id : '';
+  if (!/^[0-9a-f]{24}$/.test(uploadId)) {
+    throw new SplatClientError(502, 'splat_invalid_response', splatErrorText(502, 'splat_invalid_response'));
+  }
+  const rawChunk = Number(payload?.chunk_size);
+  const chunkSize = Number.isFinite(rawChunk) && rawChunk >= 1 ? Math.min(SPLAT_UPLOAD_CHUNK_MAX_FRAMES + 4, Math.floor(rawChunk)) : SPLAT_UPLOAD_CHUNK_MAX_FRAMES;
+  return { uploadId, chunkSize };
+}
+
+/** 한 묶음(1~4장) 전송 → 서버가 받은 누적 장수(없으면 null) */
+async function sendUploadChunk(uploadId: string, frames: string[], indices: number[]): Promise<number | null> {
+  const form = new FormData();
+  indices.forEach((idx) => {
+    const name = `frame_${String(idx + 1).padStart(4, '0')}.jpg`;
+    // React Native FormData: 로컬 파일 URI 를 그대로 첨부한다
+    form.append('images', { uri: frames[idx], name, type: 'image/jpeg' } as unknown as Blob);
+  });
+  const res = await timedFetch(
+    splatUploadChunkUrl(uploadId),
+    { method: 'POST', headers: { Accept: 'application/json' }, body: form },
+    CHUNK_TIMEOUT_MS,
+    { timeoutCode: 'upload_timeout', networkCode: 'upload_network' },
+  );
+  if (!res.ok) throw await errorFromResponse(res);
+  try {
+    const payload = (await res.json()) as { received_count?: unknown };
+    const n = Number(payload?.received_count);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 나눠 올린 사진들을 GPU 로 한 번에 → job_id */
+async function commitChunkedUpload(uploadId: string, quality: SplatQuality): Promise<string> {
+  const res = await timedFetch(
+    splatUploadCommitUrl(uploadId),
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quality }),
+    },
+    COMMIT_TIMEOUT_MS,
+    { timeoutCode: 'upload_timeout', networkCode: 'upload_network' },
+  );
+  if (!res.ok) throw await errorFromResponse(res);
+  let payload: { job_id?: unknown };
+  try {
+    payload = (await res.json()) as { job_id?: unknown };
+  } catch {
+    throw new SplatClientError(502, 'splat_invalid_response', splatErrorText(502, 'splat_invalid_response'));
+  }
+  const jobId = typeof payload?.job_id === 'string' ? payload.job_id : '';
+  if (!isValidSplatJobId(jobId)) {
+    throw new SplatClientError(502, 'splat_invalid_response', splatErrorText(502, 'splat_invalid_response'));
+  }
+  return jobId;
+}
+
+/** 예전 한 번에 통째 업로드 — 구서버(나눠 올리기 404) 폴백 전용 */
+async function uploadWalkFramesSingle(frames: string[], quality: SplatQuality): Promise<string> {
   const form = new FormData();
   form.append('quality', quality);
   frames.forEach((uri, i) => {
     const name = `frame_${String(i + 1).padStart(4, '0')}.jpg`;
-    // React Native FormData: 로컬 파일 URI 를 그대로 첨부한다
     form.append('images', { uri, name, type: 'image/jpeg' } as unknown as Blob);
   });
 
@@ -219,6 +363,75 @@ export async function uploadWalkFrames(frames: string[], quality: SplatQuality):
   if (!isValidSplatJobId(jobId)) {
     throw new SplatClientError(502, 'splat_invalid_response', splatErrorText(502, 'splat_invalid_response'));
   }
+  return jobId;
+}
+
+/**
+ * 걷기 스캔 프레임들(로컬 file:// URI)을 올리고 job_id 를 받는다.
+ *  · 2026-12-28(IMG_5160): 1~4장(약 4MB)씩 나눠 올리고(각 묶음 실패 시 최대 3회 지수 백오프 재시도),
+ *    마지막 commit 한 번으로 서버가 GPU POST /jobs 를 보낸다 → 큰 요청 한 방으로 연결이 끊기던 문제 해결.
+ *  · 진행률은 onProgress(받은 장수, 전체 장수) 로 알려 준다 (`사진 올리는 중 12 / 48장`).
+ *  · 나눠 올리기 엔드포인트가 404(구서버)일 때만 예전 통째 업로드로 폴백한다.
+ */
+export async function uploadWalkFrames(
+  frames: string[],
+  quality: SplatQuality,
+  opts?: SplatUploadOptions,
+): Promise<string> {
+  if (!frames.length) throw new SplatClientError(400, 'bad_request', '올릴 사진이 없어요.');
+  const total = frames.length;
+  const report: SplatUploadProgress = (uploaded, all) => {
+    try {
+      opts?.onProgress?.(uploaded, all);
+    } catch {
+      /* 진행 콜백 오류가 업로드를 막지 않게 */
+    }
+  };
+
+  // 1) 나눠 올리기 시작 — 404 면 구서버 → 통째 업로드로 폴백
+  const ticket = await createChunkedUpload(quality);
+  if (!ticket) {
+    report(0, total);
+    const jobId = await uploadWalkFramesSingle(frames, quality);
+    report(total, total);
+    return jobId;
+  }
+  const { uploadId, chunkSize } = ticket;
+
+  // 2) 1~4장 · 약 4MB 묶음으로 나눠 올리기 (묶음마다 최대 3회 재시도)
+  const chunks = planSplatUploadChunks(total, opts?.sizes, {
+    maxFrames: Math.min(SPLAT_UPLOAD_CHUNK_MAX_FRAMES, chunkSize),
+  });
+  report(0, total);
+  let uploaded = 0;
+  for (let ci = 0; ci < chunks.length; ci += 1) {
+    const batch = chunks[ci];
+    const received = await retryAsync(
+      () => sendUploadChunk(uploadId, frames, batch),
+      {
+        retries: WALK_SPLAT_CHUNK_RETRIES,
+        retryable: (err) => {
+          const { status, code } = uploadErrorStatus(err);
+          // 업로드가 만료·정리됐으면 같은 uploadId 재시도는 소용없다 — 바깥(Store)이 전체를 다시 올린다
+          if (code === 'upload_not_found') return false;
+          return walkSplatErrorRetryable(status, code);
+        },
+      },
+    );
+    uploaded = received !== null ? Math.max(uploaded, received) : uploaded + batch.length;
+    report(Math.min(total, uploaded), total);
+  }
+
+  // 3) commit — 서버가 스테이징된 사진을 frame_0001.jpg… 순서로 GPU POST /jobs 로 보낸다
+  //    클라이언트가 서버에 닿지 못한 경우만 다시 시도 (서버가 이미 받았으면 중복 commit 이 같은 job_id 를 돌려준다)
+  const jobId = await retryAsync(() => commitChunkedUpload(uploadId, quality), {
+    retries: COMMIT_RETRIES,
+    retryable: (err) => {
+      const { code } = uploadErrorStatus(err);
+      return code === 'upload_network' || code === 'upload_timeout' || code === 'splat_unreachable';
+    },
+  });
+  report(total, total);
   return jobId;
 }
 
