@@ -28,10 +28,12 @@ export const PLUS_MENU_TOOL_IDS = ['scan', 'calc', 'level', 'ruler', 'pay', 'doc
 
 export const PLUS_MENU_METRICS = {
   regular: {
-    topRow: 46,
+    /** 상단 손잡이만 있는 슬림 행 (X 버튼 제거 — BottomSheet floatTopSlim 28 과 같은 값) */
+    topRow: 28,
     aiPill: 52,
     aiGap: 12,
-    sectionHead: 22,
+    /** 섹션 제목(17/24)·전체 보기(13/19)가 잘리지 않을 최소 높이 */
+    sectionHead: 28,
     sectionGap: 8,
     toolCard: 70,
     gap: 8,
@@ -40,10 +42,10 @@ export const PLUS_MENU_METRICS = {
     panelBottom: 14,
   },
   compact: {
-    topRow: 46,
+    topRow: 28,
     aiPill: 48,
     aiGap: 10,
-    sectionHead: 22,
+    sectionHead: 28,
     sectionGap: 6,
     toolCard: 60,
     gap: 8,
@@ -60,7 +62,7 @@ export function isCompactPlusMenu(winH: number): boolean {
   return winH < PLUS_MENU_COMPACT_MAX_H;
 }
 
-/** + 메뉴 시트 판의 내용 높이 (상단 손잡이·X 행 + AI 입력칸 + 도구 2줄 + 등록 2줄) */
+/** + 메뉴 시트 판의 내용 높이 (상단 손잡이 행 + AI 입력칸 + 도구 2줄 + 등록 2줄) */
 export function plusMenuPanelHeight(compact: boolean): number {
   const m = compact ? PLUS_MENU_METRICS.compact : PLUS_MENU_METRICS.regular;
   return (
@@ -86,6 +88,14 @@ export function dockBottomSpace(safeBottom: number): number {
 /** + 메뉴 시트 판의 아래 여백 — 도크를 덮지 않고 바로 위에 뜨게 한다 */
 export function floatingSheetBottomMargin(safeBottom: number): number {
   return dockBottomSpace(safeBottom) + DOCK_HEIGHT + DOCK_GAP_ABOVE;
+}
+
+/**
+ * 떠 있는 도크가 화면 위에 절대 위치로 뜨기 때문에, 탭 화면 스크롤 맨 끝이 도크에 가리지 않도록
+ * 확보해야 하는 아래 여백 — 도크 높이 + 도크 아래 여백 + 18pt 여유.
+ */
+export function tabScrollPaddingBottom(safeBottom: number): number {
+  return DOCK_HEIGHT + dockBottomSpace(safeBottom) + 18;
 }
 
 /** + 메뉴 시트 전체가 주어진 화면 높이 안에 (스크롤 없이) 들어가는지 */

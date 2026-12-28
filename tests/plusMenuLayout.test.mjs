@@ -16,6 +16,7 @@ import {
   isCompactPlusMenu,
   plusMenuFits,
   plusMenuPanelHeight,
+  tabScrollPaddingBottom,
   toolCardWidth,
 } from '../src/domain/plusMenuLayout.ts';
 import { TOOL_CATALOG, getTool, isToolId, toolRoutePath } from '../src/domain/toolsCatalog.ts';
@@ -88,4 +89,24 @@ test('도크 한 칸 · 도구 카드 너비가 라벨을 담을 만큼 나온�
   }
   assert.ok(PLUS_MENU_METRICS.regular.toolCard >= 60);
   assert.ok(PLUS_MENU_METRICS.compact.toolCard < PLUS_MENU_METRICS.regular.toolCard);
+});
+
+test('+ 메뉴 시트 — X 버튼 없는 슬림 손잡이 행과 섹션 머리글이 글자를 자르지 않을 높이', () => {
+  // X 버튼 제거로 손잡이만 남긴 상단 행(BottomSheet floatTopSlim 28 과 같은 값)
+  assert.equal(PLUS_MENU_METRICS.regular.topRow, 28);
+  assert.equal(PLUS_MENU_METRICS.compact.topRow, 28);
+  // 섹션 제목(17/24) + 전체 보기(13/19)가 들어가고도 남는 최소 높이 (고정 height 로 넘치지 않는다)
+  assert.ok(PLUS_MENU_METRICS.regular.sectionHead >= 28);
+  assert.ok(PLUS_MENU_METRICS.compact.sectionHead >= 28);
+  // 줄 높이만큼은 확보 — 전체 보기(19) + 섹션 제목(24)
+  assert.ok(PLUS_MENU_METRICS.regular.sectionHead >= 24);
+});
+
+test('떠 있는 도크 — 탭 화면 스크롤 끝 여백이 도크 높이 + 아래 여백보다 넉넉하다', () => {
+  for (const safeBottom of [0, 20, 34]) {
+    assert.equal(tabScrollPaddingBottom(safeBottom), DOCK_HEIGHT + dockBottomSpace(safeBottom) + 18);
+    assert.ok(tabScrollPaddingBottom(safeBottom) >= DOCK_HEIGHT + dockBottomSpace(safeBottom) + 18);
+  }
+  // 세이프 에어리어 34 인 기기에서도 100pt 이상 — 마지막 카드가 도크 위로 완전히 올라온다
+  assert.ok(tabScrollPaddingBottom(34) >= 100);
 });

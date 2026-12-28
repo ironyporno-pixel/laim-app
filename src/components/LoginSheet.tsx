@@ -7,7 +7,8 @@ import { BottomSheet } from './BottomSheet';
 import { PrimaryButton } from './Buttons';
 import { ApiClientError } from '@/api/client';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { GLASS, SPATIAL } from '@/theme/spatial';
+import { radius, themedStyles } from '@/theme/tokens';
 import { ROLES } from '@/data/seed';
 import { ROLE_META } from '@/domain/format';
 import { ACCOUNT_TYPES } from '@/domain/roles';
@@ -36,10 +37,13 @@ export function LoginSheet({
   visible,
   onClose,
   onDone,
+  aboveDock = false,
 }: {
   visible: boolean;
   onClose: () => void;
   onDone: () => void;
+  /** 탭 화면(도크 위)에서 열릴 때 — 유리 판을 도크 바로 위로 띄운다 */
+  aboveDock?: boolean;
 }) {
   const router = useRouter();
   const { requestOtp, verifyOtp, notify } = useApp();
@@ -178,6 +182,8 @@ export function LoginSheet({
     <BottomSheet
       visible={visible}
       onClose={onClose}
+      glass
+      aboveDock={aboveDock}
       title={needsName ? '라임 회원가입' : '휴대폰 번호로 시작하기'}
       subtitle={
         needsName
@@ -186,6 +192,7 @@ export function LoginSheet({
       }
       footer={
         <PrimaryButton
+          style={{ backgroundColor: GLASS.lime }}
           label={
             busy
               ? '처리 중…'
@@ -211,7 +218,7 @@ export function LoginSheet({
           }}
           style={[styles.input, styles.phoneInput, error && !validPhone && styles.inputError]}
           placeholder="010-1234-5678"
-          placeholderTextColor={colors.ink4}
+          placeholderTextColor={GLASS.text4}
           keyboardType="number-pad"
           editable={!codeSent}
           accessibilityLabel="휴대폰 번호"
@@ -238,7 +245,7 @@ export function LoginSheet({
             }}
             style={styles.input}
             placeholder="숫자 6자리"
-            placeholderTextColor={colors.ink4}
+            placeholderTextColor={GLASS.text4}
             keyboardType="number-pad"
             maxLength={6}
             editable={!needsName}
@@ -294,7 +301,7 @@ export function LoginSheet({
             onChangeText={setName}
             style={styles.input}
             placeholder="예) 수공간 경민"
-            placeholderTextColor={colors.ink4}
+            placeholderTextColor={GLASS.text4}
             maxLength={20}
             accessibilityLabel="이름"
             onSubmitEditing={submit}
@@ -341,7 +348,7 @@ export function LoginSheet({
             accessibilityRole="checkbox"
             accessibilityState={{ checked: agreed }}
             accessibilityLabel="이용약관 동의">
-            <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={22} color={agreed ? colors.limeInk : colors.ink3} />
+            <Ionicons name={agreed ? 'checkbox' : 'square-outline'} size={22} color={agreed ? GLASS.lime : GLASS.text4} />
             <Text style={styles.agreeText}>이용약관 · 개인정보처리방침 · 위치기반서비스 이용약관에 동의해요 (필수)</Text>
           </Pressable>
           <View style={styles.agreeLinks}>
@@ -362,7 +369,7 @@ export function LoginSheet({
 
       {error ? (
         <View style={styles.errorRow}>
-          <Ionicons name="alert-circle-outline" size={16} color={colors.danger} />
+          <Ionicons name="alert-circle-outline" size={16} color={SPATIAL.danger} />
           <Text style={styles.errorText}>{error}</Text>
         </View>
       ) : null}
@@ -375,179 +382,198 @@ export function LoginSheet({
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
-  label: {
-    ...type.chip,
-    color: colors.ink,
-    fontSize: 14.5,
-    marginTop: 4,
-    marginBottom: -6,
-  },
-  phoneRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  phoneInput: {
-    flex: 1,
-  },
-  inputError: {
-    borderColor: colors.danger,
-  },
-  editBtn: {
-    minHeight: 50,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  editText: {
-    ...type.chip,
-    color: colors.ink3,
-    fontSize: 14.5,
-    textDecorationLine: 'underline',
-  },
-  input: {
-    minHeight: 50,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.line2,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    ...type.body,
-    color: colors.ink,
-    fontSize: 16,
-  },
-  devCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: radius.md,
-    backgroundColor: colors.limeDim,
-    borderWidth: 1,
-    borderColor: colors.cardAccent,
-  },
-  devTitle: {
-    ...type.small,
-    color: colors.limeInk,
-    fontWeight: '700',
-  },
-  devText: {
-    ...type.small,
-    color: colors.ink2,
-    marginTop: 2,
-  },
-  devCode: {
-    ...type.cardTitle,
-    color: colors.limeInk,
-    letterSpacing: 1.5,
-  },
-  devFill: {
-    minHeight: 38,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    backgroundColor: colors.lime,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  devFillText: {
-    ...type.chip,
-    color: colors.onLime,
-    fontWeight: '700',
-  },
-  resendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: -2,
-  },
-  resendHint: {
-    ...type.small,
-    color: colors.ink3,
-  },
-  resendText: {
-    ...type.small,
-    color: colors.limeInk,
-    fontWeight: '700',
-  },
-  resendOff: {
-    color: colors.ink4,
-  },
-  errorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  errorText: {
-    ...type.small,
-    color: colors.danger,
-    flex: 1,
-    fontSize: 13,
-  },
-  chipWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 4,
-  },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface2,
-    borderWidth: 1,
-    borderColor: colors.cardBorder2,
-  },
-  chipOn: {
-    backgroundColor: colors.lime,
-    borderColor: 'transparent',
-  },
-  chipText: {
-    ...type.chip,
-    fontWeight: '600',
-    color: colors.ink,
-    fontSize: 14,
-  },
-  chipTextOn: {
-    color: colors.onLime,
-  },
-  hint: {
-    ...type.small,
-    color: colors.ink4,
-    lineHeight: 18,
-  },
-  agreeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 14,
-    marginBottom: 6,
-  },
-  agreeText: {
-    ...type.sub,
-    color: colors.ink2,
-    flex: 1,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  agreeLinks: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 6,
-    paddingLeft: 30,
-  },
-  agreeLink: {
-    ...type.small,
-    color: colors.limeInk,
-    textDecorationLine: 'underline',
-    fontSize: 13,
-  },
-  agreeSep: {
-    ...type.small,
-    color: colors.ink4,
-  },
-}));
+const styles = themedStyles(() =>
+  StyleSheet.create({
+    label: {
+      color: GLASS.text,
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '800',
+      letterSpacing: -0.2,
+      marginTop: 6,
+      marginBottom: -4,
+    },
+    phoneRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    phoneInput: {
+      flex: 1,
+    },
+    inputError: {
+      borderColor: SPATIAL.danger,
+      shadowColor: SPATIAL.danger,
+    },
+    editBtn: {
+      minHeight: 50,
+      paddingHorizontal: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    editText: {
+      color: GLASS.text3,
+      fontSize: 14.5,
+      fontWeight: '700',
+      textDecorationLine: 'underline',
+    },
+    /** 라임 포커스 글로우 입력칸 — 다크 유리 알약 */
+    input: {
+      minHeight: 50,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(255,255,255,0.05)',
+      borderWidth: 1.2,
+      borderColor: 'rgba(200,255,62,0.55)',
+      paddingHorizontal: 18,
+      paddingVertical: 12,
+      fontSize: 16,
+      lineHeight: 22,
+      fontWeight: '500',
+      color: GLASS.text,
+      shadowColor: GLASS.lime,
+      shadowOpacity: 0.22,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 0 },
+    },
+    devCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 12,
+      borderRadius: radius.lg,
+      backgroundColor: GLASS.limeDim,
+      borderWidth: 1,
+      borderColor: 'rgba(200,255,62,0.32)',
+    },
+    devTitle: {
+      color: GLASS.lime,
+      fontSize: 12.5,
+      lineHeight: 17,
+      fontWeight: '700',
+    },
+    devText: {
+      color: GLASS.text2,
+      fontSize: 12.5,
+      lineHeight: 17,
+      marginTop: 2,
+    },
+    devCode: {
+      color: GLASS.lime,
+      fontSize: 16,
+      lineHeight: 22,
+      fontWeight: '800',
+      letterSpacing: 1.5,
+    },
+    devFill: {
+      minHeight: 38,
+      paddingHorizontal: 14,
+      borderRadius: radius.pill,
+      backgroundColor: GLASS.lime,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    devFillText: {
+      color: GLASS.onLime,
+      fontSize: 14,
+      fontWeight: '800',
+    },
+    resendRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      marginTop: -2,
+    },
+    resendHint: {
+      color: GLASS.text3,
+      fontSize: 12.5,
+      lineHeight: 17,
+    },
+    resendText: {
+      color: GLASS.lime,
+      fontSize: 12.5,
+      lineHeight: 17,
+      fontWeight: '700',
+    },
+    resendOff: {
+      color: GLASS.text4,
+    },
+    errorRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    errorText: {
+      color: SPATIAL.danger,
+      flex: 1,
+      fontSize: 13,
+      lineHeight: 18,
+    },
+    chipWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: 4,
+    },
+    chip: {
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(255,255,255,0.05)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.14)',
+    },
+    chipOn: {
+      backgroundColor: GLASS.lime,
+      borderColor: 'transparent',
+    },
+    chipText: {
+      fontWeight: '600',
+      color: GLASS.text2,
+      fontSize: 14,
+      lineHeight: 19,
+    },
+    chipTextOn: {
+      color: GLASS.onLime,
+      fontWeight: '800',
+    },
+    hint: {
+      color: GLASS.text4,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    agreeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      marginTop: 12,
+      marginBottom: 6,
+    },
+    agreeText: {
+      color: GLASS.text2,
+      flex: 1,
+      fontSize: 14,
+      lineHeight: 20,
+      fontWeight: '500',
+    },
+    agreeLinks: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: 6,
+      marginBottom: 6,
+      paddingLeft: 30,
+    },
+    agreeLink: {
+      color: GLASS.lime,
+      textDecorationLine: 'underline',
+      fontSize: 13,
+      lineHeight: 18,
+      fontWeight: '600',
+    },
+    agreeSep: {
+      color: GLASS.text4,
+      fontSize: 13,
+    },
+  }),
+);

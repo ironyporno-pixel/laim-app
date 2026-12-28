@@ -39,7 +39,8 @@ const AFTER_CLOSE_MS = 280;
  *      - 도구: + 시트의 현장 도구 그리드 · 전체 보기 › 에서 /(tabs)/tools 로
  *      - 마이: 홈 상단 프로필 아이콘(종 옆) → /(tabs)/my 로
  *  · 활성 탭만 라임 아이콘 · 라임 라벨 · 라임 점 (testID="tabbar-indicator" 유지)
- *  · 도크가 자리를 차지하는 일반 흐름이라 화면 콘텐츠가 도크 뒤로 지나가지 않는다
+ *  · 도크는 화면 위에 떠 있는 절대 위치(투명 래퍼) — 도크 아래·양옆이 막히지 않고 배경·스크롤 콘텐츠가 그대로 비친다
+ *    (2026-12-28 대표님: "하단에 검정 박스를 없애고 그냥 유리만 떠도 될 것 같아, 뒷면이 그냥 보이게 자연스럽게")
  *  · + 를 누르면 PlusMenuSheet(제목 없는 떠 있는 시트)가 열리고,
  *    그 안의 AI 입력칸/마이크는 홈과 같은 HomeCommandSheet(AI 커맨드) 흐름으로 이어진다
  */
@@ -157,7 +158,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
 
   return (
     <>
-      <View style={[styles.dockWrap, { paddingBottom: dockBottomSpace(insets.bottom) }]}>
+      <View
+        style={[styles.dockWrap, { paddingBottom: dockBottomSpace(insets.bottom) }]}
+        pointerEvents="box-none">
         <View style={styles.dock}>
           {/* 유리 결은 둥근 필 모양(안쪽 클리핑 래퍼) 안에서만 비친다 — 도크 자체에 overflow:hidden 을 주면 iOS 라임 섀도우까지 잘리므로 래퍼에서 자른다 */}
           <View style={styles.dockSheen} pointerEvents="none">
@@ -227,6 +230,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
 
       <LoginSheet
         visible={loginOpen}
+        aboveDock
         onClose={() => setLoginOpen(false)}
         onDone={() => {
           setLoginOpen(false);
@@ -240,9 +244,14 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
 const styles = themedStyles(() =>
   StyleSheet.create({
     dockWrap: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      zIndex: 10,
       paddingHorizontal: DOCK_SIDE,
       paddingTop: 6,
-      backgroundColor: colors.bg,
+      backgroundColor: 'transparent',
     },
     dock: {
       height: DOCK_HEIGHT,

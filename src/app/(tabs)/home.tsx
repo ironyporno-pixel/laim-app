@@ -27,6 +27,7 @@ import { NotificationBell } from '@/components/NotificationBell';
 import { PressableScale } from '@/components/PressableScale';
 import { SpatialHero } from '@/components/SpatialHero';
 import { timeAgo } from '@/domain/format';
+import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import {
   walkSplatCardLines,
   walkSplatIsActive,
@@ -258,7 +259,7 @@ export default function HomeScreen() {
         style={styles.flex}
         contentContainerStyle={{
           paddingTop: 0,
-          paddingBottom: 40,
+          paddingBottom: tabScrollPaddingBottom(insets.bottom),
         }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"

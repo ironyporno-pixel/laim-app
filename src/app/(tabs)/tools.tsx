@@ -11,11 +11,12 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
 import { ToolGlyph } from '@/components/ToolGlyph';
 import { formatScanDate, scanSpecPieces, type StoredScan } from '@/domain/scanStore';
+import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { toolMotion } from '@/domain/toolMotion';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { loadStoredScans } from '@/domain/scanStorage';
@@ -117,6 +118,7 @@ function ToolBox({
 export default function ToolsScreen() {
   useThemeVersion();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { width: winW } = useWindowDimensions();
   const params = useLocalSearchParams<{ tool?: string; t?: string }>();
   const handledNavRef = useRef<string | null>(null);
@@ -169,7 +171,9 @@ export default function ToolsScreen() {
         <Text style={styles.title}>현장 도구</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.body, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
+        showsVerticalScrollIndicator={false}>
         {groups.map((group, gi) => (
           <View key={group.id} style={gi > 0 ? styles.groupNext : undefined}>
             <View style={styles.groupHead}>

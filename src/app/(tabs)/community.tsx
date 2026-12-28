@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomSheet } from '@/components/BottomSheet';
 import { FilterChip, PrimaryButton } from '@/components/Buttons';
@@ -15,6 +15,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import type { CommunityKind, MarketCategory, Process } from '@/domain/types';
+import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
 import { colors, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
 import { pickImages } from '@/utils/photoPicker';
@@ -93,6 +94,7 @@ function isCommunityKind(v: unknown): v is CommunityKind {
 /** 커뮤니티 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 4개 탭 */
 export default function CommunityScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ tab?: string; t?: string }>();
   const { state, mode, blocked, toggleCommunityLike, addCommunityPost } = useApp();
   const [tab, setTab] = useState<CommunityKind>(isCommunityKind(params.tab) ? params.tab : 'review');
@@ -154,7 +156,9 @@ export default function CommunityScreen() {
   return (
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
+          showsVerticalScrollIndicator={false}>
           <View style={styles.headRow}>
             <View style={{ flex: 1 }}>
               <Text style={styles.title}>커뮤니티</Text>
@@ -284,6 +288,7 @@ export default function CommunityScreen() {
       />
       <LoginSheet
         visible={loginOpen}
+        aboveDock
         onClose={() => setLoginOpen(false)}
         onDone={() => {
           setLoginOpen(false);

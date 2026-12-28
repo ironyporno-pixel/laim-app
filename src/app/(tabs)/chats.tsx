@@ -2,11 +2,12 @@ import React, { useCallback, useMemo } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
 import { PressableScale } from '@/components/PressableScale';
 import { clockLabel } from '@/domain/format';
+import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import type { ChatRoom } from '@/domain/types';
 import { sortedRooms, useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
@@ -34,6 +35,7 @@ function previewOf(room: ChatRoom): string {
 
 export default function ChatsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { state, mode, realtime, refresh } = useApp();
   const rooms = useMemo(() => sortedRooms(state), [state]);
 
@@ -52,7 +54,9 @@ export default function ChatsScreen() {
   return (
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
+          showsVerticalScrollIndicator={false}>
           <Text style={styles.title}>채팅</Text>
           <Text style={styles.subtitle}>현장 이야기와 작업 확정 카드가 오가는 곳이에요.</Text>
 

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { apiOpsTicket, getStoredToken } from '@/api/client';
 import { Avatar } from '@/components/Avatar';
@@ -13,6 +13,7 @@ import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
+import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import type { LevelMetrics } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { pickImages } from '@/utils/photoPicker';
@@ -22,6 +23,7 @@ type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
 export default function MyScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { state, mode, regulars, notify, resetDemo, logout, deleteAccount, updateProfile } = useApp();
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [withdrawBusy, setWithdrawBusy] = useState(false);
@@ -100,7 +102,9 @@ export default function MyScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
+        showsVerticalScrollIndicator={false}>
         <Text style={styles.title}>마이</Text>
 
         {/* 체험 모드일 때 — 로그인 · 회원가입 바로가기 */}
@@ -353,6 +357,7 @@ export default function MyScreen() {
 
       <LoginSheet
         visible={loginOpen}
+        aboveDock
         onClose={() => setLoginOpen(false)}
         onDone={() => {
           setLoginOpen(false);

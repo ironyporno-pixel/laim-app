@@ -48,6 +48,18 @@ interface BottomSheetProps {
   floating?: boolean;
   /** 제목이 없어도 오른쪽 위 X 닫기 버튼을 보여 준다 */
   showClose?: boolean;
+  /**
+   * 유리·라임 글로우 판 (휴대폰 로그인 시트) — W1 온보딩 카드와 한 세트다.
+   * · 좌우 여백(DOCK_SIDE)·모서리 라운드·다크 에메랄드 유리 바탕·상단 라임 림
+   * · 손잡이 행 오른쪽에 X 닫기 버튼 (제목·부제는 그 아래)
+   * · floating 과 달리 도크 자리를 비우지 않고(아래 여백 = 세이프 에어리어) 키보드가 올라오면 시트를 올린다
+   */
+  glass?: boolean;
+  /**
+   * 유리 판을 도크 바로 위로 띄운다 (탭 화면 위에서 열릴 때) — 아래 도크가 판 밑으로 잘려 보이지 않게
+   * + 메뉴 시트와 같은 아래 여백(floatingSheetBottomMargin)을 쓴다.
+   */
+  aboveDock?: boolean;
 }
 
 /** 올라올 때 살짝 튀며 자리 잡는 스프링 */
@@ -72,6 +84,8 @@ export function BottomSheet({
   scrollToEndKey,
   floating = false,
   showClose = false,
+  glass = false,
+  aboveDock = false,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
@@ -232,6 +246,9 @@ export function BottomSheet({
   /** 떠 있는 판 모드: 도크 바로 위에 뜨고 화면 위로 넘치지 않게 최대 높이를 계산한다 */
   const floatBottom = floating ? floatingSheetBottomMargin(insets.bottom) : 0;
   const floatMaxHeight = Math.max(300, winH - floatBottom - insets.top - 12);
+  /** 유리 판 모드: 도크 자리를 비우지 않고 홈 인디케이터(세이프 에어리어)만큼만 띄운다 (aboveDock 이면 도크 위로) */
+  const glassBottom = aboveDock ? floatingSheetBottomMargin(insets.bottom) : Math.max(insets.bottom, 12);
+  const glassMaxHeight = Math.max(300, winH - glassBottom - insets.top - 12);
 
   const panel = (
     <>
@@ -248,16 +265,23 @@ export function BottomSheet({
         style={[
           styles.panel,
           floating && styles.panelFloating,
+          glass && styles.panelGlass,
           floating
             ? { marginBottom: floatBottom, paddingBottom: 12, maxHeight: floatMaxHeight }
-            : { paddingBottom: kbHeight > 0 ? 12 : Math.max(insets.bottom, 12) + 6 },
+            : glass
+              ? {
+                  marginBottom: glassBottom,
+                  paddingBottom: kbHeight > 0 ? 12 : 0,
+                  maxHeight: glassMaxHeight,
+                }
+              : { paddingBottom: kbHeight > 0 ? 12 : Math.max(insets.bottom, 12) + 6 },
           panelStyle,
         ]}
         onLayout={(e) => {
           const h = e.nativeEvent.layout.height;
           if (h > 0) panelH.value = h;
         }}>
-        {floating ? (
+        {floating || glass ? (
           <LinearGradient
             colors={GLASS.rim}
             locations={[0, 0.5, 1]}
@@ -269,8 +293,10 @@ export function BottomSheet({
         ) : null}
         {/* 손잡이 + 헤더: 잡고 위아래로 끌어당기는 영역 */}
         {floating ? (
-          <View {...pan.panHandlers} style={styles.floatTop}>
-            <View style={styles.floatHandleWrap}>
+          <View
+            {...pan.panHandlers}
+            style={showClose ? styles.floatTop : styles.floatTopSlim}>
+            <View style={[styles.floatHandleWrap, !showClose && styles.floatHandleWrapSlim]}>
               <View style={[styles.handle, styles.handleFloating]} />
             </View>
             {showClose ? (
@@ -287,24 +313,47 @@ export function BottomSheet({
           </View>
         ) : (
           <View {...pan.panHandlers}>
-            <View style={styles.handleZone}>
-              <View style={styles.handle} />
-            </View>
-            {title || showClose ? (
-              <View style={styles.header}>
-                <View style={styles.headerText}>
-                  {title ? <Text style={styles.title}>{title}</Text> : null}
-                  {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+            {glass ? (
+              <View style={styles.floatTop}>
+                <View style={[styles.floatHandleWrap, styles.floatHandleWrapSlim]}>
+                  <View style={[styles.handle, styles.handleFloating]} />
                 </View>
                 <PressableScale
                   onPress={() => closeSheet(true)}
                   haptic="light"
-                  style={styles.close}
+                  pressedScale={0.92}
+                  style={styles.floatClose}
                   accessibilityRole="button"
-                  accessibilityLabel="닫기"
-                  hitSlop={8}>
-                  <Ionicons name="close" size={22} color={colors.ink2} />
+                  accessibilityLabel="닫기">
+                  <Ionicons name="close" size={22} color={GLASS.text2} />
                 </PressableScale>
+              </View>
+            ) : (
+              <View style={styles.handleZone}>
+                <View style={styles.handle} />
+              </View>
+            )}
+            {title || (showClose && !glass) ? (
+              <View style={[styles.header, glass && styles.headerGlass]}>
+                <View style={styles.headerText}>
+                  {title ? (
+                    <Text style={[styles.title, glass && styles.titleGlass]}>{title}</Text>
+                  ) : null}
+                  {subtitle ? (
+                    <Text style={[styles.subtitle, glass && styles.subtitleGlass]}>{subtitle}</Text>
+                  ) : null}
+                </View>
+                {glass ? null : (
+                  <PressableScale
+                    onPress={() => closeSheet(true)}
+                    haptic="light"
+                    style={styles.close}
+                    accessibilityRole="button"
+                    accessibilityLabel="닫기"
+                    hitSlop={8}>
+                    <Ionicons name="close" size={22} color={colors.ink2} />
+                  </PressableScale>
+                )}
               </View>
             ) : null}
           </View>
@@ -314,16 +363,23 @@ export function BottomSheet({
           <ScrollView
             ref={scrollRef}
             style={styles.scroll}
-            contentContainerStyle={styles.body}
+            contentContainerStyle={[styles.body, glass && styles.bodyGlass]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}>
             {children}
           </ScrollView>
         ) : (
-          <View style={[styles.body, floating && styles.bodyFloating]}>{children}</View>
+          <View
+            style={[
+              styles.body,
+              floating && styles.bodyFloating,
+              glass && styles.bodyGlass,
+            ]}>
+            {children}
+          </View>
         )}
 
-        {footer ? <View style={styles.footer}>{footer}</View> : null}
+        {footer ? <View style={[styles.footer, glass && styles.footerGlass]}>{footer}</View> : null}
       </Animated.View>
     </>
   );
@@ -386,14 +442,33 @@ const styles = themedStyles(() => StyleSheet.create({
     right: 28,
     height: 1.5,
   },
+  /** 유리 판 — W1 온보딩 카드와 같은 톤 (다크 에메랄드 유리 + 라임 테두리 + 22pt 라운드) */
+  panelGlass: {
+    marginHorizontal: DOCK_SIDE,
+    borderRadius: 22,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.24)',
+    backgroundColor: 'rgba(10,16,12,0.97)',
+    overflow: 'hidden',
+  },
   floatTop: {
     height: 46,
+  },
+  /** X 버튼이 없는 + 메뉴 시트의 슬림 손잡이 행 — plusMenuLayout.topRow 28 과 같은 높이 */
+  floatTopSlim: {
+    height: 28,
   },
   floatHandleWrap: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingTop: 10,
     height: 26,
+  },
+  floatHandleWrapSlim: {
+    paddingTop: 0,
+    height: 28,
   },
   floatClose: {
     position: 'absolute',
@@ -447,6 +522,36 @@ const styles = themedStyles(() => StyleSheet.create({
   subtitle: {
     ...type.sub,
     marginTop: 3,
+  },
+  /** 유리 판 헤더 — 손잡이 행 아래에 제목·부제만 (X 는 손잡이 행 오른쪽) */
+  headerGlass: {
+    paddingHorizontal: 20,
+    paddingTop: 0,
+    paddingBottom: 6,
+  },
+  titleGlass: {
+    fontSize: 22,
+    lineHeight: 29,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    color: GLASS.text,
+  },
+  subtitleGlass: {
+    fontSize: 14.5,
+    lineHeight: 20,
+    fontWeight: '500',
+    color: GLASS.text3,
+    marginTop: 5,
+  },
+  bodyGlass: {
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 6,
+  },
+  footerGlass: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    paddingBottom: 14,
   },
   close: {
     width: 34,

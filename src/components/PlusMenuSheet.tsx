@@ -46,7 +46,7 @@ export interface PlusMenuSheetProps {
 /**
  * 하단 중앙 `+` 메뉴 시트 (2026-12-28 대표님 승인 시안 `laim-tabbar-plus-menu-fits.png`)
  *
- *  · 제목·부제 없이 — 오른쪽 위 X(44×44), 손잡이를 아래로 끌거나 바깥을 탭하면 닫힌다 (BottomSheet floating)
+ *  · 제목·부제 없이 — 손잡이를 아래로 끌거나 바깥을 탭하면 닫힌다 (BottomSheet floating, X 버튼 없음 — 2026-12-28 대표님: "오른쪽 X 버튼은 없어도 될 것 같아")
  *  · 맨 위: 라임 림 알약형 AI 입력칸 `무엇이든 말하거나 검색...` (왼쪽 반짝이 · 오른쪽 마이크)
  *      → 입력/음성은 이 시트 안에서 따로 처리하지 않고, 닫히면서 홈 커맨드 시트(HomeCommandSheet)로 넘긴다
  *        (규칙 파서 · /api/home/command Gemini · /api/home/transcribe Whisper 를 그대로 재사용)
@@ -92,7 +92,6 @@ export function PlusMenuSheet({
       visible={visible}
       onClose={onClose}
       floating
-      showClose
       scrollable={false}>
       <View>
         {/* ── AI 말하기 · 검색 입력칸 ── */}
@@ -152,7 +151,7 @@ export function PlusMenuSheet({
         </View>
 
         {/* ── 현장 도구 ── */}
-        <View style={[styles.sectionHead, { height: m.sectionHead, marginBottom: m.sectionGap }]}>
+        <View style={[styles.sectionHead, { minHeight: m.sectionHead, marginBottom: m.sectionGap }]}>
           <View style={styles.sectionDot} />
           <Text style={[styles.sectionTitle, compact && styles.sectionTitleCompact]}>현장 도구</Text>
           <View style={{ flex: 1 }} />
@@ -163,7 +162,9 @@ export function PlusMenuSheet({
             style={styles.moreBtn}
             accessibilityRole="button"
             accessibilityLabel="현장 도구 전체 보기">
-            <Text style={styles.moreText}>전체 보기</Text>
+            <Text style={styles.moreText} numberOfLines={1}>
+              전체 보기
+            </Text>
             <Ionicons name="chevron-forward" size={14} color={GLASS.text4} />
           </PressableScale>
         </View>
@@ -199,7 +200,7 @@ export function PlusMenuSheet({
         </View>
 
         {/* ── 등록 ── */}
-        <View style={[styles.sectionHead, { height: m.sectionHead, marginBottom: m.sectionGap }]}>
+        <View style={[styles.sectionHead, { minHeight: m.sectionHead, marginBottom: m.sectionGap }]}>
           <View style={styles.sectionDot} />
           <Text style={[styles.sectionTitle, compact && styles.sectionTitleCompact]}>등록</Text>
         </View>
@@ -324,7 +325,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
-  /* 섹션 제목 */
+  /* 섹션 제목 — 고정 높이 대신 minHeight 로 두고 줄높이를 넉넉히 잡아 한글 받침(전·보)이 잘리지 않게 한다 */
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -338,23 +339,25 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 17,
-    lineHeight: 22,
+    lineHeight: 24,
     fontWeight: '800',
     letterSpacing: -0.3,
     color: GLASS.text,
   },
   sectionTitleCompact: {
     fontSize: 16,
+    lineHeight: 23,
   },
   moreBtn: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 1,
-    paddingVertical: 4,
+    paddingVertical: 0,
   },
   moreText: {
     fontSize: 13,
-    lineHeight: 17,
+    lineHeight: 19,
     fontWeight: '600',
     color: GLASS.text3,
   },

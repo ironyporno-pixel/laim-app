@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
@@ -12,6 +12,7 @@ import { ProcessBar } from '@/components/ProcessBar';
 import { SeekerCard } from '@/components/SeekerCard';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { formatRadiusLabel } from '@/domain/format';
+import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import {
   filteredJobItems,
   getDong,
@@ -31,6 +32,7 @@ const SEEKER_SORTS: { key: SeekerSortMode; icon: 'sparkles-outline' | 'speedomet
 /** 구인구직 — 구인(공고)과 구직(작업자)을 한 탭에서. 구직은 추천·신뢰도·경력·날짜 순으로 정렬 */
 export default function JobsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ board?: string; t?: string }>();
   const {
     state,
@@ -123,7 +125,7 @@ export default function JobsScreen() {
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingBottom: tabScrollPaddingBottom(insets.bottom) }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           refreshControl={

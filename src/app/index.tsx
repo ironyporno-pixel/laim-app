@@ -1,27 +1,51 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import {
+  Animated,
+  Easing,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
-import { HERO_IMAGE, HERO_IMAGE_IVORY } from '@/data/images';
+import { HERO_IMAGE } from '@/data/images';
+import { DOCK_SIDE } from '@/domain/plusMenuLayout';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { GLASS } from '@/theme/spatial';
 
-/** 온보딩 · 로그인 화면 — 라임 LAIM · Link. Architecture. Interior. Makers. */
+/**
+ * 온보딩(웰컴) — W1 글래스 시안 (`laim-welcome-glass-w1.png`, 2026-12-28 대표님 확정 "난 W1로 할게")
+ *
+ *  · 깊은 옵시디언(#050608) 바탕 + 블루프린트 히어로(hero-laim) + 안내선·모서리 라임 점
+ *  · 왼쪽 위 LAIM · 호흡하는 라임 점
+ *  · 아래에는 `+` 시트와 한 세트인 떠 있는 다크 에메랄드 유리 판(좌우 DOCK_SIDE, 상단 라임 림 글로우)
+ *      라임 LAIM · 인테리어 · 건축 · 시공 매칭 · Link. Architecture. Interior. Makers.
+ *      내 주변 현장 일감, 간편하게 시작하세요 (짧은 라임 밑줄)
+ *      라임 솔리드 `둘러보기 →` · 유리 테두리 `휴대폰 번호로 로그인 · 가입` · 약관 한 줄
+ *  · 기존 버튼 액션/라우팅/자동 로그인 이동 로직은 그대로다
+ */
 export default function WelcomeScreen() {
   const router = useRouter();
-  const { mode, themeSkin } = useApp();
+  const { mode } = useApp();
   const [loginOpen, setLoginOpen] = useState(false);
   const insets = useSafeAreaInsets();
-  const { height, width } = useWindowDimensions();
-  const heroHeight = Math.max(300, Math.min(440, Math.round(height * 0.45)));
-  const isIvory = themeSkin === 'white-lime';
-  const heroSource = isIvory ? HERO_IMAGE_IVORY : HERO_IMAGE;
+  const reduceMotion = useReduceMotion();
+  /**
+   * 히어로 영역 높이 — 블루프린트 방이 좌우로 잘리지 않는 비율(가로 1.13배), 화면이 작으면 62% 로 제한.
+   * window 치수를 바로 읽지 않고 onLayout 으로 잰다 — 웹 정적 렌더(SSR)와 첫 하이드레이션이 같은 값을 그려
+   * 하이드레이션 불일치(React #418)를 내지 않게 한다.
+   */
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
+  const guideW = dims ? dims.w : 390;
+  const heroH = dims ? Math.round(Math.min(dims.w * 1.13, dims.h * 0.62)) : 400;
 
   // 저장된 로그인으로 실서버 모드가 되면 바로 홈으로
   useEffect(() => {
@@ -33,85 +57,124 @@ export default function WelcomeScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      {/* 상단 히어로 이미지 + 블루프린트 라임 라인 */}
-      <View style={[styles.hero, { height: heroHeight }]}>
-        <Image source={heroSource} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+    <View
+      style={styles.root}
+      onLayout={(e) => {
+        const { width: w, height: h } = e.nativeEvent.layout;
+        if (w > 0 && h > 0) setDims({ w, h });
+      }}>
+      {/* 배경 — 깊은 옵시디언 + 블루프린트 히어로(hero-laim) */}
+      <View pointerEvents="none" style={[styles.hero, { height: heroH }]}>
+        <Image source={HERO_IMAGE} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
         <LinearGradient
-          colors={
-            isIvory
-              ? ['rgba(241,234,219,0.10)', 'rgba(241,234,219,0.55)', colors.bg]
-              : ['rgba(14,15,16,0.10)', 'rgba(14,15,16,0.55)', colors.bg]
-          }
-          locations={[0, 0.58, 1]}
+          colors={[
+            'rgba(5,6,8,0.62)',
+            'rgba(5,6,8,0.06)',
+            'rgba(5,6,8,0.16)',
+            'rgba(5,6,8,0.86)',
+            '#050608',
+          ]}
+          locations={[0, 0.22, 0.62, 0.9, 1]}
           style={StyleSheet.absoluteFill}
         />
-        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-          <View style={[styles.guideV, { left: width * 0.2, height: heroHeight * 0.66 }]} />
-          <View style={[styles.guideH, { top: heroHeight * 0.34, width: width * 0.6 }]} />
-          <View style={[styles.guideDot, { left: width * 0.2 - 3, top: heroHeight * 0.34 - 3 }]} />
-          <View style={[styles.guideV, { left: width * 0.8, height: heroHeight * 0.24 }]} />
-          <View style={[styles.guideDot, { left: width * 0.8 - 3, top: heroHeight * 0.24 - 3 }]} />
-        </View>
+        {/* 블루프린트 안내선 + 모서리 라임 점 */}
+        <View style={[styles.guideV, { left: guideW * 0.15, top: heroH * 0.15, height: heroH * 0.72 }]} />
+        <View style={[styles.guideV, { left: guideW * 0.85, top: heroH * 0.15, height: heroH * 0.72 }]} />
+        <View style={[styles.guideH, { top: heroH * 0.15 }]} />
+        <View style={[styles.guideH, { top: heroH * 0.87 }]} />
+        <View style={[styles.guideDot, { left: guideW * 0.15 - 3.5, top: heroH * 0.15 - 3.5 }]} />
+        <View style={[styles.guideDot, { left: guideW * 0.85 - 3.5, top: heroH * 0.15 - 3.5 }]} />
+        <View style={[styles.guideDot, { left: guideW * 0.15 - 3.5, top: heroH * 0.87 - 3.5 }]} />
+        <View style={[styles.guideDot, { left: guideW * 0.85 - 3.5, top: heroH * 0.87 - 3.5 }]} />
       </View>
 
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: heroHeight - 64, paddingBottom: insets.bottom + 18 },
+          { paddingTop: insets.top + 10, paddingBottom: Math.max(insets.bottom, 14) },
         ]}
         bounces={false}
         showsVerticalScrollIndicator={false}>
-        <View style={styles.brandBlock}>
+        {/* 좌상단 LAIM · 호흡하는 라임 점 */}
+        <View style={styles.topBar}>
+          <Text style={styles.logo}>LAIM</Text>
+          <BreathingDot animate={!reduceMotion} />
+        </View>
+
+        {/* 히어로가 보이는 여백 — 작은 화면에서도 카드가 접히지 않게 최소 높이만 둔다 */}
+        <View style={styles.heroSpace} />
+
+        {/* W1 — 떠 있는 다크 에메랄드 유리 판 */}
+        <View style={styles.card}>
+          <LinearGradient
+            colors={['rgba(200,255,62,0.16)', 'rgba(200,255,62,0.04)', 'rgba(200,255,62,0)']}
+            locations={[0, 0.45, 1]}
+            style={styles.cardGlow}
+            pointerEvents="none"
+          />
+          <LinearGradient
+            colors={GLASS.rim}
+            locations={[0, 0.5, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.cardRim}
+            pointerEvents="none"
+          />
+
           <View style={styles.brandRow}>
             <Text style={styles.brandKo}>라임</Text>
             <Text style={styles.brandEn}>LAIM</Text>
           </View>
           <Text style={styles.brandSub}>인테리어 · 건축 · 시공 매칭</Text>
-        </View>
 
-        <Text style={styles.slogan}>Link. Architecture. Interior. Makers.</Text>
+          <Text style={styles.slogan}>Link. Architecture. Interior. Makers.</Text>
 
-        <View style={styles.headlineWrap}>
-          <Text style={styles.headline}>내 주변 현장 일감,</Text>
-          <View style={styles.headlineUnder}>
-            <Text style={styles.headline}>간편하게 시작하세요</Text>
-            <View style={styles.underline} pointerEvents="none" />
+          <View style={styles.headlineWrap}>
+            <Text style={styles.headline}>내 주변 현장 일감,</Text>
+            <View style={styles.headlineUnder}>
+              <Text style={styles.headline}>간편하게 시작하세요</Text>
+              <View style={styles.underline} pointerEvents="none" />
+            </View>
           </View>
-        </View>
 
-        <View style={styles.spacer} />
+          {/* 체험 모드 진입 — 기존 액션 그대로 */}
+          <PressableScale
+            onPress={enter}
+            haptic="medium"
+            pressedScale={0.98}
+            style={styles.cta}
+            accessibilityRole="button"
+            accessibilityLabel="둘러보기">
+            <Text style={styles.ctaText}>둘러보기</Text>
+            <Ionicons name="arrow-forward" size={19} color={GLASS.onLime} />
+          </PressableScale>
 
-        {/* 체험 모드 진입 */}
-        <PressableScale onPress={enter} haptic="medium" style={styles.cta} accessibilityRole="button" accessibilityLabel="둘러보기">
-          <Text style={styles.ctaText}>둘러보기</Text>
-          <Ionicons name="arrow-forward" size={20} color={colors.onLime} />
-        </PressableScale>
-        <View style={styles.socialStack}>
           <PressableScale
             onPress={() => setLoginOpen(true)}
-            style={styles.emailBtn}
+            haptic="light"
+            pressedScale={0.98}
+            style={styles.loginBtn}
             accessibilityRole="button"
             accessibilityLabel="휴대폰 번호로 로그인, 가입">
-            <Text style={styles.emailText}>휴대폰 번호로 로그인 · 가입</Text>
+            <Text style={styles.loginText}>휴대폰 번호로 로그인 · 가입</Text>
           </PressableScale>
-        </View>
 
-        <Text style={styles.terms} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-          가입 시{' '}
-          <Text style={styles.termsLink} onPress={() => router.push('/terms/terms')} suppressHighlighting>
-            이용약관
+          <Text style={styles.terms} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+            가입 시{' '}
+            <Text style={styles.termsLink} onPress={() => router.push('/terms/terms')} suppressHighlighting>
+              이용약관
+            </Text>
+            {' · '}
+            <Text style={styles.termsLink} onPress={() => router.push('/terms/privacy')} suppressHighlighting>
+              개인정보처리방침
+            </Text>
+            {' · '}
+            <Text style={styles.termsLink} onPress={() => router.push('/terms/location')} suppressHighlighting>
+              위치기반서비스 약관
+            </Text>
+            에 동의하게 됩니다
           </Text>
-          {' · '}
-          <Text style={styles.termsLink} onPress={() => router.push('/terms/privacy')} suppressHighlighting>
-            개인정보처리방침
-          </Text>
-          {' · '}
-          <Text style={styles.termsLink} onPress={() => router.push('/terms/location')} suppressHighlighting>
-            위치기반서비스 약관
-          </Text>
-          에 동의하게 됩니다
-        </Text>
+        </View>
       </ScrollView>
 
       <LoginSheet
@@ -126,192 +189,242 @@ export default function WelcomeScreen() {
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+/** LAIM 옆 라임 점 — 1.6초 주기로 천천히 숨 쉰다 (동작 줄이기면 멈춤) */
+function BreathingDot({ animate }: { animate: boolean }) {
+  const opacity = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    if (!animate) {
+      opacity.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, {
+          toValue: 0.35,
+          duration: 800,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 800,
+          easing: Easing.inOut(Easing.quad),
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => {
+      loop.stop();
+      opacity.setValue(1);
+    };
+  }, [animate, opacity]);
+
+  return <Animated.View pointerEvents="none" style={[styles.logoDot, { opacity }]} />;
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: GLASS.bg },
   hero: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
-    backgroundColor: colors.bg,
+    backgroundColor: GLASS.bg,
+    overflow: 'hidden',
   },
   guideV: {
     position: 'absolute',
-    top: 0,
     width: 1,
-    backgroundColor: colors.limeLine,
+    backgroundColor: 'rgba(255,255,255,0.07)',
   },
   guideH: {
     position: 'absolute',
     left: 0,
+    right: 0,
     height: 1,
-    backgroundColor: colors.limeLine,
+    backgroundColor: 'rgba(255,255,255,0.07)',
   },
   guideDot: {
     position: 'absolute',
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: colors.lime,
+    backgroundColor: GLASS.lime,
+    shadowColor: GLASS.lime,
+    shadowOpacity: 0.8,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 0 },
   },
   content: {
     flexGrow: 1,
-    paddingHorizontal: 20,
   },
-  brandBlock: {
-    gap: 4,
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    paddingHorizontal: 24,
+  },
+  logo: {
+    fontSize: 25,
+    lineHeight: 30,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+    color: GLASS.text,
+  },
+  logoDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginLeft: 4,
+    marginBottom: 5,
+    backgroundColor: GLASS.lime,
+    shadowColor: GLASS.lime,
+    shadowOpacity: 0.9,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  heroSpace: {
+    flexGrow: 1,
+    minHeight: 110,
+  },
+
+  /* W1 유리 판 */
+  card: {
+    marginHorizontal: DOCK_SIDE,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.24)',
+    backgroundColor: 'rgba(10,17,13,0.95)',
+    paddingHorizontal: 20,
+    paddingTop: 22,
+    paddingBottom: 18,
+    overflow: 'hidden',
+  },
+  cardGlow: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 84,
+  },
+  cardRim: {
+    position: 'absolute',
+    top: 0,
+    left: 22,
+    right: 22,
+    height: 1.5,
   },
   brandRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 8,
+    alignItems: 'center',
+    gap: 7,
   },
   brandKo: {
-    fontSize: 36,
-    lineHeight: 42,
+    fontSize: 20,
+    lineHeight: 26,
     fontWeight: '900',
-    color: colors.limeInk,
-    letterSpacing: -1.4,
+    letterSpacing: -0.4,
+    color: GLASS.lime,
   },
   brandEn: {
-    fontSize: 30,
-    lineHeight: 36,
-    fontWeight: '800',
-    color: colors.ink,
-    letterSpacing: 0.6,
+    fontSize: 20,
+    lineHeight: 26,
+    fontWeight: '900',
+    letterSpacing: 0.3,
+    color: GLASS.text,
   },
   brandSub: {
-    ...type.sub,
-    fontSize: 12.5,
-    color: colors.ink3,
+    marginTop: 4,
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontWeight: '500',
+    letterSpacing: -0.1,
+    color: GLASS.text3,
   },
   slogan: {
-    ...type.chip,
-    fontSize: 14.5,
+    marginTop: 22,
+    fontSize: 13.5,
+    lineHeight: 19,
     fontWeight: '500',
-    color: colors.ink2,
-    marginTop: 18,
-    letterSpacing: 0.4,
+    letterSpacing: 0.5,
+    color: GLASS.text3,
   },
   headlineWrap: {
-    marginTop: 8,
-    gap: 2,
+    marginTop: 10,
   },
   headline: {
-    fontSize: 29,
-    lineHeight: 38,
-    fontWeight: '700',
-    color: colors.ink,
+    fontSize: 24,
+    lineHeight: 33,
+    fontWeight: '800',
     letterSpacing: -0.9,
+    color: GLASS.text,
   },
   headlineUnder: {
     alignSelf: 'flex-start',
   },
   underline: {
     position: 'absolute',
-    left: -2,
-    right: -2,
-    bottom: 3,
-    height: 11,
-    borderRadius: 5,
-    backgroundColor: colors.limeLine,
-  },
-  desc: {
-    ...type.body,
-    color: colors.ink2,
-    marginTop: 12,
-    fontSize: 15,
-    lineHeight: 22,
-  },
-  spacer: {
-    flexGrow: 1,
-    minHeight: 26,
+    left: -1,
+    right: -1,
+    bottom: 1,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: GLASS.lime,
+    shadowColor: GLASS.lime,
+    shadowOpacity: 0.8,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 0 },
   },
   cta: {
-    minHeight: 56,
-    borderRadius: radius.pill,
-    backgroundColor: colors.lime,
+    marginTop: 18,
+    height: 46,
+    borderRadius: 16,
+    backgroundColor: GLASS.lime,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    shadowColor: GLASS.lime,
+    shadowOpacity: 0.32,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 4 },
   },
   ctaText: {
-    fontSize: 18,
-    lineHeight: 24,
-    fontWeight: '700',
-    color: colors.onLime,
-    letterSpacing: -0.3,
-  },
-  ctaHint: {
-    ...type.small,
-    color: colors.ink3,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  orRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 18,
-    marginBottom: 12,
-  },
-  orLine: {
-    flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.line2,
-  },
-  orText: {
-    ...type.small,
-    color: colors.ink3,
-  },
-  socialStack: {
-    gap: 9,
-    marginTop: 22,
-  },
-  social: {
-    minHeight: 52,
-    borderRadius: radius.pill,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  socialText: {
     fontSize: 16.5,
     lineHeight: 22,
-    fontWeight: '700',
+    fontWeight: '800',
     letterSpacing: -0.2,
+    color: GLASS.onLime,
   },
-  naverN: {
-    fontSize: 20,
-    lineHeight: 22,
-    fontWeight: '900',
-  },
-  emailBtn: {
-    minHeight: 50,
-    borderRadius: radius.pill,
-    backgroundColor: colors.boxBg,
+  loginBtn: {
+    marginTop: 8,
+    height: 46,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.045)',
     borderWidth: 1,
-    borderColor: colors.cardBorder2,
+    borderColor: 'rgba(200,255,62,0.28)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emailText: {
-    ...type.chip,
+  loginText: {
     fontSize: 15.5,
-    color: colors.ink,
+    lineHeight: 21,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+    color: GLASS.text,
   },
   terms: {
-    fontSize: 10.5,
-    color: colors.ink4,
+    marginTop: 12,
+    fontSize: 9.2,
+    lineHeight: 14,
+    letterSpacing: -0.2,
+    color: GLASS.text4,
     textAlign: 'center',
-    marginTop: 14,
-    lineHeight: 15,
   },
   termsLink: {
-    color: colors.ink2,
+    color: GLASS.text3,
     fontWeight: '600',
     textDecorationLine: 'underline',
   },
-}));
+});
