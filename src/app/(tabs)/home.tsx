@@ -21,10 +21,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ago } from '@/components/CommunityCard';
-import { CommandBar } from '@/components/CommandBar';
 import { GlassCard } from '@/components/GlassCard';
-import { HomeCommandSheet } from '@/components/HomeCommandSheet';
-import type { HomeCommandTab, HomeJobDraft, HomeJobFilter } from '@/domain/homeCommand';
 import { LocationSheet } from '@/components/LocationSheet';
 import { NotificationBell } from '@/components/NotificationBell';
 import { PressableScale } from '@/components/PressableScale';
@@ -85,16 +82,9 @@ export default function HomeScreen() {
     mode,
     blocked,
     refresh,
-    setProcess,
-    setRole,
-    setUrgentOnly,
-    setDateFilter,
-    setQuery,
-    setDongFilter,
   } = useApp();
 
   const [locOpen, setLocOpen] = useState(false);
-  const [cmdOpen, setCmdOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   // 스크롤 값(px) — 고정 배경 필름의 딤·상단 헤더 스크롬이 이 값을 따라 움직인다
@@ -212,13 +202,6 @@ export default function HomeScreen() {
     [state.community, blockedNames],
   );
 
-  // 커맨드 시트 검색용 — 모집 중 공고 전체(반경 무관)
-  const activeJobs = useMemo(() => state.jobs.filter((j) => j.status === '모집중'), [state.jobs]);
-  const recentJobs = useMemo(
-    () => [...activeJobs].sort((a, b) => a.minsAgo - b.minsAgo).slice(0, 3),
-    [activeJobs],
-  );
-
   const goJobs = (board: 'jobs' | 'seekers') => {
     router.navigate({ pathname: '/(tabs)/jobs', params: { board, t: String(Date.now()) } } as never);
   };
@@ -234,70 +217,6 @@ export default function HomeScreen() {
       router.navigate({ pathname: '/(tabs)/tools', params: { tool, t: String(Date.now()) } } as never);
     } else {
       router.navigate({ pathname: '/(tabs)/tools' } as never);
-    }
-  };
-
-  /** 홈 커맨드(AI · 규칙)의 filter_jobs 실행 — 구인구직 탭에 조건을 걸고 바로 이동한다 */
-  const applyJobFilter = (f: HomeJobFilter) => {
-    setProcess((f.process as never) ?? '전체');
-    setRole((f.role as never) ?? '전체');
-    setUrgentOnly(!!f.urgent);
-    setDateFilter((f.dateFilter as never) ?? '전체');
-    setQuery(f.query ?? '');
-    setDongFilter(f.dongs ?? []);
-    router.navigate({ pathname: '/(tabs)/jobs', params: { board: 'jobs', t: String(Date.now()) } } as never);
-  };
-
-  /** 홈 커맨드 draft_job 실행 — 구인 등록 화면에 초안을 미리 채워 연다 */
-  const openDraftJob = (d: HomeJobDraft) => {
-    const params: Record<string, string> = { t: String(Date.now()) };
-    if (d.process) params.process = d.process;
-    if (d.role) params.role = d.role;
-    if (d.title) params.title = d.title;
-    if (d.pay) params.pay = String(d.pay);
-    if (d.date) params.date = d.date;
-    if (d.dong) params.dong = d.dong;
-    if (d.urgent) params.urgent = '1';
-    router.push({ pathname: '/register', params } as never);
-  };
-
-  /** 홈 커맨드 open_tab 실행 */
-  const openTab = (tab: HomeCommandTab) => {
-    const t = String(Date.now());
-    switch (tab) {
-      case 'home':
-        router.navigate({ pathname: '/(tabs)/home', params: { t } } as never);
-        break;
-      case 'jobs':
-        router.navigate({ pathname: '/(tabs)/jobs', params: { board: 'jobs', t } } as never);
-        break;
-      case 'community':
-        router.navigate({ pathname: '/(tabs)/community', params: { t } } as never);
-        break;
-      case 'tools':
-        router.navigate({ pathname: '/(tabs)/tools', params: { t } } as never);
-        break;
-      case 'chats':
-        router.navigate({ pathname: '/(tabs)/chats', params: { t } } as never);
-        break;
-      case 'my':
-        router.navigate({ pathname: '/(tabs)/my', params: { t } } as never);
-        break;
-      case 'info':
-        router.push('/info' as never);
-        break;
-      case 'notifications':
-        router.push('/notifications' as never);
-        break;
-      case 'profile':
-        router.push('/profile' as never);
-        break;
-      case 'register':
-        router.push('/register' as never);
-        break;
-      case 'ledger':
-        router.push('/ledger' as never);
-        break;
     }
   };
 
@@ -339,7 +258,7 @@ export default function HomeScreen() {
         style={styles.flex}
         contentContainerStyle={{
           paddingTop: 0,
-          paddingBottom: 132,
+          paddingBottom: 40,
         }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -462,6 +381,8 @@ export default function HomeScreen() {
           <Ionicons name="chevron-down" size={13} color="rgba(255,255,255,0.62)" />
         </PressableScale>
         <View style={{ flex: 1 }} />
+        {/* 알림 종이 왼쪽 · 마이(프로필)가 맨 오른쪽 끝 — 둘 다 원형 유리 없이 맨 아이콘 */}
+        <NotificationBell size={40} color={SPATIAL.text} />
         <PressableScale
           onPress={() => router.navigate({ pathname: '/(tabs)/my' } as never)}
           haptic="selection"
@@ -469,35 +390,11 @@ export default function HomeScreen() {
           style={styles.profileBtn}
           accessibilityRole="button"
           accessibilityLabel="마이">
-          <Ionicons name="person-outline" size={20} color={SPATIAL.text2} />
+          <Ionicons name="person-outline" size={23} color={SPATIAL.text} />
         </PressableScale>
-        <NotificationBell size={40} color={SPATIAL.text} />
-      </View>
-
-      {/* ── 떠 있는 유리 커맨드 캡슐 바 ── */}
-      <View style={styles.cmdDock} pointerEvents="box-none">
-        <View style={styles.cmdInner}>
-          <CommandBar onOpenSearch={() => setCmdOpen(true)} onPressScan={() => goTools('scan')} />
-        </View>
       </View>
 
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
-      <HomeCommandSheet
-        visible={cmdOpen}
-        onClose={() => setCmdOpen(false)}
-        jobs={activeJobs}
-        seekers={state.seekerPosts}
-        posts={state.community}
-        recentJobs={recentJobs}
-        onOpenJob={(id) => router.push(`/job/${id}` as never)}
-        onOpenSeeker={() => goJobs('seekers')}
-        onOpenCommunity={(kind) => goCommunity(kind)}
-        onQuickTool={(id) => goTools(id)}
-        onWriteJob={() => router.push('/register' as never)}
-        onApplyJobFilter={applyJobFilter}
-        onOpenDraftJob={openDraftJob}
-        onOpenTab={openTab}
-      />
     </View>
   );
 }
@@ -1072,13 +969,9 @@ const styles = StyleSheet.create({
   profileBtn: {
     width: 40,
     height: 40,
-    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 2,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.30)',
   },
   locPill: {
     height: 32,
@@ -1595,17 +1488,4 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
   },
 
-  /* 떠 있는 커맨드 바 */
-  cmdDock: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 10,
-    alignItems: 'center',
-    paddingHorizontal: 16,
-  },
-  cmdInner: {
-    width: '100%',
-    maxWidth: 560,
-  },
 });

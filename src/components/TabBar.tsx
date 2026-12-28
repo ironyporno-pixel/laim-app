@@ -131,7 +131,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         onPress={onPress}
         haptic="selection"
         pressedScale={0.95}
-        style={[styles.tab, focused && styles.tabActive]}
+        style={styles.tab}
         accessibilityRole="tab"
         accessibilityState={{ selected: focused }}
         accessibilityLabel={meta.label}>
@@ -159,13 +159,15 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     <>
       <View style={[styles.dockWrap, { paddingBottom: dockBottomSpace(insets.bottom) }]}>
         <View style={styles.dock}>
-          <LinearGradient
-            colors={GLASS.sheen}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-            style={StyleSheet.absoluteFill}
-            pointerEvents="none"
-          />
+          {/* 유리 결은 둥근 필 모양(안쪽 클리핑 래퍼) 안에서만 비친다 — 도크 자체에 overflow:hidden 을 주면 iOS 라임 섀도우까지 잘리므로 래퍼에서 자른다 */}
+          <View style={styles.dockSheen} pointerEvents="none">
+            <LinearGradient
+              colors={GLASS.sheen}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 0, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
           <LinearGradient
             colors={GLASS.rim}
             locations={[0, 0.5, 1]}
@@ -257,6 +259,15 @@ const styles = themedStyles(() =>
       shadowOffset: { width: 0, height: 6 },
       elevation: 12,
     },
+    dockSheen: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      borderRadius: DOCK_HEIGHT / 2,
+      overflow: 'hidden',
+    },
     dockRim: {
       position: 'absolute',
       top: 0,
@@ -271,11 +282,6 @@ const styles = themedStyles(() =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: 2,
-    },
-    tabActive: {
-      backgroundColor: 'rgba(200,255,62,0.13)',
-      borderWidth: 1,
-      borderColor: 'rgba(200,255,62,0.42)',
     },
     label: {
       fontSize: 11,
