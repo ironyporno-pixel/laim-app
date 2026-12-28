@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -324,6 +325,7 @@ export function HomeCommandSheet({
         setNotice('마이크 권한이 필요해요. 설정에서 라임의 마이크를 허용해 주세요.');
         return;
       }
+      Keyboard.dismiss();
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       recorder.record();

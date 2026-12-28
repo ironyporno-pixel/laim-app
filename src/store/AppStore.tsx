@@ -353,11 +353,13 @@ export function filteredJobItems(state: AppState): JobItem[] {
   const q = state.query.trim().toLowerCase();
   const items = jobsWithDistance(state).filter(({ job, distanceKm }) => {
     if (job.status !== '모집중') return false;
-    if (distanceKm > state.radiusKm) return false;
+    // 동네 필터가 걸리면(홈 커맨드 "송파 도배") 내 위치 반경과 무관하게 그 동네 공고를 보여 준다
+    if (state.dongFilter.length > 0) {
+      if (!state.dongFilter.includes(job.dong)) return false;
+    } else if (distanceKm > state.radiusKm) return false;
     if (state.process !== '전체' && job.process !== state.process) return false;
     if (state.role !== '전체' && !splitRoles(job.role).includes(state.role)) return false;
     if (state.urgentOnly && !job.urgent) return false;
-    if (state.dongFilter.length > 0 && !state.dongFilter.includes(job.dong)) return false;
     if (state.dateFilter === '오늘' && job.startInDays !== 0) return false;
     if (state.dateFilter === '내일' && job.startInDays !== 1) return false;
     if (state.dateFilter === '이번 주' && job.startInDays > 7) return false;
