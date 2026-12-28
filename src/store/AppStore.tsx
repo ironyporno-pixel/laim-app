@@ -60,6 +60,7 @@ import {
   reviewDelta,
 } from '@/domain/levels';
 import { clockLabel, formatNumber, formatPay, haversineKm, splitRoles } from '@/domain/format';
+import { sortJobItems } from '@/domain/jobSort';
 import * as api from '@/api/client';
 import { publishCallSignal } from '@/call/callSignals';
 import { registerPushTokenForSession, unregisterPushTokenForSession } from '@/utils/push';
@@ -348,11 +349,11 @@ export function jobsWithDistance(state: AppState): JobItem[] {
   }));
 }
 
-/** 홈 피드: 동네 반경 · 공정 · 날짜 · 급구 · 검색 필터 + 정렬 */
+/** 홈 피드: 동네 반경 · 공정 · 날짜 · 급구 · 검색 필터 + 정렬(채용이 끝난 공고는 항상 맨 아래) */
 export function filteredJobItems(state: AppState): JobItem[] {
   const q = state.query.trim().toLowerCase();
   const items = jobsWithDistance(state).filter(({ job, distanceKm }) => {
-    if (job.status !== '모집중') return false;
+    // 마감·완료 공고도 목록에 남긴다 (2026-12-28 — 채용 완료 표시를 달고 맨 아래로 내려간다)
     // 동네 필터가 걸리면(홈 커맨드 "송파 도배") 내 위치 반경과 무관하게 그 동네 공고를 보여 준다
     if (state.dongFilter.length > 0) {
       if (!state.dongFilter.includes(job.dong)) return false;
@@ -370,20 +371,7 @@ export function filteredJobItems(state: AppState): JobItem[] {
     return true;
   });
 
-  items.sort((a, b) => {
-    if (state.sortMode === '가까운 순') return a.distanceKm - b.distanceKm;
-    if (state.sortMode === '날짜 순') {
-      if (a.job.startInDays !== b.job.startInDays) return a.job.startInDays - b.job.startInDays;
-      return a.job.minsAgo - b.job.minsAgo;
-    }
-    // 추천순: 방금 등록한 내 공고 → 급구 우선 → 최신 등록
-    const aNew = a.job.justCreated ? 0 : 1;
-    const bNew = b.job.justCreated ? 0 : 1;
-    if (aNew !== bNew) return aNew - bNew;
-    if (a.job.urgent !== b.job.urgent) return a.job.urgent ? -1 : 1;
-    return a.job.minsAgo - b.job.minsAgo;
-  });
-  return items;
+  return sortJobItems(items, state.sortMode);
 }
 
 /* ───────────────────────── 구직글 정렬 ───────────────────────── */

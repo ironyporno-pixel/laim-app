@@ -440,8 +440,8 @@ export default function MyScreen() {
       </BottomSheet>
       </SafeAreaView>
 
-      {/* 마이 탭 — 라임 워드마크·호흡 점 + 알림 종만 (프로필 아이콘은 넣지 않는다) */}
-      <TabTopHeader topInset={insets.top} showProfile={false} backdrop />
+      {/* 마이 탭 — 라임 워드마크·호흡 점 + 알림 종만 (프로필·동네 칩은 넣지 않는다) */}
+      <TabTopHeader topInset={insets.top} showProfile={false} showLocation={false} backdrop />
     </View>
   );
 }

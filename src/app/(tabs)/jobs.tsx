@@ -141,16 +141,8 @@ export default function JobsScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={colors.limeInk} />
           }>
-          {/* 상단 바 — 동네 · 검색 (큰 제목은 고정 헤더 LAIM 으로 대체) */}
+          {/* 상단 바 — 검색만 (동네 칩은 고정 헤더의 라임 로고 옆으로 올라갔고, 큰 제목은 고정 헤더 LAIM 으로 대체) */}
           <View style={styles.topBar}>
-            <PressableScale
-              onPress={() => setLocOpen(true)}
-              style={styles.locBtn}
-              accessibilityRole="button"
-              accessibilityLabel={`${dong.name}, 위치 변경`}>
-              <Text style={styles.locName}>{dong.name}</Text>
-              <Ionicons name="chevron-down" size={13} color={colors.limeInk} />
-            </PressableScale>
             <View style={{ flex: 1 }} />
             <CircleIconButton
               icon={searchOpen ? 'close' : 'search'}
@@ -203,11 +195,18 @@ export default function JobsScreen() {
             </View>
           ) : null}
 
+          {/* 공정 바 — 1줄 가로 스크롤 + 오른쪽 ▾ 누르면 전체 공정 펼침.
+              구인·구직 두 분기 밖에 하나만 두고 board 를 key 로 줘 보드를 바꿀 때마다 새로 마운트한다
+              (2026-12-28: 두 분기의 같은 자리 ProcessBar 가 재사용되며 iOS 에서 구직 전환 후 타일이 빈칸으로 보이던 버그) */}
+          <ProcessBar
+            key={board}
+            value={state.process}
+            onChange={setProcess}
+            onExpandedChange={setProcessOpen}
+          />
+
           {board === 'jobs' ? (
             <>
-              {/* 공정 바 — 1줄 가로 스크롤 + 오른쪽 ▾ 누르면 전체 공정 펼침 */}
-              <ProcessBar value={state.process} onChange={setProcess} onExpandedChange={setProcessOpen} />
-
               {/* 정렬 필터 — 한 줄 가로 스크롤(칩이 두 줄로 밀리지 않게) */}
               <ScrollView
                 horizontal
@@ -303,8 +302,6 @@ export default function JobsScreen() {
             </>
           ) : (
             <>
-              <ProcessBar value={state.process} onChange={setProcess} onExpandedChange={setProcessOpen} />
-
               {/* 구직 정렬 — 추천순(기본) · 신뢰도 순 · 경력 순 · 날짜 순 (한 줄 가로 스크롤) */}
               <ScrollView
                 horizontal
@@ -364,9 +361,10 @@ export default function JobsScreen() {
         </ScrollView>
       </SafeAreaView>
 
+      {/* 빈 목록의 '위치 · 반경 바꾸기' 버튼이 여는 위치 시트 (헤더 칩은 TabTopHeader 안에 자기 시트를 따로 가진다) */}
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
 
-      {/* 고정 상단 헤더 — 홈처럼 LAIM 워드마크·호흡 점 + 알림 종·마이 아이콘 (스크롤해도 제자리) */}
+      {/* 고정 상단 헤더 — 홈처럼 LAIM 워드마크·호흡 점 + 동네 칩 + 알림 종·마이 아이콘 (스크롤해도 제자리) */}
       <TabTopHeader topInset={insets.top} backdrop />
 
       {/* 우하단 구인 등록 플로팅 버튼 — 커뮤니티 글쓰기 버튼과 같은 모양·같은 자리 (도크 바로 위) */}
@@ -416,12 +414,13 @@ const styles = themedStyles(() => StyleSheet.create({
     shadowOpacity: 0.45,
     shadowRadius: 16,
   },
+  /** 검색 버튼만 남은 줄 — 버튼 높이(42)에 맞춰 줄을 줄이고 아래 탭 줄과 붙지 않게 여백을 둔다 */
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 48,
-    paddingBottom: 4,
+    minHeight: 42,
+    marginBottom: 2,
     backgroundColor: colors.bg,
   },
   brandKo: {
@@ -430,19 +429,6 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '900',
     color: colors.limeInk,
     letterSpacing: -0.8,
-  },
-  locBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 1,
-    marginLeft: 2,
-  },
-  locName: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '700',
-    color: colors.ink2,
-    letterSpacing: -0.3,
   },
   boardTabs: {
     alignSelf: 'flex-start',

@@ -5,7 +5,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { PressableScale } from './PressableScale';
 import { processIcon, processTint } from './ProcessIcon';
-import { ApplicationStatusChip, MineBadge, ProcessBadge, RoleBadges, UrgentBadge } from './Badges';
+import { ApplicationStatusChip, HiringClosedBadge, MineBadge, ProcessBadge, RoleBadges, UrgentBadge } from './Badges';
 import { JOB_IMAGES } from '@/data/images';
 import { formatPay, startInLabel, timeAgo } from '@/domain/format';
 import type { MyApplicationStatus } from '@/domain/types';
@@ -24,10 +24,18 @@ interface Props {
 export function JobCard({ item, favorite, onPress, onToggleFavorite, applicationStatus }: Props) {
   const { job, distanceKm } = item;
   const tint = processTint(job.process);
+  /** 마감·완료 — 채용이 끝난 공고는 흐리게 + '채용 완료' 회색조 배지 (목록 맨 아래) */
+  const closed = job.status !== '모집중';
 
   return (
-    <PressableScale onPress={onPress} style={styles.card} accessibilityRole="button" accessibilityLabel={job.title}>
-      {job.photos?.[0] || job.imageKey ? (
+    <PressableScale
+      onPress={onPress}
+      style={styles.cardPress}
+      accessibilityRole="button"
+      accessibilityLabel={closed ? `${job.title}, 채용 완료` : job.title}>
+      {/* 흐리게(opacity)는 안쪽 카드에 — PressableScale 의 누림 opacity 가 바깥 스타일을 덮어쓰기 때문 */}
+      <View style={[styles.card, closed && styles.cardClosed]}>
+        {job.photos?.[0] || job.imageKey ? (
         <Image
           source={job.photos?.[0] ? { uri: job.photos[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
           style={styles.thumb}
@@ -48,6 +56,7 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
       )}
       <View style={styles.body}>
         <View style={styles.badges}>
+          {closed ? <HiringClosedBadge /> : null}
           {job.urgent ? <UrgentBadge /> : null}
           <ProcessBadge process={job.process} />
           <RoleBadges role={job.role} />
@@ -88,11 +97,16 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
           <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={22} color={favorite ? colors.limeInk : colors.ink4} />
         </PressableScale>
       </View>
+      </View>
     </PressableScale>
   );
 }
 
 const styles = themedStyles(() => StyleSheet.create({
+  /** 누림 opacity 애니메이션이 붙는 바깥 — 흐리기는 안쪽 card View 가 맡는다 */
+  cardPress: {
+    borderRadius: radius.lg,
+  },
   card: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
@@ -100,6 +114,10 @@ const styles = themedStyles(() => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.cardBorder,
     overflow: 'hidden',
+  },
+  /** 채용 완료 공고 — 카드 전체를 살짝 흐리게 해 목록에서 눈에 덜 띄게 */
+  cardClosed: {
+    opacity: 0.6,
   },
   thumb: {
     width: 94,

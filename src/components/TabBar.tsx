@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 
 import { HomeCommandSheet } from './HomeCommandSheet';
@@ -13,6 +13,7 @@ import type { IoniconName } from './Buttons';
 import { DOCK_HEIGHT, DOCK_SIDE, dockBottomSpace } from '@/domain/plusMenuLayout';
 import { getTool, toolRoutePath, type ToolId } from '@/domain/toolsCatalog';
 import { useHomeCommandFlow } from '@/hooks/useHomeCommandFlow';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { unreadTotal, useApp } from '@/store/AppStore';
 import { GLASS } from '@/theme/spatial';
 import { colors, themedStyles } from '@/theme/tokens';
@@ -53,6 +54,11 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const focusedKey = routes[state.index]?.key;
 
   const [plusOpen, setPlusOpen] = useState(false);
+  const reduceMotion = useReduceMotion();
+  /** + 버튼 모션 — 열 때 `+`가 45° 돌아 ×가 되고, 버튼이 살짝 튀어 오른다(1 → 1.10 → 1.04 유지) */
+  const plusTurn = useRef(new Animated.Value(0)).current; // 0 → 1 (0° → 45°)
+  const plusPop = useRef(new Animated.Value(1)).current; // 1 → 1.10 → 1.04
+  const plusWasOpen = useRef(false);
   const [loginOpen, setLoginOpen] = useState(false);
   /** + 시트에서 넘어온 AI 커맨드 — 열려 있는 동안 HomeCommandSheet 가 이어서 처리한다 */
   const [cmd, setCmd] = useState<{ text?: string; voice?: boolean } | null>(null);
@@ -72,6 +78,62 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       timersRef.current = [];
     };
   }, []);
+
+  // + 시트가 열리고 닫힐 때의 + 버튼 모션 (동작 줄이기면 회전만 즉시·팝 생략)
+  useEffect(() => {
+    if (plusOpen === plusWasOpen.current) return;
+    plusWasOpen.current = plusOpen;
+    if (reduceMotion) {
+      plusTurn.setValue(plusOpen ? 1 : 0);
+      plusPop.setValue(plusOpen ? 1.04 : 1);
+      return;
+    }
+    if (plusOpen) {
+      Animated.parallel([
+        Animated.spring(plusTurn, {
+          toValue: 1,
+          useNativeDriver: true,
+          damping: 12,
+          stiffness: 210,
+          mass: 0.7,
+        }),
+        Animated.sequence([
+          Animated.timing(plusPop, {
+            toValue: 1.1,
+            duration: 150,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.spring(plusPop, {
+            toValue: 1.04,
+            useNativeDriver: true,
+            damping: 12,
+            stiffness: 260,
+            mass: 0.6,
+          }),
+        ]),
+      ]).start();
+    } else {
+      Animated.parallel([
+        Animated.spring(plusTurn, {
+          toValue: 0,
+          useNativeDriver: true,
+          damping: 15,
+          stiffness: 220,
+          mass: 0.6,
+        }),
+        Animated.spring(plusPop, {
+          toValue: 1,
+          useNativeDriver: true,
+          damping: 15,
+          stiffness: 220,
+          mass: 0.6,
+        }),
+      ]).start();
+    }
+  }, [plusOpen, reduceMotion, plusTurn, plusPop]);
+
+  const plusTurnDeg = plusTurn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '45deg'] });
 
   // 체험 모드에서는 등록 대신 회원가입부터 이어지게 한다 (RegisterFab 과 같은 규칙)
   const go = (path: '/register' | '/seeker') => {
@@ -197,15 +259,20 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
           {DOCK_LEFT.map(renderTab)}
 
           <View style={styles.plusSlot}>
-            <PressableScale
-              onPress={() => setPlusOpen(true)}
-              haptic="medium"
-              pressedScale={0.92}
-              style={styles.plusBtn}
-              accessibilityRole="button"
-              accessibilityLabel="등록 메뉴 열기">
-              <Ionicons name="add" size={30} color={GLASS.onLime} />
-            </PressableScale>
+            {/* 팝(scale)은 바깥 래퍼, 눌림 스케일은 PressableScale 안쪽 — 서로 겹치지 않는다 */}
+            <Animated.View style={{ transform: [{ scale: plusPop }] }}>
+              <PressableScale
+                onPress={() => setPlusOpen((v) => !v)}
+                haptic="medium"
+                pressedScale={0.92}
+                style={styles.plusBtn}
+                accessibilityRole="button"
+                accessibilityLabel={plusOpen ? '등록 메뉴 닫기' : '등록 메뉴 열기'}>
+                <Animated.View style={{ transform: [{ rotate: plusTurnDeg }] }}>
+                  <Ionicons name="add" size={30} color={GLASS.onLime} />
+                </Animated.View>
+              </PressableScale>
+            </Animated.View>
           </View>
 
           {DOCK_RIGHT.map(renderTab)}

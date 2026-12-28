@@ -27,8 +27,8 @@ import { GLASS } from '@/theme/spatial';
  *  · 깊은 옵시디언(#050608) 바탕 + 블루프린트 히어로(hero-laim) + 안내선
  *  · 왼쪽 위 LAIM · 호흡하는 라임 점
  *  · 아래에는 `+` 시트와 한 세트인 떠 있는 다크 에메랄드 유리 판(좌우 DOCK_SIDE, 상단 라임 림 글로우)
- *      라임 LAIM · 인테리어 · 건축 · 시공 매칭 · Link. Architecture. Interior. Makers.
- *      내 주변 현장 일감, 간편하게 시작하세요 (짧은 라임 밑줄)
+ *      라임 LAIM · 건축 인테리어 필수 앱 · Link. Architecture. Interior. Makers.
+ *      현장에 필요한 모든 것, 라임으로 시작하세요 (짧은 라임 밑줄)
  *      라임 솔리드 `둘러보기 →` · 유리 테두리 `휴대폰 번호로 로그인 · 가입` · 약관 한 줄
  *  · 기존 버튼 액션/라우팅/자동 로그인 이동 로직은 그대로다
  */
@@ -121,7 +121,7 @@ export default function WelcomeScreen() {
             <Text style={styles.brandKo}>라임</Text>
             <Text style={styles.brandEn}>LAIM</Text>
           </View>
-          <Text style={styles.brandSub}>인테리어 · 건축 · 시공 매칭</Text>
+          <Text style={styles.brandSub}>건축 인테리어 필수 앱</Text>
 
           <Text style={styles.slogan}>
             <Text style={styles.sloganInitial}>L</Text>ink.{' '}
@@ -131,9 +131,9 @@ export default function WelcomeScreen() {
           </Text>
 
           <View style={styles.headlineWrap}>
-            <Text style={styles.headline}>내 주변 현장 일감,</Text>
+            <Text style={styles.headline}>현장에 필요한 모든 것,</Text>
             <View style={styles.headlineUnder}>
-              <Text style={styles.headline}>간편하게 시작하세요</Text>
+              <Text style={styles.headline}>라임으로 시작하세요</Text>
               <View style={styles.underline} pointerEvents="none" />
             </View>
           </View>

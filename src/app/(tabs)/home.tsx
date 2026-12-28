@@ -36,6 +36,7 @@ import {
 } from '@/domain/walkScan';
 import type { CommunityKind, CommunityPost, Job, PayType, SeekerPost } from '@/domain/types';
 import { filteredJobItems, getDong, sortedSeekerPosts, useApp } from '@/store/AppStore';
+import { isHiringClosed } from '@/domain/jobSort';
 import { useWalkSplat } from '@/store/WalkSplatStore';
 import { SPATIAL, payManShort } from '@/theme/spatial';
 import { useHomeConfig } from '@/utils/useHomeConfig';
@@ -148,7 +149,11 @@ export default function HomeScreen() {
     }),
     [state],
   );
-  const jobItems = useMemo(() => filteredJobItems(previewState), [previewState]);
+  // 홈 맛보기 덱은 모집중 공고만 (채용이 끝난 공고는 구인구직 목록 맨 아래에만 보인다)
+  const jobItems = useMemo(
+    () => filteredJobItems(previewState).filter(({ job }) => !isHiringClosed(job.status)),
+    [previewState],
+  );
   const seekerItems = useMemo(() => sortedSeekerPosts(previewState, '추천순'), [previewState]);
   const blockedNames = useMemo(() => new Set(blocked.map((b) => b.name)), [blocked]);
 

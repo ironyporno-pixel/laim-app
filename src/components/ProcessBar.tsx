@@ -224,9 +224,11 @@ const styles = themedStyles(() => StyleSheet.create({
   scrollWrap: {
     position: 'relative',
     marginTop: 14,
+    /** 내용 높이(TILE_H)에 기대지 않고 높이를 보장해 iOS 레이아웃에서 줄이 접히지 않게 */
+    minHeight: TILE_H,
   },
   scroll: {
-    flex: 1,
+    flexGrow: 1,
   },
   fade: {
     position: 'absolute',
