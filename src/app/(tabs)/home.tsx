@@ -65,7 +65,7 @@ const COMMUNITY_KIND_LABEL: Record<CommunityKind, string> = {
 /** 현장 도구 바로가기 — 2×2 카드 (2026-12-28 확정 시안: 아이콘 · 이름 · 한 줄 설명) */
 const QUICK_TOOLS: { id: QuickToolId; label: string; sub: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
   { id: 'scan', label: '3D 스캔', sub: '공간 및 현장 입체 스캔', icon: 'scan-outline' },
-  { id: 'calc', label: '물량 계산', sub: '자재 및 소요량 자동 산출', icon: 'calculator-outline' },
+  { id: 'calc', label: '물량 계산', sub: '자재·소요량 자동 계산', icon: 'calculator-outline' },
   { id: 'level', label: '레이저 레벨', sub: '수평·수직 정밀 측정', icon: 'git-commit-outline' },
   { id: 'ruler', label: 'AR 줄자', sub: '카메라로 즉시 치수 측정', icon: 'resize-outline' },
 ];

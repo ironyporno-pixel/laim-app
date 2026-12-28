@@ -1052,7 +1052,7 @@ export function ScanTool({
 
         {errorMessage ? <Text style={styles.hintText}>{errorMessage}</Text> : null}
 
-        <Text style={styles.hintText}>
+        <Text style={styles.hintText} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">
           방을 한 바퀴 돌며 모서리까지 비춰 주세요. 결과는 자동 저장돼요.
         </Text>
       </View>

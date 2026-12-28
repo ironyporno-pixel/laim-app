@@ -674,7 +674,11 @@ function nowClock(): string {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<AppState>(() => createInitialState());
   const [mode, setMode] = useState<AppMode>('demo');
-  const [booting, setBooting] = useState<boolean>(() => !!api.getStoredToken());
+  // 네이티브(아이폰)는 저장된 로그인 토큰이 AsyncStorage 에 있어 첫 렌더에서 알 수 없다 →
+  // 토큰 확인(hydrate)과 세션 복원이 끝날 때까지 booting=true 로 시작한다.
+  // (2026-12-29) 이 사이에 웰컴(둘러보기)이 잠깐 비치던 문제 → 시작 화면은 로딩(LaimLaserLoader)만 보여 준다.
+  // 저장된 토큰이 없으면 hydrate 직후 곧바로 booting=false 로 내려가 웰컴 화면이 나온다.
+  const [booting, setBooting] = useState<boolean>(() => (Platform.OS === 'web' ? !!api.getStoredToken() : true));
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [realtime, setRealtime] = useState<RealtimeState>('offline');
   const [themeSkin, setThemeSkin] = useState<ThemeSkin>(() => getThemeSkin());

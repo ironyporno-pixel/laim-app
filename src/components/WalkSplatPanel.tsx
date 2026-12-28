@@ -76,7 +76,7 @@ export function WalkSplatPanel() {
         {active ? <Text style={ts.countText}>3D 만드는 중…</Text> : null}
         {failed ? <Text style={[ts.countText, { color: colors.danger }]}>확인 필요</Text> : null}
       </View>
-      <Text style={ts.cardSub}>걸으며 모은 프레임으로 만든 3D예요. 누르면 3D로 걸어 들어가 볼 수 있어요.</Text>
+      <Text style={ts.cardSub} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">걸으며 모은 프레임으로 만든 3D예요. 누르면 3D로 걸어 들어가 볼 수 있어요.</Text>
 
       {/* 진행 중 / 실패 카드 */}
       {job && lines ? (
@@ -94,7 +94,9 @@ export function WalkSplatPanel() {
               {job.title}
             </Text>
           </View>
-          <Text style={[ls.jobDetail, failed && { color: colors.danger }]}>{lines.detail}</Text>
+          <Text style={[ls.jobDetail, failed && { color: colors.danger }]} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">
+            {lines.detail}
+          </Text>
           {active && pct !== null ? (
             <View style={ls.barTrack}>
               <View style={[ls.barFill, { width: `${pct}%` }]} />

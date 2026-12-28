@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { LaimLaserLoader } from '@/components/LaimLaserLoader';
 import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { HERO_IMAGE } from '@/data/images';
@@ -31,10 +32,15 @@ import { GLASS } from '@/theme/spatial';
  *      현장에 필요한 모든 것, 라임으로 시작하세요 (짧은 라임 밑줄)
  *      라임 솔리드 `둘러보기 →` · 유리 테두리 `휴대폰 번호로 로그인 · 가입` · 약관 한 줄
  *  · 기존 버튼 액션/라우팅/자동 로그인 이동 로직은 그대로다
+ *
+ *  2026-12-29: 저장된 로그인 복원 중(booting)이거나 이미 로그인(live)이면 웰컴을 아예 그리지 않고
+ *  `LaimLaserLoader`(레이저 건축 스캔 로딩 화면)만 보여 준 뒤 홈으로 이동한다 —
+ *  웰컴과 홈이 페이드 전환으로 반투명하게 겹쳐 보이던 문제(frame_02) 제거.
+ *  비로그인(데모)일 때만 이 W1 웰컴 화면이 그대로 보인다.
  */
 export default function WelcomeScreen() {
   const router = useRouter();
-  const { mode } = useApp();
+  const { mode, booting } = useApp();
   const [loginOpen, setLoginOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
@@ -51,6 +57,11 @@ export default function WelcomeScreen() {
   useEffect(() => {
     if (mode === 'live') router.replace('/home');
   }, [mode, router]);
+
+  // 세션 복원 중이거나 이미 로그인 상태 — 웰컴(둘러보기)을 0.1초도 그리지 않고 레이저 로딩 화면만 보여 준다
+  if (booting || mode === 'live') {
+    return <LaimLaserLoader />;
+  }
 
   const enter = () => {
     router.replace('/home');

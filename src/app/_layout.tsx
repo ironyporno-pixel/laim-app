@@ -63,8 +63,9 @@ function RootNavigator() {
           // 와이드 스택 전환 — iOS/Android 에서 왼쪽 끝을 밀어 뒤로가기 (표준 엣지 스와이프)
           gestureEnabled: true,
         }}>
-        <Stack.Screen name="index" options={{ animation: 'fade' }} />
-        <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
+        {/* 시작(웰컴/레이저 로딩) ↔ 홈 전환은 겹침 없는 즉시 전환 — 페이드로 두 화면이 반투명하게 겹쳐 보이지 않게 한다 */}
+        <Stack.Screen name="index" options={{ animation: 'none' }} />
+        <Stack.Screen name="(tabs)" options={{ animation: 'none' }} />
         <Stack.Screen name="notifications" />
         <Stack.Screen name="info" />
         <Stack.Screen name="work" />
