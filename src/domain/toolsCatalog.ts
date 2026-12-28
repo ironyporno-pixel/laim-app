@@ -53,13 +53,12 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
   {
     id: 'pay',
     label: '일당·정산',
-    title: '품셈 · 일당 정산',
+    title: '일당·정산',
     open: 'sheet',
     guide: {
       first: [
-        '날짜별로 품(공수)을 한 줄씩 적으면 날마다 노무비를 더해 자동으로 합산해요.',
-        '세전 그대로 / 3.3% 공제 / VAT +10% 중 골라 실수령·청구액을 확인하세요.',
-        '식대·경비는 노무비에 더해 따로 계산되고, 기록은 앱을 꺼도 남아요.',
+        '날짜별로 품(공수)을 적으면 노무비를 자동으로 합산해요.',
+        '일당·인원을 넣고 품 칩을 누르면 바로 시작돼요.',
       ],
       manual: [
         '일당(원)과 인원(명)을 넣습니다.',
@@ -79,14 +78,13 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     open: 'sheet',
     guide: {
       first: [
-        '아이폰 프로(LiDAR)로 방을 한 바퀴 훑으면 벽·바닥·문·창문 치수가 잡혀요.',
-        '방 스캔은 LiDAR, 걸으며 스캔은 걷는 동안 프레임을 모아 3D로 만들어요.',
-        '스캔은 자동 저장되고, 저장된 스캔에서 평면도·치수·물량·견적 연동을 다시 열 수 있어요.',
+        '방을 한 바퀴 훑으면 벽·바닥·문·창문 치수가 잡혀요.',
+        '방 스캔(아이폰 프로) 또는 걸으며 스캔을 눌러 시작하세요.',
       ],
       manual: [
         '방 스캔(LiDAR) — 「방 스캔 시작」을 누르고 방을 한 바퀴 돌며 모서리까지 비추세요. 끝나면 2D 평면도·벽 치수·문·창문이 정리돼요.',
-        '스캔 방식은 도면용(깔끔한 화이트)과 실제 질감(사진 느낌, iOS 17 이상) 중 고릅니다. 질감 모드는 파일이 커질 수 있어요.',
-        '걸으며 스캔(빌드 21+) — 현관에서 계단까지 걸어 다니며 3D 공간을 만들고, 두 지점을 찍어 거리를 잴 수 있어요.',
+        '스캔 방식은 도면용(깔끔한 화이트)과 실제 질감(사진 느낌) 중 고릅니다. 질감 모드는 파일이 커질 수 있어요.',
+        '걸으며 스캔 — 현관에서 계단까지 걸어 다니며 3D 공간을 만들고, 두 지점을 찍어 거리를 잴 수 있어요.',
         '결과에서 물량 계산기로 보내거나 수공간 견적 스튜디오로 요약을 넘길 수 있어요.',
         'USDZ 3D 파일·치수 JSON·요약을 공유하고, 저장 목록에서 이름·층수 수정, 현장 사진·360° 사진 추가, 삭제를 할 수 있어요.',
         '새 스캔은 LiDAR가 있는 아이폰 프로에서만 돼요. 다른 기기에서는 저장된 스캔만 열려요.',
@@ -101,9 +99,8 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     open: 'sheet',
     guide: {
       first: [
-        '카메라 가운데 조준점을 벽·바닥에 맞춰 두 지점을 찍으면 거리를 재요.',
-        '[점 찍기] → 조준점 옮기기 → [점 찍기], 그러면 cm·m로 바로 나와요.',
-        '여러 구간을 이어 재면 합계도 보여 주고, 결과를 복사할 수 있어요.',
+        '카메라로 두 지점을 찍으면 거리를 재는 AR 줄자예요.',
+        '[점 찍기]로 첫 점을 찍고, 조준점을 옮겨 다시 찍으세요.',
       ],
       manual: [
         '카메라 화면 가운데 조준점이 생겨요. 첫 지점에 조준점을 맞추고 [점 찍기]를 누릅니다.',
@@ -112,19 +109,18 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
         '되돌리기로 마지막 점을 지우고, 새로 재기로 처음부터 다시 잴 수 있어요.',
         'ARKit 평면 추정으로 재는 값이라 몇 cm 오차가 날 수 있어요.',
       ],
-      caution: '정밀 발주 치수는 실측 줄자로 한 번 더 확인하세요. (빌드 21+ 필요)',
+      caution: '정밀 발주 치수는 실측 줄자로 한 번 더 확인하세요.',
     },
   },
   {
     id: 'level',
     label: '카메라 레벨',
-    title: '카메라 레이저 레벨',
+    title: '카메라 레벨',
     open: 'sheet',
     guide: {
       first: [
-        '폰을 들고 카메라 화면 위 십자선을 수평·수직 기준에 맞추세요.',
-        '각도가 ±0.5° 안에 들면 선이 라임색으로 켜지고 “틱” 진동이 울려요.',
-        '아래 버튼으로 수평 ↔ 수직을 바꾸고, 전원 버튼을 누르면 꺼져요.',
+        '폰 카메라로 수평·수직을 맞추는 레이저 레벨이에요.',
+        '십자선을 기준에 맞추면 ±0.5° 안에서 라임색으로 켜져요.',
       ],
       manual: [
         '수평 모드 — 폰을 세워 가로 십자선을 벽·문틀·창틀의 수평 라인에 맞춥니다.',
@@ -140,13 +136,12 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
   {
     id: 'stud',
     label: '각재 찾기',
-    title: '벽 속 각재 찾기',
+    title: '각재 찾기',
     open: 'route',
     guide: {
       first: [
-        '폰을 벽에 평평하게 대고 천천히 움직여 각재(스터드) 위치를 찾아요.',
-        '처음 한 번은 벽이 없는 곳에서 기준 잡기(보정)를 해 주세요.',
-        '각재가 지나가면 게이지가 솟고 진동으로 알려 줘요.',
+        '폰을 벽에 대고 움직여 속 각재 위치를 찾아요.',
+        '벽이 없는 곳에서 먼저 기준 잡기(보정)를 해 주세요.',
       ],
       manual: [
         '각재 찾기는 폰의 자기 센서를 써서 벽 안의 목재·금속 각재를 찾아요.',
@@ -165,16 +160,14 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     open: 'sheet',
     guide: {
       first: [
-        '프로젝터 매핑·2대 엣지 블렌딩·가운데 정렬을 현장에서 하나씩 따라 해요.',
-        '현장 상황을 3개 고르면 무엇을 먼저 볼지 순서를 알려 줘요.',
-        '사진을 찍어 AI 진단을 받거나, 실시간 AI 코칭으로 말하며 맞출 수 있어요.',
+        '프로젝터 매핑·엣지 블렌딩·가운데 정렬을 현장에서 따라 해요.',
+        '현장 상황을 고르거나 사진으로 AI 진단을 받아 보세요.',
       ],
       manual: [
         '매핑 — 프로젝터 정렬 패턴을 쏘고 폰으로 찍어 4모서리를 맞춥니다. 좌표·마스크를 매드매퍼로 보낼 수 있어요.',
         '엣지 블렌딩 — 2대 프로젝터의 겹침 비율·감마·곡선을 조절해 이음새를 없앱니다.',
         '가운데 정렬 코치 — 증상을 고르면 무엇을 어떻게 움직일지 알려 줘요.',
         'AI 카메라 진단은 사진 한 장, 실시간 AI 코칭은 카메라로 비추는 동안 4~6초마다 자동으로 진단하고 음성으로 알려 줘요.',
-        '사용법 탭에 매핑 단계별 안내가 정리돼 있어요.',
       ],
       caution: 'AI 진단·실시간 코칭은 인터넷 연결과 카메라·마이크 권한이 필요해요.',
     },
@@ -186,9 +179,8 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     open: 'sheet',
     guide: {
       first: [
-        '계약서·견적서·영수증·명함·자재 계산서를 카메라로 찍으면 테두리를 자동으로 맞춰 펴요.',
-        '찍은 문서의 글자와 금액을 읽어서(OCR) 숫자를 라임색으로 강조해 보여 드려요.',
-        '글은 복사·공유하고 PDF로도 저장·공유할 수 있어요. 최근 스캔은 이 기기에 남아요.',
+        '계약서·견적서·영수증을 찍으면 펴서 글자와 금액을 읽어요.',
+        '「문서 스캔 시작」을 누르고 문서를 화면에 맞춰 찍으세요.',
       ],
       manual: [
         '「문서 스캔 시작」을 누르면 카메라가 열립니다. 문서가 화면 안에 들어오면 테두리를 잡아 주고, 셔터를 누르면 자동으로 펴고 밝게 정리해요.',
@@ -196,7 +188,6 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
         '글자는 한국어를 우선으로 영어까지 읽어요. 금액·날짜·사업자번호 같은 숫자는 「금액 · 숫자」 카드에 큰 금액부터 모아 보여 줘요.',
         '「복사」로 글 전체를 클립보드에 담고 「글 공유」로 문자·카톡 등에 보내요. 「PDF 공유」는 여러 쪽을 한 파일로 묶어 보내요.',
         '스캔 결과는 앱 문서 폴더에 저장되고, 「최근 스캔」에서 다시 열거나 삭제할 수 있어요.',
-        '글자 읽기(OCR)는 빌드 23 이상에서 동작해요. 이전 빌드에서는 스캔 이미지와 PDF만 저장·공유돼요.',
       ],
       caution: 'OCR로 읽은 글·금액은 빠짐이나 오타가 있을 수 있어요. 계약·정산 전 원본과 한 번 더 대조하세요.',
     },
@@ -204,13 +195,12 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
   {
     id: 'unit',
     label: '평·헤베·루베',
-    title: '평 · 헤베 · 루베',
+    title: '평·헤베·루베',
     open: 'sheet',
     guide: {
       first: [
-        '가로·세로·높이를 넣으면 평·헤베(㎡)·루베(㎥)가 한 번에 나와요.',
-        '입력 단위는 mm·cm·m 중 골라 바꿀 수 있어요.',
-        '아래 빠른 변환에서 평 ↔ 헤베도 바로 계산해요.',
+        '가로·세로·높이로 평·헤베(㎡)·루베(㎥)를 바로 계산해요.',
+        '치수를 넣고 단위는 mm·cm·m 중 고르세요.',
       ],
       manual: [
         '계산 종류는 평·헤베(면적) / 루베(체적) / 둘 다 보기 중 고르세요.',
@@ -225,13 +215,12 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
   {
     id: 'stair',
     label: '계단·경사',
-    title: '계단 · 경사',
+    title: '계단·경사',
     open: 'sheet',
     guide: {
       first: [
-        '층고와 수평길이를 넣으면 권장 단수·단높이·디딤판을 계산해요.',
-        '경사각(°)과 경사도(%)도 바로 나와요.',
-        '「쾌적 범위 / 조정 권장」 표시로 계단이 편한지 확인하세요.',
+        '층고와 수평길이로 계단 단수·단높이·디딤판을 계산해요.',
+        '층고와 수평길이를 입력하면 경사각도 바로 나와요.',
       ],
       manual: [
         '층고(mm)에 바닥에서 윗층 바닥까지 높이를, 수평길이에 계단이 차지하는 가로 길이를 넣으세요.',
@@ -250,9 +239,8 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     open: 'sheet',
     guide: {
       first: [
-        '공간 가로·세로와 타일 규격을 고르면 필요한 장수와 첫장 재단 치수를 계산해요.',
-        '줄눈(mm)을 넣으면 줄눈 폭까지 반영해요.',
-        '끝 조각이 100mm 미만이면 경고가 떠요.',
+        '공간 크기와 타일 규격으로 필요한 장수·재단 치수를 계산해요.',
+        '가로·세로와 타일 규격을 넣어 시작하세요.',
       ],
       manual: [
         '공간가로·공간세로·줄눈(mm)을 넣고 타일 규격(600×600, 300×600, 600×1200, 800×800)을 고르세요.',
@@ -267,14 +255,12 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
   {
     id: 'calc',
     label: '물량 계산',
-    title: '자재 물량 계산',
+    title: '물량 계산',
     open: 'sheet',
     guide: {
       first: [
-        '가로·세로·천장고를 넣으면 도배지·타일·마루·페인트·석고보드·실리콘·몰탈·퍼티 물량을 계산해요.',
-        '「품목·규격 편집」에서 품목을 켜고 끄거나 새 품목을 추가하고, 규격(1박스 면적·가로×세로·한 박스 장수)을 바꿀 수 있어요.',
-        '로스율(5·10·15%)을 고르면 여유분까지 더해요.',
-        '3D 스캔에서 「물량 계산기로 보내기」로 넘어오면 스캔 면적을 그대로 써요.',
+        '가로·세로·천장고로 도배지·타일·마루·페인트 물량을 계산해요.',
+        '치수를 넣거나 3D 스캔 면적을 그대로 불러오세요.',
       ],
       manual: [
         '가로·세로·천장고(m)를 넣거나, 3D 스캔에서 보내면 스캔 면적으로 채워져요.',
@@ -325,7 +311,6 @@ export type ToolGroupId = 'sensor' | 'calc';
 export type ToolGroup = {
   id: ToolGroupId;
   title: string;
-  caption: string;
   items: ToolId[];
 };
 
@@ -334,13 +319,11 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
     id: 'sensor',
     title: '카메라·센서 계기',
-    caption: '아이폰 카메라·센서로 재는 도구',
     items: ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan'],
   },
   {
     id: 'calc',
     title: '계산·기록',
-    caption: '숫자만 넣으면 바로 계산',
     items: ['pay', 'unit', 'stair', 'tile', 'calc'],
   },
 ];
@@ -352,7 +335,6 @@ export function isSensorTool(id: ToolId): boolean {
 export type ToolGroupRows = {
   id: ToolGroupId;
   title: string;
-  caption: string;
   rows: ToolCatalogItem[][];
 };
 
@@ -361,7 +343,6 @@ export function groupedToolRows(columns: number = TOOL_GRID_COLUMNS): ToolGroupR
   return TOOL_GROUPS.map((g) => ({
     id: g.id,
     title: g.title,
-    caption: g.caption,
     rows: chunkRows(
       g.items.map((id) => getTool(id)),
       columns,
@@ -415,7 +396,7 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
     if (!web && env.walkNative === true && env.arSupported !== false) return null;
     return {
       title: FALLBACK_TITLE,
-      body: 'AR 줄자는 AR을 지원하는 아이폰(빌드 21+)에서만 열려요. 대신 치수를 직접 넣어 계산할 수 있어요.',
+      body: 'AR 줄자는 AR을 지원하는 아이폰에서만 열려요. 대신 치수를 직접 넣어 계산할 수 있어요.',
       manualTool: 'calc',
       manualLabel: '치수 직접 넣어 계산하기',
     };
@@ -425,7 +406,7 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
     if (!web) return null;
     return {
       title: FALLBACK_TITLE,
-      body: '카메라 레이저 레벨은 카메라와 기울기 센서가 있는 휴대폰 앱에서만 써요. 웹에서는 열 수 없어요.',
+      body: '카메라 레벨은 카메라와 기울기 센서가 있는 휴대폰 앱에서만 써요. 웹에서는 열 수 없어요.',
       manualTool: null,
       manualLabel: null,
     };
@@ -435,7 +416,7 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
     if (!web) return null;
     return {
       title: FALLBACK_TITLE,
-      body: '벽 속 각재 찾기는 자기 센서가 있는 휴대폰 앱에서만 써요. 웹에서는 열 수 없어요.',
+      body: '각재 찾기는 자기 센서가 있는 휴대폰 앱에서만 써요. 웹에서는 열 수 없어요.',
       manualTool: null,
       manualLabel: null,
     };
@@ -448,7 +429,7 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
       title: FALLBACK_TITLE,
       body: web
         ? '문서 스캔은 카메라가 있는 아이폰 앱에서만 써요. 웹에서는 열 수 없어요. 견적서·계약서는 사진 앱으로 찍어 두고 금액을 직접 넣어 계산할 수 있어요.'
-        : '문서 스캔은 아이폰 앱(빌드 23+)에서만 써요.',
+        : '문서 스캔은 아이폰 앱에서만 써요.',
       manualTool: null,
       manualLabel: null,
     };

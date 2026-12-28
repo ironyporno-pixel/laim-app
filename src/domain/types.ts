@@ -305,6 +305,8 @@ export interface CommunityPost {
   /** 중고장터 분류 (kind === 'market' 일 때) */
   marketCategory?: MarketCategory;
   author: string;
+  /** 작성자 계정 id (서버 live 글에만 있을 수 있음) */
+  authorId?: string;
   initial: string;
   title: string;
   body: string;
@@ -322,6 +324,22 @@ export interface CommunityPost {
   /** 내가 직접 올린 글 */
   mine?: boolean;
 }
+
+/** 커뮤니티 댓글 — 글 상세 화면의 댓글 목록에 쓰인다 */
+export interface CommunityComment {
+  id: string;
+  postId: string;
+  authorId?: string;
+  author: string;
+  initial: string;
+  body: string;
+  createdAt: number;
+  /** 내가 쓴 댓글 */
+  mine?: boolean;
+}
+
+/** 신고 대상 종류 — 서버 reports.target_type 값과 같다 */
+export type ReportTargetType = 'user' | 'job' | 'chat' | 'community' | 'seeker' | 'comment' | 'etc';
 
 /** 키워드 알림 기준 — 이 기준에 맞는 글이 새로 올라오면 알림이 온다 */
 export type AlertScope = 'jobs' | 'community';

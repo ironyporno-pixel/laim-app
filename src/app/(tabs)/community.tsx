@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -16,6 +16,7 @@ import { ProcessGrid } from '@/components/ProcessGrid';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import type { CommunityKind, MarketCategory, Process } from '@/domain/types';
+import { isReportedHidden } from '@/domain/reports';
 import { tabFabBottom, tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
 import { colors, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
@@ -97,7 +98,7 @@ export default function CommunityScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ tab?: string; t?: string; w?: string }>();
-  const { state, mode, blocked, toggleCommunityLike, addCommunityPost } = useApp();
+  const { state, mode, blocked, myReports, notify, refreshCommunity, toggleCommunityLike, addCommunityPost } = useApp();
   const [tab, setTab] = useState<CommunityKind>(isCommunityKind(params.tab) ? params.tab : 'review');
   const [loginOpen, setLoginOpen] = useState(false);
   const [procFilter, setProcFilter] = useState<Record<'review' | 'tip' | 'promo', ProcFilter>>({
@@ -116,6 +117,13 @@ export default function CommunityScreen() {
     if (isCommunityKind(params.tab)) setTab(params.tab);
   }, [params.tab, params.t]);
 
+  // 실서버 모드: 탭에 들어올 때 서버 커뮤니티 글 · 댓글 수 · 내 신고 내역을 다시 불러온다
+  useFocusEffect(
+    useCallback(() => {
+      if (mode === 'live') void refreshCommunity();
+    }, [mode, refreshCommunity]),
+  );
+
   // + 시트 '커뮤니티 글쓰기' → /community?w=... 로 들어오면 글쓰기 시트를 바로 연다 (체험 모드는 LoginSheet, 같은 값으로 반복 열지 않는다)
   const lastWriteReq = useRef<string | null>(null);
   useEffect(() => {
@@ -131,7 +139,10 @@ export default function CommunityScreen() {
 
   const posts = useMemo(() => {
     const blockedNames = new Set(blocked.map((b) => b.name));
-    let list = state.community.filter((p) => p.kind === tab && !blockedNames.has(p.author));
+    // 내가 신고한 글은 내 화면에서 바로 숨긴다 (관리자가 기각하면 다시 보인다)
+    let list = state.community.filter(
+      (p) => p.kind === tab && !blockedNames.has(p.author) && !isReportedHidden(myReports, 'community', p.id),
+    );
     if (tab === 'market') {
       if (marketCat !== '전체') list = list.filter((p) => p.marketCategory === marketCat);
     } else if (curProc !== '전체') {
@@ -146,15 +157,20 @@ export default function CommunityScreen() {
       );
     }
     return [...list].sort((a, b) => b.createdAt - a.createdAt);
-  }, [state.community, blocked, tab, marketCat, curProc, query]);
+  }, [state.community, blocked, myReports, tab, marketCat, curProc, query]);
 
   const selectProc = (p: ProcFilter) => {
     if (tab === 'market') return;
     setProcFilter((prev) => ({ ...prev, [tab]: p }));
   };
 
-  const handleWrite = (input: NewCommunityInput) => {
-    addCommunityPost(input);
+  const handleWrite = async (input: NewCommunityInput) => {
+    try {
+      await addCommunityPost(input);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '글을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
     // 방금 올린 글이 보고 있는 필터에 가려지지 않게 — 필터가 다르면 '전체'로 풀어 준다
     if (input.kind === 'market') {
       if (marketCat !== '전체' && input.marketCategory && marketCat !== input.marketCategory) setMarketCat('전체');
@@ -250,6 +266,7 @@ export default function CommunityScreen() {
                 key={p.id}
                 post={p}
                 mePhoto={state.me.photoUri ?? null}
+                onPress={() => router.push(`/post/${p.id}` as never)}
                 onToggleLike={() => toggleCommunityLike(p.id)}
                 onMore={() => setReportTarget({ id: p.id, author: p.author, targetType: 'community', label: p.title })}
               />
@@ -326,7 +343,7 @@ function WriteSheet({
   kind: CommunityKind;
   initialProcess?: Process;
   onClose: () => void;
-  onSubmit: (input: NewCommunityInput) => void;
+  onSubmit: (input: NewCommunityInput) => void | Promise<void>;
 }) {
   const copy = TAB_COPY[kind];
   const [process, setProcess] = useState<Process | undefined>(initialProcess);
@@ -335,6 +352,7 @@ function WriteSheet({
   const [body, setBody] = useState('');
   const [price, setPrice] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   /** 글쓰다 키보드에 가리지 않게 시트를 아래로 스크롤시키는 트리거 */
   const [focusTick, setFocusTick] = useState(0);
 
@@ -360,16 +378,21 @@ function WriteSheet({
     (kind === 'market' ? Number.isFinite(priceNum) && priceNum >= 0 : !!process);
 
   const submit = () => {
-    if (!valid) return;
-    onSubmit({
-      kind,
-      process: kind === 'market' ? undefined : process,
-      marketCategory: kind === 'market' ? marketCat : undefined,
-      title: title.trim(),
-      body: body.trim(),
-      price: kind === 'market' ? priceNum : undefined,
-      photos,
-    });
+    if (!valid || busy) return;
+    setBusy(true);
+    Promise.resolve(
+      onSubmit({
+        kind,
+        process: kind === 'market' ? undefined : process,
+        marketCategory: kind === 'market' ? marketCat : undefined,
+        title: title.trim(),
+        body: body.trim(),
+        price: kind === 'market' ? priceNum : undefined,
+        photos,
+      }),
+    )
+      .catch(() => {})
+      .finally(() => setBusy(false));
   };
 
   return (
@@ -383,7 +406,7 @@ function WriteSheet({
           : '공정을 고르고 제목과 내용을 적어 올리면 바로 보여요'
       }
       scrollToEndKey={focusTick}
-      footer={<PrimaryButton label={copy.writeBtn} icon="paper-plane-outline" onPress={submit} disabled={!valid} />}>
+      footer={<PrimaryButton label={busy ? '올리는 중…' : copy.writeBtn} icon="paper-plane-outline" onPress={submit} disabled={!valid || busy} />}>
       {kind === 'market' ? (
         <>
           <Text style={styles.fieldLabel}>분류 선택 (필수)</Text>

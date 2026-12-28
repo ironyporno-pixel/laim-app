@@ -22,6 +22,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
+import { colors, themedStyles, useThemeVersion } from '@/theme/tokens';
 import {
   INITIAL_DETECTOR_STATE,
   STUD_CALIBRATION_SAMPLES,
@@ -69,22 +70,22 @@ import {
 
 /* 어두운 장비 팔레트 — theme/tokens.ts laser 스킨과 같은 색 군 (다크 + 라임) */
 const D = {
-  bg: '#090A0B',
-  panel: '#111315',
-  panel2: '#171A1D',
-  track: '#1B1F23',
-  line: 'rgba(255,255,255,0.10)',
-  line2: 'rgba(255,255,255,0.20)',
-  ink: '#F4F6F4',
-  ink2: '#D2D8D4',
-  ink3: '#A9B2AC',
-  ink4: '#7D8680',
-  lime: '#C8FF3E',
-  limeDim: 'rgba(200,255,62,0.16)',
-  onLime: '#090A0B',
-  warm: '#FFB020',
-  hot: '#FF453A',
-  hotDim: 'rgba(255,69,58,0.16)',
+  get bg() { return colors.bg; },
+  get panel() { return colors.surface; },
+  get panel2() { return colors.surface2; },
+  get track() { return colors.surface3; },
+  get line() { return colors.cardBorder; },
+  get line2() { return colors.cardBorder2; },
+  get ink() { return colors.ink; },
+  get ink2() { return colors.ink2; },
+  get ink3() { return colors.ink3; },
+  get ink4() { return colors.ink4; },
+  get lime() { return colors.lime; },
+  get limeDim() { return colors.limeDim; },
+  get onLime() { return colors.onLime; },
+  get warm() { return colors.gold; },
+  get hot() { return colors.danger; },
+  get hotDim() { return colors.dangerDim; },
 };
 
 const FOUND_FLASH_MS = 2200;
@@ -108,6 +109,7 @@ function vibrateLight() {
 }
 
 export default function StudFinderScreen() {
+  useThemeVersion();
   useKeepAwake();
   const router = useRouter();
   const { height: screenHeight } = useWindowDimensions();
@@ -687,7 +689,8 @@ export default function StudFinderScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() =>
+  StyleSheet.create({
   root: { flex: 1, backgroundColor: D.bg },
   safe: { flex: 1 },
 
@@ -702,9 +705,9 @@ const styles = StyleSheet.create({
   brand: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   brandText: { color: D.ink3, fontSize: 13, lineHeight: 18, fontWeight: '700', letterSpacing: 0.4 },
   helpBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: D.panel2,
     borderWidth: 1,
     borderColor: D.line,
@@ -837,9 +840,9 @@ const styles = StyleSheet.create({
   sheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
   sheetTitle: { fontSize: 22, lineHeight: 29, fontWeight: '800', color: D.ink },
   sheetClose: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: D.panel2,
     borderWidth: 1,
     borderColor: D.line,
@@ -852,7 +855,7 @@ const styles = StyleSheet.create({
   chip: {
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 14,
+    borderRadius: 999,
     backgroundColor: D.panel2,
     borderWidth: 1,
     borderColor: D.line,
@@ -888,4 +891,5 @@ const styles = StyleSheet.create({
   findSub: { fontSize: 13, lineHeight: 18, fontWeight: '500', color: D.ink4, marginTop: 2 },
   findDelta: { fontSize: 18, lineHeight: 24, fontWeight: '800', color: D.lime, fontVariant: ['tabular-nums'] },
   sheetFoot: { fontSize: 13, lineHeight: 19, fontWeight: '500', color: D.ink4, marginTop: 12 },
-});
+  }),
+);

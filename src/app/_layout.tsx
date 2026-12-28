@@ -69,6 +69,8 @@ function RootNavigator() {
         <Stack.Screen name="info" />
         <Stack.Screen name="work" />
         <Stack.Screen name="job/[id]" />
+        <Stack.Screen name="seeker-detail/[id]" />
+        <Stack.Screen name="post/[id]" />
         <Stack.Screen name="applicants/[jobId]" />
         <Stack.Screen name="room/[roomId]" />
         <Stack.Screen name="register" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />

@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import type { ScanPhoto } from '@/domain/scanStore';
 import { PressableScale } from '@/components/PressableScale';
+import { colors, themedStyles } from '@/theme/tokens';
 
 /**
  * 3D 스캔 현장 사진 뷰어 (전체화면 모달) — 새 네이티브 모듈 없이 순수 RN + expo-image 로만 구현
@@ -208,8 +209,9 @@ export function ScanPhotoViewer({ visible, photo, scanName, onClose, onDelete }:
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#000000' },
+const styles = themedStyles(() =>
+  StyleSheet.create({
+  root: { flex: 1, backgroundColor: colors.bg },
   head: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -218,31 +220,33 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   headTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  headTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
-  headSub: { color: '#B8BEC5', fontSize: 12.5, marginTop: 2 },
+  headTitle: { color: colors.ink, fontSize: 17, fontWeight: '800' },
+  headSub: { color: colors.ink3, fontSize: 12.5, marginTop: 2 },
   panoTag: {
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 999,
-    backgroundColor: 'rgba(200,255,62,0.16)',
+    backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.55)',
+    borderColor: colors.limeLine,
   },
-  panoTagText: { color: '#C8FF3E', fontSize: 11, fontWeight: '800' },
+  panoTagText: { color: colors.limeInk, fontSize: 11, fontWeight: '800' },
   headBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    minHeight: 40,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    minHeight: 44,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.cardBorder2,
   },
-  headBtnText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
+  headBtnText: { color: colors.ink, fontSize: 13.5, fontWeight: '800' },
   stage: { flex: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   photoScrollContent: { alignItems: 'center' },
-  swipeHint: { color: '#B8BEC5', fontSize: 12.5, textAlign: 'center', paddingHorizontal: 20, paddingTop: 8 },
+  swipeHint: { color: colors.ink3, fontSize: 12.5, textAlign: 'center', paddingHorizontal: 20, paddingTop: 8 },
   controls: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -257,10 +261,10 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: colors.surface3,
   },
   ctrlBtnOff: { opacity: 0.35 },
-  zoomText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800', minWidth: 50, textAlign: 'center' },
+  zoomText: { color: colors.ink, fontSize: 15, fontWeight: '800', minWidth: 50, textAlign: 'center' },
   loopBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -269,11 +273,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.55)',
-    backgroundColor: 'rgba(200,255,62,0.10)',
+    borderColor: colors.limeLine,
+    backgroundColor: colors.limeDim,
   },
-  loopBtnOn: { backgroundColor: '#C8FF3E', borderColor: '#C8FF3E' },
-  loopText: { color: '#C8FF3E', fontSize: 13, fontWeight: '800' },
-  loopTextOn: { color: '#0E0F10' },
-  note: { color: '#7D8680', fontSize: 11.5, lineHeight: 16, textAlign: 'center', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 6 },
-});
+  loopBtnOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+  loopText: { color: colors.limeInk, fontSize: 13, fontWeight: '800' },
+  loopTextOn: { color: colors.onLime },
+  note: { color: colors.ink4, fontSize: 11.5, lineHeight: 16, textAlign: 'center', paddingHorizontal: 24, paddingTop: 8, paddingBottom: 6 },
+  }),
+);

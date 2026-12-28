@@ -23,6 +23,7 @@ import {
   useApp,
   type SeekerSortMode,
 } from '@/store/AppStore';
+import { isReportedHidden } from '@/domain/reports';
 import { colors, radius, shadow, type, themedStyles } from '@/theme/tokens';
 
 const SEEKER_SORTS: { key: SeekerSortMode; icon: 'sparkles-outline' | 'speedometer-outline' | 'briefcase-outline' | 'calendar-outline' }[] = [
@@ -40,6 +41,7 @@ export default function JobsScreen() {
   const {
     state,
     mode,
+    myReports,
     refresh,
     setProcess,
     setRole,
@@ -89,7 +91,11 @@ export default function JobsScreen() {
 
   const dong = getDong(state);
   const items = useMemo(() => filteredJobItems(state), [state]);
-  const seekerItems = useMemo(() => sortedSeekerPosts(state, seekerSort), [state, seekerSort]);
+  // 내가 신고한 구직글은 내 화면에서만 바로 숨긴다 (관리자가 기각하면 다시 보인다)
+  const seekerItems = useMemo(
+    () => sortedSeekerPosts(state, seekerSort).filter((p) => !isReportedHidden(myReports, 'seeker', p.id)),
+    [state, seekerSort, myReports],
+  );
 
   // 필터가 실제로 걸렸을 때만 '필터 초기화'를 보여 준다 (공정 · 급구만 · 날짜 · 기본(가까운 순)이 아닌 정렬 · 검색어 · 역할)
   const hasFilter =
@@ -352,7 +358,7 @@ export default function JobsScreen() {
                   </View>
                 ) : null}
                 {seekerItems.map((p) => (
-                  <SeekerCard key={p.id} post={p} />
+                  <SeekerCard key={p.id} post={p} onPress={() => router.push(`/seeker-detail/${p.id}` as never)} />
                 ))}
                 <BrandFoot />
               </View>

@@ -169,7 +169,7 @@ const styles = themedStyles(() =>
     cautionText: { flex: 1, fontSize: 14.5, lineHeight: 21, fontWeight: '600', color: colors.ink3 },
     okBtn: {
       minHeight: 54,
-      borderRadius: radius.md,
+      borderRadius: radius.pill,
       backgroundColor: colors.lime,
       alignItems: 'center',
       justifyContent: 'center',

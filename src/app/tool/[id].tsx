@@ -260,7 +260,7 @@ const styles = themedStyles(() =>
     invalidBtn: {
       minHeight: 48,
       paddingHorizontal: 22,
-      borderRadius: radius.md,
+      borderRadius: radius.pill,
       backgroundColor: colors.lime,
       alignItems: 'center',
       justifyContent: 'center',

@@ -5,10 +5,13 @@ import assert from 'node:assert/strict';
 import {
   DOCK_GAP_ABOVE,
   DOCK_HEIGHT,
+  DOCK_METRICS,
   DOCK_PAD_BOTTOM_MIN,
   DOCK_SIDE,
+  DOCK_TAB_LABELS,
   DOCK_TAB_NAMES,
   PLUS_MENU_METRICS,
+  PLUS_MENU_SHORTCUTS,
   PLUS_MENU_TOOL_IDS,
   TAB_FAB_GAP,
   TAB_FAB_SIZE,
@@ -42,10 +45,28 @@ test('+ 메뉴 현장 도구 6칸은 모두 기존 toolsCatalog 도구다 (3×2 
   assert.ok(TOOL_CATALOG.length >= 6);
 });
 
-test('하단 도크는 홈 · 구인구직 · 커뮤니티 · 채팅 4탭 + 중앙 + (도구·마이는 도크에 없다)', () => {
-  assert.deepEqual([...DOCK_TAB_NAMES], ['home', 'jobs', 'community', 'chats']);
+test('하단 도크는 확정 B안 — 홈 · 구인구직 · 채팅 · 마이 4탭 + 중앙 + (커뮤니티·도구는 도크에 없다)', () => {
+  assert.deepEqual([...DOCK_TAB_NAMES], ['home', 'jobs', 'chats', 'my']);
+  assert.equal(DOCK_TAB_NAMES.includes('community'), false);
   assert.equal(DOCK_TAB_NAMES.includes('tools'), false);
-  assert.equal(DOCK_TAB_NAMES.includes('my'), false);
+  assert.deepEqual(DOCK_TAB_LABELS, { home: '홈', jobs: '구인구직', chats: '채팅', my: '마이' });
+  // 도크 크기 토큰 — 라벨 10/12pt · 아이콘 20 · + 버튼 40/20/24 · 슬롯 46
+  assert.deepEqual({ ...DOCK_METRICS }, {
+    labelSize: 10,
+    labelLineHeight: 12,
+    iconSize: 20,
+    plusSlotWidth: 46,
+    plusBtnSize: 40,
+    plusBtnRadius: 20,
+    plusIconSize: 24,
+  });
+});
+
+test('+ 시트 바로 가기 — 도크에서 빠진 커뮤니티 탭 한 줄', () => {
+  assert.equal(PLUS_MENU_SHORTCUTS.length, 1);
+  assert.equal(PLUS_MENU_SHORTCUTS[0].tab, 'community');
+  assert.equal(PLUS_MENU_SHORTCUTS[0].label, '커뮤니티');
+  assert.ok(typeof PLUS_MENU_SHORTCUTS[0].icon === 'string' && PLUS_MENU_SHORTCUTS[0].icon.length > 0);
 });
 
 test('도크와 + 메뉴 시트 판은 같은 좌우 여백(DOCK_SIDE)을 쓴다', () => {
@@ -59,26 +80,26 @@ test('도크와 + 메뉴 시트 판은 같은 좌우 여백(DOCK_SIDE)을 쓴다
   assert.ok(floatingSheetBottomMargin(34) > DOCK_HEIGHT);
 });
 
-test('+ 메뉴 시트는 스크롤 없이 작은 화면(iPhone SE 667pt · 568pt)에도 다 들어온다', () => {
-  // iPhone SE (2·3세대) 375×667
+test('+ 메뉴 시트 — 큰 화면(390×844)은 스크롤 없이 피트, 작은 화면은 시트가 스크롤된다', () => {
+  // iPhone SE (2·3세대) 375×667 — 바로 가기 한 줄이 늘어나 패널이 조금 길어졌다 → 시트 ScrollView 로 스크롤된다
   assert.equal(isCompactPlusMenu(667), false);
-  assert.equal(plusMenuFits(667, 0, 20), true);
+  assert.equal(plusMenuFits(667, 0, 20), false);
   const regular = plusMenuPanelHeight(false);
-  assert.ok(regular + floatingSheetBottomMargin(0) + 20 <= 667, `regular panel ${regular} must fit SE 667`);
-  assert.ok(regular <= 667 * 0.9, 'panel must stay inside BottomSheet maxHeight 90%');
+  assert.ok(regular + floatingSheetBottomMargin(0) + 20 > 667, 'regular panel now scrolls on SE 667');
+  assert.ok(regular <= 844 * 0.9, 'panel must stay inside BottomSheet maxHeight 90%');
 
-  // 아이폰 14/15 계열 390×844 (세이프 에어리어 34, 상태바 47)
+  // 아이폰 14/15 계열 390×844 (세이프 에어리어 34, 상태바 47) — 스크롤 없이 다 들어온다
   assert.equal(plusMenuFits(844, 34, 47), true);
+  assert.ok(plusMenuPanelHeight(false) + floatingSheetBottomMargin(34) + 47 <= 844);
 
-  // 아주 작은 화면 320×568 — compact 수치로도 들어온다
+  // 아주 작은 화면 320×568 — compact 수치로도 스크롤 (BottomSheet ScrollView)
   assert.equal(isCompactPlusMenu(568), true);
-  assert.equal(plusMenuFits(568, 0, 20), true);
+  assert.equal(plusMenuFits(568, 0, 20), false);
   assert.ok(plusMenuPanelHeight(true) < plusMenuPanelHeight(false));
 
   // compact 경계: 640 미만이면 compact
   assert.equal(isCompactPlusMenu(639), true);
   assert.equal(isCompactPlusMenu(640), false);
-  assert.equal(plusMenuFits(640, 0, 20), true);
 });
 
 test('도크 한 칸 · 도구 카드 너비가 라벨을 담을 만큼 나온다', () => {
@@ -133,10 +154,10 @@ test('+ 메뉴 등록 섹션은 3줄(구인 글 등록·구직 글 등록·커�
   // 부제 없는 제목 한 줄(19~21pt) + 아이콘(32/38)이 세로 가운데로 들어가는 최소 높이
   assert.ok(PLUS_MENU_METRICS.regular.optionRow >= 38 + 12);
   assert.ok(PLUS_MENU_METRICS.compact.optionRow >= 32 + 12);
-  // 옵션 3줄이 늘어난 만큼 + 메뉴 시트가 390 · SE 667 · 320×568 컴팩트에서도 스크롤 없이 피트한다
-  assert.equal(plusMenuFits(844, 34, 47), true);
-  assert.equal(plusMenuFits(667, 0, 20), true);
-  assert.equal(plusMenuFits(568, 0, 20), true);
+  // 바로 가기 1줄 높이도 같은 기준
+  assert.ok(PLUS_MENU_METRICS.regular.shortcutRow >= 38 + 12);
+  assert.ok(PLUS_MENU_METRICS.compact.shortcutRow >= 32 + 12);
   // 390×844 기준 시트가 화면을 다 덥지 않아 배경이 보인다
+  assert.equal(plusMenuFits(844, 34, 47), true);
   assert.ok(plusMenuPanelHeight(false) <= 844 - floatingSheetBottomMargin(34) - 47);
 });

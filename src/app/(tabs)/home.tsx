@@ -83,6 +83,7 @@ export default function HomeScreen() {
     state,
     mode,
     blocked,
+    myReports,
     refresh,
   } = useApp();
 
@@ -200,13 +201,14 @@ export default function HomeScreen() {
   }, [jobItems.length, seekerItems.length, maxDailyPay]);
 
   // 커뮤니티 — 종류를 가리지 않고 최신 글 순으로 (맨 아래 가볍게 2건)
-  const latestPosts = useMemo(
-    () =>
-      state.community
-        .filter((p) => !blockedNames.has(p.author))
-        .sort((a, b) => b.createdAt - a.createdAt),
-    [state.community, blockedNames],
-  );
+  const latestPosts = useMemo(() => {
+    const reported = new Set(
+      myReports.filter((r) => r.targetType === 'community' && r.status !== '기각').map((r) => r.targetId ?? ''),
+    );
+    return state.community
+      .filter((p) => !blockedNames.has(p.author) && !reported.has(p.id))
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }, [state.community, blockedNames, myReports]);
 
   const goJobs = (board: 'jobs' | 'seekers') => {
     router.navigate({ pathname: '/(tabs)/jobs', params: { board, t: String(Date.now()) } } as never);

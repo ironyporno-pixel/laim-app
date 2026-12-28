@@ -145,10 +145,9 @@ import {
   type MappingLiveToken,
 } from '@/domain/projectionMapping';
 import { compressPhotoForDiagnose } from '@/utils/mappingPhoto';
+import { colors, themedStyles } from '@/theme/tokens';
 
 /* 몰입 모드(카메라 위 오버레이)는 스킨과 무관하게 항상 어두운 배경 기준 */
-const LIME = '#C8FF3E';
-const ON_LIME = '#0E0F10';
 /** 한 줄 질문 최대 글자 수 */
 const QUESTION_MAX_CHARS = 200;
 
@@ -1893,7 +1892,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                     <Text style={styles.cardHeadText}>{badge.label}</Text>
                     {micLive ? (
                       <View style={styles.liveTag}>
-                        <Ionicons name="mic" size={10} color={ON_LIME} />
+                        <Ionicons name="mic" size={10} color={colors.onLime} />
                         <Text style={styles.liveTagText}>마이크 켜짐</Text>
                       </View>
                     ) : null}
@@ -1907,13 +1906,13 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                   <View style={styles.errorBox}>
                     <Text style={styles.errorText}>{errorText}</Text>
                     <PressableScale onPress={handleRetry} style={styles.retryBtn} haptic="medium">
-                      <Ionicons name="refresh" size={15} color={ON_LIME} />
+                      <Ionicons name="refresh" size={15} color={colors.onLime} />
                       <Text style={styles.retryBtnText}>다시 연결</Text>
                     </PressableScale>
                   </View>
                 ) : (
                   <View style={styles.captionBox}>
-                    {connecting ? <ActivityIndicator size="small" color={LIME} /> : null}
+                    {connecting ? <ActivityIndicator size="small" color={colors.lime} /> : null}
                     <Text style={styles.caption} numberOfLines={3}>
                       {caption}
                     </Text>
@@ -1943,7 +1942,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                   pressedScale={0.97}
                   accessibilityLabel="AI 코치 목소리 고르기"
                 >
-                  <Ionicons name="volume-medium" size={15} color={LIME} />
+                  <Ionicons name="volume-medium" size={15} color={colors.lime} />
                   <Text style={styles.voiceBtnLabel}>목소리</Text>
                   <Text style={styles.voiceBtnValue} numberOfLines={1}>
                     {voiceOption.name}
@@ -2012,7 +2011,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                         pressedScale={0.92}
                         disabled={!canSend}
                       >
-                        <Ionicons name="arrow-up" size={20} color={ON_LIME} />
+                        <Ionicons name="arrow-up" size={20} color={colors.onLime} />
                       </PressableScale>
                     </View>
 
@@ -2097,7 +2096,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                         </View>
                         <Text style={styles.voiceRowDesc}>{opt.description}</Text>
                       </View>
-                      {active ? <Ionicons name="checkmark-circle" size={24} color={LIME} /> : null}
+                      {active ? <Ionicons name="checkmark-circle" size={24} color={colors.lime} /> : null}
                     </PressableScale>
                   );
                 })}
@@ -2112,7 +2111,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
 
 export default GeminiLiveCoachModal;
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() =>
+  StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000000' },
   overlay: { flex: 1 },
   topBar: {
@@ -2165,9 +2165,9 @@ const styles = StyleSheet.create({
     paddingTop: 9,
     paddingBottom: 10,
     borderRadius: 24,
-    backgroundColor: 'rgba(14,15,16,0.74)',
+    backgroundColor: colors.surface2,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.35)',
+    borderColor: colors.cardAccent,
     gap: 5,
   },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -2180,9 +2180,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 999,
-    backgroundColor: LIME,
+    backgroundColor: colors.lime,
   },
-  liveTagText: { fontSize: 10, fontWeight: '800', color: ON_LIME },
+  liveTagText: { fontSize: 10, fontWeight: '800', color: colors.onLime },
   micToggle: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -2196,12 +2196,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.2)',
   },
   micToggleLive: {
-    backgroundColor: LIME,
-    borderColor: LIME,
+    backgroundColor: colors.lime,
+    borderColor: colors.lime,
   },
   micToggleOff: { opacity: 0.75 },
   micToggleText: { fontSize: 15.5, lineHeight: 21, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
-  micToggleTextLive: { color: ON_LIME },
+  micToggleTextLive: { color: colors.onLime },
   foldBtn: {
     width: 34,
     height: 34,
@@ -2225,9 +2225,9 @@ const styles = StyleSheet.create({
     minHeight: 42,
     paddingHorizontal: 16,
     borderRadius: 999,
-    backgroundColor: LIME,
+    backgroundColor: colors.lime,
   },
-  retryBtnText: { fontSize: 13.5, fontWeight: '800', color: ON_LIME },
+  retryBtnText: { fontSize: 13.5, fontWeight: '800', color: colors.onLime },
   chipRow: { gap: 6, paddingRight: 4, paddingVertical: 2 },
   chip: {
     minHeight: 36,
@@ -2265,7 +2265,7 @@ const styles = StyleSheet.create({
     borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: LIME,
+    backgroundColor: colors.lime,
   },
   sendBtnDisabled: { opacity: 0.4 },
   footerRow: {
@@ -2373,7 +2373,7 @@ const styles = StyleSheet.create({
   },
   voiceRowActive: {
     backgroundColor: 'rgba(200,255,62,0.14)',
-    borderColor: LIME,
+    borderColor: colors.lime,
   },
   voiceRowBody: { flex: 1, gap: 3 },
   voiceRowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
@@ -2383,7 +2383,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 999,
-    backgroundColor: LIME,
+    backgroundColor: colors.lime,
   },
-  voiceDefaultTagText: { fontSize: 10.5, fontWeight: '900', color: ON_LIME },
-});
+  voiceDefaultTagText: { fontSize: 10.5, fontWeight: '900', color: colors.onLime },
+  }),
+);

@@ -21,6 +21,7 @@ import {
   buildSeedJobs,
   buildSeedMyApplications,
   buildSeedCommunity,
+  buildSeedCommunityComments,
   buildSeedNotices,
   buildSeedRooms,
   buildSeedSeekerPosts,
@@ -31,6 +32,7 @@ import type {
   Applicant,
   ApplicantStatus,
   CommunityKind,
+  CommunityComment,
   CommunityPost,
   ChatMessage,
   ChatRoom,
@@ -61,6 +63,14 @@ import {
 } from '@/domain/levels';
 import { clockLabel, formatNumber, formatPay, haversineKm, splitRoles } from '@/domain/format';
 import { sortJobItems } from '@/domain/jobSort';
+import {
+  appendComment,
+  communityCommentFromApi,
+  communityPostFromApi,
+  mergeCommentMap,
+  removeComment,
+} from '@/domain/community';
+import { localReportBlockReason } from '@/domain/reports';
 import * as api from '@/api/client';
 import { publishCallSignal } from '@/call/callSignals';
 import { registerPushTokenForSession, unregisterPushTokenForSession } from '@/utils/push';
@@ -167,6 +177,7 @@ const LS_KEYS = {
   reports: 'laim.reports.v1',
   alerts: 'laim.alerts.v1',
   seenAlerts: 'laim.alerts.seen.v1',
+  communityComments: 'laim.community.comments.v1',
 } as const;
 
 function loadLocal<T>(key: string, fallback: T): T {
@@ -230,6 +241,31 @@ function clearProfileLocal(): void {
   }
 }
 
+/** 커뮤니티 댓글 맵 — 웹은 localStorage, 아이폰은 AsyncStorage 에 남겨 앱을 다시 열어도 유지된다 */
+async function loadStoredCommentMap(): Promise<Record<string, CommunityComment[]> | null> {
+  try {
+    const raw =
+      typeof localStorage !== 'undefined'
+        ? localStorage.getItem(LS_KEYS.communityComments)
+        : await AsyncStorage.getItem(LS_KEYS.communityComments);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, CommunityComment[]>;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredCommentMap(map: Record<string, CommunityComment[]>): void {
+  try {
+    const raw = JSON.stringify(map);
+    if (typeof localStorage !== 'undefined') localStorage.setItem(LS_KEYS.communityComments, raw);
+    else AsyncStorage.setItem(LS_KEYS.communityComments, raw).catch(() => {});
+  } catch {
+    /* 저장할 수 없는 환경에서는 조용히 넘어간다 */
+  }
+}
+
 /** 실시간(WebSocket) 연결 상태 — 'open' 일 때만 화면이 폴링을 멈춘다 */
 export type RealtimeState = 'offline' | 'connecting' | 'open';
 
@@ -283,6 +319,8 @@ export interface AppState {
   rooms: ChatRoom[];
   /** 커뮤니티 게시글 · 광고 */
   community: CommunityPost[];
+  /** 커뮤니티 댓글 — 글 id 별 댓글 배열 (서버 · 로컬 저장) */
+  communityComments: Record<string, CommunityComment[]>;
   /** 종합 알림 */
   notices: AppNotice[];
   /** 키워드 알림 기준 */
@@ -309,6 +347,7 @@ export function createInitialState(): AppState {
     favorites: ['j6'],
     rooms: buildSeedRooms(now),
     community: buildSeedCommunity(now),
+    communityComments: buildSeedCommunityComments(now),
     notices: buildSeedNotices(now),
     alerts: loadLocal<AlertRule[]>(LS_KEYS.alerts, []),
   };
@@ -550,8 +589,22 @@ interface AppContextValue {
   markAllNoticesRead: () => void;
   markNoticeRead: (id: string) => void;
   toggleCommunityLike: (id: string) => void;
-  /** 커뮤니티 글쓰기 — 로컬 체험 상태(커뮤니티 목록 최상단)에 바로 반영 */
-  addCommunityPost: (input: NewCommunityInput) => CommunityPost;
+  /** 커뮤니티 글 새로고침 (live — 서버 목록 + 내 신고 내역 갱신) */
+  refreshCommunity: () => Promise<void>;
+  /** 커뮤니티 글 하나 불러오기 (state 에 없으면 live 에서 GET) */
+  loadCommunityPost: (id: string) => Promise<CommunityPost | null>;
+  /** 커뮤니티 글쓰기 — live 는 서버 저장, 데모는 로컬 */
+  addCommunityPost: (input: NewCommunityInput) => Promise<CommunityPost>;
+  /** 내 커뮤니티 글 삭제 (live 는 서버 소프트 삭제) */
+  deleteCommunityPost: (id: string) => Promise<void>;
+  /** 댓글 불러오기 (live 는 API 댓글 목록) */
+  loadCommunityComments: (postId: string) => Promise<void>;
+  /** 댓글 쓰기 — live 는 서버 저장 · 데모는 앱에 남기고 기기에 저장 */
+  addCommunityComment: (postId: string, body: string) => Promise<void>;
+  /** 내 댓글 삭제 */
+  removeCommunityComment: (postId: string, commentId: string) => Promise<void>;
+  /** 구직글 상세 — state 에 없으면 live 에서 GET /api/seekers/:id */
+  fetchSeekerPost: (id: string) => Promise<SeekerPost | null>;
   /** 키워드 알림 기준 저장 · 삭제 · 켜기/끄기 */
   addAlert: (input: Omit<AlertRule, 'id' | 'createdAt' | 'enabled'>) => AlertRule;
   removeAlert: (id: string) => void;
@@ -663,6 +716,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveLocal(LS_KEYS.reports, myReports);
   }, [myReports]);
 
+  // 커뮤니티 댓글 — 기기에 저장해 둔 댓글 맵을 앱을 열 때 불러와 합친다 (데모·live 공통, 같은 기기) */
+  const commentsHydratedRef = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    loadStoredCommentMap()
+      .then((saved) => {
+        if (!alive) return;
+        commentsHydratedRef.current = true;
+        if (saved) {
+          setState((prev) => ({ ...prev, communityComments: mergeCommentMap(prev.communityComments, saved) }));
+        }
+      })
+      .catch(() => {
+        commentsHydratedRef.current = true;
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!commentsHydratedRef.current) return;
+    saveStoredCommentMap(state.communityComments);
+  }, [state.communityComments]);
+
   // 스킨(테마) — 앱 진입 시 /api/config 를 읽어 적용하고, 바뀌면 실시간으로 따라간다
   useEffect(() => {
     let cancelled = false;
@@ -724,10 +801,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const enterLive = useCallback(
     async (token: string) => {
       sessionEpochRef.current += 1;
-      const data = await api.apiSync(token);
+      const epoch = sessionEpochRef.current;
+      const [data, communityRes, reportsRes] = await Promise.all([
+        api.apiSync(token),
+        api.apiGetCommunity(token).catch(() => null),
+        api.apiMyReports(token).catch(() => null),
+      ]);
+      if (epoch !== sessionEpochRef.current) return;
       tokenRef.current = token;
       api.setStoredToken(token);
-      setState((prev) => applySync(data, prev));
+      setState((prev) => ({
+        ...applySync(data, prev),
+        community: communityRes ? (communityRes.posts ?? []).map(communityPostFromApi) : prev.community,
+      }));
+      if (reportsRes) setMyReports(reportsRes.reports ?? []);
       setMode('live');
     },
     [applySync],
@@ -738,7 +825,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     tokenRef.current = null;
     api.setStoredToken(null);
     setMode('demo');
+    commentsHydratedRef.current = false;
     setState(createInitialState());
+    // 데모로 돌아가도 기기에 저장해 둔 댓글은 다시 불러온다
+    loadStoredCommentMap()
+      .then((saved) => {
+        if (saved) setState((prev) => ({ ...prev, communityComments: mergeCommentMap(prev.communityComments, saved) }));
+        commentsHydratedRef.current = true;
+      })
+      .catch(() => {
+        commentsHydratedRef.current = true;
+      });
   }, []);
 
   const login = useCallback(
@@ -795,9 +892,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const token = tokenRef.current;
     if (!token || modeRef.current !== 'live') return;
     try {
-      const data = await api.apiSync(token);
+      const [data, reportsRes, communityRes] = await Promise.all([
+        api.apiSync(token),
+        api.apiMyReports(token).catch(() => null),
+        api.apiGetCommunity(token).catch(() => null),
+      ]);
       if (tokenRef.current !== token) return;
-      setState((prev) => applySync(data, prev));
+      setState((prev) => ({
+        ...applySync(data, prev),
+        community: communityRes ? (communityRes.posts ?? []).map(communityPostFromApi) : prev.community,
+      }));
+      if (reportsRes) setMyReports(reportsRes.reports ?? []);
     } catch (err) {
       if (err instanceof api.ApiClientError && err.status === 401) {
         leaveLive();
@@ -1988,8 +2093,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  /** 커뮤니티 글 새로고침 — live 모드에서 서버 목록 + 내 신고 내역을 다시 받아 온다 */
+  const refreshCommunity = useCallback(async () => {
+    const token = tokenRef.current;
+    if (modeRef.current !== 'live' || !token) return;
+    try {
+      const [res, reportsRes] = await Promise.all([
+        api.apiGetCommunity(token),
+        api.apiMyReports(token).catch(() => null),
+      ]);
+      if (tokenRef.current !== token) return;
+      setState((prev) => ({ ...prev, community: (res.posts ?? []).map(communityPostFromApi) }));
+      if (reportsRes) setMyReports(reportsRes.reports ?? []);
+    } catch (err) {
+      if (err instanceof api.ApiClientError && err.status === 401) {
+        leaveLive();
+        notify('로그인이 만료됐어요. 다시 로그인해 주세요.');
+      }
+    }
+  }, [leaveLive, notify]);
+
+  /** 커뮤니티 글 하나 — state 에 없으면 live 에서 GET /api/community/:id */
+  const loadCommunityPost = useCallback(async (id: string): Promise<CommunityPost | null> => {
+    const cached = stateRef.current.community.find((c) => c.id === id);
+    if (cached) return cached;
+    const token = tokenRef.current;
+    if (modeRef.current !== 'live' || !token) return null;
+    try {
+      const res = await api.apiGetCommunityPost(id, token);
+      const post = communityPostFromApi(res.post);
+      setState((prev) =>
+        prev.community.some((c) => c.id === post.id) ? prev : { ...prev, community: [post, ...prev.community] },
+      );
+      return post;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const addCommunityPost = useCallback(
-    (input: NewCommunityInput): CommunityPost => {
+    async (input: NewCommunityInput): Promise<CommunityPost> => {
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        const res = await api.apiCreateCommunityPost(token, {
+          cat: input.kind,
+          title: input.title.trim(),
+          body: input.body.trim(),
+          images: input.photos && input.photos.length ? input.photos : undefined,
+          process: input.kind === 'market' ? undefined : input.process,
+          marketCategory: input.kind === 'market' ? input.marketCategory : undefined,
+          price: input.kind === 'market' ? input.price : undefined,
+        });
+        const post = communityPostFromApi(res.post);
+        setState((prev) => ({ ...prev, community: [post, ...prev.community.filter((c) => c.id !== post.id)] }));
+        notify('커뮤니티에 글을 올렸어요');
+        return post;
+      }
       const now = Date.now();
       const post: CommunityPost = {
         id: uid('c'),
@@ -2015,6 +2174,118 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [notify],
   );
+
+  const deleteCommunityPost = useCallback(
+    async (id: string) => {
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        await api.apiDeleteCommunityPost(token, id);
+      }
+      setState((prev) => ({
+        ...prev,
+        community: prev.community.filter((c) => c.id !== id),
+        communityComments: Object.fromEntries(Object.entries(prev.communityComments).filter(([k]) => k !== id)),
+      }));
+      notify('글을 삭제했어요');
+    },
+    [notify],
+  );
+
+  /** 댓글 목록 — live 모드면 서버에서 불러와 저장하고 글의 댓글 수를 맞춘다 */
+  const loadCommunityComments = useCallback(async (postId: string) => {
+    const token = tokenRef.current;
+    if (modeRef.current !== 'live' || !token) return;
+    try {
+      const res = await api.apiGetCommunityComments(postId, token);
+      const list = (res.comments ?? []).map((c) => communityCommentFromApi(c, postId));
+      setState((prev) => ({
+        ...prev,
+        communityComments: { ...prev.communityComments, [postId]: list },
+        community: prev.community.map((p) =>
+          p.id === postId ? { ...p, comments: typeof res.count === 'number' ? res.count : list.length } : p,
+        ),
+      }));
+    } catch {
+      /* 실패하면 지금 목록을 유지한다 */
+    }
+  }, []);
+
+  const addCommunityComment = useCallback(async (postId: string, body: string) => {
+    const text = body.trim();
+    if (!text) return;
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      const res = await api.apiCreateCommunityComment(token, postId, text);
+      const comment = communityCommentFromApi(res.comment, postId);
+      setState((prev) => {
+        const list = appendComment(prev.communityComments[postId] ?? [], comment);
+        return {
+          ...prev,
+          communityComments: { ...prev.communityComments, [postId]: list },
+          community: prev.community.map((p) =>
+            p.id === postId ? { ...p, comments: typeof res.count === 'number' ? res.count : list.length } : p,
+          ),
+        };
+      });
+      return;
+    }
+    // 로컬·데모 모드 — 앱 상태에 남기고 기기에 저장한다
+    const me = stateRef.current.me;
+    const comment: CommunityComment = {
+      id: uid('cc'),
+      postId,
+      author: me.name,
+      initial: me.initial || me.name.charAt(0) || '나',
+      body: text,
+      createdAt: Date.now(),
+      mine: true,
+    };
+    setState((prev) => {
+      const list = appendComment(prev.communityComments[postId] ?? [], comment);
+      return {
+        ...prev,
+        communityComments: { ...prev.communityComments, [postId]: list },
+        community: prev.community.map((p) => (p.id === postId ? { ...p, comments: list.length } : p)),
+      };
+    });
+  }, []);
+
+  const removeCommunityComment = useCallback(async (postId: string, commentId: string) => {
+    const token = tokenRef.current;
+    let serverCount: number | null = null;
+    if (modeRef.current === 'live' && token) {
+      const res = await api.apiDeleteCommunityComment(token, postId, commentId);
+      serverCount = typeof res.count === 'number' ? res.count : null;
+    }
+    setState((prev) => {
+      const list = removeComment(prev.communityComments[postId] ?? [], commentId);
+      return {
+        ...prev,
+        communityComments: { ...prev.communityComments, [postId]: list },
+        community: prev.community.map((p) =>
+          p.id === postId ? { ...p, comments: serverCount ?? list.length } : p,
+        ),
+      };
+    });
+  }, []);
+
+  /** 구직글 상세 — state 에 있으면 그것, 없으면 live 에서 GET /api/seekers/:id */
+  const fetchSeekerPost = useCallback(async (id: string): Promise<SeekerPost | null> => {
+    const cached = stateRef.current.seekerPosts.find((p) => p.id === id);
+    if (cached) return cached;
+    const token = tokenRef.current;
+    if (modeRef.current !== 'live') return null;
+    try {
+      const res = await api.apiGetSeeker(id, token);
+      const post = res.seekerPost;
+      setState((prev) =>
+        prev.seekerPosts.some((p) => p.id === post.id) ? prev : { ...prev, seekerPosts: [post, ...prev.seekerPosts] },
+      );
+      return post;
+    } catch {
+      return null;
+    }
+  }, []);
 
   /* ── 키워드 알림 기준 ─────────────────────────────────────── */
 
@@ -2215,6 +2486,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setMyReports((prev) => [res.report, ...prev]);
         return { demo: false };
       }
+      // 체험 모드 — 서버와 같은 규칙(중복 · 하루 5건)을 앱에서도 먼저 확인한다
+      const block = localReportBlockReason(myReports, input.targetType, input.targetId, Date.now());
+      if (block) throw new Error(block);
       const item: MyReportItem = {
         id: uid('rep'),
         reason: input.reason,
@@ -2227,7 +2501,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setMyReports((prev) => [item, ...prev]);
       return { demo: true };
     },
-    [],
+    [myReports],
   );
 
   const loadMyReports = useCallback(async () => {
@@ -2345,7 +2619,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markAllNoticesRead,
       markNoticeRead,
       toggleCommunityLike,
+      refreshCommunity,
+      loadCommunityPost,
       addCommunityPost,
+      deleteCommunityPost,
+      loadCommunityComments,
+      addCommunityComment,
+      removeCommunityComment,
+      fetchSeekerPost,
       addAlert,
       removeAlert,
       toggleAlert,
@@ -2407,7 +2688,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markAllNoticesRead,
       markNoticeRead,
       toggleCommunityLike,
+      refreshCommunity,
+      loadCommunityPost,
       addCommunityPost,
+      deleteCommunityPost,
+      loadCommunityComments,
+      addCommunityComment,
+      removeCommunityComment,
+      fetchSeekerPost,
       addAlert,
       removeAlert,
       toggleAlert,

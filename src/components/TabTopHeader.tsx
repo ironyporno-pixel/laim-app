@@ -31,10 +31,10 @@ export function tabTopHeaderContentPadTop(gap = 8): number {
  * 탭 화면 고정 상단 헤더 (2026-12-28 대표님 지시 — 홈처럼 LAIM 워드마크·알림 종·마이 아이콘을 위에 고정)
  *
  *  · 홈 헤더와 같은 모양: 왼쪽 `라임` + 호흡하는 라임 점 + 동네 칩(잠실동 ▾ · 누르면 LocationSheet),
- *    오른쪽 알림 종 + 맨 아이콘 마이(person-outline)
+ *    오른쪽 알림 종만 (마이는 하단 도크로 이동 — 2026-12-28 확정 B안)
  *  · position:absolute 로 스크롤과 무관하게 고정. backdrop 이면 헤더 바탕을 화면 배경색(colors.bg)으로 덮어
  *    스크롤 콘텐츠가 글자·아이콘 뒤로 비치지 않는다.
- *  · 마이 탭은 showProfile=false·showLocation=false (종만)
+ *  · showLocation=false 이면 동네 칩을 숨긴다 (마이 탭)
  */
 export function TabTopHeader({
   topInset,
@@ -85,8 +85,8 @@ export function TabTopHeader({
           </PressableScale>
         ) : null}
         <View style={{ flex: 1 }} />
-        {/* 알림 종 · 마이(프로필) — 홈 헤더와 같은 공용 버튼 (누르면 그 자리에서 X 가 되고 알림/마이 오버레이 시트가 올린다) */}
-        <HeaderRightActions showProfile={showProfile} />
+        {/* 알림 종 — 사람(프로필) 아이콘은 마이가 도크로 내려가면서 제거 */}
+        <HeaderRightActions />
       </View>
 
       {/* 홈 헤더와 같은 위치 변경 시트 — 헤더의 동네 칩을 누르면 연다 */}

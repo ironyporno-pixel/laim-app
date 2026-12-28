@@ -46,9 +46,6 @@ import { colors, radius, sp, themedStyles, useThemeVersion } from '@/theme/token
  *  · 새 네이티브 모듈·권한 문구 없이 JS 만으로 동작한다(빌드 20+ OTA)
  */
 
-const LIME_BRIGHT = '#C8FF3E';
-const LINE_IDLE = 'rgba(255,255,255,0.32)';
-const LINE_ACTIVE = 'rgba(255,255,255,0.94)';
 /** 끄기 버튼을 누른 뒤 슬라이드 다운 애니메이션을 기다리는 시간(ms) */
 const CLOSE_ANIM_MS = 420;
 
@@ -204,9 +201,9 @@ function CameraLaserLevelScreen({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const activeColor = aligned ? LIME_BRIGHT : LINE_ACTIVE;
-  const hLineColor = horizontalActive ? activeColor : LINE_IDLE;
-  const vLineColor = horizontalActive ? LINE_IDLE : activeColor;
+  const activeColor = aligned ? colors.lime : colors.ink;
+  const hLineColor = horizontalActive ? activeColor : colors.ink4;
+  const vLineColor = horizontalActive ? colors.ink4 : activeColor;
 
   return (
     <View style={styles.root}>
@@ -245,7 +242,7 @@ function CameraLaserLevelScreen({ onClose }: { onClose: () => void }) {
       {/* ── 상단: 작은 표시 + ? 도움말 (닫기는 아래 전원 버튼) ── */}
       <View style={[styles.topBar, { paddingTop: insets.top + 8 }]} pointerEvents="box-none">
         <View style={styles.topTag} pointerEvents="none">
-          <View style={[styles.tagDot, { backgroundColor: aligned ? LIME_BRIGHT : 'rgba(255,255,255,0.6)' }]} />
+          <View style={[styles.tagDot, { backgroundColor: aligned ? colors.lime : 'rgba(255,255,255,0.6)' }]} />
           <Text style={styles.topTagText}>{granted ? `레이저 레벨 · ${levelModeLabel(mode)}` : '레이저 레벨'}</Text>
         </View>
         <PressableScale
@@ -263,7 +260,7 @@ function CameraLaserLevelScreen({ onClose }: { onClose: () => void }) {
         <View style={[styles.permWrap, { paddingTop: insets.top, paddingBottom: insets.bottom + 120 }]}>
           <View style={styles.permCard}>
             <View style={styles.permIcon}>
-              <Ionicons name="camera-outline" size={34} color={LIME_BRIGHT} />
+              <Ionicons name="camera-outline" size={34} color={colors.lime} />
             </View>
             <Text style={styles.permTitle}>카메라 권한이 필요해요</Text>
             <Text style={styles.permBody}>
@@ -292,10 +289,10 @@ function CameraLaserLevelScreen({ onClose }: { onClose: () => void }) {
         <>
           {/* ── 큰 각도 표시 ── */}
           <View style={[styles.readout, { top: insets.top + 62 }]} pointerEvents="none">
-            <Text style={[styles.angleText, { color: aligned ? LIME_BRIGHT : '#FFFFFF' }]}>
+            <Text style={[styles.angleText, { color: aligned ? colors.lime : colors.ink }]}>
               {reading.valid ? formatDegrees(reading.error) : '– . – °'}
             </Text>
-            <Text style={[styles.statusText, { color: aligned ? LIME_BRIGHT : 'rgba(255,255,255,0.94)' }]}>
+            <Text style={[styles.statusText, { color: aligned ? colors.lime : 'rgba(255,255,255,0.94)' }]}>
               {levelHint(reading, mode)}
             </Text>
             <Text style={styles.subAngles}>
@@ -378,7 +375,7 @@ const styles = themedStyles(() =>
     beamV: { position: 'absolute', top: 0, bottom: 0, left: '50%', marginLeft: -16, width: 32, backgroundColor: 'rgba(200,255,62,0.22)' },
     hLine: { position: 'absolute', left: 0, right: 0, top: '50%' },
     vLine: { position: 'absolute', top: 0, bottom: 0, left: '50%' },
-    lineGlow: { shadowColor: LIME_BRIGHT, shadowOpacity: 1, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } },
+    lineGlow: { shadowColor: colors.lime, shadowOpacity: 1, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } },
     ring: {
       position: 'absolute',
       left: '50%',
@@ -391,7 +388,7 @@ const styles = themedStyles(() =>
       borderWidth: 2.5,
       backgroundColor: 'transparent',
     },
-    ringGlow: { shadowColor: LIME_BRIGHT, shadowOpacity: 1, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } },
+    ringGlow: { shadowColor: colors.lime, shadowOpacity: 1, shadowRadius: 12, shadowOffset: { width: 0, height: 0 } },
     dot: {
       position: 'absolute',
       left: '50%',
@@ -422,23 +419,23 @@ const styles = themedStyles(() =>
       paddingHorizontal: 12,
       paddingVertical: 7,
       borderRadius: radius.pill,
-      backgroundColor: 'rgba(10,11,12,0.62)',
+      backgroundColor: colors.surface2,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.16)',
+      borderColor: colors.cardBorder2,
     },
     tagDot: { width: 8, height: 8, borderRadius: 4 },
-    topTagText: { fontSize: 14, fontWeight: '800', color: '#FFFFFF' },
+    topTagText: { fontSize: 14, fontWeight: '800', color: colors.ink },
     helpBtn: {
       width: 44,
       height: 44,
       borderRadius: 22,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(10,11,12,0.62)',
+      backgroundColor: colors.surface2,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.18)',
+      borderColor: colors.cardBorder2,
     },
-    helpBtnText: { fontSize: 20, fontWeight: '800', color: '#FFFFFF' },
+    helpBtnText: { fontSize: 20, fontWeight: '800', color: colors.ink },
 
     // 큰 각도 표시
     readout: { position: 'absolute', left: 0, right: 0, alignItems: 'center', paddingHorizontal: 16 },
@@ -462,7 +459,7 @@ const styles = themedStyles(() =>
     subAngles: {
       fontSize: 14,
       fontWeight: '700',
-      color: 'rgba(255,255,255,0.82)',
+      color: colors.ink2,
       marginTop: 5,
       textShadowColor: 'rgba(0,0,0,0.65)',
       textShadowOffset: { width: 0, height: 1 },
@@ -477,14 +474,14 @@ const styles = themedStyles(() =>
       gap: 6,
       padding: 5,
       borderRadius: radius.xxl,
-      backgroundColor: 'rgba(10,11,12,0.8)',
+      backgroundColor: colors.surface2,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.16)',
+      borderColor: colors.cardBorder2,
     },
     segBtn: {
       flex: 1,
       minHeight: 56,
-      borderRadius: radius.xl,
+      borderRadius: radius.pill,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -492,12 +489,12 @@ const styles = themedStyles(() =>
       backgroundColor: 'transparent',
     },
     segBtnOn: { backgroundColor: colors.lime },
-    segText: { fontSize: 20, fontWeight: '800', color: 'rgba(255,255,255,0.92)' },
+    segText: { fontSize: 20, fontWeight: '800', color: colors.ink },
     segTextOn: { color: colors.onLime },
     footHint: {
       fontSize: 13.5,
       fontWeight: '700',
-      color: 'rgba(255,255,255,0.82)',
+      color: colors.ink2,
       textAlign: 'center',
       lineHeight: 19,
       textShadowColor: 'rgba(0,0,0,0.7)',
@@ -511,10 +508,10 @@ const styles = themedStyles(() =>
       borderRadius: 30,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: '#C8FF3E',
+      backgroundColor: colors.lime,
       borderWidth: 4,
       borderColor: 'rgba(10,11,12,0.9)',
-      shadowColor: '#C8FF3E',
+      shadowColor: colors.lime,
       shadowOpacity: 0.65,
       shadowRadius: 16,
       shadowOffset: { width: 0, height: 0 },
@@ -523,7 +520,7 @@ const styles = themedStyles(() =>
     powerLabel: {
       fontSize: 15,
       fontWeight: '800',
-      color: '#FFFFFF',
+      color: colors.ink,
       textShadowColor: 'rgba(0,0,0,0.7)',
       textShadowOffset: { width: 0, height: 1 },
       textShadowRadius: 4,
@@ -537,7 +534,7 @@ const styles = themedStyles(() =>
       alignItems: 'center',
       padding: sp.xxl,
       borderRadius: radius.xxl,
-      backgroundColor: 'rgba(18,20,22,0.96)',
+      backgroundColor: colors.surface2,
       borderWidth: 1,
       borderColor: colors.cardBorder,
       gap: 12,
@@ -552,13 +549,13 @@ const styles = themedStyles(() =>
       borderWidth: 1,
       borderColor: colors.limeLine,
     },
-    permTitle: { fontSize: 22, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
-    permBody: { fontSize: 16, lineHeight: 24, fontWeight: '500', color: 'rgba(255,255,255,0.84)', textAlign: 'center' },
+    permTitle: { fontSize: 22, fontWeight: '800', color: colors.ink, textAlign: 'center' },
+    permBody: { fontSize: 16, lineHeight: 24, fontWeight: '500', color: colors.ink2, textAlign: 'center' },
     permWarn: { fontSize: 14.5, fontWeight: '700', color: colors.gold, textAlign: 'center' },
     permBtn: {
       alignSelf: 'stretch',
       minHeight: 54,
-      borderRadius: radius.md,
+      borderRadius: radius.pill,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.lime,
@@ -566,28 +563,5 @@ const styles = themedStyles(() =>
     },
     permBtnText: { fontSize: 17, fontWeight: '800', color: colors.onLime },
 
-    // 도움말 시트
-    helpBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-    helpSheet: {
-      padding: sp.xl,
-      borderTopLeftRadius: radius.xxl,
-      borderTopRightRadius: radius.xxl,
-      backgroundColor: '#141618',
-      borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.14)',
-      gap: 9,
-    },
-    helpTitle: { fontSize: 20, fontWeight: '800', color: '#FFFFFF', marginBottom: 2 },
-    helpLine: { fontSize: 15.5, lineHeight: 23, fontWeight: '600', color: 'rgba(255,255,255,0.88)' },
-    helpNote: { fontSize: 14, lineHeight: 21, fontWeight: '500', color: 'rgba(255,255,255,0.66)', marginTop: 4 },
-    helpClose: {
-      minHeight: 52,
-      borderRadius: radius.md,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.lime,
-      marginTop: 10,
-    },
-    helpCloseText: { fontSize: 17, fontWeight: '800', color: colors.onLime },
   }),
 );

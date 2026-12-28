@@ -5,11 +5,13 @@
  *    · 채팅 메시지      { type: 'chat', roomId }        → /room/[roomId]
  *    · 지원·확정·완료·취소 { type: 'apply'|'confirm'|'complete'|'cancel', roomId, … } → /room/[roomId]
  *    · 앱 내 통화       { type: 'call', action: 'invite', callId, roomId } → /room/[roomId] (방에서 벨을 따라잡는다)
+ *    · 3D 스캔 완성    { type: 'splat', jobId }           → /tools?tool=scan&t=[jobId] (3D 스캔 도구 화면)
  *    · 공지·인증·신고    { type: 'notice'|'verification'|'report', … } → /notifications
  *  방 번호가 있으면 채팅·지원 등 종류와 상관없이 그 채팅방을 바로 연다.
  */
 
 const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{3,80}$/;
+const SPLAT_JOB_ID_PATTERN = /^[0-9a-f]{24}$/;
 
 export function routeForNotificationData(data: unknown): string | null {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
@@ -32,6 +34,14 @@ export function routeForNotificationData(data: unknown): string | null {
   ) {
     // 방 번호가 빠진 알림 — 채팅 목록으로 보낸다
     return '/chats';
+  }
+  if (type === 'splat') {
+    // 3D 스캔 완성 — 3D 스캔 도구 화면으로 (jobId 가 있으면 그 잡 번호를 그대로 넘겨 연다)
+    const rawJob = typeof d.jobId === 'string' ? d.jobId : typeof d.job_id === 'string' ? d.job_id : '';
+    const jobId = rawJob.trim();
+    return SPLAT_JOB_ID_PATTERN.test(jobId)
+      ? `/tools?tool=scan&t=${encodeURIComponent(jobId)}`
+      : '/tools?tool=scan&t=splat';
   }
   if (type === 'notice' || type === 'verification' || type === 'report' || type === 'system') {
     return '/notifications';

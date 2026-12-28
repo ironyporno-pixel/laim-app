@@ -3,7 +3,10 @@
  *
  *  · 토큰(SPLAT_API_TOKEN)은 서버에만 있고 앱에는 내려오지 않는다.
  *  · 업로드는 multipart/form-data: images(프레임 JPEG들) + quality.
+ *  · 로그인해 두었으면 Authorization: Bearer <앱 세션 토큰> 을 함께 보낸다 — 서버가 잡 주인을 기억해
+ *    3D 가 완성됐을 때 앱을 닫아 두어도 완성 푸시를 보내 준다 (토큰이 없으면 지금처럼 익명 잡).
  */
+import { getStoredToken } from '@/api/client';
 import {
   SPLAT_JOBS_URL,
   SPLAT_SERVER_URL,
@@ -40,6 +43,16 @@ export class SplatClientError extends Error {
     this.status = status;
     this.code = code;
     this.detail = detail;
+  }
+}
+
+/** 로그인 세션 토큰이 있으면 Authorization 헤더 — 없으면 빈 객체(익명 잡으로 동작) */
+function authHeaders(): Record<string, string> {
+  try {
+    const token = getStoredToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
   }
 }
 
@@ -167,7 +180,7 @@ export async function wakeSplatServer(): Promise<SplatServerStatus> {
   try {
     res = await fetch(SPLAT_SERVER_WAKE_URL, {
       method: 'POST',
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...authHeaders() },
       signal: controller?.signal,
     });
   } catch (err) {
@@ -252,7 +265,7 @@ async function createChunkedUpload(quality: SplatQuality): Promise<{ uploadId: s
     SPLAT_UPLOADS_URL,
     {
       method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ quality }),
     },
     UPLOAD_CREATE_TIMEOUT_MS,
@@ -286,7 +299,7 @@ async function sendUploadChunk(uploadId: string, frames: string[], indices: numb
   });
   const res = await timedFetch(
     splatUploadChunkUrl(uploadId),
-    { method: 'POST', headers: { Accept: 'application/json' }, body: form },
+    { method: 'POST', headers: { Accept: 'application/json', ...authHeaders() }, body: form },
     CHUNK_TIMEOUT_MS,
     { timeoutCode: 'upload_timeout', networkCode: 'upload_network' },
   );
@@ -306,7 +319,7 @@ async function commitChunkedUpload(uploadId: string, quality: SplatQuality): Pro
     splatUploadCommitUrl(uploadId),
     {
       method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...authHeaders() },
       body: JSON.stringify({ quality }),
     },
     COMMIT_TIMEOUT_MS,
@@ -341,7 +354,7 @@ async function uploadWalkFramesSingle(frames: string[], quality: SplatQuality): 
   try {
     res = await fetch(SPLAT_JOBS_URL, {
       method: 'POST',
-      headers: { Accept: 'application/json' },
+      headers: { Accept: 'application/json', ...authHeaders() },
       body: form,
       signal: controller?.signal,
     });

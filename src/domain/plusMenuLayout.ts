@@ -23,9 +23,34 @@ export const DOCK_GAP_ABOVE = 12;
 export const TAB_FAB_SIZE = 56;
 export const TAB_FAB_GAP = 14;
 
-/** 도크에 표시하는 탭 이름 — 왼쪽 2개 · [+ 중앙] · 오른쪽 2개 (도구·마이는 도크에서 빠진다) */
-export const DOCK_TAB_NAMES = ['home', 'jobs', 'community', 'chats'] as const;
+/** 도크에 표시하는 탭 이름 — 왼쪽 2개 · [+ 중앙] · 오른쪽 2개 (확정 B안: 홈 · 구인구직 · + · 채팅 · 마이) */
+export const DOCK_TAB_NAMES = ['home', 'jobs', 'chats', 'my'] as const;
 export type DockTabName = (typeof DOCK_TAB_NAMES)[number];
+
+/** 도크 탭 라벨 */
+export const DOCK_TAB_LABELS: Record<DockTabName, string> = {
+  home: '홈',
+  jobs: '구인구직',
+  chats: '채팅',
+  my: '마이',
+};
+
+/** 도크 크기 토큰 (2026-12-28 통화 승인 — 라벨 10/12pt · 아이콘 20 · + 버튼 40/20/24 · 슬롯 46) */
+export const DOCK_METRICS = {
+  labelSize: 10,
+  labelLineHeight: 12,
+  iconSize: 20,
+  plusSlotWidth: 46,
+  plusBtnSize: 40,
+  plusBtnRadius: 20,
+  plusIconSize: 24,
+} as const;
+
+/** 도크에서 빠진 커뮤니티는 + 시트 '바로 가기' 한 줄로 이동한다 (탭 라우트 자체는 그대로 유지) */
+export const PLUS_MENU_SHORTCUTS = [
+  { tab: 'community', label: '커뮤니티', icon: 'people-outline' },
+] as const;
+export type PlusMenuShortcutTab = (typeof PLUS_MENU_SHORTCUTS)[number]['tab'];
 
 /** + 메뉴 시트 '현장 도구' 3×2 그리드 6칸 — 모두 기존 toolsCatalog 에 있는 도구 id */
 export const PLUS_MENU_TOOL_IDS = ['scan', 'calc', 'level', 'ruler', 'pay', 'docscan'] as const;
@@ -42,6 +67,8 @@ export const PLUS_MENU_METRICS = {
     toolCard: 70,
     gap: 8,
     optionRow: 52,
+    /** 바로 가기 1줄(커뮤니티) */
+    shortcutRow: 52,
     /** 등록 섹션 줄 수 — 구인 등록 · 구직글 쓰기 · 커뮤니티 글쓰기 (2026-12-28 3줄, 부제 없이 제목 한 줄) */
     optionRows: 3,
     sectionBetween: 14,
@@ -56,6 +83,7 @@ export const PLUS_MENU_METRICS = {
     toolCard: 60,
     gap: 8,
     optionRow: 44,
+    shortcutRow: 44,
     optionRows: 3,
     sectionBetween: 12,
     panelBottom: 12,
@@ -69,7 +97,7 @@ export function isCompactPlusMenu(winH: number): boolean {
   return winH < PLUS_MENU_COMPACT_MAX_H;
 }
 
-/** + 메뉴 시트 판의 내용 높이 (상단 손잡이 행 + AI 입력칸 + 도구 2줄 + 등록 2줄) */
+/** + 메뉴 시트 판의 내용 높이 (상단 손잡이 행 + AI 입력칸 + 도구 2줄 + 바로 가기 1줄 + 등록 3줄) */
 export function plusMenuPanelHeight(compact: boolean): number {
   const m = compact ? PLUS_MENU_METRICS.compact : PLUS_MENU_METRICS.regular;
   return (
@@ -80,6 +108,10 @@ export function plusMenuPanelHeight(compact: boolean): number {
     m.sectionGap +
     (m.toolCard * 2 + m.gap) +
     m.sectionBetween +
+    m.sectionHead +
+    m.sectionGap +
+    m.shortcutRow +
+    m.gap +
     m.sectionHead +
     m.sectionGap +
     (m.optionRow * m.optionRows + m.gap * (m.optionRows - 1)) +
@@ -130,7 +162,7 @@ export function plusMenuFits(winH: number, safeBottom: number, topInset = 20): b
 /* ───── 도크 한 칸 너비 계산 (6+1 → 4+1 로 줄면서 여유가 생김) ───── */
 
 /** 도크 안쪽에서 탭 하나가 차지하는 너비 — [좌우 여백][4탭][+ 버튼][4탭] */
-export function dockTabSlotWidth(winW: number, plusSlotWidth = 58, innerPad = 4): number {
+export function dockTabSlotWidth(winW: number, plusSlotWidth: number = DOCK_METRICS.plusSlotWidth, innerPad = 4): number {
   const dockW = winW - DOCK_SIDE * 2;
   const inner = dockW - innerPad * 2 - plusSlotWidth;
   return Math.max(0, inner / DOCK_TAB_NAMES.length);

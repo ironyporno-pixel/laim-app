@@ -72,7 +72,7 @@ const styles = themedStyles(() =>
       gap: 8,
       minHeight: 52,
       marginTop: 4,
-      borderRadius: radius.md,
+      borderRadius: radius.pill,
       backgroundColor: colors.lime,
     },
     manualBtnText: { fontSize: 16.5, fontWeight: '800', color: colors.onLime },

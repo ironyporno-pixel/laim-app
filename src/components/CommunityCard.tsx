@@ -27,12 +27,15 @@ export function CommunityCard({
   mePhoto,
   onToggleLike,
   onMore,
+  onPress,
 }: {
   post: CommunityPost;
   mePhoto: string | null;
   onToggleLike: () => void;
   /** ⋯ 버튼 — 신고 · 차단 시트 열기 */
   onMore?: () => void;
+  /** 카드를 누르면 글 상세 화면 열기 */
+  onPress?: () => void;
 }) {
   const meta =
     p.kind === 'market'
@@ -53,23 +56,30 @@ export function CommunityCard({
         pointerEvents="none"
       />
       <View style={styles.head}>
-        <Avatar initial={p.initial} size={38} uri={p.mine ? mePhoto : null} />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={styles.authorRow}>
-            <Text style={styles.author} numberOfLines={1}>
-              {p.author}
+        <PressableScale
+          onPress={onPress}
+          haptic="selection"
+          style={styles.headTap}
+          accessibilityRole="button"
+          accessibilityLabel={`${p.title} 상세 보기`}>
+          <Avatar initial={p.initial} size={38} uri={p.mine ? mePhoto : null} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={styles.authorRow}>
+              <Text style={styles.author} numberOfLines={1}>
+                {p.author}
+              </Text>
+              {p.mine ? (
+                <View style={styles.mineTag}>
+                  <Text style={styles.mineTagText}>내 글</Text>
+                </View>
+              ) : null}
+            </View>
+            <Text style={styles.meta}>
+              {meta ? `${meta} · ` : ''}
+              {ago(p.createdAt)}
             </Text>
-            {p.mine ? (
-              <View style={styles.mineTag}>
-                <Text style={styles.mineTagText}>내 글</Text>
-              </View>
-            ) : null}
           </View>
-          <Text style={styles.meta}>
-            {meta ? `${meta} · ` : ''}
-            {ago(p.createdAt)}
-          </Text>
-        </View>
+        </PressableScale>
         {p.kind === 'market' && p.marketCategory ? (
           <View style={styles.marketTag}>
             <Text style={styles.marketTagText}>{p.marketCategory}</Text>
@@ -92,36 +102,43 @@ export function CommunityCard({
         ) : null}
       </View>
 
-      {p.kind !== 'market' && p.process ? (
-        <View style={styles.badgeRow}>
-          <ProcessBadge process={p.process} />
-        </View>
-      ) : null}
+      <PressableScale
+        onPress={onPress}
+        haptic="selection"
+        style={styles.tapBody}
+        accessibilityRole="button"
+        accessibilityLabel={`${p.title} 상세 보기`}>
+        {p.kind !== 'market' && p.process ? (
+          <View style={styles.badgeRow}>
+            <ProcessBadge process={p.process} />
+          </View>
+        ) : null}
 
-      <Text style={styles.postTitle}>{p.title}</Text>
-      <Text style={styles.postBody}>{p.body}</Text>
-      {p.photos && p.photos.length ? (
-        <View style={styles.postPhotos}>
-          <Image source={{ uri: p.photos[0] }} style={styles.postPhotoMain} contentFit="cover" transition={120} />
-          {p.photos.length > 1 ? (
-            <View style={styles.postPhotoRow}>
-              {p.photos.slice(1).map((uri, i) => (
-                <Image
-                  key={`${i}-${uri.slice(-12)}`}
-                  source={{ uri }}
-                  style={styles.postPhoto}
-                  contentFit="cover"
-                  transition={120}
-                />
-              ))}
-            </View>
-          ) : null}
-        </View>
-      ) : null}
+        <Text style={styles.postTitle}>{p.title}</Text>
+        <Text style={styles.postBody}>{p.body}</Text>
+        {p.photos && p.photos.length ? (
+          <View style={styles.postPhotos}>
+            <Image source={{ uri: p.photos[0] }} style={styles.postPhotoMain} contentFit="cover" transition={120} />
+            {p.photos.length > 1 ? (
+              <View style={styles.postPhotoRow}>
+                {p.photos.slice(1).map((uri, i) => (
+                  <Image
+                    key={`${i}-${uri.slice(-12)}`}
+                    source={{ uri }}
+                    style={styles.postPhoto}
+                    contentFit="cover"
+                    transition={120}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
-      {p.kind === 'market' && p.price != null ? (
-        <Text style={styles.price}>{p.price === 0 ? '무료 나눔' : `${formatNumber(p.price)}원`}</Text>
-      ) : null}
+        {p.kind === 'market' && p.price != null ? (
+          <Text style={styles.price}>{p.price === 0 ? '무료 나눔' : `${formatNumber(p.price)}원`}</Text>
+        ) : null}
+      </PressableScale>
 
       <View style={styles.actions}>
         <PressableScale
@@ -134,10 +151,16 @@ export function CommunityCard({
           <Ionicons name={p.liked ? 'heart' : 'heart-outline'} size={18} color={p.liked ? colors.limeInk : colors.ink4} />
           <Text style={[styles.actionText, p.liked && { color: colors.limeInk }]}>{p.likes}</Text>
         </PressableScale>
-        <View style={styles.action}>
+        <PressableScale
+          onPress={onPress}
+          haptic="selection"
+          hitSlop={8}
+          style={styles.action}
+          accessibilityRole="button"
+          accessibilityLabel="댓글 보기">
           <Ionicons name="chatbubble-outline" size={17} color={colors.ink4} />
           <Text style={styles.actionText}>{p.comments}</Text>
-        </View>
+        </PressableScale>
       </View>
     </View>
   );
@@ -162,6 +185,8 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   promoCard: { borderColor: colors.cardAccent, backgroundColor: colors.surface2 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headTap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tapBody: { gap: 8 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   author: { ...type.cardTitle, fontSize: 16, flexShrink: 1 },
   meta: { ...type.small, color: colors.ink3, marginTop: 2 },

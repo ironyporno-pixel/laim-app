@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from './Avatar';
 import { ProcessBadge, RoleBadge } from './Badges';
+import { PressableScale } from './PressableScale';
 import { formatPay } from '@/domain/format';
 import type { SeekerPost } from '@/domain/types';
 import { colors, radius, themedStyles } from '@/theme/tokens';
@@ -20,10 +21,15 @@ function reliabilityLine(p: SeekerPost): string | null {
  * 구직 카드 — 이름 아래에 신뢰도·추천 태그 줄과 공정·경력·지역 줄을 나눠 여유 있게 읽히게 한다.
  * (글자 13.5/19 · 색 대비 ink2~ink3 · 제목은 한글 어절 단위로 줄바꿈)
  */
-export function SeekerCard({ post: p }: { post: SeekerPost }) {
+export function SeekerCard({ post: p, onPress }: { post: SeekerPost; onPress?: () => void }) {
   const line = reliabilityLine(p);
   return (
-    <View style={styles.seekerCard}>
+    <PressableScale
+      onPress={onPress}
+      haptic="selection"
+      style={styles.seekerCard}
+      accessibilityRole="button"
+      accessibilityLabel={`${p.name} 구직글 상세 보기`}>
       <View style={styles.seekerHead}>
         <Avatar initial={p.initial} size={44} />
         <View style={styles.headText}>
@@ -42,6 +48,7 @@ export function SeekerCard({ post: p }: { post: SeekerPost }) {
             {p.process} · {p.role} · 경력 {p.careerYears}년 · {p.dong}
           </Text>
         </View>
+        <Ionicons name="chevron-forward" size={20} color={colors.ink4} />
       </View>
       <Text
         style={styles.seekerTitle}
@@ -60,7 +67,7 @@ export function SeekerCard({ post: p }: { post: SeekerPost }) {
       <Text style={styles.seekerMeta}>
         {p.payType === '협의' ? '희망 급여 · 협의' : `희망 급여 · ${formatPay(p.payType, p.payAmount)}`} · {p.available}
       </Text>
-    </View>
+    </PressableScale>
   );
 }
 

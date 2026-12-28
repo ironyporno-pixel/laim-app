@@ -183,9 +183,6 @@ export default function ToolsScreen() {
             <View style={styles.groupHead}>
               <View style={styles.groupDot} />
               <Text style={styles.groupTitle}>{group.title}</Text>
-              <Text style={styles.groupCaption} numberOfLines={1}>
-                {group.caption}
-              </Text>
             </View>
 
             <View style={styles.grid}>
@@ -254,7 +251,6 @@ const styles = themedStyles(() =>
     groupHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: sp.md },
     groupDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.lime },
     groupTitle: { fontSize: 18.5, lineHeight: 25, fontWeight: '800', color: colors.ink },
-    groupCaption: { flex: 1, fontSize: 13, fontWeight: '600', color: colors.ink3, textAlign: 'right' },
     grid: { gap: GRID_GAP },
     row: { flexDirection: 'row', gap: GRID_GAP },
     box: {

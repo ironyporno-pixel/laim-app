@@ -7,6 +7,7 @@ import { BottomSheet } from './BottomSheet';
 import { PressableScale } from './PressableScale';
 import {
   PLUS_MENU_METRICS,
+  PLUS_MENU_SHORTCUTS,
   PLUS_MENU_TOOL_IDS,
   isCompactPlusMenu,
   toolCardWidth,
@@ -39,6 +40,8 @@ export interface PlusMenuSheetProps {
   onSeeker: () => void;
   /** 커뮤니티 글쓰기 — 커뮤니티 탭으로 이동해 글쓰기 시트를 바로 연다 (체험 모드 LoginSheet) */
   onCommunity: () => void;
+  /** 바로 가기 — 도크에서 빠진 커뮤니티 탭으로 이동 (글쓰기 시트는 닫은 채) */
+  onCommunityTab: () => void;
   /** AI 입력칸에서 말/검색 제출 → 시트를 닫고 홈의 기존 AI 커맨드 흐름으로 이어 간다 */
   onSubmitCommand: (text: string) => void;
   /** 마이크 — 시트를 닫고 홈의 기존 음성 받아쓰기(Whisper → AI 해석) 흐름을 연다 */
@@ -54,7 +57,8 @@ export interface PlusMenuSheetProps {
  *        (규칙 파서 · /api/home/command Gemini · /api/home/transcribe Whisper 를 그대로 재사용)
  *  · 현장 도구: 라임 점 + 제목 + `전체 보기 ›`, 3×2 유리 카드 6칸 (3D 스캔·물량 계산·레이저 레벨·AR 줄자·일당·정산·문서 스캔)
  *  · 등록: 구인 글 등록 · 구직 글 등록 · 커뮤니티 글쓰기 세 줄 (부제 없이 제목 한 줄)
- *  · 스크롤 없이( scrollable={false} ) 한 화면에 다 들어오도록 행 높이·간격을 plusMenuLayout 상수로 맞춘다
+ *  · 바로 가기: 확정 B안 — 도크에서 빠진 커뮤니티 탭으로 가는 한 줄
+ *  · 내용이 화면보다 길면 스크롤된다 (확정 B안 목업과 같이 max-height 안에서 스크롤)
  */
 export function PlusMenuSheet({
   visible,
@@ -64,6 +68,7 @@ export function PlusMenuSheet({
   onRegister,
   onSeeker,
   onCommunity,
+  onCommunityTab,
   onSubmitCommand,
   onStartVoice,
 }: PlusMenuSheetProps) {
@@ -95,7 +100,7 @@ export function PlusMenuSheet({
       visible={visible}
       onClose={onClose}
       floating
-      scrollable={false}>
+      scrollable>
       <View>
         {/* ── AI 말하기 · 검색 입력칸 ── */}
         <View style={[styles.aiWrap, { marginBottom: m.aiGap, borderRadius: m.aiPill / 2 }]}>
@@ -199,6 +204,26 @@ export function PlusMenuSheet({
                 {t.label}
               </Text>
             </PressableScale>
+          ))}
+        </View>
+
+        {/* ── 바로 가기 (확정 B안: 도크에서 빠진 커뮤니티로 이동) ── */}
+        <View style={[styles.sectionHead, { minHeight: m.sectionHead, marginBottom: m.sectionGap }]}>
+          <View style={styles.sectionDot} />
+          <Text style={[styles.sectionTitle, compact && styles.sectionTitleCompact]}>바로 가기</Text>
+        </View>
+
+        <View style={{ gap: m.gap, marginBottom: m.sectionBetween }}>
+          {PLUS_MENU_SHORTCUTS.map((s) => (
+            <PlusOption
+              key={s.tab}
+              icon={s.icon}
+              title={s.label}
+              height={m.shortcutRow}
+              iconSize={compact ? 32 : 38}
+              compact={compact}
+              onPress={onCommunityTab}
+            />
           ))}
         </View>
 

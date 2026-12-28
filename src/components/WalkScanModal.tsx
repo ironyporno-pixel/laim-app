@@ -130,6 +130,8 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   // 3D 서버 상태 · 마지막 스캔 이어하기
   const [serverStatus, setServerStatus] = useState<SplatServerStatus | null>(null);
   const [restoring, setRestoring] = useState(true);
+  /** '지난 스캔 확인 중' 커버는 확인이 오래 걸릴 때만 보여 준다 — 빠르면 깜빡임 없이 바로 넘어가게 */
+  const [restoreCover, setRestoreCover] = useState(false);
   const [resumeNote, setResumeNote] = useState<string | null>(null);
   // '모은 프레임' 확인 화면 — 상세 데이터 펼침(기본은 접힘)
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -190,6 +192,10 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   //    차단 로딩 화면 대신 확인 화면 위에 진행 상태만 가볍게 보여 주고 닫기·다시 찍기를 고를 수 있다
   useEffect(() => {
     let alive = true;
+    // 마지막 스캔 확인이 500ms 넘게 걸릴 때만 커버를 띄운다 (짧으면 플래시 없이 바로 넘어간다)
+    const coverTimer = setTimeout(() => {
+      if (alive) setRestoreCover(true);
+    }, 500);
     (async () => {
       const info = await fetchSplatJobsInfo();
       if (!alive) return;
@@ -214,10 +220,13 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
         }
         setPhase('confirm');
       }
+      clearTimeout(coverTimer);
+      setRestoreCover(false);
       setRestoring(false);
     })();
     return () => {
       alive = false;
+      clearTimeout(coverTimer);
     };
   }, []);
 
@@ -1049,8 +1058,8 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
             </SafeAreaView>
           </View>
         ) : null}
-        {/* 마지막 스캔 확인 중 */}
-        {restoring ? (
+        {/* 마지막 스캔 확인 중 — 확인이 500ms 넘게 걸릴 때만 뜬다 */}
+        {restoring && restoreCover ? (
           <View style={styles.cover}>
             <SafeAreaView style={styles.coverInner} edges={['top', 'bottom']}>
               <ActivityIndicator color={colors.limeInk} />
@@ -1184,7 +1193,7 @@ function WalkZoomBar({
 
 const styles = themedStyles(() =>
   StyleSheet.create({
-    root: { flex: 1, backgroundColor: '#0E0F10' },
+    root: { flex: 1, backgroundColor: colors.bg },
     topWrap: { position: 'absolute', left: 0, right: 0, top: 0 },
     topBar: {
       flexDirection: 'row',
@@ -1328,7 +1337,7 @@ const styles = themedStyles(() =>
       gap: 8,
       paddingHorizontal: 14,
       paddingVertical: 12,
-      borderRadius: 16,
+      borderRadius: radius.xl,
       backgroundColor: colors.limeDim,
       borderWidth: 1,
       borderColor: colors.limeLine,
@@ -1355,12 +1364,12 @@ const styles = themedStyles(() =>
     errNoticeClose: {
       paddingHorizontal: 10,
       paddingVertical: 6,
-      borderRadius: 10,
-      backgroundColor: 'rgba(255,255,255,0.08)',
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface3,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.16)',
+      borderColor: colors.cardBorder2,
     },
-    errNoticeCloseText: { fontSize: 12.5, fontWeight: '800', color: 'rgba(255,255,255,0.86)' },
+    errNoticeCloseText: { fontSize: 12.5, fontWeight: '800', color: colors.ink2 },
     // 파일 목록 (업로드 전 기기 확인 결과)
     fileCard: {
       paddingHorizontal: 14,
@@ -1441,7 +1450,7 @@ const styles = themedStyles(() =>
       paddingTop: 24,
       paddingBottom: 20,
       borderRadius: 24,
-      backgroundColor: '#17191C',
+      backgroundColor: colors.surface2,
       borderWidth: 1,
       borderColor: 'rgba(255,255,255,0.12)',
     },
@@ -1463,13 +1472,13 @@ const styles = themedStyles(() =>
       justifyContent: 'center',
       minHeight: 54,
       marginTop: 4,
-      borderRadius: 14,
+      borderRadius: radius.pill,
       backgroundColor: colors.lime,
     },
     noticeBtnText: { fontSize: 18, fontWeight: '800', color: colors.onLime },
 
     // ── '모은 프레임' 확인 화면 (디자인 시안 2026-12-27) ──
-    confirmRoot: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#111214' },
+    confirmRoot: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.bg },
     confirmSafe: { flex: 1 },
     confirmHeader: {
       height: 52,
@@ -1537,7 +1546,7 @@ const styles = themedStyles(() =>
       paddingHorizontal: 13,
       paddingVertical: 8,
       borderRadius: 999,
-      backgroundColor: '#1B1D20',
+      backgroundColor: colors.surface3,
       borderWidth: 1,
       borderColor: 'rgba(255,255,255,0.14)',
     },
@@ -1583,7 +1592,7 @@ const styles = themedStyles(() =>
       width: '100%',
       minHeight: 56,
       paddingHorizontal: 20,
-      borderRadius: 14,
+      borderRadius: radius.pill,
       backgroundColor: colors.lime,
     },
     confirmPrimaryText: { fontSize: 19, fontWeight: '800', color: colors.onLime },
@@ -1593,12 +1602,12 @@ const styles = themedStyles(() =>
       justifyContent: 'center',
       minHeight: 52,
       paddingHorizontal: 12,
-      borderRadius: 14,
-      backgroundColor: '#15171A',
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface2,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.16)',
+      borderColor: colors.cardBorder2,
     },
-    confirmGhostText: { fontSize: 16.5, fontWeight: '800', color: '#FFFFFF' },
+    confirmGhostText: { fontSize: 16.5, fontWeight: '800', color: colors.ink },
     warnBox: {
       flexDirection: 'row',
       alignItems: 'center',

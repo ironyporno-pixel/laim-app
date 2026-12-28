@@ -10,7 +10,7 @@ import { LoginSheet } from './LoginSheet';
 import { PlusMenuSheet } from './PlusMenuSheet';
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
-import { DOCK_HEIGHT, DOCK_SIDE, dockBottomSpace } from '@/domain/plusMenuLayout';
+import { DOCK_HEIGHT, DOCK_METRICS, DOCK_SIDE, dockBottomSpace } from '@/domain/plusMenuLayout';
 import { getTool, toolRoutePath, type ToolId } from '@/domain/toolsCatalog';
 import { useHomeCommandFlow } from '@/hooks/useHomeCommandFlow';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
@@ -22,13 +22,15 @@ import { colors, themedStyles } from '@/theme/tokens';
 const TAB_META: Record<string, { label: string; icon: IoniconName; active: IoniconName }> = {
   home: { label: '홈', icon: 'home-outline', active: 'home' },
   jobs: { label: '구인구직', icon: 'briefcase-outline', active: 'briefcase' },
+  // 확정 B안: 커뮤니티는 도크에서 빠지고 + 시트 '바로 가기' 한 줄로 들어간다 (라우트는 그대로 유지)
   community: { label: '커뮤니티', icon: 'people-outline', active: 'people' },
   chats: { label: '채팅', icon: 'chatbubble-ellipses-outline', active: 'chatbubble-ellipses' },
+  my: { label: '마이', icon: 'person-outline', active: 'person' },
 };
 
-/** 도크 왼쪽 2칸 · 오른쪽 2칸 — 가운데에 + (라임 원형) */
+/** 도크 왼쪽 2칸 · 오른쪽 2칸 — 가운데에 + (라임 원형). 확정 B안: 홈 · 구인구직 · + · 채팅 · 마이 */
 const DOCK_LEFT = ['home', 'jobs'] as const;
-const DOCK_RIGHT = ['community', 'chats'] as const;
+const DOCK_RIGHT = ['chats', 'my'] as const;
 
 /** + 시트가 닫히는 애니메이션(220ms) 뒤에 다음 화면/모달을 연다 */
 const AFTER_CLOSE_MS = 280;
@@ -37,9 +39,10 @@ const AFTER_CLOSE_MS = 280;
  * 라임 하단 도크 (2026-12-28 개편 — 대표님 승인 시안 `laim-tabbar-option-a.png` · `laim-tabbar-plus-menu-fits.png`)
  *
  *  · 좌우 여백(DOCK_SIDE)을 두고 떠 있는 둥근 유리 필 — 위 + 메뉴 시트 판과 좌우 폭이 정확히 같다
- *  · 5칸: 홈 · 구인구직 · [+ 라임] · 커뮤니티 · 채팅  (도구 · 마이는 도크에서 빠진다)
+ *  · 5칸: 홈 · 구인구직 · [+ 라임] · 채팅 · 마이  (확정 B안 — 도구 · 커뮤니티는 도크에서 빠진다)
  *      - 도구: + 시트의 현장 도구 그리드 · 전체 보기 › 에서 /(tabs)/tools 로
- *      - 마이: 홈 상단 프로필 아이콘(종 옆) → /(tabs)/my 로
+ *      - 커뮤니티: + 시트 '바로 가기' 한 줄로 이동 (탭 라우트 /(tabs)/community 는 그대로 유지)
+ *      - 마이: 도크에서 /(tabs)/my 탭으로 (상단 헤더의 사람 아이콘은 제거 — 종 옆은 비움)
  *  · 활성 탭만 라임 아이콘 · 라임 라벨 · 라임 점 (testID="tabbar-indicator" 유지)
  *  · 도크는 화면 위에 떠 있는 절대 위치(투명 래퍼) — 도크 아래·양옆이 막히지 않고 배경·스크롤 콘텐츠가 그대로 비친다
  *    (2026-12-28 대표님: "하단에 검정 박스를 없애고 그냥 유리만 떠도 될 것 같아, 뒷면이 그냥 보이게 자연스럽게")
@@ -171,6 +174,17 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     );
   };
 
+  // + 시트 '바로 가기' — 커뮤니티 탭으로 이동 (탭 라우트는 도크에서 빠져도 그대로 살아 있다)
+  const openCommunityTab = () => {
+    setPlusOpen(false);
+    afterClose(() =>
+      router.navigate({
+        pathname: '/(tabs)/community',
+        params: { t: String(Date.now()) },
+      } as never),
+    );
+  };
+
   // 현장 도구 6칸 → 기존 도구 라우팅 그대로 (/tool/[id], 각재 찾기 같은 전용 라우트는 toolRoutePath)
   const openTool = (id: ToolId) => {
     setPlusOpen(false);
@@ -205,6 +219,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     const focused = route.key === focusedKey;
     const meta = TAB_META[name];
     const onPress = () => {
+      // 헤더 알림 오버레이가 열려 있으면 닫고 탭을 옮긴다
+      if (headerOverlay) setHeaderOverlay(null);
       const event = emitter.emit({
         type: 'tabPress',
         target: route.key,
@@ -227,7 +243,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         <View>
           <Ionicons
             name={focused ? meta.active : meta.icon}
-            size={24}
+            size={DOCK_METRICS.iconSize}
             color={focused ? GLASS.lime : GLASS.text3}
           />
           {name === 'chats' && unread > 0 ? (
@@ -280,7 +296,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
                 accessibilityRole="button"
                 accessibilityLabel={plusOpen ? '등록 메뉴 닫기' : '등록 메뉴 열기'}>
                 <Animated.View style={{ transform: [{ rotate: plusTurnDeg }] }}>
-                  <Ionicons name="add" size={30} color={GLASS.onLime} />
+                  <Ionicons name="add" size={DOCK_METRICS.plusIconSize} color={GLASS.onLime} />
                 </Animated.View>
               </PressableScale>
             </Animated.View>
@@ -298,6 +314,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         onRegister={() => go('/register')}
         onSeeker={() => go('/seeker')}
         onCommunity={openCommunityWrite}
+        onCommunityTab={openCommunityTab}
         onSubmitCommand={submitCommand}
         onStartVoice={startVoice}
       />
@@ -387,8 +404,8 @@ const styles = themedStyles(() =>
       gap: 2,
     },
     label: {
-      fontSize: 11,
-      lineHeight: 13,
+      fontSize: DOCK_METRICS.labelSize,
+      lineHeight: DOCK_METRICS.labelLineHeight,
       fontWeight: '600',
       letterSpacing: -0.3,
       color: GLASS.text3,
@@ -408,14 +425,14 @@ const styles = themedStyles(() =>
       height: 4,
     },
     plusSlot: {
-      width: 58,
+      width: DOCK_METRICS.plusSlotWidth,
       alignItems: 'center',
       justifyContent: 'center',
     },
     plusBtn: {
-      width: 50,
-      height: 50,
-      borderRadius: 25,
+      width: DOCK_METRICS.plusBtnSize,
+      height: DOCK_METRICS.plusBtnSize,
+      borderRadius: DOCK_METRICS.plusBtnRadius,
       backgroundColor: GLASS.lime,
       alignItems: 'center',
       justifyContent: 'center',

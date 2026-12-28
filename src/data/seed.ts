@@ -2,6 +2,7 @@ import type {
   Applicant,
   AppNotice,
   ChatRoom,
+  CommunityComment,
   CommunityPost,
   Dong,
   Job,
@@ -1980,6 +1981,56 @@ export function buildSeedCommunity(now: number): CommunityPost[] {
       createdAt: now - 12 * 60 * m,
     },
   ];
+}
+
+/** 시드 커뮤니티 글의 샘플 댓글 — 글의 comments 숫자와 실제 댓글 배열 길이를 똑같이 맞춘다 */
+const SEED_COMMENT_AUTHORS: { name: string; initial: string }[] = [
+  { name: '목공 김반장', initial: '김' },
+  { name: '전기 이기공', initial: '이' },
+  { name: '도배 박기공', initial: '박' },
+  { name: '설비 정반장', initial: '정' },
+  { name: '타일 최기공', initial: '최' },
+  { name: '목공 한기공', initial: '한' },
+  { name: '성수 목재', initial: '성' },
+  { name: '한성공구', initial: '한' },
+];
+const SEED_COMMENT_TEXTS = [
+  '좋은 정보 감사합니다. 현장에서 바로 참고할게요.',
+  '이 방법 저도 써 봤는데 정말 편해요.',
+  '혹시 사용하신 자재 규격도 알려 주실 수 있나요?',
+  '사진만 봐도 깔끔하네요. 수고 많으셨어요!',
+  '저도 비슷한 현장이었는데 도움이 많이 됐습니다.',
+  '이동·거래 가능 지역이 어디까지인가요?',
+  '가격 협의 가능할까요?',
+  '자세한 후기 고맙습니다. 다음에 연락드릴게요.',
+  '현장에서 주의할 점도 공유해 주시면 좋겠어요.',
+  '잘 보고 갑니다. 다음 글도 기대할게요.',
+];
+
+export function buildSeedCommunityComments(now: number): Record<string, CommunityComment[]> {
+  const map: Record<string, CommunityComment[]> = {};
+  const posts = buildSeedCommunity(now);
+  posts.forEach((p, pi) => {
+    const n = Math.max(0, p.comments ?? 0);
+    if (!n) return;
+    const list: CommunityComment[] = [];
+    const span = Math.max(1, now - p.createdAt);
+    for (let i = 0; i < n; i += 1) {
+      const a = SEED_COMMENT_AUTHORS[(pi * 2 + i * 3) % SEED_COMMENT_AUTHORS.length];
+      const text = SEED_COMMENT_TEXTS[(pi * 3 + i * 2) % SEED_COMMENT_TEXTS.length];
+      const createdAt = Math.min(now - 1000, p.createdAt + Math.floor((span * (i + 1)) / (n + 1)));
+      list.push({
+        id: `cmt-${p.id}-${i + 1}`,
+        postId: p.id,
+        author: a.name,
+        initial: a.initial,
+        body: text,
+        createdAt,
+      });
+    }
+    map[p.id] = list;
+  });
+  return map;
 }
 
 /** 종합 알림 샘플 */

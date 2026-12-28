@@ -39,6 +39,22 @@ test('푸시 알림 탭 경로: 잘못된 방 번호는 무시하고, 빈 data �
   assert.equal(routeForNotificationData({ type: 'chat' }), '/chats');
 });
 
+test('푸시 알림 탭 경로: 3D 스캔 완성은 3D 스캔 도구 화면으로 (jobId 검증)', () => {
+  const jobId = '0123456789abcdef01234567';
+  assert.equal(
+    routeForNotificationData({ type: 'splat', jobId }),
+    `/tools?tool=scan&t=${jobId}`,
+  );
+  assert.equal(
+    routeForNotificationData({ type: 'splat', job_id: jobId }),
+    `/tools?tool=scan&t=${jobId}`,
+  );
+  assert.equal(routeForNotificationData({ type: 'splat' }), '/tools?tool=scan&t=splat');
+  // 경로 문자·공백이 낀 jobId 는 넘기지 않는다
+  assert.equal(routeForNotificationData({ type: 'splat', jobId: '../admin' }), '/tools?tool=scan&t=splat');
+  assert.equal(routeForNotificationData({ type: 'splat', jobId: 'a b' }), '/tools?tool=scan&t=splat');
+});
+
 test('앱 아이콘 배지 숫자: 0 미만·NaN 은 0, 최대 9999', () => {
   assert.equal(badgeCountForUnread(0), 0);
   assert.equal(badgeCountForUnread(-3), 0);

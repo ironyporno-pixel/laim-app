@@ -49,6 +49,8 @@ test('도구 카탈로그 — 11개 도구, id 중복 없음, 라벨·제목이 
     assert.ok(t.label.length > 0 && t.label.length <= 8, `짧은 이름: ${t.label}`);
     assert.ok(t.title.length > 0);
     assert.ok(t.open === 'sheet' || t.open === 'route');
+    // 그리드 이름과 화면 제목은 한 가지 이름으로 통일한다 (이중 표기 금지)
+    assert.equal(t.title, t.label, `${t.id} title/label 불일치`);
   }
 });
 
@@ -106,14 +108,19 @@ test('id 판별과 경로 — 각재 찾기는 전용 라우트, 나머지는 /t
   assert.equal(getTool('docscan').open, 'sheet');
 });
 
-test('설명서 문구 — 처음 안내는 2~4줄, 설명서는 4~8줄 + 주의 한 줄', () => {
+test('설명서 문구 — 처음 안내는 2줄(무엇 + 시작 한 줄), 설명서는 4~8줄 + 주의 한 줄', () => {
   for (const t of TOOL_CATALOG) {
     const first = t.guide.first;
     const manual = t.guide.manual;
-    assert.ok(first.length >= 2 && first.length <= 4, `${t.id} first ${first.length}줄`);
+    assert.equal(first.length, 2, `${t.id} first ${first.length}줄`);
     assert.ok(manual.length >= 4 && manual.length <= 8, `${t.id} manual ${manual.length}줄`);
     assert.ok(t.guide.caution.trim().length > 0, `${t.id} caution`);
     for (const line of [...first, ...manual]) assert.ok(line.trim().length > 0);
+    // 개발 용어·중복 안내 문구가 남아 있지 않다
+    for (const line of [...first, ...manual, t.guide.caution]) {
+      assert.ok(!/빌드\s*\d+/.test(line), `${t.id} 빌드 표기: ${line}`);
+      assert.ok(!line.includes('사용법 탭에'), `${t.id} 중복 안내: ${line}`);
+    }
     // 처음 안내와 설명서가 완전히 같은 문구는 아니다 (처음은 짧게, 설명서는 자세히)
     assert.notDeepEqual(first, manual);
   }
@@ -122,7 +129,7 @@ test('설명서 문구 — 처음 안내는 2~4줄, 설명서는 4~8줄 + 주의
   assert.equal(new Set(heads).size, heads.length);
 
   const g = guideLines('level', 'manual');
-  assert.equal(g.title, '카메라 레이저 레벨');
+  assert.equal(g.title, '카메라 레벨');
   assert.equal(g.lines.length, getTool('level').guide.manual.length);
   // 원본 배열을 바꿔도 카탈로그는 그대로
   g.lines.push('x');

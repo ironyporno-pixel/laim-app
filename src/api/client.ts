@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { HomeConfig } from '@/domain/homeConfig';
 import type { CallServerDto } from '@/domain/call';
+import type { CommunityApiComment, CommunityApiPost } from '@/domain/community';
 import type {
   AppNotice,
   Applicant,
@@ -460,8 +461,74 @@ export function apiCreateSeeker(token: string, payload: NewSeekerPayload): Promi
   return request('/seekers', { method: 'POST', token, body: payload });
 }
 
+/** GET /api/seekers/:id — 구직글 상세 (숨김·내가 신고한 글이면 404) */
+export function apiGetSeeker(id: string, token?: string | null): Promise<{ ok: true; seekerPost: SeekerPost }> {
+  return request(`/seekers/${encodeURIComponent(id)}`, { token });
+}
+
 export function apiDeleteSeeker(token: string, id: string): Promise<{ ok: true }> {
   return request(`/seekers/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+/* ───────────── 커뮤니티 글 · 댓글 ───────────── */
+
+export interface NewCommunityPostPayload {
+  cat: string;
+  title: string;
+  body: string;
+  images?: string[];
+  process?: string;
+  marketCategory?: string;
+  price?: number;
+}
+
+/** GET /api/community — 커뮤니티 글 목록 (내가 신고한 글 · 숨김 글 제외) */
+export function apiGetCommunity(token?: string | null): Promise<{ ok: true; posts: CommunityApiPost[]; count?: number }> {
+  return request('/community', { token });
+}
+
+/** GET /api/community/:id — 커뮤니티 글 상세 */
+export function apiGetCommunityPost(id: string, token?: string | null): Promise<{ ok: true; post: CommunityApiPost }> {
+  return request(`/community/${encodeURIComponent(id)}`, { token });
+}
+
+/** POST /api/community — 커뮤니티 글쓰기 */
+export function apiCreateCommunityPost(token: string, payload: NewCommunityPostPayload): Promise<{ ok: true; post: CommunityApiPost }> {
+  return request('/community', { method: 'POST', token, body: payload, timeoutMs: 30000 });
+}
+
+/** DELETE /api/community/:id — 내 커뮤니티 글 삭제 */
+export function apiDeleteCommunityPost(token: string, id: string): Promise<{ ok: true; deleted: string }> {
+  return request(`/community/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+/** GET /api/community/:id/comments — 댓글 목록 */
+export function apiGetCommunityComments(
+  postId: string,
+  token?: string | null,
+): Promise<{ ok: true; comments: CommunityApiComment[]; count: number }> {
+  return request(`/community/${encodeURIComponent(postId)}/comments`, { token });
+}
+
+/** POST /api/community/:id/comments — 댓글 쓰기 */
+export function apiCreateCommunityComment(
+  token: string,
+  postId: string,
+  body: string,
+): Promise<{ ok: true; comment: CommunityApiComment; count: number }> {
+  return request(`/community/${encodeURIComponent(postId)}/comments`, { method: 'POST', token, body: { body } });
+}
+
+/** DELETE /api/community/:id/comments/:commentId — 내 댓글 삭제 */
+export function apiDeleteCommunityComment(
+  token: string,
+  postId: string,
+  commentId: string,
+): Promise<{ ok: true; deleted: string; count: number }> {
+  return request(`/community/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`, {
+    method: 'DELETE',
+    token,
+  });
 }
 
 export function apiToggleFavorite(token: string, jobId: string): Promise<{ favorite: boolean }> {
