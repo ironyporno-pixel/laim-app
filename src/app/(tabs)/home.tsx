@@ -48,7 +48,7 @@ type HireRow =
   | { key: string; kind: 'job'; minutesAgo: number; job: Job; distanceKm: number }
   | { key: string; kind: 'seeker'; minutesAgo: number; post: SeekerPost };
 
-type QuickToolId = 'level' | 'ruler' | 'pay' | 'calc';
+type QuickToolId = 'scan' | 'calc' | 'level' | 'ruler';
 
 /** 스캔 카드 썸네일 — 미니 아이소메트릭 룸 (투명 배경) */
 const SCAN_THUMB = require('@/assets/home/spatial-thumb.png');
@@ -63,12 +63,12 @@ const COMMUNITY_KIND_LABEL: Record<CommunityKind, string> = {
   promo: '셀프홍보',
 };
 
-/** 현장 도구 바로가기 — 짧은 이름과 아이콘 */
-const QUICK_TOOLS: { id: QuickToolId; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
-  { id: 'level', label: '레이저 레벨', icon: 'git-commit-outline' },
-  { id: 'ruler', label: 'AR 줄자', icon: 'resize-outline' },
-  { id: 'pay', label: '일당·정산', icon: 'cash-outline' },
-  { id: 'calc', label: '물량 계산', icon: 'calculator-outline' },
+/** 현장 도구 바로가기 — 2×2 카드 (2026-12-28 확정 시안: 아이콘 · 이름 · 한 줄 설명) */
+const QUICK_TOOLS: { id: QuickToolId; label: string; sub: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
+  { id: 'scan', label: '3D 스캔', sub: '공간 및 현장 입체 스캔', icon: 'scan-outline' },
+  { id: 'calc', label: '물량 계산', sub: '자재 및 소요량 자동 산출', icon: 'calculator-outline' },
+  { id: 'level', label: '레이저 레벨', sub: '수평·수직 정밀 측정', icon: 'git-commit-outline' },
+  { id: 'ruler', label: 'AR 줄자', sub: '카메라로 즉시 치수 측정', icon: 'resize-outline' },
 ];
 
 function jobPayText(payType: PayType, amount: number): string {
@@ -769,7 +769,7 @@ function ToolsQuick({ onOpen, onMore }: { onOpen: (tool: QuickToolId) => void; o
           <Ionicons name="chevron-forward" size={13} color={SPATIAL.text3} />
         </PressableScale>
       </View>
-      <View style={styles.toolRow}>
+      <View style={styles.toolGrid}>
         {QUICK_TOOLS.map((t) => (
           <GlassCard key={t.id} radius={20} style={styles.toolCard}>
             <PressableScale
@@ -779,10 +779,13 @@ function ToolsQuick({ onOpen, onMore }: { onOpen: (tool: QuickToolId) => void; o
               accessibilityRole="button"
               accessibilityLabel={t.label}>
               <View style={styles.toolIcon}>
-                <Ionicons name={t.icon} size={19} color={SPATIAL.lime} />
+                <Ionicons name={t.icon} size={22} color={SPATIAL.lime} />
               </View>
               <Text style={styles.toolLabel} numberOfLines={1}>
                 {t.label}
+              </Text>
+              <Text style={styles.toolSub} numberOfLines={1}>
+                {t.sub}
               </Text>
             </PressableScale>
           </GlassCard>
@@ -1378,34 +1381,42 @@ const styles = StyleSheet.create({
     color: SPATIAL.onLime,
   },
 
-  /* 현장 도구 바로가기 */
-  toolRow: {
+  /* 현장 도구 바로가기 — 2×2 유리 카드 (2026-12-28 확정 시안) */
+  toolGrid: {
     flexDirection: 'row',
-    gap: 9,
+    flexWrap: 'wrap',
+    gap: 10,
   },
-  toolCard: { flex: 1 },
+  toolCard: { flexBasis: '47%', flexGrow: 1 },
   toolPress: {
-    alignItems: 'center',
-    paddingVertical: 13,
-    paddingHorizontal: 4,
-    gap: 8,
+    alignItems: 'flex-start',
+    paddingHorizontal: 16,
+    paddingVertical: 15,
+    gap: 3,
   },
   toolIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: SPATIAL.limeDim,
     borderWidth: 1,
-    borderColor: SPATIAL.limeLine,
+    borderColor: 'rgba(200,255,62,0.34)',
+    marginBottom: 9,
   },
   toolLabel: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 17,
+    lineHeight: 22,
     fontWeight: '800',
-    letterSpacing: -0.1,
+    letterSpacing: -0.2,
     color: SPATIAL.text,
+  },
+  toolSub: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '600',
+    color: SPATIAL.text3,
   },
 
   /* 현장 소식 한 줄 */

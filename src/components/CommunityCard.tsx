@@ -1,6 +1,7 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from './Avatar';
@@ -42,6 +43,15 @@ export function CommunityCard({
 
   return (
     <View style={[styles.card, p.kind === 'promo' && styles.promoCard]}>
+      {/* 상단 1px 라임 림 글로우 — 다크 에메랄드 유리 카드 (2026-12-28 6탭 디자인 패키지) */}
+      <LinearGradient
+        colors={['rgba(200,255,62,0)', 'rgba(200,255,62,0.42)', 'rgba(200,255,62,0)']}
+        locations={[0, 0.5, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={styles.rim}
+        pointerEvents="none"
+      />
       <View style={styles.head}>
         <Avatar initial={p.initial} size={38} uri={p.mine ? mePhoto : null} />
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -141,6 +151,14 @@ const styles = themedStyles(() => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.cardBorder,
     gap: 8,
+    overflow: 'hidden',
+  },
+  rim: {
+    position: 'absolute',
+    top: 0,
+    left: 18,
+    right: 18,
+    height: 1.5,
   },
   promoCard: { borderColor: colors.cardAccent, backgroundColor: colors.surface2 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },

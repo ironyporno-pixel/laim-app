@@ -9,7 +9,6 @@ import { JobCard } from '@/components/JobCard';
 import { LocationSheet } from '@/components/LocationSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessBar } from '@/components/ProcessBar';
-import { RegisterFab } from '@/components/RegisterFab';
 import { SeekerCard } from '@/components/SeekerCard';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { formatRadiusLabel } from '@/domain/format';
@@ -52,8 +51,8 @@ export default function JobsScreen() {
   const [locOpen, setLocOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  // 공정 '전체' 타일을 눌러 '공정 선택' 패널이 펼쳐진 동안 — 우하단 + 등록 버튼을 숨긴다
-  const [processOpen, setProcessOpen] = useState(false);
+  // 공정 '전체' 타일을 눌러 '공정 선택' 패널이 펼쳐지는 상태 (2026-12-28: 등록 버튼은 하단 탭 바 중앙 + 로 옮겼다)
+  const [, setProcessOpen] = useState(false);
 
   // 홈 '더보기' → /jobs?board=jobs|seekers 로 들어오면 그 보드로 연다 (t 는 같은 값으로 다시 눌러도 반영되게 하는 nonce)
   useEffect(() => {
@@ -354,7 +353,6 @@ export default function JobsScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      {processOpen ? null : <RegisterFab />}
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
     </View>
   );

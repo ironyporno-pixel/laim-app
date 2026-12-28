@@ -460,7 +460,7 @@ function MenuRow({
       style={[styles.menuRow, !last && styles.menuRowBorder]}
       accessibilityRole="button"
       accessibilityLabel={label}>
-      <Ionicons name={icon} size={20} color={colors.ink2} />
+      <Ionicons name={icon} size={20} color={colors.limeInk} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={styles.menuLabel}>{label}</Text>
         {sub ? <Text style={styles.menuSub}>{sub}</Text> : null}

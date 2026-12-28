@@ -66,38 +66,36 @@ export default function ChatsScreen() {
             </View>
           ) : (
             <View style={styles.list}>
-              {rooms.map((room, idx) => (
-                <View key={room.id}>
-                  {idx > 0 ? <View style={styles.divider} /> : null}
-                  <PressableScale
-                    onPress={() => router.push(`/room/${room.id}`)}
-                    style={styles.row}
-                    pressedScale={0.985}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${room.peerName}님과의 채팅방`}>
-                    <Avatar initial={room.peerInitial} size={52} highlight={room.unread > 0} uri={room.peerPhoto} />
-                    <View style={styles.body}>
-                      <Text style={styles.name} numberOfLines={1}>
-                        {room.peerName}
-                      </Text>
-                      <Text
-                        style={[styles.preview, room.unread > 0 && styles.previewUnread]}
-                        numberOfLines={1}>
-                        {previewOf(room)}
-                      </Text>
-                    </View>
-                    <View style={styles.right}>
-                      <Text style={[styles.time, room.unread > 0 && styles.timeUnread]}>
-                        {roomTimeLabel(room.updatedAt)}
-                      </Text>
-                      {room.unread > 0 ? (
-                        <View style={styles.unread}>
-                          <Text style={styles.unreadText}>{room.unread > 9 ? '9+' : room.unread}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-                  </PressableScale>
-                </View>
+              {rooms.map((room) => (
+                <PressableScale
+                  key={room.id}
+                  onPress={() => router.push(`/room/${room.id}`)}
+                  style={styles.row}
+                  pressedScale={0.985}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${room.peerName}님과의 채팅방`}>
+                  <Avatar initial={room.peerInitial} size={52} highlight={room.unread > 0} uri={room.peerPhoto} />
+                  <View style={styles.body}>
+                    <Text style={styles.name} numberOfLines={1}>
+                      {room.peerName}
+                    </Text>
+                    <Text
+                      style={[styles.preview, room.unread > 0 && styles.previewUnread]}
+                      numberOfLines={1}>
+                      {previewOf(room)}
+                    </Text>
+                  </View>
+                  <View style={styles.right}>
+                    <Text style={[styles.time, room.unread > 0 && styles.timeUnread]}>
+                      {roomTimeLabel(room.updatedAt)}
+                    </Text>
+                    {room.unread > 0 ? (
+                      <View style={styles.unread}>
+                        <Text style={styles.unreadText}>{room.unread > 9 ? '9+' : room.unread}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </PressableScale>
               ))}
             </View>
           )}
@@ -123,17 +121,9 @@ const styles = themedStyles(() => StyleSheet.create({
     marginTop: 4,
     marginBottom: 16,
   },
+  // 2026-12-28 확정 시안 — 채팅방마다 따로 떠 있는 다크 에메랄드 유리 카드
   list: {
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-    overflow: 'hidden',
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: colors.line,
-    marginLeft: 78,
+    gap: 10,
   },
   row: {
     flexDirection: 'row',
@@ -142,6 +132,11 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     minHeight: 76,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    overflow: 'hidden',
   },
   body: {
     flex: 1,

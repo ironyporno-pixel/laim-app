@@ -252,8 +252,7 @@ export default function CommunityScreen() {
         style={styles.writeBtn}
         accessibilityRole="button"
         accessibilityLabel={copy.writeA11y}>
-        <Ionicons name="create-outline" size={19} color={colors.onLime} />
-        <Text style={styles.writeText}>글쓰기</Text>
+        <Ionicons name="create-outline" size={24} color={colors.onLime} />
       </PressableScale>
 
       <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
@@ -478,24 +477,16 @@ const styles = themedStyles(() => StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: 18,
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    height: 52,
-    paddingLeft: 12,
-    paddingRight: 18,
-    borderRadius: radius.pill,
+    justifyContent: 'center',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: colors.lime,
     ...shadow,
-    shadowOpacity: 0.32,
+    shadowColor: colors.lime,
+    shadowOpacity: 0.45,
     shadowRadius: 16,
-  },
-  writeText: {
-    fontSize: 16.5,
-    lineHeight: 22,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-    color: colors.onLime,
   },
   tabBar: { marginBottom: 10 },
   tabItem: { minHeight: 40, paddingHorizontal: 10 },

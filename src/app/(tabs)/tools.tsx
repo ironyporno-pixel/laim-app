@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   Animated,
@@ -94,6 +95,14 @@ function ToolBox({
       accessibilityRole="button"
       accessibilityLabel={item.title}
     >
+      <LinearGradient
+        colors={['rgba(200,255,62,0)', 'rgba(200,255,62,0.42)', 'rgba(200,255,62,0)']}
+        locations={[0, 0.5, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={styles.boxRim}
+        pointerEvents="none"
+      />
       <Animated.View style={[styles.glyphWrap, { transform: [{ scale: glyphScale }] }]}>
         <ToolGlyph id={id} size={Math.min(92, Math.round(width * 0.52))} />
       </Animated.View>
@@ -236,14 +245,21 @@ const styles = themedStyles(() =>
     box: {
       borderRadius: radius.xl,
       backgroundColor: colors.surface,
-      borderWidth: 1.5,
-      borderColor: colors.cardBorder2,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
       alignItems: 'center',
       justifyContent: 'center',
       paddingHorizontal: 8,
       paddingVertical: 10,
       gap: 4,
       overflow: 'hidden',
+    },
+    boxRim: {
+      position: 'absolute',
+      top: 0,
+      left: 10,
+      right: 10,
+      height: 1.5,
     },
     glyphWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     boxGlow: {
@@ -253,7 +269,7 @@ const styles = themedStyles(() =>
       right: 0,
       bottom: 0,
       borderRadius: radius.xl,
-      borderWidth: 1.5,
+      borderWidth: 1,
       borderColor: colors.lime,
       backgroundColor: colors.limeDim,
     },
