@@ -3,17 +3,27 @@
  *
  *  · 토큰(SPLAT_API_TOKEN)은 서버에만 있고 앱에는 내려오지 않는다.
  *  · 업로드는 multipart/form-data: images(프레임 JPEG들) + quality.
+ *    ※ 2026-12-28(IMG_5182 · 나눠 올리기 0장 실패): 전역 fetch 는 Expo SDK 58 의 expo/fetch 이고,
+ *      expo/fetch 는 React Native FormData 의 `{ uri, name, type }` 파일 파트를
+ *      `Unsupported FormDataPart implementation` 예외로 거부한다 → FormData 대신
+ *      파일 바이트(expo-file-system File.bytes())로 multipart 본문을 직접 조립해 보낸다.
  *  · 로그인해 두었으면 Authorization: Bearer <앱 세션 토큰> 을 함께 보낸다 — 서버가 잡 주인을 기억해
  *    3D 가 완성됐을 때 앱을 닫아 두어도 완성 푸시를 보내 준다 (토큰이 없으면 지금처럼 익명 잡).
  */
+import { File } from 'expo-file-system';
+
 import { getStoredToken } from '@/api/client';
 import {
   SPLAT_JOBS_URL,
+  SPLAT_MULTIPART_FRAME_FIELD,
+  SPLAT_MULTIPART_FRAME_TYPE,
   SPLAT_SERVER_URL,
   SPLAT_SERVER_WAKE_URL,
   SPLAT_UPLOADS_URL,
   SPLAT_UPLOAD_CHUNK_MAX_FRAMES,
   WALK_SPLAT_CHUNK_RETRIES,
+  buildSplatMultipartBody,
+  createSplatMultipartBoundary,
   isValidSplatJobId,
   parseSplatJobsInfo,
   parseSplatJobStatus,
@@ -21,12 +31,15 @@ import {
   planSplatUploadChunks,
   splatChunkRetryDelayMs,
   splatErrorText,
+  splatFramePartName,
   splatJobStatusUrl,
+  splatMultipartContentType,
   splatUploadChunkUrl,
   splatUploadCommitUrl,
   walkSplatErrorRetryable,
   type SplatJobStatus,
   type SplatJobsInfo,
+  type SplatMultipartPart,
   type SplatQuality,
   type SplatServerStatus,
 } from '@/domain/walkScan';
@@ -289,17 +302,39 @@ async function createChunkedUpload(quality: SplatQuality): Promise<{ uploadId: s
   return { uploadId, chunkSize };
 }
 
+/** 로컬 프레임 파일(uri)을 바이트로 읽는다 — 못 읽으면 files_missing(다시 찍기) */
+async function readFrameBytes(uri: string): Promise<Uint8Array> {
+  try {
+    const file = new File(uri);
+    const bytes = await file.bytes();
+    if (!bytes || bytes.byteLength === 0) throw new Error('empty frame');
+    return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes as ArrayLike<number>);
+  } catch {
+    throw new SplatClientError(400, 'files_missing', splatErrorText(400, 'files_missing'));
+  }
+}
+
 /** 한 묶음(1~4장) 전송 → 서버가 받은 누적 장수(없으면 null) */
 async function sendUploadChunk(uploadId: string, frames: string[], indices: number[]): Promise<number | null> {
-  const form = new FormData();
-  indices.forEach((idx) => {
-    const name = `frame_${String(idx + 1).padStart(4, '0')}.jpg`;
-    // React Native FormData: 로컬 파일 URI 를 그대로 첨부한다
-    form.append('images', { uri: frames[idx], name, type: 'image/jpeg' } as unknown as Blob);
-  });
+  // expo/fetch 는 FormData 의 { uri } 파일 파트를 거부한다 → 파일 바이트로 multipart 본문을 직접 조립한다
+  const boundary = createSplatMultipartBoundary();
+  const parts: SplatMultipartPart[] = [];
+  for (const idx of indices) {
+    parts.push({
+      field: SPLAT_MULTIPART_FRAME_FIELD,
+      filename: splatFramePartName(idx),
+      contentType: SPLAT_MULTIPART_FRAME_TYPE,
+      bytes: await readFrameBytes(frames[idx]),
+    });
+  }
+  const body = buildSplatMultipartBody(parts, boundary);
   const res = await timedFetch(
     splatUploadChunkUrl(uploadId),
-    { method: 'POST', headers: { Accept: 'application/json', ...authHeaders() }, body: form },
+    {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': splatMultipartContentType(boundary), ...authHeaders() },
+      body: body as unknown as BodyInit,
+    },
     CHUNK_TIMEOUT_MS,
     { timeoutCode: 'upload_timeout', networkCode: 'upload_network' },
   );
@@ -341,12 +376,17 @@ async function commitChunkedUpload(uploadId: string, quality: SplatQuality): Pro
 
 /** 예전 한 번에 통째 업로드 — 구서버(나눠 올리기 404) 폴백 전용 */
 async function uploadWalkFramesSingle(frames: string[], quality: SplatQuality): Promise<string> {
-  const form = new FormData();
-  form.append('quality', quality);
-  frames.forEach((uri, i) => {
-    const name = `frame_${String(i + 1).padStart(4, '0')}.jpg`;
-    form.append('images', { uri, name, type: 'image/jpeg' } as unknown as Blob);
-  });
+  const boundary = createSplatMultipartBoundary();
+  const parts: SplatMultipartPart[] = [{ field: 'quality', value: quality }];
+  for (let i = 0; i < frames.length; i += 1) {
+    parts.push({
+      field: SPLAT_MULTIPART_FRAME_FIELD,
+      filename: splatFramePartName(i),
+      contentType: SPLAT_MULTIPART_FRAME_TYPE,
+      bytes: await readFrameBytes(frames[i]),
+    });
+  }
+  const body = buildSplatMultipartBody(parts, boundary);
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS) : null;
@@ -354,8 +394,8 @@ async function uploadWalkFramesSingle(frames: string[], quality: SplatQuality): 
   try {
     res = await fetch(SPLAT_JOBS_URL, {
       method: 'POST',
-      headers: { Accept: 'application/json', ...authHeaders() },
-      body: form,
+      headers: { Accept: 'application/json', 'Content-Type': splatMultipartContentType(boundary), ...authHeaders() },
+      body: body as unknown as BodyInit,
       signal: controller?.signal,
     });
   } catch (err) {

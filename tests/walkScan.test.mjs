@@ -55,6 +55,12 @@ import {
   splatUploadChunkUrl,
   splatUploadCommitUrl,
   SPLAT_UPLOADS_URL,
+  SPLAT_MULTIPART_FRAME_FIELD,
+  SPLAT_MULTIPART_FRAME_TYPE,
+  buildSplatMultipartBody,
+  createSplatMultipartBoundary,
+  splatFramePartName,
+  splatMultipartContentType,
   torchModeLabel,
   viewerErrorText,
   WALK_CALM_HINT,
@@ -1391,4 +1397,56 @@ test('지난번 스캔본 유효 기간: 24시간이 지나면 이어서 만들�
   assert.equal(walkSavedScanIsResumable(now - WALK_RESUME_MAX_AGE_MS - 1, now), false);
   assert.equal(walkSavedScanIsResumable(0, now), false);
   assert.equal(walkSavedScanIsResumable(NaN, now), false);
+});
+
+test('multipart 본문 직접 조립: frame_0001.jpg 파트 헤더·바이너리·경계선 (expo/fetch 는 RN FormData {uri} 파트를 거부)', () => {
+  // 경계선 — 매 요청 새로 만들고, 예측 가능한 난수로 길이·문자 집합을 고정해 검사한다
+  const boundary = createSplatMultipartBoundary(() => 0);
+  assert.equal(boundary.startsWith('----LaimSplatFormBoundary'), true);
+  assert.equal(boundary.length, '----LaimSplatFormBoundary'.length + 16);
+  assert.match(boundary, /^[A-Za-z0-9-]+$/);
+  assert.notEqual(createSplatMultipartBoundary(() => 0.999999), boundary);
+  assert.equal(splatMultipartContentType('BOUNDARY123'), 'multipart/form-data; boundary=BOUNDARY123');
+
+  // 서버가 기대하는 이름: 순번(0-based) → frame_0001.jpg … frame_0100.jpg
+  assert.equal(SPLAT_MULTIPART_FRAME_FIELD, 'images');
+  assert.equal(SPLAT_MULTIPART_FRAME_TYPE, 'image/jpeg');
+  assert.equal(splatFramePartName(0), 'frame_0001.jpg');
+  assert.equal(splatFramePartName(41), 'frame_0042.jpg');
+  assert.equal(splatFramePartName(99), 'frame_0100.jpg');
+  assert.equal(splatFramePartName(-3), 'frame_0001.jpg');
+  assert.equal(splatFramePartName(NaN), 'frame_0001.jpg');
+
+  const bytes = new Uint8Array([0xff, 0xd8, 0x00, 0x01, 0x0d, 0x0a, 0xff, 0xd9]);
+  const body = buildSplatMultipartBody(
+    [
+      { field: 'images', filename: 'frame_0001.jpg', contentType: 'image/jpeg', bytes },
+      { field: 'quality', value: 'standard' },
+    ],
+    'BOUNDARY123',
+  );
+  const text = new TextDecoder().decode(body);
+  const firstHeader =
+    '--BOUNDARY123\r\nContent-Disposition: form-data; name="images"; filename="frame_0001.jpg"\r\nContent-Type: image/jpeg\r\n\r\n';
+  assert.ok(text.startsWith(firstHeader));
+  // 바이너리는 변형 없이 그대로 들어간다 (CRLF·0x00 포함)
+  const headerLen = new TextEncoder().encode(firstHeader).length;
+  assert.deepEqual(Array.from(body.slice(headerLen, headerLen + bytes.length)), Array.from(bytes));
+  // 텍스트 파트 + 끝 경계
+  assert.ok(text.includes('\r\n--BOUNDARY123\r\nContent-Disposition: form-data; name="quality"\r\n\r\nstandard\r\n'));
+  assert.ok(text.endsWith('\r\n--BOUNDARY123--\r\n'));
+  // 전체 길이 = 헤더 + 바이트 + 나머지 구분자 합
+  const restLen = new TextEncoder().encode(
+    '\r\n--BOUNDARY123\r\nContent-Disposition: form-data; name="quality"\r\n\r\nstandard\r\n--BOUNDARY123--\r\n',
+  ).length;
+  assert.equal(body.length, headerLen + bytes.length + restLen);
+  // 기본 content-type 은 image/jpeg · 필드 이름의 따옴표·줄바꿈은 헤더를 깨지 않게 지운다
+  const plain = new TextDecoder().decode(buildSplatMultipartBody([{ field: 'images', filename: 'frame_0002.jpg', bytes }], 'B'));
+  assert.ok(plain.includes('Content-Type: image/jpeg'));
+  const unsafe = new TextDecoder().decode(
+    buildSplatMultipartBody([{ field: 'im"ages\r\nX: y', filename: 'frame_0003.jpg', bytes }], 'B'),
+  );
+  assert.ok(unsafe.startsWith('--B\r\nContent-Disposition: form-data; name="imagesX: y"; filename="frame_0003.jpg"'));
+  // 빈 파트 목록도 끝 경계만 남긴다
+  assert.equal(new TextDecoder().decode(buildSplatMultipartBody([], 'B')), '--B--\r\n');
 });

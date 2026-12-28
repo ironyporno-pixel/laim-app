@@ -1138,6 +1138,84 @@ export function splatChunkRetryDelayMs(attempt: number): number {
   const i = Math.max(0, Math.floor(Number(attempt) || 0));
   return WALK_SPLAT_CHUNK_RETRY_DELAYS_MS[Math.min(i, WALK_SPLAT_CHUNK_RETRY_DELAYS_MS.length - 1)];
 }
+
+/* ───────────────────── multipart/form-data 본문 직접 조립 (2026-12-28 · 나눠 올리기 0장 실패 수정) ─────────────────────
+ *
+ *  이 앱의 전역 fetch 는 Expo SDK 58 의 expo/fetch 다 (expo/src/winter/runtime.native.ts 가 globalThis.fetch 를 덮어쓴다).
+ *  expo/fetch 의 FormData 변환은 string · Blob · bytes() 를 가진 객체만 받고,
+ *  React Native 식 `{ uri, name, type }` 파일 파트는 `Unsupported FormDataPart implementation` 예외로 거부한다
+ *  (expo/src/winter/fetch/convertFormData.ts) — 요청이 네트워크로 나가지도 못하고 즉시 reject 된다.
+ *  → 사진 묶음은 FormData 대신 파일 바이트(expo-file-system File.bytes())로 본문을 직접 조립해 보낸다.
+ */
+
+export const SPLAT_MULTIPART_FRAME_FIELD = 'images';
+export const SPLAT_MULTIPART_FRAME_TYPE = 'image/jpeg';
+
+/** 올리는 순번(0-based) → 서버가 기대하는 파일 이름 frame_0001.jpg */
+export function splatFramePartName(index: number): string {
+  const n = Math.max(0, Math.floor(Number(index) || 0)) + 1;
+  return `frame_${String(n).padStart(4, '0')}.jpg`;
+}
+
+/** multipart boundary — 매 요청 새로 만든다 (요청 본문에 쓰이면 안 되는 문자를 피한다) */
+export function createSplatMultipartBoundary(rand: () => number = Math.random): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let out = '----LaimSplatFormBoundary';
+  for (let i = 0; i < 16; i += 1) {
+    const r = Number(rand());
+    const idx = Math.min(chars.length - 1, Math.max(0, Math.floor((Number.isFinite(r) ? r : 0) * chars.length)));
+    out += chars[idx];
+  }
+  return out;
+}
+
+/** Content-Type 헤더 값 — boundary 를 함께 넘긴다 */
+export function splatMultipartContentType(boundary: string): string {
+  return `multipart/form-data; boundary=${boundary}`;
+}
+
+/** 텍스트 파트(quality 등) 또는 파일 바이트 파트(이미지) */
+export type SplatMultipartPart =
+  | { field: string; value: string }
+  | { field: string; filename: string; contentType?: string; bytes: Uint8Array };
+
+function splatMultipartFieldName(field: string): string {
+  return String(field ?? '').replace(/[\r\n"]/g, '');
+}
+
+/** multipart/form-data 본문(Uint8Array) — 파트 순서대로 헤더와 바이트를 이어 붙인다 */
+export function buildSplatMultipartBody(parts: SplatMultipartPart[], boundary: string): Uint8Array {
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const pushText = (text: string) => {
+    chunks.push(encoder.encode(text));
+  };
+  for (const part of parts) {
+    const field = splatMultipartFieldName(part.field);
+    if ('value' in part) {
+      pushText(`--${boundary}\r\nContent-Disposition: form-data; name="${field}"\r\n\r\n${part.value}\r\n`);
+    } else {
+      const filename = splatMultipartFieldName(part.filename);
+      const type = part.contentType || SPLAT_MULTIPART_FRAME_TYPE;
+      pushText(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${field}"; filename="${filename}"\r\nContent-Type: ${type}\r\n\r\n`,
+      );
+      chunks.push(part.bytes);
+      pushText('\r\n');
+    }
+  }
+  pushText(`--${boundary}--\r\n`);
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.length;
+  }
+  return out;
+}
+
 /** 지난번 스캔본을 '이어서 3D 제작 가능'으로 다시 꺼내 보여 주는 최대 나이 (24시간) */
 export const WALK_RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
