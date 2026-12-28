@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -26,6 +27,8 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from './PressableScale';
+import { DOCK_SIDE, floatingSheetBottomMargin } from '@/domain/plusMenuLayout';
+import { GLASS } from '@/theme/spatial';
 import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 interface BottomSheetProps {
@@ -38,6 +41,13 @@ interface BottomSheetProps {
   scrollable?: boolean;
   /** 값이 바뀌면 시트 본문을 맨 아래로 스크롤한다 (키보드에 가린 입력칸 보여 주기) */
   scrollToEndKey?: number;
+  /**
+   * 떠 있는 둥근 판 모드 (+ 메뉴 시트) — 좌우 여백(DOCK_SIDE)·아래 둥근 모서리·도크 위 여백.
+   * 제목이 없어도 오른쪽 위에 44×44 X 닫기 버튼을 띄운다.
+   */
+  floating?: boolean;
+  /** 제목이 없어도 오른쪽 위 X 닫기 버튼을 보여 준다 */
+  showClose?: boolean;
 }
 
 /** 올라올 때 살짝 튀며 자리 잡는 스프링 */
@@ -60,6 +70,8 @@ export function BottomSheet({
   footer,
   scrollable = true,
   scrollToEndKey,
+  floating = false,
+  showClose = false,
 }: BottomSheetProps) {
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
@@ -217,6 +229,10 @@ export function BottomSheet({
   }));
   const backdropStyle = useAnimatedStyle(() => ({ opacity: backdrop.value }));
 
+  /** 떠 있는 판 모드: 도크 바로 위에 뜨고 화면 위로 넘치지 않게 최대 높이를 계산한다 */
+  const floatBottom = floating ? floatingSheetBottomMargin(insets.bottom) : 0;
+  const floatMaxHeight = Math.max(300, winH - floatBottom - insets.top - 12);
+
   const panel = (
     <>
       <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
@@ -231,36 +247,68 @@ export function BottomSheet({
         testID="bottom-sheet-panel"
         style={[
           styles.panel,
-          { paddingBottom: kbHeight > 0 ? 12 : Math.max(insets.bottom, 12) + 6 },
+          floating && styles.panelFloating,
+          floating
+            ? { marginBottom: floatBottom, paddingBottom: 12, maxHeight: floatMaxHeight }
+            : { paddingBottom: kbHeight > 0 ? 12 : Math.max(insets.bottom, 12) + 6 },
           panelStyle,
         ]}
         onLayout={(e) => {
           const h = e.nativeEvent.layout.height;
           if (h > 0) panelH.value = h;
         }}>
+        {floating ? (
+          <LinearGradient
+            colors={GLASS.rim}
+            locations={[0, 0.5, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.floatRim}
+            pointerEvents="none"
+          />
+        ) : null}
         {/* 손잡이 + 헤더: 잡고 위아래로 끌어당기는 영역 */}
-        <View {...pan.panHandlers}>
-          <View style={styles.handleZone}>
-            <View style={styles.handle} />
-          </View>
-          {title ? (
-            <View style={styles.header}>
-              <View style={styles.headerText}>
-                <Text style={styles.title}>{title}</Text>
-                {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
-              </View>
+        {floating ? (
+          <View {...pan.panHandlers} style={styles.floatTop}>
+            <View style={styles.floatHandleWrap}>
+              <View style={[styles.handle, styles.handleFloating]} />
+            </View>
+            {showClose ? (
               <PressableScale
                 onPress={() => closeSheet(true)}
                 haptic="light"
-                style={styles.close}
+                pressedScale={0.92}
+                style={styles.floatClose}
                 accessibilityRole="button"
-                accessibilityLabel="닫기"
-                hitSlop={8}>
-                <Ionicons name="close" size={22} color={colors.ink2} />
+                accessibilityLabel="닫기">
+                <Ionicons name="close" size={22} color={GLASS.text2} />
               </PressableScale>
+            ) : null}
+          </View>
+        ) : (
+          <View {...pan.panHandlers}>
+            <View style={styles.handleZone}>
+              <View style={styles.handle} />
             </View>
-          ) : null}
-        </View>
+            {title || showClose ? (
+              <View style={styles.header}>
+                <View style={styles.headerText}>
+                  {title ? <Text style={styles.title}>{title}</Text> : null}
+                  {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+                </View>
+                <PressableScale
+                  onPress={() => closeSheet(true)}
+                  haptic="light"
+                  style={styles.close}
+                  accessibilityRole="button"
+                  accessibilityLabel="닫기"
+                  hitSlop={8}>
+                  <Ionicons name="close" size={22} color={colors.ink2} />
+                </PressableScale>
+              </View>
+            ) : null}
+          </View>
+        )}
 
         {scrollable ? (
           <ScrollView
@@ -272,7 +320,7 @@ export function BottomSheet({
             {children}
           </ScrollView>
         ) : (
-          <View style={styles.body}>{children}</View>
+          <View style={[styles.body, floating && styles.bodyFloating]}>{children}</View>
         )}
 
         {footer ? <View style={styles.footer}>{footer}</View> : null}
@@ -288,7 +336,10 @@ export function BottomSheet({
       onRequestClose={() => closeSheet(true)}
       onShow={playEnter}
       statusBarTranslucent>
-      {Platform.OS === 'ios' ? (
+      {floating ? (
+        // 떠 있는 판(+ 메뉴): 도크 위에 뜨고 입력칸이 맨 위라 키보드가 올라와도 가리지 않는다 — 키보드만큼 올리지 않는다
+        <View style={styles.root}>{panel}</View>
+      ) : Platform.OS === 'ios' ? (
         // KeyboardAvoidingView 대신 직접 계산한 키보드 높이만큼 시트를 올린다 (입력칸·버튼이 가리지 않는다)
         <View style={[styles.flex, { paddingBottom: kbHeight }]}>
           <View style={styles.root}>{panel}</View>
@@ -319,6 +370,50 @@ const styles = themedStyles(() => StyleSheet.create({
     borderTopWidth: 1,
     borderColor: colors.cardBorder,
   },
+  /** + 메뉴 시트 — 도크와 같은 좌우 여백의 떠 있는 둥근 판 (위아래 모두 둥글다) */
+  panelFloating: {
+    marginHorizontal: DOCK_SIDE,
+    borderRadius: 34,
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.24)',
+    backgroundColor: 'rgba(10,16,12,0.97)',
+    overflow: 'hidden',
+  },
+  floatRim: {
+    position: 'absolute',
+    top: 0,
+    left: 28,
+    right: 28,
+    height: 1.5,
+  },
+  floatTop: {
+    height: 46,
+  },
+  floatHandleWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 10,
+    height: 26,
+  },
+  floatClose: {
+    position: 'absolute',
+    top: 1,
+    right: 4,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.045)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.11)',
+  },
+  bodyFloating: {
+    paddingHorizontal: 16,
+    paddingTop: 0,
+    paddingBottom: 2,
+    gap: 0,
+  },
   handleZone: {
     alignSelf: 'stretch',
     alignItems: 'center',
@@ -332,6 +427,9 @@ const styles = themedStyles(() => StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.surface3,
+  },
+  handleFloating: {
+    backgroundColor: 'rgba(255,255,255,0.22)',
   },
   header: {
     flexDirection: 'row',

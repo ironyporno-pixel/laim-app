@@ -118,6 +118,10 @@ export interface HomeCommandSheetProps {
   onOpenDraftJob: (draft: HomeJobDraft) => void;
   /** AI · 규칙의 open_tab */
   onOpenTab: (tab: HomeCommandTab) => void;
+  /** + 메뉴 시트에서 넘어온 말/검색 — 열리면 이 글로 규칙 · AI 해석을 이어서 보여 준다 */
+  initialQuery?: string;
+  /** + 메뉴 시트의 마이크에서 넘어오면 열리자마자 바로 녹음을 시작한다 */
+  autoRecord?: boolean;
 }
 
 /**
@@ -147,6 +151,8 @@ export function HomeCommandSheet({
   onApplyJobFilter,
   onOpenDraftJob,
   onOpenTab,
+  initialQuery,
+  autoRecord = false,
 }: HomeCommandSheetProps) {
   const insets = useSafeAreaInsets();
   const { width: winW } = useWindowDimensions();
@@ -193,8 +199,14 @@ export function HomeCommandSheet({
       voiceAutoRef.current = false;
       aiReqRef.current += 1;
     } else {
-      const t = setTimeout(() => inputRef.current?.focus(), 120);
-      return () => clearTimeout(t);
+      // + 메뉴 시트에서 넘어온 말이 있으면 그대로 이어서 해석한다
+      const start = (initialQuery ?? '').trim();
+      if (start) setQuery(start);
+      // 이미 말을 제출했거나 바로 녹음을 시작할 거면 키보드를 띄우지 않는다
+      if (!start && !autoRecord) {
+        const t = setTimeout(() => inputRef.current?.focus(), 120);
+        return () => clearTimeout(t);
+      }
     }
   }, [visible]);
 
@@ -313,6 +325,22 @@ export function HomeCommandSheet({
     }
   }, [isRecording, recState.durationMillis, stopAndTranscribe]);
 
+  // + 메뉴 시트의 마이크에서 넘어오면 시트가 올라온 뒤 바로 녹음을 시작한다 (기존 음성 받아쓰기 흐름 그대로)
+  const autoRecHandledRef = useRef(false);
+  const startRecordingRef = useRef<() => Promise<void>>(async () => {});
+  useEffect(() => {
+    if (!visible) {
+      autoRecHandledRef.current = false;
+      return;
+    }
+    if (!autoRecord || autoRecHandledRef.current) return;
+    autoRecHandledRef.current = true;
+    const t = setTimeout(() => {
+      void startRecordingRef.current();
+    }, 420);
+    return () => clearTimeout(t);
+  }, [visible, autoRecord]);
+
   const startRecording = useCallback(async () => {
     if (transcribing || stoppingRef.current) return;
     if (Platform.OS === 'web') {
@@ -336,6 +364,8 @@ export function HomeCommandSheet({
       setAudioModeAsync({ allowsRecording: false }).catch(() => {});
     }
   }, [recorder, transcribing]);
+
+  startRecordingRef.current = startRecording;
 
   const onMicPress = () => {
     if (transcribing || stoppingRef.current) return;

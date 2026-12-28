@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Location from 'expo-location';
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { FilterChip, PrimaryButton } from './Buttons';
@@ -17,6 +18,12 @@ interface Props {
   onClose: () => void;
 }
 
+/** GPS 위치를 기다리는 최대 시간 — 넘으면 잠실 기본값으로 떨어진다 */
+const GPS_TIMEOUT_MS = 10_000;
+/** 위치를 못 받았을 때 쓰는 기본 좌표 (잠실) */
+const DEFAULT_LAT = 37.5133;
+const DEFAULT_LNG = 127.1;
+
 /** 내 동네 · 반경 · 날짜 변경 시트 */
 export function LocationSheet({ visible, onClose }: Props) {
   const { state, setDong, setRadius, setDateFilter, notify } = useApp();
@@ -29,29 +36,56 @@ export function LocationSheet({ visible, onClose }: Props) {
     return list;
   }, [keyword]);
 
-  const gpsPick = () => {
-    const applyAt = (lat: number, lng: number, fromGps: boolean) => {
+  const gpsPick = async () => {
+    const applyAt = (lat: number, lng: number, fromGps: boolean, message?: string) => {
       const nearest = [...DONG_LIST].sort(
         (a, b) => haversineKm(lat, lng, a.lat, a.lng) - haversineKm(lat, lng, b.lat, b.lng),
       )[0] as Dong;
       setDong(nearest.id);
       setKeyword('');
       notify(
-        fromGps
-          ? `GPS 기준 ${nearest.fullName}으로 내 위치를 잡았어요`
-          : `위치를 못 받아 잠실 기준으로 잡았어요`,
+        message ??
+          (fromGps
+            ? `GPS 기준 ${nearest.fullName}으로 내 위치를 잡았어요`
+            : `위치를 못 받아 잠실 기준으로 잡았어요`),
       );
     };
 
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      notify('현재 위치를 확인하고 있어요…');
-      navigator.geolocation.getCurrentPosition(
-        (pos) => applyAt(pos.coords.latitude, pos.coords.longitude, true),
-        () => applyAt(37.5133, 127.1, false),
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
-      );
-    } else {
-      applyAt(37.5133, 127.1, false);
+    notify('현재 위치를 확인하고 있어요…');
+
+    // 웹(아이폰 홈 화면 앱)은 브라우저 위치 API 를 그대로 쓴다
+    if (Platform.OS === 'web') {
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => applyAt(pos.coords.latitude, pos.coords.longitude, true),
+          () => applyAt(DEFAULT_LAT, DEFAULT_LNG, false),
+          { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+        );
+      } else {
+        applyAt(DEFAULT_LAT, DEFAULT_LNG, false);
+      }
+      return;
+    }
+
+    // 네이티브 앱 — expo-location 으로 진짜 GPS 위치를 받는다
+    try {
+      const perm = await Location.requestForegroundPermissionsAsync();
+      if (!perm.granted) {
+        applyAt(DEFAULT_LAT, DEFAULT_LNG, false, '위치 권한이 없어요 · 위치를 못 받아 잠실 기준으로 잡았어요');
+        return;
+      }
+      const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), GPS_TIMEOUT_MS));
+      const pos = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        timeout,
+      ]);
+      if (!pos) {
+        applyAt(DEFAULT_LAT, DEFAULT_LNG, false);
+        return;
+      }
+      applyAt(pos.coords.latitude, pos.coords.longitude, true);
+    } catch {
+      applyAt(DEFAULT_LAT, DEFAULT_LNG, false);
     }
   };
 

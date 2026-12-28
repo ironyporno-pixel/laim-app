@@ -1,0 +1,111 @@
+/**
+ * + 메뉴 시트 · 하단 도크 공통 레이아웃 상수 (2026-12-28 개편)
+ *
+ *  · 도크(하단 떠 있는 필)와 + 메뉴 시트 판은 좌우 여백을 똑같이 맞춘다 (대표님: "하단 탭 가로 사이즈를 위에 나오는 박스 가로 사이즈와 똑같이").
+ *  · + 메뉴 시트는 스크롤 없이 한 화면에 다 들어와야 한다 — 작은 화면(iPhone SE 667pt, 568pt)까지
+ *    여기 계산으로 맞는지 단위 테스트(tests/plusMenuLayout.test.mjs)로 지킨다.
+ *  · React Native 를 쓰지 않는 순수 모듈.
+ */
+
+/** 시트 판과 하단 도크가 함께 쓰는 좌우 여백 */
+export const DOCK_SIDE = 16;
+
+/** 떠 있는 필 도크의 높이 (안쪽 탭 54 + 위아래 패딩 4×2) */
+export const DOCK_HEIGHT = 62;
+
+/** 도크 아래 최소 여백 (세이프 에어리어가 없는 기기 포함) */
+export const DOCK_PAD_BOTTOM_MIN = 10;
+
+/** + 메뉴 시트 판 바닥과 도크 윗선 사이의 여백 */
+export const DOCK_GAP_ABOVE = 12;
+
+/** 도크에 표시하는 탭 이름 — 왼쪽 2개 · [+ 중앙] · 오른쪽 2개 (도구·마이는 도크에서 빠진다) */
+export const DOCK_TAB_NAMES = ['home', 'jobs', 'community', 'chats'] as const;
+export type DockTabName = (typeof DOCK_TAB_NAMES)[number];
+
+/** + 메뉴 시트 '현장 도구' 3×2 그리드 6칸 — 모두 기존 toolsCatalog 에 있는 도구 id */
+export const PLUS_MENU_TOOL_IDS = ['scan', 'calc', 'level', 'ruler', 'pay', 'docscan'] as const;
+
+export const PLUS_MENU_METRICS = {
+  regular: {
+    topRow: 46,
+    aiPill: 52,
+    aiGap: 12,
+    sectionHead: 22,
+    sectionGap: 8,
+    toolCard: 70,
+    gap: 8,
+    optionRow: 58,
+    sectionBetween: 14,
+    panelBottom: 14,
+  },
+  compact: {
+    topRow: 46,
+    aiPill: 48,
+    aiGap: 10,
+    sectionHead: 22,
+    sectionGap: 6,
+    toolCard: 60,
+    gap: 8,
+    optionRow: 50,
+    sectionBetween: 12,
+    panelBottom: 12,
+  },
+} as const;
+
+/** 화면 높이가 이보다 작으면 compact 수치를 쓴다 (SE 667pt 는 regular) */
+export const PLUS_MENU_COMPACT_MAX_H = 640;
+
+export function isCompactPlusMenu(winH: number): boolean {
+  return winH < PLUS_MENU_COMPACT_MAX_H;
+}
+
+/** + 메뉴 시트 판의 내용 높이 (상단 손잡이·X 행 + AI 입력칸 + 도구 2줄 + 등록 2줄) */
+export function plusMenuPanelHeight(compact: boolean): number {
+  const m = compact ? PLUS_MENU_METRICS.compact : PLUS_MENU_METRICS.regular;
+  return (
+    m.topRow +
+    m.aiPill +
+    m.aiGap +
+    m.sectionHead +
+    m.sectionGap +
+    (m.toolCard * 2 + m.gap) +
+    m.sectionBetween +
+    m.sectionHead +
+    m.sectionGap +
+    (m.optionRow * 2 + m.gap) +
+    m.panelBottom
+  );
+}
+
+/** 도크 아랫선이 화면 바닥에서 떠 있는 거리 (세이프 에어리어 + 최소 여백) */
+export function dockBottomSpace(safeBottom: number): number {
+  return Math.max(Number.isFinite(safeBottom) ? safeBottom : 0, DOCK_PAD_BOTTOM_MIN);
+}
+
+/** + 메뉴 시트 판의 아래 여백 — 도크를 덮지 않고 바로 위에 뜨게 한다 */
+export function floatingSheetBottomMargin(safeBottom: number): number {
+  return dockBottomSpace(safeBottom) + DOCK_HEIGHT + DOCK_GAP_ABOVE;
+}
+
+/** + 메뉴 시트 전체가 주어진 화면 높이 안에 (스크롤 없이) 들어가는지 */
+export function plusMenuFits(winH: number, safeBottom: number, topInset = 20): boolean {
+  const compact = isCompactPlusMenu(winH);
+  return plusMenuPanelHeight(compact) + floatingSheetBottomMargin(safeBottom) + topInset <= winH;
+}
+
+/* ───── 도크 한 칸 너비 계산 (6+1 → 4+1 로 줄면서 여유가 생김) ───── */
+
+/** 도크 안쪽에서 탭 하나가 차지하는 너비 — [좌우 여백][4탭][+ 버튼][4탭] */
+export function dockTabSlotWidth(winW: number, plusSlotWidth = 58, innerPad = 4): number {
+  const dockW = winW - DOCK_SIDE * 2;
+  const inner = dockW - innerPad * 2 - plusSlotWidth;
+  return Math.max(0, inner / DOCK_TAB_NAMES.length);
+}
+
+/** 3열 도구 카드 한 칸 너비 — 패널 좌우 여백(16)·테두리(1×2)·카드 간격(8)을 뺀 실제 안쪽 폭 기준 */
+export function toolCardWidth(winW: number, panelPad = 16, gap = 8): number {
+  // 패널 폭(winW - DOCK_SIDE×2) 에서 테두리 2 와 안쪽 패딩을 빼야 3장이 한 줄에 들어간다
+  const inner = winW - DOCK_SIDE * 2 - 2 - panelPad * 2;
+  return Math.floor((inner - gap * 2) / 3);
+}

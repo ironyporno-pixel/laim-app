@@ -1,0 +1,91 @@
+// 실행: node --experimental-strip-types --test tests/plusMenuLayout.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  DOCK_GAP_ABOVE,
+  DOCK_HEIGHT,
+  DOCK_PAD_BOTTOM_MIN,
+  DOCK_SIDE,
+  DOCK_TAB_NAMES,
+  PLUS_MENU_METRICS,
+  PLUS_MENU_TOOL_IDS,
+  dockBottomSpace,
+  dockTabSlotWidth,
+  floatingSheetBottomMargin,
+  isCompactPlusMenu,
+  plusMenuFits,
+  plusMenuPanelHeight,
+  toolCardWidth,
+} from '../src/domain/plusMenuLayout.ts';
+import { TOOL_CATALOG, getTool, isToolId, toolRoutePath } from '../src/domain/toolsCatalog.ts';
+
+test('+ 메뉴 현장 도구 6칸은 모두 기존 toolsCatalog 도구다 (3×2 그리드)', () => {
+  assert.equal(PLUS_MENU_TOOL_IDS.length, 6);
+  assert.equal(new Set(PLUS_MENU_TOOL_IDS).size, 6);
+  for (const id of PLUS_MENU_TOOL_IDS) {
+    assert.equal(isToolId(id), true, `${id} must be a catalog tool id`);
+    const item = getTool(id);
+    assert.equal(item.open, 'sheet');
+    assert.equal(toolRoutePath(id), `/tool/${id}`);
+  }
+  // 시안 순서: 3D 스캔 · 물량 계산 · 레이저 레벨 · AR 줄자 · 일당·정산 · 문서 스캔
+  assert.deepEqual(
+    [...PLUS_MENU_TOOL_IDS].map((id) => getTool(id).label),
+    ['3D 스캔', '물량 계산', '카메라 레벨', 'AR 줄자', '일당·정산', '문서 스캔'],
+  );
+  assert.ok(TOOL_CATALOG.length >= 6);
+});
+
+test('하단 도크는 홈 · 구인구직 · 커뮤니티 · 채팅 4탭 + 중앙 + (도구·마이는 도크에 없다)', () => {
+  assert.deepEqual([...DOCK_TAB_NAMES], ['home', 'jobs', 'community', 'chats']);
+  assert.equal(DOCK_TAB_NAMES.includes('tools'), false);
+  assert.equal(DOCK_TAB_NAMES.includes('my'), false);
+});
+
+test('도크와 + 메뉴 시트 판은 같은 좌우 여백(DOCK_SIDE)을 쓴다', () => {
+  assert.equal(DOCK_SIDE, 16);
+  assert.ok(DOCK_HEIGHT >= 56 && DOCK_HEIGHT <= 68);
+  assert.equal(dockBottomSpace(0), DOCK_PAD_BOTTOM_MIN);
+  assert.equal(dockBottomSpace(34), 34);
+  assert.equal(floatingSheetBottomMargin(0), DOCK_PAD_BOTTOM_MIN + DOCK_HEIGHT + DOCK_GAP_ABOVE);
+  assert.equal(floatingSheetBottomMargin(34), 34 + DOCK_HEIGHT + DOCK_GAP_ABOVE);
+  // 시트 판이 도크(높이 + 여백) 바로 위에 떠서 도크를 덮지 않는다
+  assert.ok(floatingSheetBottomMargin(34) > DOCK_HEIGHT);
+});
+
+test('+ 메뉴 시트는 스크롤 없이 작은 화면(iPhone SE 667pt · 568pt)에도 다 들어온다', () => {
+  // iPhone SE (2·3세대) 375×667
+  assert.equal(isCompactPlusMenu(667), false);
+  assert.equal(plusMenuFits(667, 0, 20), true);
+  const regular = plusMenuPanelHeight(false);
+  assert.ok(regular + floatingSheetBottomMargin(0) + 20 <= 667, `regular panel ${regular} must fit SE 667`);
+  assert.ok(regular <= 667 * 0.9, 'panel must stay inside BottomSheet maxHeight 90%');
+
+  // 아이폰 14/15 계열 390×844 (세이프 에어리어 34, 상태바 47)
+  assert.equal(plusMenuFits(844, 34, 47), true);
+
+  // 아주 작은 화면 320×568 — compact 수치로도 들어온다
+  assert.equal(isCompactPlusMenu(568), true);
+  assert.equal(plusMenuFits(568, 0, 20), true);
+  assert.ok(plusMenuPanelHeight(true) < plusMenuPanelHeight(false));
+
+  // compact 경계: 640 미만이면 compact
+  assert.equal(isCompactPlusMenu(639), true);
+  assert.equal(isCompactPlusMenu(640), false);
+  assert.equal(plusMenuFits(640, 0, 20), true);
+});
+
+test('도크 한 칸 · 도구 카드 너비가 라벨을 담을 만큼 나온다', () => {
+  for (const w of [320, 360, 375, 390, 430]) {
+    // 도크 4칸: '구인구직' 4글자(11pt ≈ 44pt) 가 들어갈 한 칸 폭
+    assert.ok(dockTabSlotWidth(w) >= 55, `tab slot on ${w}pt: ${dockTabSlotWidth(w)}`);
+    // 3열 도구 카드: 패딩 20 을 빼고도 '레이저 레벨' 이 들어갈 폭
+    assert.ok(toolCardWidth(w) >= 72, `tool card on ${w}pt: ${toolCardWidth(w)}`);
+    // 3장이 한 줄에 반드시 들어간다 (테두리·패딩·간격 포함) — 안 들어가면 2열로 접혀 시트가 넘친다
+    const inner = w - DOCK_SIDE * 2 - 2 - 16 * 2;
+    assert.ok(toolCardWidth(w) * 3 + 8 * 2 <= inner, `3 cards must fit one row on ${w}pt`);
+  }
+  assert.ok(PLUS_MENU_METRICS.regular.toolCard >= 60);
+  assert.ok(PLUS_MENU_METRICS.compact.toolCard < PLUS_MENU_METRICS.regular.toolCard);
+});

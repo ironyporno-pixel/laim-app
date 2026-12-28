@@ -448,7 +448,7 @@ export default function HomeScreen() {
         pointerEvents="box-none">
         <View style={styles.brandRow} pointerEvents="none">
           <Text style={styles.brandLaim}>LAIM</Text>
-          <View style={styles.brandDot} />
+          <BrandDot animate={!reduceMotion} />
         </View>
         <PressableScale
           onPress={() => setLocOpen(true)}
@@ -462,6 +462,15 @@ export default function HomeScreen() {
           <Ionicons name="chevron-down" size={13} color="rgba(255,255,255,0.62)" />
         </PressableScale>
         <View style={{ flex: 1 }} />
+        <PressableScale
+          onPress={() => router.navigate({ pathname: '/(tabs)/my' } as never)}
+          haptic="selection"
+          pressedScale={0.94}
+          style={styles.profileBtn}
+          accessibilityRole="button"
+          accessibilityLabel="마이">
+          <Ionicons name="person-outline" size={20} color={SPATIAL.text2} />
+        </PressableScale>
         <NotificationBell size={40} color={SPATIAL.text} />
       </View>
 
@@ -962,6 +971,49 @@ function Reveal({ enabled, index, children }: { enabled: boolean; index: number;
   );
 }
 
+/* ───────────── LAIM 워드마크 옆 라임 점 (숨쉬듯 깜빡임) ───────────── */
+
+/**
+ * 홈 상단 `LAIM` 옆 라임 점 — opacity 1 → 0.35 → 1 을 약 1.6초 주기로 은은하게 반복한다.
+ * · useNativeDriver 로 돌고, 화면을 벗어나는 순간(useFocusEffect cleanup) 멈춘다.
+ * · 기기 '동작 줄이기'(Reduce Motion)가 켜져 있으면 깜빡이지 않고 켜진 채로 둔다.
+ */
+function BrandDot({ animate }: { animate: boolean }) {
+  const opacity = useRef(new Animated.Value(1)).current;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!animate) {
+        opacity.setValue(1);
+        return;
+      }
+      const loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(opacity, {
+            toValue: 0.35,
+            duration: 800,
+            easing: Easing.inOut(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(opacity, {
+            toValue: 1,
+            duration: 800,
+            easing: Easing.inOut(Easing.quad),
+            useNativeDriver: true,
+          }),
+        ]),
+      );
+      loop.start();
+      return () => {
+        loop.stop();
+        opacity.setValue(1);
+      };
+    }, [animate, opacity]),
+  );
+
+  return <Animated.View pointerEvents="none" style={[styles.brandDot, { opacity }]} />;
+}
+
 /* ───────────── 스타일 ───────────── */
 
 const styles = StyleSheet.create({
@@ -1011,6 +1063,22 @@ const styles = StyleSheet.create({
     marginLeft: 3,
     marginTop: 1,
     backgroundColor: SPATIAL.lime,
+    shadowColor: SPATIAL.lime,
+    shadowOpacity: 0.9,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 6,
+  },
+  profileBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 2,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.30)',
   },
   locPill: {
     height: 32,
