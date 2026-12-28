@@ -20,7 +20,12 @@ interface Props {
   applicationStatus?: MyApplicationStatus;
 }
 
-/** 홈 피드 작업 카드 — 사진 · 배지 · 제목 15.5 Bold · 일당 15.5 Bold · 거리/시작일 · 찜 */
+/**
+ * 홈 피드 · 구인 목록 카드 — A안(균형형, 2026-12-29 대표님 확정 시안 `laim-jobcard-thumb-mock.png`)
+ * · 카드 안쪽 사면 여백 12, 왼쪽에 96×96 둥근 정사각 썸네일(모서리 14), 사진↔본문 12
+ * · 본문: 배지 · 제목(15.5 Bold) · 일당(15.5 Bold) · 메타 한 줄(동네 · 거리 · 시작일)
+ * · 오른쪽 칼럼: 위 시간 · 아래 찜 — 시간은 두 자리(`23시간 전`)도 안 잘리게 폭을 줄이지 않는다
+ */
 export function JobCard({ item, favorite, onPress, onToggleFavorite, applicationStatus }: Props) {
   const { job, distanceKm } = item;
   const tint = processTint(job.process);
@@ -36,67 +41,57 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
       {/* 흐리게(opacity)는 안쪽 카드에 — PressableScale 의 누림 opacity 가 바깥 스타일을 덮어쓰기 때문 */}
       <View style={[styles.card, closed && styles.cardClosed]}>
         {job.photos?.[0] || job.imageKey ? (
-        <Image
-          source={job.photos?.[0] ? { uri: job.photos[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
-          style={styles.thumb}
-          contentFit="cover"
-          transition={120}
-        />
-      ) : (
-        <View
-          style={[styles.thumb, styles.thumbEmpty, { backgroundColor: tint.bg, borderRightColor: tint.border }]}
-          accessibilityLabel={`${job.process} 공정 · 현장 사진 없음`}>
-          <View style={[styles.thumbGlyph, { backgroundColor: tint.chip, borderColor: tint.border }]}>
-            <Ionicons name={processIcon(job.process)} size={24} color={tint.icon} />
+          <Image
+            source={job.photos?.[0] ? { uri: job.photos[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
+            style={styles.thumb}
+            contentFit="cover"
+            transition={120}
+          />
+        ) : (
+          <View
+            style={[styles.thumb, styles.thumbEmpty, { backgroundColor: tint.bg, borderColor: tint.border }]}
+            accessibilityLabel={`${job.process} 공정 · 현장 사진 없음`}>
+            <View style={[styles.thumbGlyph, { backgroundColor: tint.chip, borderColor: tint.border }]}>
+              <Ionicons name={processIcon(job.process)} size={22} color={tint.icon} />
+            </View>
+            <Text style={[styles.thumbEmptyText, { color: tint.label }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+              {job.process}
+            </Text>
           </View>
-          <Text style={[styles.thumbEmptyText, { color: tint.label }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
-            {job.process}
+        )}
+        <View style={styles.body}>
+          <View style={styles.badges}>
+            {closed ? <HiringClosedBadge /> : null}
+            {job.urgent ? <UrgentBadge /> : null}
+            <ProcessBadge process={job.process} />
+            <RoleBadges role={job.role} />
+            {job.mine ? <MineBadge /> : null}
+            {applicationStatus ? <ApplicationStatusChip status={applicationStatus} /> : null}
+          </View>
+          <Text style={styles.title} numberOfLines={2} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">
+            {job.title}
+          </Text>
+          <Text style={styles.pay} numberOfLines={1}>
+            {formatPay(job.payType, job.payAmount)}
+          </Text>
+          {/* 메타는 아이콘 없이 한 줄 — '잠실동 · 0.2km · 4일 내 시작' 이 두 줄로 떨어지지 않게 좁으면 글자만 살짝 줄인다 */}
+          <Text style={styles.metaText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+            {job.dong} · {distanceKm.toFixed(1)}km · {startInLabel(job.startInDays)}
           </Text>
         </View>
-      )}
-      <View style={styles.body}>
-        <View style={styles.badges}>
-          {closed ? <HiringClosedBadge /> : null}
-          {job.urgent ? <UrgentBadge /> : null}
-          <ProcessBadge process={job.process} />
-          <RoleBadges role={job.role} />
-          {job.mine ? <MineBadge /> : null}
-          {applicationStatus ? <ApplicationStatusChip status={applicationStatus} /> : null}
+        <View style={styles.side}>
+          <Text style={styles.time} numberOfLines={1}>{timeAgo(job.minsAgo)}</Text>
+          <PressableScale
+            onPress={onToggleFavorite}
+            haptic="selection"
+            hitSlop={10}
+            style={styles.heart}
+            accessibilityRole="button"
+            accessibilityLabel={favorite ? '찜 해제' : '찜하기'}
+            accessibilityState={{ selected: favorite }}>
+            <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={22} color={favorite ? colors.limeInk : colors.ink4} />
+          </PressableScale>
         </View>
-        <Text style={styles.title} numberOfLines={2} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">
-          {job.title}
-        </Text>
-        <Text style={styles.pay} numberOfLines={1}>
-          {formatPay(job.payType, job.payAmount)}
-        </Text>
-        <View style={styles.metaRow}>
-          <View style={styles.metaItem}>
-            <Ionicons name="location-outline" size={14} color={colors.ink3} />
-            <Text style={styles.metaText} numberOfLines={1}>
-              {job.dong} · {distanceKm.toFixed(1)}km
-            </Text>
-          </View>
-          <View style={styles.metaItem}>
-            <Ionicons name="calendar-outline" size={13} color={colors.ink3} />
-            <Text style={styles.metaText} numberOfLines={1}>
-              {startInLabel(job.startInDays)}
-            </Text>
-          </View>
-        </View>
-      </View>
-      <View style={styles.side}>
-        <Text style={styles.time} numberOfLines={1}>{timeAgo(job.minsAgo)}</Text>
-        <PressableScale
-          onPress={onToggleFavorite}
-          haptic="selection"
-          hitSlop={10}
-          style={styles.heart}
-          accessibilityRole="button"
-          accessibilityLabel={favorite ? '찜 해제' : '찜하기'}
-          accessibilityState={{ selected: favorite }}>
-          <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={22} color={favorite ? colors.limeInk : colors.ink4} />
-        </PressableScale>
-      </View>
       </View>
     </PressableScale>
   );
@@ -109,6 +104,8 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   card: {
     flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
@@ -119,29 +116,34 @@ const styles = themedStyles(() => StyleSheet.create({
   cardClosed: {
     opacity: 0.6,
   },
+  /** A안 썸네일 — 96×96 둥근 정사각 */
   thumb: {
-    width: 94,
-    alignSelf: 'stretch',
+    width: 96,
+    height: 96,
+    borderRadius: 14,
+    overflow: 'hidden',
+    flexShrink: 0,
     backgroundColor: colors.surface3,
   },
+  /** 사진 없는 공정 — 같은 96×96 둥근 사각형 안에 공정 아이콘 + 이름 */
   thumbEmpty: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 7,
-    borderRightWidth: 1,
+    gap: 5,
+    borderWidth: 1,
   },
   thumbGlyph: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
   thumbEmptyText: {
     ...type.small,
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 12,
+    lineHeight: 15,
     color: colors.ink2,
     fontWeight: '700',
     letterSpacing: -0.1,
@@ -150,15 +152,13 @@ const styles = themedStyles(() => StyleSheet.create({
     flex: 1,
     minWidth: 0,
     gap: 4,
-    paddingVertical: 12,
-    paddingLeft: 12,
-    paddingRight: 4,
+    marginLeft: 12,
   },
   badges: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
   },
   title: {
     ...type.cardTitle,
@@ -172,32 +172,23 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 21,
     color: colors.limeInk,
   },
-  metaRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    columnGap: 10,
-    rowGap: 2,
-    marginTop: 1,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
   metaText: {
     ...type.sub,
-    fontSize: 12,
-    lineHeight: 17,
+    fontSize: 11.5,
+    lineHeight: 16,
     color: colors.ink2,
     fontWeight: '600',
+    letterSpacing: -0.1,
+    marginTop: 1,
   },
+  /** 오른쪽 칼럼 — 위 시간, 아래 찜. 폭은 내용에 맞춰 늘어나되 최소 46 */
   side: {
-    width: 54,
+    minWidth: 46,
+    alignSelf: 'stretch',
     alignItems: 'flex-end',
     justifyContent: 'space-between',
-    paddingVertical: 10,
-    paddingRight: 8,
+    marginLeft: 4,
+    paddingVertical: 2,
   },
   time: {
     ...type.small,
@@ -205,6 +196,7 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 10.5,
     lineHeight: 14,
     marginTop: 2,
+    flexShrink: 0,
   },
   heart: {
     width: 36,
@@ -212,5 +204,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+    /** 아이콘 오른쪽 끝을 시간 글자 오른쪽 끝과 맞춘다 */
+    marginRight: -6,
   },
 }));

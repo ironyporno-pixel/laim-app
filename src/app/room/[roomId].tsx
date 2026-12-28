@@ -725,7 +725,7 @@ function ReviewSheet({
         </Text>
       </View>
       <Text style={styles.deltaHint}>
-        긍정 태그 0.5~1.5{hasRehire ? ' · "다시 부르고 싶어요" 재호출 +2.0 포함' : ' · "다시 부르고 싶어요"를 고르면 재호출 +2.0'}
+        긍정 평판 0.5~1.5{hasRehire ? ' · "다시 부르고 싶어요" 재호출 +2.0 포함' : ' · "다시 부르고 싶어요"를 고르면 재호출 +2.0'}
       </Text>
 
       <Text style={styles.fieldLabel}>한 줄 메모 (선택)</Text>

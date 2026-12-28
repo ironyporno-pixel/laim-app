@@ -41,6 +41,8 @@ interface BottomSheetProps {
   scrollable?: boolean;
   /** 값이 바뀌면 시트 본문을 맨 아래로 스크롤한다 (키보드에 가린 입력칸 보여 주기) */
   scrollToEndKey?: number;
+  /** 스크롤 본문 맨 아래에 더 주는 여유(px) — 고정된 footer 버튼 바로 위에서 마지막 입력칸이 가려 보이지 않게 */
+  bodyBottomInset?: number;
   /**
    * 떠 있는 둥근 판 모드 (+ 메뉴 시트) — 좌우 여백(DOCK_SIDE)·아래 둥근 모서리·도크 위 여백.
    * 제목이 없어도 오른쪽 위에 44×44 X 닫기 버튼을 띄운다.
@@ -87,6 +89,7 @@ export function BottomSheet({
   footer,
   scrollable = true,
   scrollToEndKey,
+  bodyBottomInset = 0,
   floating = false,
   showClose = false,
   glass = false,
@@ -369,7 +372,11 @@ export function BottomSheet({
           <ScrollView
             ref={scrollRef}
             style={styles.scroll}
-            contentContainerStyle={[styles.body, glass && styles.bodyGlass]}
+            contentContainerStyle={[
+              styles.body,
+              glass && styles.bodyGlass,
+              bodyBottomInset > 0 && { paddingBottom: sp.lg + bodyBottomInset },
+            ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}>
             {children}

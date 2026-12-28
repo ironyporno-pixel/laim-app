@@ -201,7 +201,7 @@ export default function SeekerDetailScreen() {
             <View style={styles.divider} />
 
             <Text style={styles.sectionTitle}>소개</Text>
-            <Text style={styles.memoText}>{post.body}</Text>
+            <Text style={styles.memoText} lineBreakStrategyIOS="hangul-word">{post.body}</Text>
 
             <View style={styles.divider} />
 

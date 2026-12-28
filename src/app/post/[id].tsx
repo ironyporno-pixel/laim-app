@@ -259,8 +259,8 @@ export default function CommunityPostDetailScreen() {
               </View>
             ) : null}
 
-            <Text style={styles.title}>{post.title}</Text>
-            {post.body ? <Text style={styles.body}>{post.body}</Text> : null}
+            <Text style={styles.title} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">{post.title}</Text>
+            {post.body ? <Text style={styles.body} lineBreakStrategyIOS="hangul-word">{post.body}</Text> : null}
 
             {post.photos && post.photos.length ? (
               <View style={styles.photos}>

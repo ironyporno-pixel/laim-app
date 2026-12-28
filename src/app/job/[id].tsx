@@ -16,6 +16,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import { Avatar } from '@/components/Avatar';
 import { JOB_IMAGES } from '@/data/images';
+import { defaultApplyMessage } from '@/domain/applyMessage';
 import {
   ROLE_META,
   dateLabelFromToday,
@@ -139,7 +140,9 @@ export default function JobDetailScreen() {
             {job.status !== '모집중' ? <ApplicationStatusChip status={job.status === '마감' ? '작업확정' : '작업완료'} /> : null}
           </View>
 
-          <Text style={styles.title}>{job.title}</Text>
+          <Text style={styles.title} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">
+            {job.title}
+          </Text>
 
           {/* 핵심 정보 카드 */}
           <View style={styles.infoCard}>
@@ -193,7 +196,7 @@ export default function JobDetailScreen() {
           <View style={styles.divider} />
 
           <Text style={styles.sectionTitle}>작업 내용</Text>
-          <Text style={styles.memoText}>{job.memo}</Text>
+          <Text style={styles.memoText} lineBreakStrategyIOS="hangul-word">{job.memo}</Text>
 
           <View style={styles.divider} />
 
@@ -212,7 +215,7 @@ export default function JobDetailScreen() {
           </View>
           <View style={styles.factRow}>
             <Text style={styles.factKey}>역할</Text>
-            <Text style={styles.factVal}>
+            <Text style={styles.factVal} lineBreakStrategyIOS="hangul-word">
               {splitRoles(job.role).map((r) => `${ROLE_META[r].full} — ${ROLE_META[r].hint}`).join(' / ') || job.role}
             </Text>
           </View>
@@ -285,9 +288,16 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
   const me = state.me;
   const myLevel = levelOf({ ...me, tagsCount: me.tagsReceived.length });
 
-  const defaultMessage = `안녕하세요! ${me.processes.join('·')} ${me.role} ${me.careerYears}년차 ${me.name}입니다. 바로 출근 가능합니다.`;
+  const defaultMessage = defaultApplyMessage(me);
   const [message, setMessage] = useState(defaultMessage);
-  const dateOptions = ['오늘부터 가능', '내일부터 가능', `${dateLabelFromToday(job.startInDays)}부터 가능`];
+  /** 제시 급여 입력칸에 포커스가 오면 시트를 맨 아래로 스크롤해 고정 버튼에 가리지 않게 한다 */
+  const [payFocus, setPayFocus] = useState(0);
+  const dateOptions = [
+    '오늘부터 가능',
+    '내일부터 가능',
+    // 요일 괄호('(수)')는 빼서 세 칩이 한 줄에 들어가게 — 상세 정보의 날짜에는 요일이 그대로 보인다
+    `${dateLabelFromToday(job.startInDays).replace(/\([^)]*\)/, '')}부터 가능`,
+  ];
   const [available, setAvailable] = useState(dateOptions[2]);
   const [proposedDigits, setProposedDigits] = useState('');
   const [sent, setSent] = useState(false);
@@ -320,6 +330,8 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
       onClose={onClose}
       title="지원하기"
       subtitle={job.title}
+      bodyBottomInset={32}
+      scrollToEndKey={payFocus}
       footer={<PrimaryButton label="지원 보내기" icon="paper-plane-outline" onPress={submit} disabled={!message.trim()} />}>
       {/* 내 지원 프로필 요약 */}
       <View style={styles.profileCard}>
@@ -372,11 +384,17 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
         multiline
         maxLength={120}
       />
-      <View style={styles.chipRow}>
+      {/* 예시 문구는 가로 스크롤 한 줄 — 시트 높이를 줄여 제시 급여 입력칸이 버튼 위에 바로 보이게 */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.exampleScroll}
+        contentContainerStyle={styles.exampleRow}
+        keyboardShouldPersistTaps="handled">
         {MESSAGE_EXAMPLES.map((m) => (
           <FilterChip key={m} label={m} active={message === m} onPress={() => setMessage(m)} compact />
         ))}
-      </View>
+      </ScrollView>
 
       <Text style={styles.fieldLabel}>가능 날짜</Text>
       <View style={styles.chipRow}>
@@ -405,6 +423,7 @@ function ApplySheet({ job, visible, onClose }: { job: Job; visible: boolean; onC
         placeholderTextColor={colors.ink4}
         keyboardType="number-pad"
         maxLength={11}
+        onFocus={() => setPayFocus((n) => n + 1)}
       />
       {proposedAmount >= 10000 ? (
         <Text style={styles.proposedPreview}>제시 급여 · {formatNumber(proposedAmount)}원으로 지원해요</Text>
@@ -691,7 +710,7 @@ const styles = themedStyles(() => StyleSheet.create({
     marginTop: 6,
   },
   messageInput: {
-    minHeight: 84,
+    minHeight: 72,
     borderRadius: radius.md,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -706,5 +725,16 @@ const styles = themedStyles(() => StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 7,
+  },
+  /** 예시 문구 가로 스크롤 — 본문 좌우 여백(20)을 뚫고 화면 끝까지 밀 수 있게 */
+  exampleScroll: {
+    marginHorizontal: -sp.xl,
+    flexGrow: 0,
+  },
+  exampleRow: {
+    flexDirection: 'row',
+    gap: 7,
+    paddingHorizontal: sp.xl,
+    paddingRight: 28,
   },
 }));

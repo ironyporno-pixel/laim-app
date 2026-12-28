@@ -19,6 +19,29 @@ export const LEVELS: readonly LevelSpec[] = [
 export const TEMP_START = 36.5;
 export const TEMP_MAX = 99.9;
 
+/**
+ * 신뢰도 게이지(수평계 바)가 펼쳐 보여 주는 눈금 범위.
+ * 실제 신뢰도는 36.5 에서 시작하고 최고 등급 문턱(80)을 넘기면 최대 99.9 까지 간다.
+ * 예전처럼 0~100 을 그대로 쓰면 눈금 38·55·68·80 이 막대 왼쪽 40% 에 몰리고,
+ * 36.5 의 기포가 38 눈금 위에 걸쳐 보인다. 35~85 구간을 막대 전체에 펼치면
+ * 36.5 는 3%(38 눈금 6% 의 왼쪽)에 떨어지고 눈금은 6%·40%·66%·90% 로 고르게 퍼진다.
+ */
+export const GAUGE_MIN = 35;
+export const GAUGE_MAX = 85;
+
+/** 등급 문턱 눈금 — 레벨 정의에서 뽑아 쓴다 (38 · 55 · 68 · 80) */
+export const TEMP_TICKS: readonly number[] = LEVELS.filter((l) => l.minTemp > 0).map((l) => l.minTemp);
+
+/**
+ * 신뢰도 → 게이지 가로 위치 0~100%.
+ * 막대 채움(fill) · 기포(bubble) · 눈금 선 · 눈금 숫자가 모두 이 값 하나를 써서
+ * 비율이 어긋날 수 없다.
+ */
+export function gaugePercent(temp: number): number {
+  const t = Math.min(GAUGE_MAX, Math.max(GAUGE_MIN, temp));
+  return ((t - GAUGE_MIN) / (GAUGE_MAX - GAUGE_MIN)) * 100;
+}
+
 export function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
@@ -58,7 +81,7 @@ export interface NextLevelInfo {
   /** 0 ~ 1 */
   progress: number;
   remaining: { jobs: number; rehires: number; temp: number; tags: number };
-  /** 예: "프로(PRO)까지 작업 4건 · 재요청 1회 · 신뢰도 12.2° 남았어요" */
+  /** 예: "프로까지 작업 4건 · 재요청 1회 · 신뢰도 12.2 남았어요" (줄바꿈은 구분점 ' · ' 뒤에서만 일어난다) */
   summary: string;
 }
 
@@ -72,7 +95,7 @@ export function nextLevelInfo(m: LevelMetrics): NextLevelInfo {
       next: null,
       progress: 1,
       remaining: { jobs: 0, rehires: 0, temp: 0, tags: 0 },
-      summary: '최고 등급 그랜드마스터(Grand Master)예요. 라임의 시그니처 배지가 붙어요.',
+      summary: '최고 등급 그랜드마스터예요. 라임의 시그니처 배지가 붙어요.',
     };
   }
 
@@ -83,30 +106,30 @@ export function nextLevelInfo(m: LevelMetrics): NextLevelInfo {
     tags: Math.max(0, next.minTags - m.tagsCount),
   };
 
+  // 신뢰도 진행 비율은 '현재 등급 문턱'이 아니라 '신뢰도 시작점(36.5)'부터 잰다.
+  // 베이직의 minTemp 는 0 이라 그대로 쓰면 36.5 에서도 36.5/38 = 96% 로 부풀려져
+  // 작업 0건인데 진행률이 48% 로 보였다.
+  const tempFloor = Math.max(current.minTemp, TEMP_START);
   const ratios: number[] = [];
   if (next.minJobs > 0) ratios.push(Math.min(1, m.completedJobs / next.minJobs));
-  if (next.minTemp > current.minTemp) {
-    ratios.push(Math.min(1, Math.max(0, (m.temp - current.minTemp) / (next.minTemp - current.minTemp))));
+  if (next.minTemp > tempFloor) {
+    ratios.push(Math.min(1, Math.max(0, (m.temp - tempFloor) / (next.minTemp - tempFloor))));
   }
   if (next.minRehires > 0) ratios.push(Math.min(1, m.rehires / next.minRehires));
   if (next.minTags > 0) ratios.push(Math.min(1, m.tagsCount / next.minTags));
   const progress = ratios.length ? ratios.reduce((a, b) => a + b, 0) / ratios.length : 0;
 
+  // 항목 안쪽 공백은 줄바꿈 없는 공백(NBSP) — '신뢰도 / 1.5 남았어요' 처럼
+  // 한 항목이 두 줄로 쪼개지지 않고, 구분점 ' · ' 뒤에서만 줄이 바뀐다.
+  const NBSP = '\u00A0';
   const parts: string[] = [];
-  if (remaining.jobs > 0) parts.push(`작업 ${remaining.jobs}건`);
-  if (remaining.rehires > 0) parts.push(`재요청 ${remaining.rehires}회`);
-  if (remaining.tags > 0) parts.push(`평판 ${remaining.tags}개`);
-  if (remaining.temp > 0) parts.push(`신뢰도 ${remaining.temp.toFixed(1)}`);
-  const name =
-    next.key === 'standard'
-      ? '스탠다드(Standard)'
-      : next.key === 'pro'
-        ? '프로(PRO)'
-        : next.key === 'master'
-          ? '마스터(Master)'
-          : '그랜드마스터(Grand Master)';
+  if (remaining.jobs > 0) parts.push(`작업${NBSP}${remaining.jobs}건`);
+  if (remaining.rehires > 0) parts.push(`재요청${NBSP}${remaining.rehires}회`);
+  if (remaining.tags > 0) parts.push(`평판${NBSP}${remaining.tags}개`);
+  if (remaining.temp > 0) parts.push(`신뢰도${NBSP}${remaining.temp.toFixed(1)}`);
+  const name = next.ko;
   const summary = parts.length
-    ? `${name}까지 ${parts.join(' · ')} 남았어요`
+    ? `${name}까지 ${parts.join(`${NBSP}· `)}${NBSP}남았어요`
     : `${name} 조건을 모두 채웠어요!`;
 
   return { current, next, progress, remaining, summary };

@@ -63,6 +63,9 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
   const myLevel = levelOf(metrics);
   const next = nextLevelInfo(metrics);
   const nextSpec = next.next;
+  /** 이름 옆 회원 유형 칩 — 아래 라임 역할 배지와 같은 말이면(예: 건축가·설계자) 두 번 보이므로 숨긴다 */
+  const accountTypeLabel = me.accountType || '작업자';
+  const showAccountType = accountTypeLabel !== me.role;
   /** '메이커 등급' 섹션 — 기본은 접힘, 헤더를 누르면 5단계 설명이 펼쳐진다 */
   const [levelOpen, setLevelOpen] = useState(false);
 
@@ -161,9 +164,11 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
               <Text style={styles.name} numberOfLines={1}>
                 {me.name}
               </Text>
-              <View style={styles.unified}>
-                <Text style={styles.unifiedText}>{me.accountType || '작업자'}</Text>
-              </View>
+              {showAccountType ? (
+                <View style={styles.unified}>
+                  <Text style={styles.unifiedText}>{accountTypeLabel}</Text>
+                </View>
+              ) : null}
             </View>
             <Text style={styles.profileSub} numberOfLines={1}>
               {me.dong} · {me.processes.join(' · ')} · 경력 {me.careerYears}년
@@ -349,7 +354,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
           <MenuRow
             icon="create-outline"
             label="프로필 편집"
-            sub="프로필 사진 · 주력 공정 · 역할 · 경력 · 자기소개"
+            sub="사진 · 주력 공정 · 역할 · 경력 · 자기소개"
             onPress={() => navigate(() => router.push('/profile'))}
           />
           <MenuRow
@@ -382,7 +387,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
         <Text style={styles.footBrand}>라임 LAIM · Link. Architecture. Interior. Makers.</Text>
         <Text style={styles.footVer}>
           {mode === 'live'
-            ? 'v1.0.0 · 라임 서버 연결됨 (Cloudflare D1)'
+            ? 'v1.0.0 · 라임 서버 연결됨'
             : 'v1.0.0 체험 빌드 · 샘플 데이터로 동작해요'}
         </Text>
     </ScrollView>
