@@ -408,6 +408,8 @@ export interface LedgerFormValues {
   workDate: string;
   paid: boolean;
   memo: string;
+  /** 일당을 받을 현장 사람 (선택) — 고르면 그 사람 내 지갑에 쌓인다 */
+  userId?: string | null;
 }
 
 export const EMPTY_LEDGER_FORM: LedgerFormValues = {
@@ -417,6 +419,7 @@ export const EMPTY_LEDGER_FORM: LedgerFormValues = {
   workDate: '',
   paid: false,
   memo: '',
+  userId: null,
 };
 
 export function ledgerFormFromEntry(e: SiteLedgerEntry): LedgerFormValues {
@@ -427,6 +430,7 @@ export function ledgerFormFromEntry(e: SiteLedgerEntry): LedgerFormValues {
     workDate: e.work_date ?? '',
     paid: !!e.paid,
     memo: e.memo ?? '',
+    userId: e.user_id ?? null,
   };
 }
 
@@ -437,6 +441,7 @@ export interface LedgerFormPayload {
   work_date: string;
   paid: boolean;
   memo: string;
+  user_id: string | null;
 }
 
 export interface LedgerFormResult {
@@ -470,6 +475,7 @@ export function validateLedgerForm(form: LedgerFormValues, todayYmd: string = ks
       work_date: date.value,
       paid: !!form.paid,
       memo,
+      user_id: form.userId && String(form.userId).trim() ? String(form.userId).trim() : null,
     },
   };
 }

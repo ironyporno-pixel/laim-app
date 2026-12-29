@@ -448,12 +448,16 @@ export function LedgerFormFields({
   onChange,
   error,
   todayHint,
+  members,
 }: {
   values: LedgerFormValues;
   onChange: (patch: Partial<LedgerFormValues>) => void;
   error: string | null;
   todayHint?: string;
+  /** 현장 사람 목록 — 일당(labor_pay)을 받을 사람을 고르면 그 사람 내 지갑에 쌓인다 */
+  members?: { user_id: string; user_name: string; role: string }[];
 }) {
+  const pickable = (members ?? []).filter((m) => m.role !== 'owner');
   return (
     <View style={{ gap: 14 }}>
       <SiteField label="종류" required>
@@ -479,6 +483,28 @@ export function LedgerFormFields({
           accessibilityLabel="돈 내역 내용"
         />
       </SiteField>
+
+      {pickable.length > 0 && normalizeLedgerKind(values.kind) === 'labor_pay' ? (
+        <SiteField label="일당 받을 사람 (선택)">
+          <View style={styles.wrapRow}>
+            <GlassChip
+              label="없음"
+              active={!values.userId}
+              onPress={() => onChange({ userId: null })}
+              compact
+            />
+            {pickable.map((m) => (
+              <GlassChip
+                key={m.user_id}
+                label={`${m.user_name || '이름 없음'} · ${m.role === 'client' ? '발주자' : '작업자'}`}
+                active={values.userId === m.user_id}
+                onPress={() => onChange({ userId: m.user_id })}
+                compact
+              />
+            ))}
+          </View>
+        </SiteField>
+      ) : null}
 
       <SiteField label="금액 (원)" required>
         <SiteTextInput

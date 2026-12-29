@@ -1828,6 +1828,7 @@ export default function SiteDetailScreen() {
             }}
             error={ledError}
             todayHint={selectedYmd || todayYmd}
+            members={detail.members}
           />
         </BottomSheet>
 

@@ -162,7 +162,13 @@ test('돈 원장 폼 검증', () => {
     work_date: '2026-12-29',
     paid: false,
     memo: '이목수',
+    user_id: null,
   });
+  // 일당 받을 사람(userId)을 고르면 payload.user_id 에 담긴다 — 그 사람 내 지갑에 쌓인다
+  const withUser = validateLedgerForm({ ...EMPTY_LEDGER_FORM, title: '목공 일당', amount: '300000', userId: 'u_worker' }, TODAY);
+  assert.equal(withUser.ok, true);
+  assert.equal(withUser.payload.user_id, 'u_worker');
+  assert.equal(validateLedgerForm({ ...EMPTY_LEDGER_FORM, title: 'x', amount: '1', userId: '  ' }, TODAY).payload.user_id, null);
   // 날짜 비워도 된다
   const noDate = validateLedgerForm({ ...EMPTY_LEDGER_FORM, title: '견적', amount: '9800000' }, TODAY);
   assert.equal(noDate.ok, true);
@@ -181,6 +187,8 @@ test('돈 원장 폼 검증', () => {
   assert.equal(form.amount, '3000000');
   assert.equal(form.kind, 'client_payment');
   assert.equal(form.paid, true);
+  assert.equal(form.userId, null);
+  assert.equal(ledgerFormFromEntry({ id: 'e2', kind: 'labor_pay', title: '일당', amount: 1, work_date: '', paid: false, memo: '', user_id: 'u_w' }).userId, 'u_w');
 });
 
 test('견적 금액 입력 — 빈 값은 null(지움)', () => {
