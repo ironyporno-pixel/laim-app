@@ -231,6 +231,7 @@ interface ToolPhrase {
 /** 긴 표현이 먼저 — '문서 스캔' 이 '스캔' 보다 먼저 잡히게 */
 const TOOL_PHRASES: ToolPhrase[] = [
   { toolId: 'docscan', words: ['문서스캔', '계약서스캔', '영수증스캔', '명함스캔', 'ocr'] },
+  { toolId: 'noise', words: ['소음측정기', '소음측정', '데시벨', '소음계'] },
   { toolId: 'scan', words: ['3d스캔', '방스캔', '스캔열어', '스캔열기', '스캔시작', '스캔해', '스캔'] },
   { toolId: 'mapping', words: ['프로젝터매핑', '프로젝터', '매핑'] },
   { toolId: 'stud', words: ['각재찾기', '각재', '스터드'] },

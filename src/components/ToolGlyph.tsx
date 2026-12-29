@@ -45,6 +45,8 @@ function renderGlyph(id: ToolId): React.ReactNode {
       return <DocScanGlyph />;
     case 'tour':
       return <TourGlyph />;
+    case 'noise':
+      return <NoiseGlyph />;
     case 'unit':
       return <UnitGlyph />;
     case 'stair':
@@ -60,6 +62,24 @@ function renderGlyph(id: ToolId): React.ReactNode {
     default:
       return null;
   }
+}
+
+/* 소음 측정기 — 마이크 + 올라가는 레벨 막대 4개 + dB */
+function NoiseGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.noiseMic}>
+        <MaterialCommunityIcons name="microphone" size={38} color={colors.lime} />
+      </View>
+      <View style={glyphStyles.noiseBars}>
+        <View style={[glyphStyles.noiseBar, { height: 9 }]} />
+        <View style={[glyphStyles.noiseBar, { height: 17 }]} />
+        <View style={[glyphStyles.noiseBar, { height: 27 }]} />
+        <View style={[glyphStyles.noiseBar, { height: 15 }]} />
+      </View>
+      <Text style={glyphStyles.noiseDb}>dB</Text>
+    </>
+  );
 }
 
 /* 360° 로드뷰 — 둥근 파노라마 띠 + 걸어가는 화살표 */
@@ -208,6 +228,28 @@ const glyphStyles = themedStyles(() =>
   StyleSheet.create({
     canvas: { width: 84, height: 84 },
     center: { width: 84, height: 84, alignItems: 'center', justifyContent: 'center' },
+
+    // 소음 측정기 — 마이크(왼쪽) + 레벨 막대(오른쪽) + dB
+    noiseMic: { position: 'absolute', left: 6, top: 16, width: 42, height: 44, alignItems: 'center', justifyContent: 'center' },
+    noiseBars: {
+      position: 'absolute',
+      right: 8,
+      bottom: 26,
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      gap: 4,
+    },
+    noiseBar: { width: 5, borderRadius: 2.5, backgroundColor: colors.lime },
+    noiseDb: {
+      position: 'absolute',
+      right: 8,
+      bottom: 6,
+      fontSize: 12,
+      lineHeight: 15,
+      fontWeight: '900',
+      letterSpacing: 0.3,
+      color: colors.lime,
+    },
 
     // 360° 로드뷰
     tourArrow: {

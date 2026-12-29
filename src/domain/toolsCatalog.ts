@@ -19,6 +19,7 @@ export type ToolId =
   | 'mapping'
   | 'docscan'
   | 'tour'
+  | 'noise'
   | 'unit'
   | 'stair'
   | 'tile'
@@ -215,6 +216,28 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     },
   },
   {
+    id: 'noise',
+    label: '소음 측정기',
+    title: '소음 측정기',
+    open: 'sheet',
+    guide: {
+      first: [
+        '휴대폰 마이크로 주변 소음을 데시벨(dB)로 재는 소음 측정기예요.',
+        '[측정 시작]을 누르고 현장 소음을 비춰 보세요. 80 dB를 넘으면 가볍게 진동해요.',
+      ],
+      manual: [
+        '「측정 시작」을 누르면 마이크 권한을 묻고 바로 재기 시작해요. 측정 중에는 화면이 꺼지지 않아요.',
+        '큰 숫자가 지금 소음(추정 dB), 아래에 최소·평균·최대와 최근 30샘플 막대 그래프가 나와요. 가로 기준선은 민원 위험 기준 80 dB예요.',
+        '소음 단계는 조용함(45 미만) · 보통(45~65) · 공사 소음·주의(65~80) · 민원 위험(80 이상)으로 나눠요.',
+        '80 dB를 위로 넘어설 때만 가벼운 진동이 한 번 울려요(4초에 한 번까지).',
+        '일시정지·계속 측정으로 멈췄다 이어 가고, 초기화는 측정값을 0부터 다시 세요.',
+        '휴대폰마다 마이크 감도가 달라서, 공인 소음계와 나란히 재 보며 「마이크 기준 보정」(+80~+120 dB)을 맞추면 좋아요.',
+        '「민원 대비 기록 저장」에 현장명·메모와 사진 한 장을 붙여 저장하고, 저장한 기록은 복사·공유·삭제할 수 있어요.',
+      ],
+      caution: '휴대폰 마이크 기반 추정치예요. 공인 소음계·법적 측정용이 아니며, 실제 민원·법적 분쟁에는 인증 소음계 측정값을 쓰세요.',
+    },
+  },
+  {
     id: 'unit',
     label: '평·헤베·루베',
     title: '평·헤베·루베',
@@ -341,7 +364,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
     id: 'sensor',
     title: '카메라·센서 계기',
-    items: ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour'],
+    items: ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise'],
   },
   {
     id: 'calc',
@@ -455,6 +478,15 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
   }
 
   // mapping — 사진 업로드·패턴·4점 핀·계산은 웹에서도 동작하므로 막지 않는다
+  if (id === 'noise') {
+    if (!web) return null;
+    return {
+      title: FALLBACK_TITLE,
+      body: '소음 측정기는 마이크가 있는 아이폰 앱에서만 써요. 웹에서는 열 수 없어요.',
+      manualTool: null,
+      manualLabel: null,
+    };
+  }
   if (id === 'docscan') {
     if (env.platform === 'ios') return null;
     return {

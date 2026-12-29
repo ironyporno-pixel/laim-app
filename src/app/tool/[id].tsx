@@ -41,6 +41,7 @@ type LaserModule = typeof import('@/components/CameraLaserLevel');
 type MappingModule = typeof import('@/components/MappingTool');
 type DocScanModule = typeof import('@/components/DocScanTool');
 type TourModule = typeof import('@/components/TourTool');
+type NoiseModule = typeof import('@/components/NoiseMeterTool');
 
 const lazyCache = new Map<string, unknown>();
 function lazyRequire<T>(key: string, load: () => T): T | null {
@@ -226,6 +227,23 @@ function SheetTool({
     return (
       <ToolFrame key="tour" tool="tour" onClose={onClose}>
         {Tour ? <Tour /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+
+  if (id === 'noise') {
+    if (fallback) {
+      return (
+        <ToolFrame key="noise" tool="noise" onClose={onClose}>
+          <SensorFallback info={fallback} />
+        </ToolFrame>
+      );
+    }
+    const mod = lazyRequire<NoiseModule>('noise', () => require('@/components/NoiseMeterTool') as NoiseModule);
+    const Noise = mod?.NoiseMeterTool ?? null;
+    return (
+      <ToolFrame key="noise" tool="noise" onClose={onClose}>
+        {Noise ? <Noise /> : <SensorFallback info={GENERIC_FALLBACK} />}
       </ToolFrame>
     );
   }
