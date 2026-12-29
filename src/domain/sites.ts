@@ -54,6 +54,10 @@ export interface SiteSummary {
   role: SiteRole;
   owner_user_id: string;
   counts: SiteCounts;
+  /** 이 현장의 일정 개수 (2단계 — 개요 타일 · 목록 뱃지용) */
+  schedule_count?: number;
+  /** 견적 금액 — 관리자(owner)에게만 내려온다 (작업자·발주자 응답에는 키가 없다) */
+  quote_amount?: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -250,18 +254,22 @@ export function formatSiteWhere(site: { address?: string; area_pyeong?: number |
   return parts.join(' · ');
 }
 
-/** 카드 아래 붙은 것 개수 뱃지 — 0인 종류는 숨긴다 (3D · 도면 · 견적 · 발주 순) */
-export function siteCountBadges(counts: Partial<SiteCounts> | null | undefined): { key: keyof SiteCounts; label: string; count: number }[] {
+/** 카드 아래 붙은 것 개수 뱃지 — 0인 종류는 숨긴다 (3D · 일정 · 도면 · 견적 · 발주 순) */
+export function siteCountBadges(
+  counts: Partial<SiteCounts> | null | undefined,
+  scheduleCount: number = 0,
+): { key: keyof SiteCounts | 'schedules'; label: string; count: number }[] {
   const c = counts ?? {};
-  const defs: { key: keyof SiteCounts; label: string }[] = [
+  const defs: { key: keyof SiteCounts | 'schedules'; label: string }[] = [
     { key: 'splats', label: '3D' },
+    { key: 'schedules', label: '일정' },
     { key: 'drawings', label: '도면' },
     { key: 'quotes', label: '견적' },
     { key: 'orders', label: '발주' },
   ];
-  const out: { key: keyof SiteCounts; label: string; count: number }[] = [];
+  const out: { key: keyof SiteCounts | 'schedules'; label: string; count: number }[] = [];
   for (const d of defs) {
-    const n = Number((c as Record<string, unknown>)[d.key]) || 0;
+    const n = d.key === 'schedules' ? Number(scheduleCount) || 0 : Number((c as Record<string, unknown>)[d.key]) || 0;
     if (n > 0) out.push({ ...d, count: n });
   }
   return out;

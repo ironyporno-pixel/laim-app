@@ -4,16 +4,20 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ApiClientError, apiCreateSite, apiListSites, getStoredToken } from '@/api/client';
+import { ApiClientError, apiCreateSite, apiJoinSiteByCode, apiListSites, getStoredToken } from '@/api/client';
 import { BottomSheet } from '@/components/BottomSheet';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
 import {
   GlassBackButton,
   GlassCard,
+  SiteField,
   SiteFilterChips,
+  SiteFormError,
   SiteFormFields,
+  SiteFormHint,
   SiteStatusBadge,
+  SiteTextInput,
 } from '@/components/SiteBits';
 import { SwipeBack } from '@/components/SwipeBack';
 import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
@@ -33,6 +37,7 @@ import {
   type SiteSummary,
 } from '@/domain/sites';
 import { useApp } from '@/store/AppStore';
+import { normalizeInviteCodeInput, inviteCodeError } from '@/domain/siteMoney';
 import { GLASS } from '@/theme/spatial';
 
 /**
@@ -60,6 +65,12 @@ export default function SiteListScreen() {
   const [form, setForm] = useState<SiteFormValues>(EMPTY_SITE_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  // 4단계 — 초대 코드로 합류 (작업자·발주자 계정)
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [joinError, setJoinError] = useState<string | null>(null);
+  const [joinBusy, setJoinBusy] = useState(false);
 
   const load = useCallback(async () => {
     const token = getStoredToken();
@@ -93,6 +104,42 @@ export default function SiteListScreen() {
     setForm(EMPTY_SITE_FORM);
     setFormError(null);
     setCreateOpen(true);
+  };
+
+  const openJoin = () => {
+    setJoinCode('');
+    setJoinError(null);
+    setJoinOpen(true);
+  };
+
+  const submitJoin = async () => {
+    const token = getStoredToken();
+    if (!token) {
+      notify('로그인이 필요해요');
+      return;
+    }
+    const err = inviteCodeError(joinCode);
+    if (err) {
+      setJoinError(err);
+      return;
+    }
+    setJoinBusy(true);
+    setJoinError(null);
+    try {
+      const res = await apiJoinSiteByCode(token, normalizeInviteCodeInput(joinCode));
+      setJoinOpen(false);
+      notify(
+        res.joined
+          ? `「${res.site.title}」에 ${siteRoleLabel(res.role)}(으)로 합류했어요`
+          : `이미 「${res.site.title}」의 ${siteRoleLabel(res.role)}예요`,
+      );
+      void load();
+      router.push({ pathname: '/site/[id]', params: { id: res.site.id } } as never);
+    } catch (e) {
+      setJoinError(e instanceof ApiClientError ? e.message : '초대 코드로 합류하지 못했어요.');
+    } finally {
+      setJoinBusy(false);
+    }
   };
 
   const submitCreate = async () => {
@@ -174,6 +221,27 @@ export default function SiteListScreen() {
               </View>
             ) : (
               <>
+                {!errorText ? (
+                  <PressableScale
+                    onPress={openJoin}
+                    haptic="light"
+                    pressedScale={0.985}
+                    style={styles.joinRow}
+                    accessibilityRole="button"
+                    accessibilityLabel="초대 코드로 합류">
+                    <View style={styles.joinIconBox}>
+                      <Ionicons name="key-outline" size={20} color={GLASS.lime} />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.joinTitle}>코드로 합류</Text>
+                      <Text style={styles.joinSub} numberOfLines={1}>
+                        초대 코드를 넣으면 그 현장에 작업자·발주자로 들어와요
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={GLASS.text4} />
+                  </PressableScale>
+                ) : null}
+
                 <SiteFilterChips value={filter} onChange={setFilter} />
 
                 {errorText ? (
@@ -267,6 +335,49 @@ export default function SiteListScreen() {
             error={formError}
           />
         </BottomSheet>
+
+        {/* 코드로 합류 (4단계) */}
+        <BottomSheet
+          visible={joinOpen}
+          onClose={() => {
+            if (!joinBusy) setJoinOpen(false);
+          }}
+          title="코드로 합류"
+          subtitle="현장 관리자가 알려 준 초대 코드를 넣어요"
+          glass
+          footer={
+            <View style={styles.sheetFooter}>
+              <GhostButton label="취소" onPress={() => setJoinOpen(false)} disabled={joinBusy} style={{ flex: 1 }} />
+              <PrimaryButton
+                label={joinBusy ? '합류하는 중…' : '합류'}
+                onPress={() => void submitJoin()}
+                disabled={joinBusy}
+                style={{ flex: 1.4 }}
+              />
+            </View>
+          }>
+          <View style={{ gap: 14 }}>
+            <SiteField label="초대 코드" required>
+              <SiteTextInput
+                value={joinCode}
+                onChangeText={(t) => {
+                  setJoinCode(t.toUpperCase());
+                  if (joinError) setJoinError(null);
+                }}
+                placeholder="예: K7M2P9QX"
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={12}
+                style={{ letterSpacing: 2, fontSize: 20, fontWeight: '800' }}
+                accessibilityLabel="초대 코드"
+              />
+            </SiteField>
+            <SiteFormHint>
+              영문 대문자·숫자 6~8자리예요. 작업자로 초대받으면 일정 체크·자재 입고확인을, 발주자로 초대받으면 진행 상황 보기를 할 수 있어요.
+            </SiteFormHint>
+            <SiteFormError text={joinError} />
+          </View>
+        </BottomSheet>
       </View>
     </SwipeBack>
   );
@@ -275,7 +386,7 @@ export default function SiteListScreen() {
 function SiteListCard({ site, now, onPress }: { site: SiteSummary; now: number; onPress: () => void }) {
   const where = formatSiteWhere(site);
   const dday = siteDday(site.start_date, site.end_date, now);
-  const badges = siteCountBadges(site.counts);
+  const badges = siteCountBadges(site.counts, site.schedule_count ?? 0);
   const period = formatSitePeriod(site.start_date, site.end_date);
   const ddayColor =
     dday.tone === 'soon' ? GLASS.danger : dday.tone === 'active' ? GLASS.lime : GLASS.text4;
@@ -519,5 +630,42 @@ const styles = StyleSheet.create({
   sheetFooter: {
     flexDirection: 'row',
     gap: 10,
+  },
+
+  joinRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: 'rgba(200,255,62,0.07)',
+    borderWidth: 1,
+    borderColor: GLASS.border,
+    marginBottom: 12,
+  },
+  joinIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: GLASS.limeDim,
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.30)',
+  },
+  joinTitle: {
+    fontSize: 16,
+    lineHeight: 21,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    color: GLASS.text,
+  },
+  joinSub: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    color: GLASS.text3,
+    marginTop: 2,
   },
 });

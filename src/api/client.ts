@@ -11,7 +11,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { HomeConfig } from '@/domain/homeConfig';
 import type { CallServerDto } from '@/domain/call';
-import type { SiteDetail, SiteRole, SiteStatus, SiteSummary } from '@/domain/sites';
+import type { SiteDetail, SiteMember, SiteRole, SiteStatus, SiteSummary } from '@/domain/sites';
+import type { MyCalendarResponse, ScheduleStatus, SiteSchedule } from '@/domain/schedules';
+import type {
+  InviteRole,
+  SiteInvite,
+  SiteLedgerEntry,
+  SiteMaterialView,
+  SiteMoneySummary,
+  WalletResponse,
+} from '@/domain/siteMoney';
 import type { CommunityApiComment, CommunityApiPost } from '@/domain/community';
 import type {
   AppNotice,
@@ -712,6 +721,7 @@ export interface NewSitePayload {
   status?: SiteStatus;
   start_date?: string;
   end_date?: string;
+  quote_amount?: number | null;
 }
 
 /** GET /api/sites — 내 현장 목록 (로그인 필요) */
@@ -774,4 +784,290 @@ export function apiSetSiteRole(token: string, siteId: string, role: SiteRole): P
     token,
     body: { role },
   });
+}
+
+/* ───────────── 현장 노트 2단계 — 일정 · 내 달력 (2026-12-29) ───────────── */
+
+export interface SiteScheduleListResponse {
+  ok: true;
+  schedules: SiteSchedule[];
+  month: string | null;
+}
+
+export interface SiteScheduleResponse {
+  ok: true;
+  schedule: SiteSchedule;
+}
+
+export interface SiteSchedulePresetResponse {
+  ok: true;
+  created: number;
+  schedules: SiteSchedule[];
+}
+
+export interface SiteSchedulePayload {
+  title?: string;
+  process_code?: string | null;
+  work_date: string;
+  end_date?: string;
+  assignee_name?: string;
+  memo?: string;
+}
+
+/** GET /api/sites/:id/schedules — 현장 일정 목록 (month 를 빼면 전체) */
+export function apiListSiteSchedules(token: string, siteId: string, month?: string): Promise<SiteScheduleListResponse> {
+  const q = month ? `?month=${encodeURIComponent(month)}` : '';
+  return request<SiteScheduleListResponse>(`/sites/${encodeURIComponent(siteId)}/schedules${q}`, { token });
+}
+
+/** POST /api/sites/:id/schedules — 일정 1건 추가 (관리자) */
+export function apiCreateSiteSchedule(
+  token: string,
+  siteId: string,
+  payload: SiteSchedulePayload & { status?: ScheduleStatus },
+): Promise<SiteScheduleResponse> {
+  return request<SiteScheduleResponse>(`/sites/${encodeURIComponent(siteId)}/schedules`, {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+}
+
+/** POST /api/sites/:id/schedules { preset: 'auto21' } — 공정 21종 기본 일정 채우기 (관리자) */
+export function apiCreateSiteSchedulePreset(
+  token: string,
+  siteId: string,
+  startDate?: string,
+  replace?: boolean,
+): Promise<SiteSchedulePresetResponse> {
+  const body: Record<string, unknown> = { preset: 'auto21' };
+  if (startDate) body.start_date = startDate;
+  if (replace) body.replace = true;
+  return request<SiteSchedulePresetResponse>(`/sites/${encodeURIComponent(siteId)}/schedules`, {
+    method: 'POST',
+    token,
+    body,
+  });
+}
+
+/** PATCH /api/sites/:id/schedules/:scheduleId — 일정 편집 (관리자) · 상태만은 작업자도 */
+export function apiUpdateSiteSchedule(
+  token: string,
+  siteId: string,
+  scheduleId: string,
+  patch: Partial<SiteSchedulePayload> & { status?: ScheduleStatus; process_code?: string | null },
+): Promise<SiteScheduleResponse> {
+  return request<SiteScheduleResponse>(
+    `/sites/${encodeURIComponent(siteId)}/schedules/${encodeURIComponent(scheduleId)}`,
+    { method: 'PATCH', token, body: patch },
+  );
+}
+
+/** DELETE /api/sites/:id/schedules/:scheduleId — 일정 삭제 (관리자) */
+export function apiDeleteSiteSchedule(
+  token: string,
+  siteId: string,
+  scheduleId: string,
+): Promise<{ ok: true; deleted: string }> {
+  return request<{ ok: true; deleted: string }>(
+    `/sites/${encodeURIComponent(siteId)}/schedules/${encodeURIComponent(scheduleId)}`,
+    { method: 'DELETE', token },
+  );
+}
+
+/** GET /api/my/calendar?month=YYYY-MM — 내가 속한 모든 현장의 일정을 날짜별로 */
+export function apiGetMyCalendar(token: string, month?: string): Promise<MyCalendarResponse> {
+  const q = month ? `?month=${encodeURIComponent(month)}` : '';
+  return request<MyCalendarResponse>(`/my/calendar${q}`, { token });
+}
+
+/* ───────────── 현장 노트 3단계 — 자재 발주 · 돈 원장 · 내 지갑 (2026-12-29) ───────────── */
+
+export interface SiteMaterialListResponse {
+  ok: true;
+  materials: SiteMaterialView[];
+  /** 관리자 응답에만 있다 */
+  total?: number;
+}
+
+export interface SiteMaterialPayload {
+  name?: string;
+  unit_price?: number;
+  qty?: number;
+  arrival_date?: string;
+  process_code?: string | null;
+  status?: 'ordered' | 'received';
+  vendor?: string;
+  memo?: string;
+}
+
+/** GET /api/sites/:id/materials — 관리자는 단가·금액 포함 전체, 작업자는 이름·도착일·공정·상태만 */
+export function apiListSiteMaterials(token: string, siteId: string): Promise<SiteMaterialListResponse> {
+  return request<SiteMaterialListResponse>(`/sites/${encodeURIComponent(siteId)}/materials`, { token });
+}
+
+export function apiCreateSiteMaterial(
+  token: string,
+  siteId: string,
+  payload: SiteMaterialPayload,
+): Promise<{ ok: true; material: SiteMaterialView }> {
+  return request<{ ok: true; material: SiteMaterialView }>(`/sites/${encodeURIComponent(siteId)}/materials`, {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+}
+
+export function apiUpdateSiteMaterial(
+  token: string,
+  siteId: string,
+  materialId: string,
+  patch: SiteMaterialPayload,
+): Promise<{ ok: true; material: SiteMaterialView }> {
+  return request<{ ok: true; material: SiteMaterialView }>(
+    `/sites/${encodeURIComponent(siteId)}/materials/${encodeURIComponent(materialId)}`,
+    { method: 'PATCH', token, body: patch },
+  );
+}
+
+export function apiDeleteSiteMaterial(
+  token: string,
+  siteId: string,
+  materialId: string,
+): Promise<{ ok: true; deleted: string }> {
+  return request<{ ok: true; deleted: string }>(
+    `/sites/${encodeURIComponent(siteId)}/materials/${encodeURIComponent(materialId)}`,
+    { method: 'DELETE', token },
+  );
+}
+
+export interface SiteLedgerResponse {
+  ok: true;
+  entries: SiteLedgerEntry[];
+  summary: SiteMoneySummary;
+}
+
+export interface SiteLedgerPayload {
+  kind?: SiteLedgerEntry['kind'];
+  title?: string;
+  amount?: number;
+  work_date?: string;
+  schedule_id?: string | null;
+  user_id?: string | null;
+  paid?: boolean;
+  memo?: string;
+}
+
+/** GET /api/sites/:id/ledger — 돈 원장 + 요약 (관리자 전용) */
+export function apiListSiteLedger(token: string, siteId: string): Promise<SiteLedgerResponse> {
+  return request<SiteLedgerResponse>(`/sites/${encodeURIComponent(siteId)}/ledger`, { token });
+}
+
+export function apiCreateSiteLedgerEntry(
+  token: string,
+  siteId: string,
+  payload: SiteLedgerPayload & { kind: SiteLedgerEntry['kind']; title: string; amount: number },
+): Promise<{ ok: true; entry: SiteLedgerEntry; summary: SiteMoneySummary }> {
+  return request<{ ok: true; entry: SiteLedgerEntry; summary: SiteMoneySummary }>(
+    `/sites/${encodeURIComponent(siteId)}/ledger`,
+    { method: 'POST', token, body: payload },
+  );
+}
+
+export function apiUpdateSiteLedgerEntry(
+  token: string,
+  siteId: string,
+  entryId: string,
+  patch: SiteLedgerPayload,
+): Promise<{ ok: true; entry: SiteLedgerEntry; summary: SiteMoneySummary }> {
+  return request<{ ok: true; entry: SiteLedgerEntry; summary: SiteMoneySummary }>(
+    `/sites/${encodeURIComponent(siteId)}/ledger/${encodeURIComponent(entryId)}`,
+    { method: 'PATCH', token, body: patch },
+  );
+}
+
+export function apiDeleteSiteLedgerEntry(
+  token: string,
+  siteId: string,
+  entryId: string,
+): Promise<{ ok: true; deleted: string; summary: SiteMoneySummary }> {
+  return request<{ ok: true; deleted: string; summary: SiteMoneySummary }>(
+    `/sites/${encodeURIComponent(siteId)}/ledger/${encodeURIComponent(entryId)}`,
+    { method: 'DELETE', token },
+  );
+}
+
+/** GET /api/my/wallet?month=YYYY-MM — 행위 기반 내 지갑 */
+export function apiGetMyWallet(token: string, month?: string): Promise<WalletResponse> {
+  const q = month ? `?month=${encodeURIComponent(month)}` : '';
+  return request<WalletResponse>(`/my/wallet${q}`, { token });
+}
+
+/** PATCH /api/my/wallet/:entryId — 입금 완료/대기 토글 (관리자 또는 내 명의 행) */
+export function apiSetWalletEntryPaid(
+  token: string,
+  entryId: string,
+  paid: boolean,
+): Promise<{ ok: true; id: string; paid: boolean }> {
+  return request<{ ok: true; id: string; paid: boolean }>(`/my/wallet/${encodeURIComponent(entryId)}`, {
+    method: 'PATCH',
+    token,
+    body: { paid },
+  });
+}
+
+/* ───────────── 현장 노트 4단계 — 초대 코드 · 멤버 · 코드로 합류 (2026-12-29) ───────────── */
+
+export interface SiteInviteListResponse {
+  ok: true;
+  invites: SiteInvite[];
+}
+
+export interface SiteInviteResponse {
+  ok: true;
+  invite: SiteInvite;
+}
+
+/** GET /api/sites/:id/invites — 활성 초대 코드 목록 (관리자) */
+export function apiListSiteInvites(token: string, siteId: string): Promise<SiteInviteListResponse> {
+  return request<SiteInviteListResponse>(`/sites/${encodeURIComponent(siteId)}/invites`, { token });
+}
+
+/** POST /api/sites/:id/invites — 초대 코드 생성 (관리자) */
+export function apiCreateSiteInvite(
+  token: string,
+  siteId: string,
+  payload: { role: InviteRole; expires_in_days?: number; max_uses?: number | null },
+): Promise<SiteInviteResponse> {
+  return request<SiteInviteResponse>(`/sites/${encodeURIComponent(siteId)}/invites`, {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+}
+
+/** DELETE /api/sites/:id/invites/:code — 초대 코드 폐기 (관리자) */
+export function apiRevokeSiteInvite(token: string, siteId: string, code: string): Promise<{ ok: true; revoked: string }> {
+  return request<{ ok: true; revoked: string }>(
+    `/sites/${encodeURIComponent(siteId)}/invites/${encodeURIComponent(code)}`,
+    { method: 'DELETE', token },
+  );
+}
+
+export interface JoinSiteResponse {
+  ok: true;
+  joined: boolean;
+  already_member: boolean;
+  role: SiteRole;
+  site: SiteDetail;
+}
+
+/** POST /api/sites/join { code } — 초대 코드로 현장에 합류 (작업자 · 발주자 계정) */
+export function apiJoinSiteByCode(token: string, code: string): Promise<JoinSiteResponse> {
+  return request<JoinSiteResponse>('/sites/join', { method: 'POST', token, body: { code } });
+}
+
+/** GET /api/sites/:id/members — 현장 사람 목록 (역할·이름만) */
+export function apiListSiteMembers(token: string, siteId: string): Promise<{ ok: true; members: SiteMember[] }> {
+  return request<{ ok: true; members: SiteMember[] }>(`/sites/${encodeURIComponent(siteId)}/members`, { token });
 }

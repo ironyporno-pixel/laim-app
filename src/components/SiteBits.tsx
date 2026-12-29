@@ -357,6 +357,35 @@ function Field({ label, required, children }: { label: string; required?: boolea
   );
 }
 
+/** 폼 칸 — 일정(2단계) · 자재·돈(3단계) 시트가 같이 쓴다 */
+export function SiteField({ label, required, children }: { label: string; required?: boolean; children: React.ReactNode }) {
+  return <Field label={label} required={required}>{children}</Field>;
+}
+
+/** 유리 입력칸 — 큰 글씨 · 48 높이 (SiteFormFields 와 같은 모양) */
+export function SiteTextInput(props: React.ComponentProps<typeof TextInput>) {
+  return (
+    <TextInput
+      placeholderTextColor="rgba(255,255,255,0.32)"
+      {...props}
+      style={[styles.input, props.style]}
+    />
+  );
+}
+
+export function SiteFormHint({ children }: { children: React.ReactNode }) {
+  return <Text style={styles.fieldHint}>{children}</Text>;
+}
+
+export function SiteFormError({ text }: { text: string | null }) {
+  if (!text) return null;
+  return (
+    <Text style={styles.formError} accessibilityRole="alert">
+      {text}
+    </Text>
+  );
+}
+
 const styles = StyleSheet.create({
   card: {
     backgroundColor: GLASS.card,

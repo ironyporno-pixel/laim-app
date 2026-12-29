@@ -130,22 +130,31 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
       showsVerticalScrollIndicator={false}>
       <Text style={styles.title}>마이</Text>
 
-        {/* 현장 노트 1단계 (2026-12-29) — 맨 위 「내 달력」 · 「내 지갑」 두 칸 (지금은 자리만 · 내용은 뒤 단계) */}
+        {/* 현장 노트 2·3단계 (2026-12-29) — 맨 위 「내 달력」 · 「내 지갑」 두 칸 (진짜 화면으로 이동) */}
         <View style={styles.quickTiles}>
-          <View style={styles.quickTile} accessibilityLabel="내 달력, 준비 중">
+          <PressableScale
+            onPress={() => navigate(() => router.push('/site/calendar' as never))}
+            haptic="light"
+            accessibilityRole="button"
+            accessibilityLabel="내 달력, 내 현장 일정 모아보기"
+            style={styles.quickTile}>
             <View style={styles.quickIconBox}>
               <Ionicons name="calendar-outline" size={21} color={colors.lime} />
             </View>
             <Text style={styles.quickTitle}>내 달력</Text>
-            <Text style={styles.quickSub}>준비 중</Text>
-          </View>
-          <View style={styles.quickTile} accessibilityLabel="내 지갑, 준비 중">
+            <Text style={styles.quickSub}>내 현장 일정 모아보기</Text>
+          </PressableScale>
+          <PressableScale
+            onPress={() => navigate(() => router.push('/wallet' as never))}
+            haptic="light"
+            accessibilityRole="button"
+            accessibilityLabel="내 지갑, 받을 돈과 나갈 돈·내 일당">
             <View style={styles.quickIconBox}>
               <Ionicons name="wallet-outline" size={21} color={colors.lime} />
             </View>
             <Text style={styles.quickTitle}>내 지갑</Text>
-            <Text style={styles.quickSub}>준비 중</Text>
-          </View>
+            <Text style={styles.quickSub}>받을 돈 · 나갈 돈 · 내 일당</Text>
+          </PressableScale>
         </View>
 
         {/* 체험 모드일 때 — 로그인 · 회원가입 바로가기 */}
