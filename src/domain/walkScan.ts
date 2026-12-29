@@ -1849,9 +1849,12 @@ export function findWalkSplatResult(list: WalkSplatResult[], jobId: string | nul
 
 /**
  * 사진을 다 올려 둔 업로드 세션(stagedUploadId)을 앱을 다시 열었을 때 이어 써도 되는지.
- *  · 서버 스테이징 TTL 이 마지막 chunk + 30분이라, 너무 오래된 세션이면 버리고 프레임으로 다시 올리게 한다.
+ *  · 2026-12-29(서버 자동 commit): GPU 가 ready 가 되면 서버(reap cron)가 대신 commit 해 주어, 앱을 다시 열었을 때는
+ *    이 세션이 이미 committed(잡 진행 중 · 결과 보관까지 기한 90분)일 수 있다. 그래서 앱이 임의로 25분에 버리지 않고,
+ *    90분 안이면 그 세션으로 commit 을 먼저 불러 본다 — 서버가 404 upload_not_found 를 주면 그때 세션을 버리고
+ *    기기 프레임으로 다시 올린다. (열려 있는 세션은 서버가 기동 중에 만료를 늘려 주고, 마지막 chunk + 30분이 기본 TTL)
  */
-export const WALK_SPLAT_STAGED_RESUME_MAX_MS = 25 * 60 * 1000;
+export const WALK_SPLAT_STAGED_RESUME_MAX_MS = 90 * 60 * 1000;
 
 export function walkSplatStagedResumable(job: WalkSplatJob | null | undefined, now: number): boolean {
   if (!job || !isValidSplatJobId(job.stagedUploadId ?? null)) return false;

@@ -1638,8 +1638,9 @@ test('사진 먼저 올리기(2026-12-29): commit 503 splat_waking 뒤 stagedUpl
   const proc = deserializeWalkSplatJob(JSON.stringify({ v: 1, id: 'ws-s', phase: 'processing', createdAt: now, stagedUploadId: JOB, stagedAt: now }), now);
   assert.equal(proc.stagedUploadId, null);
 
-  // 스테이징 TTL(마지막 chunk + 30분)보다 오래 지난 세션은 이어 쓰지 않는다
-  assert.equal(WALK_SPLAT_STAGED_RESUME_MAX_MS, 25 * 60 * 1000);
+  // 2026-12-29(서버 자동 commit): 앱을 다시 열었을 때 세션은 이미 서버가 commit 했을 수 있어 90분까지 이어 쓴다
+  //  (서버가 404 upload_not_found 를 주면 그때 세션을 버리고 기기 프레임으로 다시 올린다)
+  assert.equal(WALK_SPLAT_STAGED_RESUME_MAX_MS, 90 * 60 * 1000);
   assert.equal(walkSplatStagedResumable(staged, now + 60_000 + WALK_SPLAT_STAGED_RESUME_MAX_MS), true);
   assert.equal(walkSplatStagedResumable(staged, now + 60_000 + WALK_SPLAT_STAGED_RESUME_MAX_MS + 1), false);
   assert.equal(walkSplatStagedResumable(job, now), false);
