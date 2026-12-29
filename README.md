@@ -178,3 +178,14 @@ projects/laim-app/
 - **2D 평면도** — `src/components/RoomPlanDiagram.tsx`: RN View 절대 위치 + `rotate`(추가 라이브러리 없음). 벽(흰/잉크 막대) · 문(라임) · 창문(골드) · 개구부(회색), 벽 가로 치수(mm) 라벨, 방 가운데 면적(평), 범례. 스캔 결과 카드의 "2D 평면도" 상자에 표시.
 - **물량 계산기 자동 입력** — 스캔 결과의 "물량 계산기로 보내기" → 물량 계산 탭이 스캔 값으로 열린다. `입력 방식: 스캔 면적 그대로 / 가로×세로 직접` 칩이 생기고, 스캔 모드에서는 바닥 ㎡·벽면 ㎡(문·창문 미공제 겉면적)·평균 천장고·둘레·벽 면 수를 그대로 쓰며, 직접 모드에는 같은 면적·같은 둘레를 갖는 등가 직사각형(5.4×3.8 등)을 채워 결과가 일치한다. 스캔 값을 지우면 기존 기본값(4.5/3.6/2.35)으로 돌아간다.
 - **수공간 견적 스튜디오 연동** — 스캔 결과의 "수공간 견적 스튜디오로 보내기" → `https://laim.co.kr/quote/?scan=1&fa=<바닥㎡>&wa=<벽㎡>&ch=<천장고m>&pm=<둘레m>&dn=<문>&wn=<창문>&on=<개구부>&wl=<벽 수>&rm=<방 수>[&fe=1]` 를 앱 안 브라우저 시트(`expo-web-browser`)로 연다. 받는 쪽(`laim-web/quote/index.html` 4b·SCAN 블록)은 요약만 검증해 `localStorage['iqp_scan_import']` 에 두고 주소에서 파라미터를 지운다 → 관리자 스튜디오 상단 "3D 스캔" 바(이 치수로 새 견적 시작 / 치수만으로 견적 다듬기 / 지우기) → `parseConsultation(text, { scan })` 가 상담 메모에 평형이 없을 때 스캔 면적으로 평형·면적·평당 추정을 채우고, 견적 초안에 `scan` 이 붙어 견적 다듬기(STEP 2) 카드에 치수와 "평형에 넣기/빼기"가 보인다.
+
+---
+
+## 10. 2026-12-29 — 소셜 로그인 4종 (Apple · 카카오 · 네이버 · 구글, 네이티브 SDK)
+
+- **네이티브 SDK**: `expo-apple-authentication@58.0.3` · `@react-native-seoul/kakao-login@7.2.0` · `@react-native-seoul/naver-login@6.0.0` · `@react-native-google-signin/google-signin@17.0.0`. 새 빌드(빌드 24)부터 동작하며, 웹(`laim.co.kr/app`)에는 소셜 버튼을 두지 않는다(웹은 휴대폰 번호 OTP 로그인만).
+- **빌드 설정**: `oauth.config.js`(키) → `app.config.js` 가 config plugin(Info.plist URL scheme · `KAKAO_APP_KEY` · reversed client ID · entitlement `com.apple.developer.applesignin`)과 `expo.extra.oauth`(런타임 값)로 꽂는다. `app.json` 에 `ios.usesAppleSignIn: true`, `LSApplicationQueriesSchemes`(카카오) 추가. 키가 비면 그 공급자 플러그인은 꺼지고 버튼에 "준비 중" 배지가 붙는다 — 준비물: `notes/라임-소셜-로그인-준비물.md`.
+- **흐름**: `src/auth/socialAuth.ts` 가 SDK 로 신원 증명(Apple identityToken + 첫 로그인 fullName · Google idToken · 카카오/네이버 accessToken)을 받아 `POST /api/auth/oauth/:provider` 로 보낸다. 서버가 검증해 이미 아는 계정이면 세션을 주고(`AppStore.startSocialLogin` → `enterLive`), 처음 보는 소셜이면 휴대폰 확인 티켓을 돌려준다(`AppStore.socialPending`) → `LoginSheet` 가 "활동명·휴대폰 번호 확인" 단계로 바뀌어 `verifyOtp(..., socialTicket)` 로 가입·연결을 마친다.
+- **순수 규칙** `src/domain/socialAuth.ts` (`tests/socialAuth.test.mjs` 14개): 설정 파싱 · 공급자별 준비 여부 · 응답 해석 · 이름 힌트 · 오류 문구.
+- **화면**: `src/components/SocialLoginButtons.tsx` — 같은 크기 2×2 타일(Apple 첫 자리 · 지침 4.8), 브랜드 색(카카오 노랑 · 네이버 초록 · 구글 흰색 · 애플 검정), 준비 중 배지. `src/app/index.tsx` 는 유리 카드 안에 소셜 타일 + "또는" + 휴대폰 번호 버튼, `LoginSheet.tsx` 는 시트 첫 단계에 같은 타일을 둔다.
+- **개인정보처리방침**(`src/data/seed.ts` TERMS.privacy, `laim-web/privacy/index.html`): 소셜 로그인 수집 항목(계정 식별자 · 이메일 · 닉네임 · 프로필 사진)과 Apple·카카오·네이버·Google 항목 추가.

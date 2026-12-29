@@ -1,16 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { PrimaryButton } from './Buttons';
+import { SocialLoginButtons } from './SocialLoginButtons';
 import { ApiClientError } from '@/api/client';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 import { ROLES } from '@/data/seed';
 import { ROLE_META } from '@/domain/format';
 import { ACCOUNT_TYPES } from '@/domain/roles';
+import { SOCIAL_PROVIDER_LABEL, socialNameHint } from '@/domain/socialAuth';
 import type { WorkerRole } from '@/domain/types';
 
 
@@ -31,6 +33,10 @@ export function formatPhoneInput(raw: string): string {
  * 휴대폰 번호 + 인증번호 로그인 · 회원가입 시트.
  * 번호를 넣고 인증번호 한 번만 받으면 로그인(새 번호면 이름만 정하고 가입)까지 끝난다 — 비밀번호 없음.
  * 문자 발송(알리고) 승인 전에는 인증번호가 화면에 표시된다.
+ *
+ * 맨 위에 소셜 로그인 4종(네이티브 SDK)을 같은 크기 타일로 두고, 그 아래 "또는" 과 휴대폰 번호 로그인이 온다.
+ * 소셜 로그인이 처음 보는 계정이면(AppStore.socialPending) 시트가 활동명·휴대폰 번호 확인 단계로 바뀌고,
+ * 인증번호 확인 때 socialTicket 을 함께 보내 가입·연결까지 끝낸다.
  */
 export function LoginSheet({
   visible,
@@ -42,7 +48,8 @@ export function LoginSheet({
   onDone: () => void;
 }) {
   const router = useRouter();
-  const { requestOtp, verifyOtp, notify } = useApp();
+  const { requestOtp, verifyOtp, notify, socialPending, clearSocialPending } = useApp();
+  const showSocial = Platform.OS !== 'web';
   /** 숫자만 저장한다 — 화면에는 formatPhoneInput 으로 하이픈을 붙여 보여 준다 */
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
@@ -60,6 +67,13 @@ export function LoginSheet({
   const cooldownRef = useRef(0);
   cooldownRef.current = cooldown;
 
+  /** 소셜 로그인 뒤 휴대폰 번호 확인 대기 중 — 프로필(활동명·유형·역할·동의)까지 함께 받는다 */
+  const socialMode = !!socialPending;
+  /** 이름(활동명) 칸을 보여 줄 때: 휴대폰 OTP 가 새 번호라고 알렸을 때(needsName) 또는 소셜 가입 확인 중 */
+  const profileFields = needsName || socialMode;
+  /** 시트 첫 단계(번호 입력 전)에만 맨 위에 소셜 로그인 4종을 보여 준다 */
+  const showSocialSection = showSocial && !socialMode && !needsName && !codeSent;
+
   useEffect(() => {
     if (!visible) {
       setError('');
@@ -72,8 +86,25 @@ export function LoginSheet({
       setRole('기공');
       setDevCode(null);
       setCooldown(0);
+      // 시트를 닫으면 남아 있는 소셜 가입 티켓은 버린다 — 다시 소셜 버튼을 누르면 새 티켓을 받는다
+      clearSocialPending();
     }
-  }, [visible]);
+  }, [visible, clearSocialPending]);
+
+  // 소셜 로그인이 새 계정을 돌려주면: 활동명 칸에 소셜 닉네임(있으면)을 미리 채우고 확인 단계를 연다
+  useEffect(() => {
+    if (!socialPending) return;
+    setError('');
+    setBusy(false);
+    setCode('');
+    setCodeSent(false);
+    setNeedsName(false);
+    setDevCode(null);
+    setCooldown(0);
+    setAccountType('작업자');
+    setRole('기공');
+    setName(socialNameHint(socialPending));
+  }, [socialPending]);
 
   // 재요청 쿨다운 카운트다운
   useEffect(() => {
@@ -131,18 +162,25 @@ export function LoginSheet({
       setError('인증번호 6자리를 입력해 주세요.');
       return;
     }
-    if (needsName && name.trim().length < 1) {
+    if (profileFields && name.trim().length < 1) {
       setError('이름(활동명)을 입력해 주세요.');
       return;
     }
-    if (needsName && !agreed) {
+    if (profileFields && !agreed) {
       setError('이용약관과 개인정보처리방침에 동의해 주세요.');
       return;
     }
     setBusy(true);
     setError('');
     try {
-      const res = await verifyOtp(phoneDigits, code, needsName ? name.trim() : undefined, accountType, role);
+      const res = await verifyOtp(
+        phoneDigits,
+        code,
+        profileFields ? name.trim() : undefined,
+        accountType,
+        role,
+        socialPending?.ticket,
+      );
       if (res.needsName) {
         setNeedsName(true);
         return;
@@ -178,11 +216,19 @@ export function LoginSheet({
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      title={needsName ? '라임 회원가입' : '휴대폰 번호로 시작하기'}
+      title={
+        socialMode
+          ? `${SOCIAL_PROVIDER_LABEL[socialPending.provider]} 계정으로 시작하기`
+          : needsName
+            ? '라임 회원가입'
+            : '휴대폰 번호로 시작하기'
+      }
       subtitle={
-        needsName
-          ? '거의 다 됐어요. 이름(활동명)만 정하면 가입 끝이에요'
-          : '휴대폰 번호를 넣고 인증번호 한 번만 받으면 돼요. 비밀번호는 없어요'
+        socialMode
+          ? '활동명과 휴대폰 번호만 확인하면 가입이 끝나요. 이미 가입한 번호면 그 계정에 연결돼요'
+          : needsName
+            ? '거의 다 됐어요. 이름(활동명)만 정하면 가입 끝이에요'
+            : '휴대폰 번호를 넣고 인증번호 한 번만 받으면 돼요. 비밀번호는 없어요'
       }
       footer={
         <PrimaryButton
@@ -193,14 +239,38 @@ export function LoginSheet({
                 ? cooldown > 0
                   ? `인증번호 받기 (${cooldown}초)`
                   : '인증번호 받기'
-                : needsName
+                : profileFields
                   ? '가입하고 시작하기'
                   : '인증번호 확인'
           }
           onPress={submit}
-          disabled={busy || (!codeSent && cooldown > 0) || (needsName && !agreed)}
+          disabled={busy || (!codeSent && cooldown > 0) || (profileFields && !agreed)}
         />
       }>
+      {/* 소셜 로그인 4종 — 시트 첫 단계에만. 같은 크기 타일로 Apple·카카오·네이버·구글 (지침 4.8) */}
+      {showSocialSection ? (
+        <>
+          <SocialLoginButtons variant="sheet" onSignedIn={onDone} />
+          <View style={styles.orRow}>
+            <View style={styles.orLine} />
+            <Text style={styles.orText}>또는 휴대폰 번호로</Text>
+            <View style={styles.orLine} />
+          </View>
+        </>
+      ) : null}
+
+      {socialMode ? (
+        <View style={styles.socialCard}>
+          <Ionicons name="shield-checkmark-outline" size={18} color={colors.limeInk} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.socialCardTitle}>{SOCIAL_PROVIDER_LABEL[socialPending.provider]} 계정으로 시작해요</Text>
+            <Text style={styles.socialCardSub} numberOfLines={1}>
+              {socialPending.email ? `${socialPending.email} · ` : ''}휴대폰 번호만 한 번 확인하면 돼요
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
       <Text style={styles.label}>휴대폰 번호</Text>
       <View style={styles.phoneRow}>
         <TextInput
@@ -286,7 +356,7 @@ export function LoginSheet({
         </>
       ) : null}
 
-      {needsName ? (
+      {profileFields ? (
         <>
           <Text style={styles.label}>이름 (활동명)</Text>
           <TextInput
@@ -376,6 +446,45 @@ export function LoginSheet({
 }
 
 const styles = themedStyles(() => StyleSheet.create({
+  orRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: -2,
+    marginBottom: -6,
+  },
+  orLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.line2,
+  },
+  orText: {
+    ...type.small,
+    color: colors.ink4,
+    fontSize: 12,
+  },
+  socialCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.cardAccent,
+  },
+  socialCardTitle: {
+    ...type.chip,
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.limeInk,
+  },
+  socialCardSub: {
+    ...type.small,
+    color: colors.ink2,
+    marginTop: 1,
+  },
   label: {
     ...type.chip,
     color: colors.ink,

@@ -63,6 +63,14 @@ import { clockLabel, formatNumber, formatPay, haversineKm, splitRoles } from '@/
 import * as api from '@/api/client';
 import { registerPushTokenForSession, unregisterPushTokenForSession } from '@/utils/push';
 import type { SyncResponse } from '@/api/client';
+import { currentOAuthClientConfig, isSocialCancel, runNativeSocialLogin, socialLoginErrorText } from '@/auth/socialAuth';
+import {
+  SOCIAL_PROVIDER_LABEL,
+  isSocialProviderConfigured,
+  socialLoginErrorMessage,
+  type SocialPending,
+  type SocialProvider,
+} from '@/domain/socialAuth';
 import { applyThemeSkin, colors, getThemeSkin, radius, shadow, sp, type, themedStyles, useThemeVersion } from '@/theme/tokens';
 import type { ThemeSkin } from '@/theme/tokens';
 
@@ -518,7 +526,25 @@ interface AppContextValue {
   /** 휴대폰 번호로 6자리 인증번호 요청 (문자 미연동 동안에는 devCode 도 돌려준다) */
   requestOtp: (phone: string) => Promise<{ smsSent: boolean; devCode?: string }>;
   /** 인증번호 확인 → 기존 번호면 로그인, 새 번호면 needsName:true (그 뒤 이름과 함께 다시 부르면 가입 완료) */
-  verifyOtp: (phone: string, code: string, name?: string, accountType?: string, role?: WorkerRole) => Promise<{ needsName: boolean; isNew?: boolean }>;
+  verifyOtp: (
+    phone: string,
+    code: string,
+    name?: string,
+    accountType?: string,
+    role?: WorkerRole,
+    socialTicket?: string,
+  ) => Promise<{ needsName: boolean; isNew?: boolean }>;
+  /**
+   * 소셜 로그인(네이티브 SDK) 시작.
+   *  · 'signed-in'  — 바로 로그인 완료(실서버 모드)
+   *  · 'needs-phone' — 처음 보는 소셜 계정: socialPending 에 티켓이 담기고 LoginSheet 의 휴대폰 확인 단계를 연다
+   *  · 'dismissed'  — 사용자가 취소했거나 실패(문구는 notify 로 안내)
+   *  · 'not-ready'  — 이 빌드에 SDK 키가 없어 준비 중
+   */
+  startSocialLogin: (provider: SocialProvider) => Promise<'signed-in' | 'needs-phone' | 'dismissed' | 'not-ready'>;
+  /** 새 소셜 계정의 휴대폰 번호 확인 대기 정보 (없으면 null) */
+  socialPending: SocialPending | null;
+  clearSocialPending: () => void;
   /** 로그아웃 → 체험 모드로 돌아간다 */
   logout: () => Promise<void>;
   /** 회원 탈퇴 — 계정과 연결된 공고·지원·채팅·후기·사진을 서버에서 지우고 체험 모드로 돌아간다 */
@@ -631,6 +657,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ledger, setLedger] = useState<LedgerEntry[]>(() => loadLocal(LS_KEYS.ledger, defaultLedger()));
   const [blocked, setBlocked] = useState<BlockedUser[]>(() => loadLocal(LS_KEYS.blocked, defaultBlocked()));
   const [myReports, setMyReports] = useState<MyReportItem[]>(() => loadLocal(LS_KEYS.reports, [] as MyReportItem[]));
+  /** 새 소셜 계정이 휴대폰 번호 확인(OTP)을 기다리는 중이면 그 티켓 정보 — LoginSheet 가 확인 단계를 연다 */
+  const [socialPending, setSocialPending] = useState<SocialPending | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
   const modeRef = useRef<AppMode>('demo');
@@ -765,13 +793,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const verifyOtp = useCallback(
-    async (phone: string, code: string, name?: string, accountType?: string, role?: WorkerRole) => {
-      const res = await api.apiOtpVerify({ phone, code, name, accountType, role });
+    async (phone: string, code: string, name?: string, accountType?: string, role?: WorkerRole, socialTicket?: string) => {
+      const res = await api.apiOtpVerify({ phone, code, name, accountType, role, socialTicket });
       if (res.needsName) return { needsName: true };
       await enterLive(res.token);
+      setSocialPending(null);
       return { needsName: false, isNew: res.isNew };
     },
     [enterLive],
+  );
+
+  const clearSocialPending = useCallback(() => setSocialPending(null), []);
+
+  const startSocialLogin = useCallback(
+    async (provider: SocialProvider): Promise<'signed-in' | 'needs-phone' | 'dismissed' | 'not-ready'> => {
+      const cfg = currentOAuthClientConfig();
+      if (!isSocialProviderConfigured(provider, cfg)) {
+        notify(`${SOCIAL_PROVIDER_LABEL[provider]} 로그인은 준비 중이에요. 지금은 휴대폰 번호로 로그인해 주세요.`);
+        return 'not-ready';
+      }
+      try {
+        const outcome = await runNativeSocialLogin(provider, cfg);
+        if (outcome.kind === 'session') {
+          await enterLive(outcome.token);
+          setSocialPending(null);
+          notify(outcome.isNew ? '가입 완료! 라임을 시작해요' : '로그인했어요 · 라임 서버에 연결됐어요');
+          return 'signed-in';
+        }
+        if (outcome.kind === 'needs-phone') {
+          setSocialPending(outcome.pending);
+          return 'needs-phone';
+        }
+        notify(socialLoginErrorMessage(undefined));
+        return 'dismissed';
+      } catch (err) {
+        if (isSocialCancel(err)) return 'dismissed';
+        notify(socialLoginErrorText(err));
+        return 'dismissed';
+      }
+    },
+    [enterLive, notify],
   );
 
   const logout = useCallback(async () => {
@@ -2346,6 +2407,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       removeAlert,
       toggleAlert,
       resetDemo,
+      startSocialLogin,
+      socialPending,
+      clearSocialPending,
     }),
     [
       state,
@@ -2408,6 +2472,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toggleAlert,
       resetDemo,
       deleteAccount,
+      startSocialLogin,
+      socialPending,
+      clearSocialPending,
     ],
   );
 

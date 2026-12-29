@@ -11,6 +11,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "kr.co.laim.app",
+      "usesAppleSignIn": true,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "현장 사진 및 프로필 사진을 촬영하여 첨부하기 위해 카메라 접근 권한이 필요합니다.",
@@ -23,7 +24,12 @@
         "CFBundleLocalizations": [
           "ko"
         ],
-        "CFBundleAllowMixedLocalizations": true
+        "CFBundleAllowMixedLocalizations": true,
+        "LSApplicationQueriesSchemes": [
+          "kakaokompassauth",
+          "storykompassauth",
+          "kakaolink"
+        ]
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [

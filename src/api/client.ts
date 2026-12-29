@@ -326,8 +326,34 @@ export function apiOtpRequest(input: { phone: string }): Promise<OtpRequestResul
   return request('/auth/otp/request', { method: 'POST', body: input });
 }
 
-export function apiOtpVerify(input: { phone: string; code: string; name?: string; accountType?: string; role?: WorkerRole }): Promise<OtpVerifyResult> {
+export function apiOtpVerify(input: {
+  phone: string;
+  code: string;
+  name?: string;
+  accountType?: string;
+  role?: WorkerRole;
+  /** 소셜 로그인 뒤 휴대폰 번호 확인 대기 티켓 — 있으면 가입/로그인과 함께 소셜 계정을 연결한다 */
+  socialTicket?: string;
+}): Promise<OtpVerifyResult> {
   return request('/auth/otp/verify', { method: 'POST', body: input });
+}
+
+/** 소셜 로그인(네이티브 SDK) 응답 — 이미 아는 계정이면 세션, 처음 보는 소셜이면 휴대폰 확인 티켓 */
+export type SocialLoginResult =
+  | { ok: true; needsPhone: false; token: string; profile: Profile; isNew: boolean }
+  | {
+      ok: true;
+      needsPhone: true;
+      ticket: string;
+      provider: 'apple' | 'kakao' | 'naver' | 'google';
+      email: string | null;
+      name: string | null;
+      picture: string | null;
+    };
+
+/** POST /api/auth/oauth/:provider — 네이티브 SDK 가 받아 온 신원 증명을 서버에서 검증한다 */
+export function apiSocialLogin(provider: string, credential: Record<string, unknown>): Promise<SocialLoginResult> {
+  return request('/auth/oauth/' + encodeURIComponent(provider), { method: 'POST', body: credential });
 }
 
 export function apiLogout(token: string): Promise<{ ok: true }> {
