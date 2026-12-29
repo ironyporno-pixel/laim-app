@@ -62,6 +62,11 @@ import {
   type WalkSplatResult,
 } from '@/domain/walkScan';
 import {
+  ApiClientError,
+  apiAttachSiteSplat,
+  getStoredToken,
+} from '@/api/client';
+import {
   SplatClientError,
   commitChunkedUpload,
   fetchSplatJob,
@@ -74,13 +79,17 @@ import {
   clearLastWalkScan,
   inspectWalkFrames,
   loadLastWalkScan,
+  loadPendingScanSite,
   loadWalkSplatJob,
   loadWalkSplatResults,
   saveLastWalkScan,
+  savePendingScanSite,
   saveWalkSplatJob,
   saveWalkSplatResults,
   walkFramesStillOnDisk,
+  type PendingScanSite,
 } from '@/utils/walkScanStorage';
+import { useApp } from '@/store/AppStore';
 
 export interface WalkSplatViewerTarget {
   jobId: string;
@@ -113,6 +122,10 @@ export interface WalkSplatContextValue {
   openResultViewer: (result: WalkSplatResult) => void;
   closeViewer: () => void;
   dismissBanner: () => void;
+  /** 현장 노트: 지금 스캔을 붙일 현장 (현장 상세 '3D 스캔 추가'로 3D 스캔 도구를 열었을 때) — 완성되면 그 현장에 붙인다 */
+  scanSite: PendingScanSite | null;
+  /** null 이면 다음에 완성되는 스캔을 현장에 붙이지 않는다 (도구 메뉴에서 연 보통 스캔) */
+  setScanSite: (site: { siteId: string; siteTitle: string } | null) => void;
   /** ScanTool 이 열려 있을 때 '물량 계산기로' 버튼을 연결한다 (뷰어 안 버튼) */
   setCalcHandler: (fn: (() => void) | null) => void;
   /** 뷰어의 '물량 계산기로' — 뷰어를 닫고 등록된 핸들러를 부른다 */
@@ -147,6 +160,12 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
   const bannerRef = useRef<WalkSplatResult | null>(null);
   const [viewer, setViewer] = useState<WalkSplatViewerTarget | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [scanSite, setScanSiteState] = useState<PendingScanSite | null>(null);
+  const scanSiteRef = useRef<PendingScanSite | null>(null);
+  /** 알림 문구 — AppStore 가 다시 그려져도 콜백을 다시 만들지 않도록 ref 로만 쓴다 */
+  const { notify } = useApp();
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
   const walkModalOpenRef = useRef(false);
   const wakeMetaRef = useRef<WakeMeta>({ jobId: null, didWake: false, lastWakeAt: 0, lastTickAt: 0 });
   const calcHandlerRef = useRef<(() => void) | null>(null);
@@ -169,6 +188,46 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
   const applyRecentDone = useCallback((next: WalkSplatResult | null) => {
     recentDoneRef.current = next;
     setRecentDoneState(next);
+  }, []);
+
+  /** 현장 노트 — 스캔을 붙일 현장 기억 (기기에도 저장해 앱을 껐다 켜도 이어 붙인다) */
+  const setScanSite = useCallback((site: { siteId: string; siteTitle: string } | null) => {
+    const next: PendingScanSite | null = site
+      ? { siteId: site.siteId, siteTitle: site.siteTitle || '', setAt: Date.now() }
+      : null;
+    scanSiteRef.current = next;
+    setScanSiteState(next);
+    void savePendingScanSite(next);
+  }, []);
+
+  /** 완성된 3D 스캔을 기억해 둔 현장에 붙인다 — 실패하면 알리고, 다시 해 볼 수 없을 오류면 기억을 지운다 */
+  const attachResultToScanSite = useCallback((jobId: string) => {
+    const site = scanSiteRef.current;
+    if (!site || !jobId) return;
+    void (async () => {
+      const token = getStoredToken();
+      if (!token) {
+        notifyRef.current('현장에 붙이려면 로그인이 필요해요');
+        return;
+      }
+      try {
+        await apiAttachSiteSplat(token, site.siteId, jobId);
+        scanSiteRef.current = null;
+        setScanSiteState(null);
+        void savePendingScanSite(null);
+        notifyRef.current(`「${site.siteTitle || '현장'}」에 3D 스캔을 붙였어요`);
+      } catch (err) {
+        const status = err instanceof ApiClientError ? err.status : 0;
+        const message = err instanceof ApiClientError ? err.message : '잠시 후 다시 시도해 주세요.';
+        if (status >= 400 && status < 500) {
+          // 이미 다른 현장에 붙어 있다(409) · 현장이 사라졌다(404) — 다시 해도 안 되는 오류라 기억을 지운다
+          scanSiteRef.current = null;
+          setScanSiteState(null);
+          void savePendingScanSite(null);
+        }
+        notifyRef.current(`3D 스캔을 현장에 붙이지 못했어요 — ${message}`);
+      }
+    })();
   }, []);
 
   const failJob = useCallback(
@@ -202,8 +261,10 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       applyJob(null, true);
       applyRecentDone(result);
       if (!walkModalOpenRef.current) applyBanner(result);
+      // 현장 상세 '3D 스캔 추가'로 찍은 스캔이면 그 현장에 붙인다
+      attachResultToScanSite(result.jobId);
     },
-    [applyBanner, applyJob, applyRecentDone, applyResults, failJob],
+    [applyBanner, applyJob, applyRecentDone, applyResults, attachResultToScanSite, failJob],
   );
 
   /* ── 앱을 열 때: 저장된 완성 목록 · 진행 중이던 잡 복원 ── */
@@ -214,6 +275,14 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       if (!alive) return;
       resultsRef.current = savedResults;
       setResultsState(savedResults);
+
+      // 현장 노트 — 스캔을 붙일 현장 기억을 복원한다
+      const savedScanSite = await loadPendingScanSite();
+      if (!alive) return;
+      if (savedScanSite) {
+        scanSiteRef.current = savedScanSite;
+        setScanSiteState(savedScanSite);
+      }
 
       const savedJob = await loadWalkSplatJob();
       if (!alive) return;
@@ -783,6 +852,8 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       banner,
       viewer,
       hydrated,
+      scanSite,
+      setScanSite,
       startJob,
       retryJob,
       dismissJob,
@@ -803,6 +874,8 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       banner,
       viewer,
       hydrated,
+      scanSite,
+      setScanSite,
       startJob,
       retryJob,
       dismissJob,

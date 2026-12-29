@@ -11,6 +11,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { HomeConfig } from '@/domain/homeConfig';
 import type { CallServerDto } from '@/domain/call';
+import type { SiteDetail, SiteRole, SiteStatus, SiteSummary } from '@/domain/sites';
 import type { CommunityApiComment, CommunityApiPost } from '@/domain/community';
 import type {
   AppNotice,
@@ -663,5 +664,88 @@ export function apiHomeTranscribe(audioBase64: string, mimeType: string): Promis
     method: 'POST',
     body: { audioBase64, mimeType },
     timeoutMs: 30000,
+  });
+}
+
+/* ───────────── 현장 노트 (1단계 · 2026-12-29) ───────────── */
+
+export interface SiteListResponse {
+  ok: true;
+  sites: SiteSummary[];
+}
+
+export interface SiteDetailResponse {
+  ok: true;
+  site: SiteDetail;
+}
+
+export interface NewSitePayload {
+  title: string;
+  address?: string;
+  area_pyeong?: number | null;
+  status?: SiteStatus;
+  start_date?: string;
+  end_date?: string;
+}
+
+/** GET /api/sites — 내 현장 목록 (로그인 필요) */
+export function apiListSites(token: string): Promise<SiteListResponse> {
+  return request<SiteListResponse>('/sites', { token });
+}
+
+/** POST /api/sites — 현장 만들기 (만든 사람이 자동 관리자) */
+export function apiCreateSite(token: string, payload: NewSitePayload): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>('/sites', { method: 'POST', token, body: payload });
+}
+
+/** GET /api/sites/:id — 현장 상세 (붙은 3D 스캔 · 사람 · 내 역할) */
+export function apiGetSite(token: string, id: string): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(id)}`, { token });
+}
+
+/** PATCH /api/sites/:id — 현장 이름·주소·평수·상태·기간 편집 (관리자만) */
+export function apiUpdateSite(
+  token: string,
+  id: string,
+  patch: Partial<NewSitePayload>,
+): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(id)}`, { method: 'PATCH', token, body: patch });
+}
+
+/** DELETE /api/sites/:id — 현장 삭제 (관리자만 · 붙인 링크만 지우고 3D 결과는 남는다) */
+export function apiDeleteSite(token: string, id: string): Promise<{ ok: true; deleted: string }> {
+  return request<{ ok: true; deleted: string }>(`/sites/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+/** POST /api/sites/:id/splats — 현장에 3D 스캔 붙이기 (관리자·작업자) */
+export function apiAttachSiteSplat(
+  token: string,
+  siteId: string,
+  jobId: string,
+  roomLabel?: string,
+): Promise<SiteDetailResponse> {
+  const body: Record<string, unknown> = { job_id: jobId };
+  if (roomLabel && roomLabel.trim()) body.room_label = roomLabel.trim();
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(siteId)}/splats`, {
+    method: 'POST',
+    token,
+    body,
+  });
+}
+
+/** DELETE /api/sites/:id/splats/:jobId — 현장에서 3D 스캔 떼기 (관리자·작업자) */
+export function apiDetachSiteSplat(token: string, siteId: string, jobId: string): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(siteId)}/splats/${encodeURIComponent(jobId)}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+/** PATCH /api/sites/:id/role — 「이 현장에서 나는?」 내 역할 설정 (관리자 · 작업자 · 발주자) */
+export function apiSetSiteRole(token: string, siteId: string, role: SiteRole): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(siteId)}/role`, {
+    method: 'PATCH',
+    token,
+    body: { role },
   });
 }

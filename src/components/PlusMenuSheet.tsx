@@ -31,6 +31,8 @@ const TOOLS: { id: ToolId; label: string; icon: MciName }[] = [
 export interface PlusMenuSheetProps {
   visible: boolean;
   onClose: () => void;
+  /** 맨 위 「현장 노트」 한 줄 → /site (현장 목록) — 체험 모드 LoginSheet 규칙은 TabBar 가 쓴다 */
+  onOpenSites: () => void;
   /** 현장 도구 6칸 중 하나 → 기존 도구 라우팅(/tool/[id])으로 바로 이동 */
   onOpenTool: (id: ToolId) => void;
   /** 전체 보기 › → 도구 화면(/(tabs)/tools) */
@@ -55,6 +57,7 @@ export interface PlusMenuSheetProps {
  *  · 맨 위: 라임 림 알약형 AI 입력칸 `무엇이든 말하거나 검색...` (왼쪽 반짝이 · 오른쪽 마이크)
  *      → 입력/음성은 이 시트 안에서 따로 처리하지 않고, 닫히면서 홈 커맨드 시트(HomeCommandSheet)로 넘긴다
  *        (규칙 파서 · /api/home/command Gemini · /api/home/transcribe Whisper 를 그대로 재사용)
+ *  · AI 입력칸 바로 아래: 「🏗 현장 노트」 한 줄 → 현장 목록(/site) (2026-12-29 현장 노트 1단계 — 메뉴를 늘리지 않고 여기 한 줄만)
  *  · 현장 도구: 라임 점 + 제목 + `전체 보기 ›`, 3×2 유리 카드 6칸 (3D 스캔·물량 계산·레이저 레벨·AR 줄자·일당·정산·문서 스캔)
  *  · 등록: 구인 글 등록 · 구직 글 등록 · 커뮤니티 글쓰기 세 줄 (부제 없이 제목 한 줄)
  *  · 바로 가기: 확정 B안 — 도크에서 빠진 커뮤니티 탭으로 가는 한 줄
@@ -63,6 +66,7 @@ export interface PlusMenuSheetProps {
 export function PlusMenuSheet({
   visible,
   onClose,
+  onOpenSites,
   onOpenTool,
   onViewAllTools,
   onRegister,
@@ -157,6 +161,40 @@ export function PlusMenuSheet({
             </PressableScale>
           </View>
         </View>
+
+        {/* ── 현장 노트 한 줄 (AI 입력칸 바로 아래 · 2026-12-29 현장 노트 1단계) ── */}
+        <PressableScale
+          onPress={onOpenSites}
+          haptic="light"
+          pressedScale={0.98}
+          style={[styles.siteNote, { minHeight: m.optionRow + 6, marginBottom: m.sectionBetween }]}
+          accessibilityRole="button"
+          accessibilityLabel="현장 노트">
+          <LinearGradient
+            colors={GLASS.rim}
+            locations={[0, 0.5, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.siteNoteRim}
+            pointerEvents="none"
+          />
+          <View
+            style={[
+              styles.optionIcon,
+              { width: compact ? 34 : 38, height: compact ? 34 : 38, borderRadius: (compact ? 34 : 38) * 0.34 },
+            ]}>
+            <MaterialCommunityIcons name="crane" size={compact ? 19 : 21} color={GLASS.lime} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[styles.siteNoteTitle, compact && styles.optionTitleCompact]} numberOfLines={1}>
+              현장 노트
+            </Text>
+          </View>
+          <Text style={styles.siteNoteHint} numberOfLines={1}>
+            내 현장
+          </Text>
+          <Ionicons name="chevron-forward" size={18} color={GLASS.text4} />
+        </PressableScale>
 
         {/* ── 현장 도구 ── */}
         <View style={[styles.sectionHead, { minHeight: m.sectionHead, marginBottom: m.sectionGap }]}>
@@ -425,6 +463,40 @@ const styles = StyleSheet.create({
   toolLabelCompact: {
     fontSize: 12.5,
     lineHeight: 16,
+  },
+
+  /* 현장 노트 한 줄 — AI 입력칸 바로 아래, 등록 줄과 같은 유리를 라임 림으로 살짝 띄운다 */
+  siteNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 18,
+    backgroundColor: GLASS.cardStrong,
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.34)',
+    overflow: 'hidden',
+  },
+  siteNoteRim: {
+    position: 'absolute',
+    top: 0,
+    left: 18,
+    right: 18,
+    height: 1.5,
+  },
+  siteNoteTitle: {
+    fontSize: 16.5,
+    lineHeight: 22,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    color: GLASS.text,
+  },
+  siteNoteHint: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '700',
+    color: GLASS.text4,
   },
 
   /* 등록 3줄 */

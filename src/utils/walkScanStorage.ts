@@ -31,6 +31,7 @@ import {
   type WalkSplatJob,
   type WalkSplatResult,
 } from '@/domain/walkScan';
+import { parsePendingScanSite, serializePendingScanSite, type PendingScanSite } from '@/domain/sites';
 
 /** 로컬 파일 하나를 실제로 확인한다 — 존재 여부 + 바이트 크기 */
 export function statWalkFrame(uri: string): { exists: boolean; bytes: number | null } {
@@ -159,6 +160,33 @@ export async function saveWalkSplatResults(list: WalkSplatResult[]): Promise<voi
     await AsyncStorage.setItem(WALK_SPLAT_RESULTS_KEY, serializeWalkSplatResults(list));
   } catch {
     /* 무시 */
+  }
+}
+
+/* ───────────── 현장 노트 (1단계) — 이 현장에 3D 스캔 붙이기 (2026-12-29) ───────────── */
+
+/** 현장 상세 '3D 스캔 추가'로 스캔 도구를 열었을 때, 완성된 스캔을 붙일 현장 (AsyncStorage `laim:walk:splatSite:v1`) */
+export const WALK_SPLAT_SITE_KEY = 'laim:walk:splatSite:v1';
+
+export type { PendingScanSite } from '@/domain/sites';
+
+export async function loadPendingScanSite(): Promise<PendingScanSite | null> {
+  try {
+    return parsePendingScanSite(await AsyncStorage.getItem(WALK_SPLAT_SITE_KEY));
+  } catch {
+    return null;
+  }
+}
+
+export async function savePendingScanSite(site: PendingScanSite | null): Promise<void> {
+  try {
+    if (!site) {
+      await AsyncStorage.removeItem(WALK_SPLAT_SITE_KEY);
+      return;
+    }
+    await AsyncStorage.setItem(WALK_SPLAT_SITE_KEY, serializePendingScanSite(site));
+  } catch {
+    /* 저장 실패는 흐름을 막지 않는다 */
   }
 }
 

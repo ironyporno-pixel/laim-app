@@ -82,6 +82,9 @@ function RootNavigator() {
         <Stack.Screen name="regulars" />
         <Stack.Screen name="ledger" />
         <Stack.Screen name="safety" />
+        {/* 현장 노트 (1단계 · 2026-12-29) — + 시트 「🏗 현장 노트」 → 현장 목록(/site) → 현장 상세(/site/[id]) */}
+        <Stack.Screen name="site/index" />
+        <Stack.Screen name="site/[id]" />
         <Stack.Screen
           name="stud-finder"
           options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom', gestureEnabled: false }}

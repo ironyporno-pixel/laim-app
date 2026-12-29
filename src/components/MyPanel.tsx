@@ -130,6 +130,24 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
       showsVerticalScrollIndicator={false}>
       <Text style={styles.title}>마이</Text>
 
+        {/* 현장 노트 1단계 (2026-12-29) — 맨 위 「내 달력」 · 「내 지갑」 두 칸 (지금은 자리만 · 내용은 뒤 단계) */}
+        <View style={styles.quickTiles}>
+          <View style={styles.quickTile} accessibilityLabel="내 달력, 준비 중">
+            <View style={styles.quickIconBox}>
+              <Ionicons name="calendar-outline" size={21} color={colors.lime} />
+            </View>
+            <Text style={styles.quickTitle}>내 달력</Text>
+            <Text style={styles.quickSub}>준비 중</Text>
+          </View>
+          <View style={styles.quickTile} accessibilityLabel="내 지갑, 준비 중">
+            <View style={styles.quickIconBox}>
+              <Ionicons name="wallet-outline" size={21} color={colors.lime} />
+            </View>
+            <Text style={styles.quickTitle}>내 지갑</Text>
+            <Text style={styles.quickSub}>준비 중</Text>
+          </View>
+        </View>
+
         {/* 체험 모드일 때 — 로그인 · 회원가입 바로가기 */}
         {mode === 'demo' ? (
           <PressableScale
@@ -449,6 +467,42 @@ const styles = themedStyles(() => StyleSheet.create({
   title: {
     ...type.screenTitle,
     marginBottom: 14,
+  },
+  quickTiles: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 12,
+  },
+  quickTile: {
+    flex: 1,
+    padding: 14,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    gap: 4,
+  },
+  quickIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.limeDim,
+    marginBottom: 4,
+  },
+  quickTitle: {
+    fontSize: 16.5,
+    lineHeight: 22,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    color: colors.ink,
+  },
+  quickSub: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '700',
+    color: colors.ink4,
   },
   loginCard: {
     flexDirection: 'row',

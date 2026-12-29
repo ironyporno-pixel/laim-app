@@ -185,6 +185,16 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     );
   };
 
+  // 현장 노트 — + 시트 맨 위 한 줄. 체험 모드에서는 등록과 같은 규칙으로 로그인 시트를 먼저 띄운다
+  const openSites = () => {
+    setPlusOpen(false);
+    if (mode !== 'live') {
+      afterClose(() => setLoginOpen(true));
+      return;
+    }
+    afterClose(() => router.push('/site' as never));
+  };
+
   // 현장 도구 6칸 → 기존 도구 라우팅 그대로 (/tool/[id], 각재 찾기 같은 전용 라우트는 toolRoutePath)
   const openTool = (id: ToolId) => {
     setPlusOpen(false);
@@ -309,6 +319,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       <PlusMenuSheet
         visible={plusOpen}
         onClose={() => setPlusOpen(false)}
+        onOpenSites={openSites}
         onOpenTool={openTool}
         onViewAllTools={viewAllTools}
         onRegister={() => go('/register')}

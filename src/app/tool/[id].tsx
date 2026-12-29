@@ -20,6 +20,7 @@ import {
   type ToolRuntimeEnv,
 } from '@/domain/toolsCatalog';
 import { colors, radius, sp, themedStyles, useThemeVersion } from '@/theme/tokens';
+import { useWalkSplat } from '@/store/WalkSplatStore';
 import { isArWorldTrackingSupported, isWalkNativeAvailable } from '../../../modules/laim-walk';
 
 /**
@@ -73,7 +74,7 @@ function runtimeEnv(): ToolRuntimeEnv {
 export default function ToolScreen() {
   useThemeVersion();
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string; seed?: string }>();
+  const params = useLocalSearchParams<{ id?: string; seed?: string; site?: string; siteTitle?: string }>();
   const id = isToolId(params.id) ? params.id : null;
 
   const close = () => {
@@ -96,26 +97,48 @@ export default function ToolScreen() {
     );
   }
 
-  return <SheetTool id={id} seedParam={params.seed} onClose={close} />;
+  return (
+    <SheetTool
+      id={id}
+      seedParam={params.seed}
+      siteId={typeof params.site === 'string' ? params.site : undefined}
+      siteTitle={typeof params.siteTitle === 'string' ? params.siteTitle : undefined}
+      onClose={close}
+    />
+  );
 }
 
 function SheetTool({
   id,
   seedParam,
+  siteId,
+  siteTitle,
   onClose,
 }: {
   id: ToolId;
   seedParam?: string;
+  /** 현장 상세 '3D 스캔 추가'로 열었을 때 — 완성된 스캔을 이 현장에 붙인다 (현장 노트 1단계 · 2026-12-29) */
+  siteId?: string;
+  siteTitle?: string;
   onClose: () => void;
 }) {
   const router = useRouter();
   const env = runtimeEnv();
   const fallback = toolFallbackNotice(id, env);
   const [seed, setSeed] = useState(() => decodeCalcSeed(seedParam));
+  const { setScanSite } = useWalkSplat();
 
   useEffect(() => {
     setSeed(decodeCalcSeed(seedParam));
   }, [seedParam]);
+
+  // 3D 스캔 도구를 열 때 어느 현장에서 왔는지 기억한다 — 현장에서 왔으면 완성된 스캔을 그 현장에 붙이고,
+  // 도구 메뉴에서 열었으면 붙일 현장을 비운다 (현장 노트 1단계 · 2026-12-29)
+  useEffect(() => {
+    if (id !== 'scan') return;
+    if (siteId && /^[0-9a-f]{24}$/.test(siteId)) setScanSite({ siteId, siteTitle: siteTitle ?? '' });
+    else setScanSite(null);
+  }, [id, siteId, siteTitle, setScanSite]);
 
   if (id === 'level') {
     if (fallback) {
