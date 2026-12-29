@@ -20,7 +20,7 @@ export default function WelcomeScreen() {
   const [loginOpen, setLoginOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const { height, width } = useWindowDimensions();
-  const heroHeight = Math.max(300, Math.min(440, Math.round(height * 0.45)));
+  const heroHeight = Math.max(300, Math.min(440, Math.round(height * 0.4)));
   const isIvory = themeSkin === 'white-lime';
   const heroSource = isIvory ? HERO_IMAGE_IVORY : HERO_IMAGE;
   /** 웹(laim.co.kr/app)은 휴대폰 번호 로그인만 — 네이티브(아이폰·안드로이드)에만 소셜 로그인 버튼을 둔다 */
@@ -78,7 +78,7 @@ export default function WelcomeScreen() {
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: heroHeight - 64, paddingBottom: insets.bottom + 18 },
+          { paddingTop: heroHeight - 72, paddingBottom: insets.bottom + 14 },
         ]}
         bounces={false}
         showsVerticalScrollIndicator={false}>
@@ -223,11 +223,11 @@ const styles = themedStyles(() => {
       fontSize: 14.5,
       fontWeight: '500',
       color: colors.ink2,
-      marginTop: 18,
+      marginTop: 14,
       letterSpacing: 0.4,
     },
     headlineWrap: {
-      marginTop: 8,
+      marginTop: 6,
       gap: 2,
     },
     headline: {
@@ -251,7 +251,7 @@ const styles = themedStyles(() => {
     },
     spacer: {
       flexGrow: 1,
-      minHeight: 18,
+      minHeight: 10,
     },
     cta: {
       minHeight: 56,
@@ -271,12 +271,12 @@ const styles = themedStyles(() => {
     },
     /* 유리 로그인 카드 — 어두운 스킨은 반투명 유리, 미색 스킨은 흰 카드 */
     loginCard: {
-      marginTop: 12,
+      marginTop: 10,
       borderRadius: radius.xxl,
       paddingHorizontal: 12,
-      paddingTop: 11,
-      paddingBottom: 12,
-      gap: 10,
+      paddingTop: 10,
+      paddingBottom: 10,
+      gap: 8,
       borderWidth: 1,
       backgroundColor: light ? colors.surface : 'rgba(255,255,255,0.05)',
       borderColor: light ? 'rgba(60,48,28,0.10)' : 'rgba(255,255,255,0.13)',
@@ -345,7 +345,7 @@ const styles = themedStyles(() => {
       fontSize: 10.5,
       color: colors.ink4,
       textAlign: 'center',
-      marginTop: 14,
+      marginTop: 10,
       lineHeight: 15,
     },
     termsLink: {

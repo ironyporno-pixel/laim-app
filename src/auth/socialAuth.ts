@@ -92,10 +92,16 @@ async function appleCredential(): Promise<Record<string, unknown>> {
 }
 
 async function kakaoCredential(): Promise<Record<string, unknown>> {
-  const Kakao = require('@react-native-seoul/kakao-login') as {
-    login: () => Promise<{ accessToken?: string } | null>;
+  const mod = require('@react-native-seoul/kakao-login') as {
+    login?: () => Promise<{ accessToken?: string } | null>;
+    default?: { login?: () => Promise<{ accessToken?: string } | null> };
   };
-  const token = await Kakao.login();
+  // Metro/Babel 의 ESM 상호운용에 따라 named export 또는 default 에 있을 수 있다
+  const login = mod.login ?? mod.default?.login;
+  if (typeof login !== 'function') {
+    throw new SocialLoginError('oauth_verify_failed', '카카오 로그인 모듈을 찾지 못했어요. 앱을 다시 열어 주세요.');
+  }
+  const token = await login();
   if (!token || typeof token.accessToken !== 'string' || !token.accessToken) {
     throw new SocialLoginError('oauth_verify_failed', '카카오 로그인하지 못했어요. 다시 시도해 주세요.');
   }
