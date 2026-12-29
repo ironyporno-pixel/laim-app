@@ -1,20 +1,23 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomSheet } from '@/components/BottomSheet';
+import { BrandFoot } from '@/components/BrandFoot';
 import { FilterChip, PrimaryButton } from '@/components/Buttons';
 import { CommunityCard } from '@/components/CommunityCard';
 import { LoginSheet } from '@/components/LoginSheet';
-import { NotificationBell } from '@/components/NotificationBell';
 import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { SlidingTabs } from '@/components/SlidingTabs';
+import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import type { CommunityKind, MarketCategory, Process } from '@/domain/types';
+import { isReportedHidden } from '@/domain/reports';
+import { tabFabBottom, tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
 import { colors, radius, shadow, sp, type, themedStyles } from '@/theme/tokens';
 import { pickImages } from '@/utils/photoPicker';
@@ -93,8 +96,9 @@ function isCommunityKind(v: unknown): v is CommunityKind {
 /** 커뮤니티 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 4개 탭 */
 export default function CommunityScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ tab?: string; t?: string }>();
-  const { state, mode, blocked, toggleCommunityLike, addCommunityPost } = useApp();
+  const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams<{ tab?: string; t?: string; w?: string }>();
+  const { state, mode, blocked, myReports, notify, refreshCommunity, toggleCommunityLike, addCommunityPost } = useApp();
   const [tab, setTab] = useState<CommunityKind>(isCommunityKind(params.tab) ? params.tab : 'review');
   const [loginOpen, setLoginOpen] = useState(false);
   const [procFilter, setProcFilter] = useState<Record<'review' | 'tip' | 'promo', ProcFilter>>({
@@ -113,12 +117,32 @@ export default function CommunityScreen() {
     if (isCommunityKind(params.tab)) setTab(params.tab);
   }, [params.tab, params.t]);
 
+  // 실서버 모드: 탭에 들어올 때 서버 커뮤니티 글 · 댓글 수 · 내 신고 내역을 다시 불러온다
+  useFocusEffect(
+    useCallback(() => {
+      if (mode === 'live') void refreshCommunity();
+    }, [mode, refreshCommunity]),
+  );
+
+  // + 시트 '커뮤니티 글쓰기' → /community?w=... 로 들어오면 글쓰기 시트를 바로 연다 (체험 모드는 LoginSheet, 같은 값으로 반복 열지 않는다)
+  const lastWriteReq = useRef<string | null>(null);
+  useEffect(() => {
+    const w = params.w;
+    if (!w || lastWriteReq.current === w) return;
+    lastWriteReq.current = w;
+    if (mode === 'live') setWriteOpen(true);
+    else setLoginOpen(true);
+  }, [params.w, mode]);
+
   const copy = TAB_COPY[tab];
   const curProc: ProcFilter = tab === 'market' ? '전체' : procFilter[tab];
 
   const posts = useMemo(() => {
     const blockedNames = new Set(blocked.map((b) => b.name));
-    let list = state.community.filter((p) => p.kind === tab && !blockedNames.has(p.author));
+    // 내가 신고한 글은 내 화면에서 바로 숨긴다 (관리자가 기각하면 다시 보인다)
+    let list = state.community.filter(
+      (p) => p.kind === tab && !blockedNames.has(p.author) && !isReportedHidden(myReports, 'community', p.id),
+    );
     if (tab === 'market') {
       if (marketCat !== '전체') list = list.filter((p) => p.marketCategory === marketCat);
     } else if (curProc !== '전체') {
@@ -133,15 +157,20 @@ export default function CommunityScreen() {
       );
     }
     return [...list].sort((a, b) => b.createdAt - a.createdAt);
-  }, [state.community, blocked, tab, marketCat, curProc, query]);
+  }, [state.community, blocked, myReports, tab, marketCat, curProc, query]);
 
   const selectProc = (p: ProcFilter) => {
     if (tab === 'market') return;
     setProcFilter((prev) => ({ ...prev, [tab]: p }));
   };
 
-  const handleWrite = (input: NewCommunityInput) => {
-    addCommunityPost(input);
+  const handleWrite = async (input: NewCommunityInput) => {
+    try {
+      await addCommunityPost(input);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '글을 올리지 못했어요. 잠시 후 다시 시도해 주세요.');
+      return;
+    }
     // 방금 올린 글이 보고 있는 필터에 가려지지 않게 — 필터가 다르면 '전체'로 풀어 준다
     if (input.kind === 'market') {
       if (marketCat !== '전체' && input.marketCategory && marketCat !== input.marketCategory) setMarketCat('전체');
@@ -154,14 +183,15 @@ export default function CommunityScreen() {
   return (
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <View style={styles.headRow}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.title}>커뮤니티</Text>
-              <Text style={styles.subtitle}>{copy.sub}</Text>
-            </View>
-          </View>
-
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingTop: tabTopHeaderContentPadTop(6),
+              paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
+            },
+          ]}
+          showsVerticalScrollIndicator={false}>
           {/* 상단 슬라이딩 탭 4개 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 */}
           <SlidingTabs<CommunityKind>
             options={TABS}
@@ -193,7 +223,6 @@ export default function CommunityScreen() {
                 <Ionicons name="close-circle" size={18} color={colors.ink3} />
               </PressableScale>
             ) : null}
-            <NotificationBell size={34} />
           </View>
 
           {/* 탭 안쪽 필터 */}
@@ -237,23 +266,28 @@ export default function CommunityScreen() {
                 key={p.id}
                 post={p}
                 mePhoto={state.me.photoUri ?? null}
+                onPress={() => router.push(`/post/${p.id}` as never)}
                 onToggleLike={() => toggleCommunityLike(p.id)}
                 onMore={() => setReportTarget({ id: p.id, author: p.author, targetType: 'community', label: p.title })}
               />
             ))}
           </View>
+
+          <BrandFoot />
         </ScrollView>
       </SafeAreaView>
 
-      {/* 우하단 글쓰기 플로팅 버튼 — 홈의 등록 버튼과 같은 자리 */}
+      {/* 고정 상단 헤더 — 홈처럼 LAIM 워드마크·호흡 점 + 알림 종·마이 아이콘 (스크롤해도 제자리) */}
+      <TabTopHeader topInset={insets.top} backdrop />
+
+      {/* 우하단 글쓰기 플로팅 버튼 — 떠 있는 유리 도크 바로 위에 뜬다 (도크에 가리지 않게) */}
       <PressableScale
         onPress={() => (mode === 'live' ? setWriteOpen(true) : setLoginOpen(true))}
         haptic="medium"
-        style={styles.writeBtn}
+        style={[styles.writeBtn, { bottom: tabFabBottom(insets.bottom) }]}
         accessibilityRole="button"
         accessibilityLabel={copy.writeA11y}>
-        <Ionicons name="create-outline" size={19} color={colors.onLime} />
-        <Text style={styles.writeText}>글쓰기</Text>
+        <Ionicons name="create-outline" size={24} color={colors.onLime} />
       </PressableScale>
 
       <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
@@ -285,6 +319,7 @@ export default function CommunityScreen() {
       />
       <LoginSheet
         visible={loginOpen}
+        aboveDock
         onClose={() => setLoginOpen(false)}
         onDone={() => {
           setLoginOpen(false);
@@ -308,7 +343,7 @@ function WriteSheet({
   kind: CommunityKind;
   initialProcess?: Process;
   onClose: () => void;
-  onSubmit: (input: NewCommunityInput) => void;
+  onSubmit: (input: NewCommunityInput) => void | Promise<void>;
 }) {
   const copy = TAB_COPY[kind];
   const [process, setProcess] = useState<Process | undefined>(initialProcess);
@@ -317,6 +352,7 @@ function WriteSheet({
   const [body, setBody] = useState('');
   const [price, setPrice] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
   /** 글쓰다 키보드에 가리지 않게 시트를 아래로 스크롤시키는 트리거 */
   const [focusTick, setFocusTick] = useState(0);
 
@@ -342,16 +378,21 @@ function WriteSheet({
     (kind === 'market' ? Number.isFinite(priceNum) && priceNum >= 0 : !!process);
 
   const submit = () => {
-    if (!valid) return;
-    onSubmit({
-      kind,
-      process: kind === 'market' ? undefined : process,
-      marketCategory: kind === 'market' ? marketCat : undefined,
-      title: title.trim(),
-      body: body.trim(),
-      price: kind === 'market' ? priceNum : undefined,
-      photos,
-    });
+    if (!valid || busy) return;
+    setBusy(true);
+    Promise.resolve(
+      onSubmit({
+        kind,
+        process: kind === 'market' ? undefined : process,
+        marketCategory: kind === 'market' ? marketCat : undefined,
+        title: title.trim(),
+        body: body.trim(),
+        price: kind === 'market' ? priceNum : undefined,
+        photos,
+      }),
+    )
+      .catch(() => {})
+      .finally(() => setBusy(false));
   };
 
   return (
@@ -365,7 +406,7 @@ function WriteSheet({
           : '공정을 고르고 제목과 내용을 적어 올리면 바로 보여요'
       }
       scrollToEndKey={focusTick}
-      footer={<PrimaryButton label={copy.writeBtn} icon="paper-plane-outline" onPress={submit} disabled={!valid} />}>
+      footer={<PrimaryButton label={busy ? '올리는 중…' : copy.writeBtn} icon="paper-plane-outline" onPress={submit} disabled={!valid || busy} />}>
       {kind === 'market' ? (
         <>
           <Text style={styles.fieldLabel}>분류 선택 (필수)</Text>
@@ -478,24 +519,17 @@ const styles = themedStyles(() => StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: 18,
-    flexDirection: 'row',
+    zIndex: 5,
     alignItems: 'center',
-    gap: 3,
-    height: 52,
-    paddingLeft: 12,
-    paddingRight: 18,
-    borderRadius: radius.pill,
+    justifyContent: 'center',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: colors.lime,
     ...shadow,
-    shadowOpacity: 0.32,
+    shadowColor: colors.lime,
+    shadowOpacity: 0.45,
     shadowRadius: 16,
-  },
-  writeText: {
-    fontSize: 16.5,
-    lineHeight: 22,
-    fontWeight: '700',
-    letterSpacing: -0.2,
-    color: colors.onLime,
   },
   tabBar: { marginBottom: 10 },
   tabItem: { minHeight: 40, paddingHorizontal: 10 },

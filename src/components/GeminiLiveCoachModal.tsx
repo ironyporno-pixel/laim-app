@@ -20,9 +20,13 @@
  *   2) wss://…BidiGenerateContentConstrained?access_token=… 연결 → {"setup":{}} → setupComplete
  *      ※ Gemini Live 서버는 UTF-8 JSON 을 바이너리 프레임(ArrayBuffer · Blob)으로 보낸다 —
  *        ws.binaryType = 'arraybuffer' 로 받고 onmessage 에서 문자열·바이너리를 모두 UTF-8 디코딩한다.
- *   3) 카메라 프레임: takePictureAsync → (긴 변 960px JPEG · EXIF 회전) → realtimeInput.video (1.8초 간격 · 전송 중이면 건너뜀)
+ *   3) 카메라 프레임: takePictureAsync(원본) → (긴 변 1280px · JPEG 0.55 · EXIF 회전) → realtimeInput.video
+ *      (1.2초 간격 · mediaResolution HIGH · 1 FPS 한도는 LIVE_FRAME_MIN_GAP_MS 로 보호)
  *      마이크 목소리: setupComplete 되면 자동으로 스트림 시작 → 100ms 청크(16kHz PCM16 base64) → realtimeInput.audio
  *   4) 질문: clientContent.turns (빠른 질문 칩 · 직접 입력한 한 줄 질문 · 첫 인사)
+ *      ※ 질문 턴은 지금 화면 한 장을 같은 턴에 inlineData 사진으로 붙이고 앞에 화면 확인 지침을 붙인다 —
+ *        realtimeInput.video 프레임은 바로 뒤 질문 턴에 붙지 않아서(실측: 시각 토큰 0) 질문만 보내면 화면을 못 본다.
+ *      ※ 마이크로 말을 시작하거나 마치면(조용한 시간 LIVE_SPEECH_END_SILENCE_MS) 최신 프레임 한 장을 바로 보낸다.
  *   5) 서버 응답: serverContent.outputTranscription.text → 화면 자막(최대 3줄)
  *                serverContent.modelTurn.parts[].inlineData(audio/pcm;rate=24000) → WAV 로 감싸
  *                한 응답(turn)을 expo-audio AudioPlaylist(AVQueuePlayer) 하나에 이어 붙여 재생 (2026-12-26 · 끊김 수정)
@@ -91,33 +95,38 @@ import {
   LIVE_AUDIO_INPUT_RATE,
   LIVE_AUDIO_OUTPUT_RATE,
   LIVE_CAM_DENIED_MESSAGE,
-  LIVE_FRAME_DIRECT_MAX_CHARS,
+  LIVE_FRAME_CAPTURE_QUALITY,
   LIVE_FRAME_INTERVAL_MS,
+  LIVE_FRAME_MAX_BASE64_CHARS,
   LIVE_FRAME_MAX_SIDE,
   LIVE_FRAME_QUALITY,
+  LIVE_FRAME_REUSE_MAX_AGE_MS,
   LIVE_MIC_DENIED_MESSAGE,
   LIVE_MIC_FALLBACK_MESSAGE,
   LIVE_MIC_RESUME_DELAY_MS,
-  LIVE_MIC_SPEECH_HITS,
-  LIVE_MIC_SPEECH_RMS,
   LIVE_MIC_UNSUPPORTED_MESSAGE,
   LIVE_OPENING_DELAY_MS,
   LIVE_OPENING_TEXT,
   LIVE_QUESTION_CHIPS,
   LIVE_SETUP_TIMEOUT_MS,
+  LIVE_VIDEO_MEDIA_RESOLUTION,
   appendCaption,
   appendUserCaption,
   base64ToBytes,
   buildLiveAudioMessage,
+  buildLiveScreenQuestionText,
   buildLiveSetupMessage,
   buildLiveSocketUrlFromToken,
   buildLiveTextMessage,
   buildLiveVideoMessage,
   buildPcmWavBytes,
   concatBytes,
+  createLiveSpeechGate,
   liveCaptionText,
+  liveFrameNextDelayMs,
   livePhaseBadge,
   liveSocketCloseMessage,
+  liveVideoFrameGapOk,
   parseLiveServerMessage,
   pcmBytesToMs,
   pcmChunkFromStream,
@@ -125,7 +134,9 @@ import {
   redactLiveSecret,
   serializeLiveMessage,
   shouldStartSegment,
+  stepLiveSpeechGate,
   type LivePhase,
+  type LiveSpeechGate,
 } from '@/domain/geminiLive';
 import {
   MappingDiagnoseError,
@@ -134,10 +145,9 @@ import {
   type MappingLiveToken,
 } from '@/domain/projectionMapping';
 import { compressPhotoForDiagnose } from '@/utils/mappingPhoto';
+import { colors, themedStyles } from '@/theme/tokens';
 
 /* 몰입 모드(카메라 위 오버레이)는 스킨과 무관하게 항상 어두운 배경 기준 */
-const LIME = '#C8FF3E';
-const ON_LIME = '#0E0F10';
 /** 한 줄 질문 최대 글자 수 */
 const QUESTION_MAX_CHARS = 200;
 
@@ -342,7 +352,12 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   const frameChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const frameTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const frameBusyRef = useRef(false);
+  /** 프레임 캡처는 한 번에 하나만 — 가져오기 요청을 차례대로 줄 세운다 */
+  const frameLockRef = useRef<Promise<void>>(Promise.resolve());
+  /** 마지막으로 찍은 프레임 — 아주 최근이면 다시 찍지 않고 재사용한다 */
+  const lastCaptureRef = useRef<{ base64: string; at: number; usedForTurn: boolean } | null>(null);
+  /** 마지막으로 realtimeInput.video 를 보낸 시각 (1 FPS 한도 보호) */
+  const lastVideoSentAtRef = useRef(0);
   const setupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openingSentRef = useRef(false);
@@ -391,8 +406,12 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   /** LiveMicStreamer 를 멈추는 제어 손잡이 (AI 말이 시작될 때 즉시 stop) */
   const micCtrlRef = useRef<LiveMicHandle | null>(null);
   const micResumeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** 연속으로 말 크기 이상의 RMS 가 몇 청크 들어왔는지 — 첫 인사 글 질문을 거두는 데만 쓴다 */
-  const speechHitsRef = useRef(0);
+  /**
+   * 마이크 RMS 로 보는 말 상태 — 말이 시작되면 첫 인사 글 질문을 거두고, 말이 시작·끝날 때 최신 화면 한 장을 바로 보낸다.
+   *  (onMicBuffer 는 useCallback([]) 이라 아래 sendFreshVideoFrame 을 ref 로 부른다)
+   */
+  const speechGateRef = useRef<LiveSpeechGate>(createLiveSpeechGate());
+  const sendFreshVideoFrameRef = useRef<() => void>(() => {});
 
   /* ── 응답 오디오 재생 ── */
   const playQueueRef = useRef<Uint8Array[]>([]);
@@ -478,6 +497,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
   /**
    * 마이크 버퍼(보통 100ms = 1600샘플) → 16kHz·16bit mono PCM 청크 → realtimeInput.audio
    *  · listening 이고 스트림이 실제 돌고 있을 때만 보낸다 (AI 말하는 동안은 스트림이 멈춰 있음)
+   *  · 청크의 RMS 로 말의 시작·끝을 감지한다 — 말이 시작되면 「첫 인사」 글 질문을 거두고,
+   *    말이 시작되거나 끝나는 순간 최신 카메라 프레임 한 장을 바로 보내 서버가 지금 화면을 보고 답하게 한다.
    */
   const onMicBuffer = useCallback((buffer: AudioStreamBuffer) => {
     if (!openRef.current || !micStreamingRef.current) return;
@@ -487,17 +508,20 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     try {
       const chunk = pcmChunkFromStream(buffer.data, buffer.sampleRate, buffer.channels, LIVE_AUDIO_INPUT_RATE);
       if (!chunk) return;
-      // 사용자가 먼저 말을 걸었으면 「첫 인사」 글 질문은 보내지 않는다(말 중간에 글 질문이 끼어들지 않게)
-      if (chunk.rms >= LIVE_MIC_SPEECH_RMS) {
-        speechHitsRef.current += 1;
-        if (speechHitsRef.current >= LIVE_MIC_SPEECH_HITS && openingTimerRef.current) {
+      ws.send(serializeLiveMessage(buildLiveAudioMessage(chunk.pcmBase64, LIVE_AUDIO_INPUT_RATE)));
+      const step = stepLiveSpeechGate(speechGateRef.current, chunk.rms, Date.now());
+      speechGateRef.current = step.state;
+      if (step.speechStarted) {
+        // 사용자가 먼저 말을 걸었으면 「첫 인사」 글 질문은 보내지 않는다(말 중간에 글 질문이 끼어들지 않게)
+        if (openingTimerRef.current) {
           clearTimeout(openingTimerRef.current);
           openingTimerRef.current = null;
         }
-      } else {
-        speechHitsRef.current = 0;
+        sendFreshVideoFrameRef.current?.();
+      } else if (step.speechEnded) {
+        // 말을 마친 직후의 「지금 화면」 — 서버가 답을 만들기 전에 도착하도록 바로 찍어 보낸다
+        sendFreshVideoFrameRef.current?.();
       }
-      ws.send(serializeLiveMessage(buildLiveAudioMessage(chunk.pcmBase64, LIVE_AUDIO_INPUT_RATE)));
     } catch {
       // 보내지 못한 조각은 다음 조각으로 이어 간다
     }
@@ -1084,82 +1108,187 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     }
   };
 
-  const sendTextTurn = (text: string): boolean => {
+  /* ─────────────────────────── 카메라 프레임 (지금 화면을 Gemini 에게) ─────────────────────────── */
+
+  /** 카메라로 지금 화면을 찍을 수 있는 상태인지 */
+  const canCaptureLiveFrame = (): boolean =>
+    openRef.current && !!camGrantedRef.current && cameraReadyRef.current && !!cameraRef.current;
+
+  /**
+   * 지금 카메라에 보이는 화면 한 장 → 긴 변 1280px · JPEG 0.55 base64 (실패하면 null)
+   *  · takePictureAsync 는 원본 크기로 찍기만 하고(base64 안 씀 → 큰 base64 문자열을 JS 로 안 넘김),
+   *    compressPhotoForDiagnose 가 긴 변을 줄이고(EXIF 회전 반영) LIVE_FRAME_QUALITY 로 다시 압축한다.
+   *  · 결과가 LIVE_FRAME_MAX_BASE64_CHARS 를 넘으면 품질을 낮춰 다시 압축한다.
+   */
+  const doCaptureLiveFrame = async (session: number): Promise<string | null> => {
+    const cam = cameraRef.current;
+    if (!camGrantedRef.current || !cameraReadyRef.current || !cam) return null;
+    const shot = await cam.takePictureAsync({
+      quality: LIVE_FRAME_CAPTURE_QUALITY,
+      base64: false,
+      shutterSound: false,
+      skipProcessing: true,
+    });
+    if (!openRef.current || session !== sessionRef.current) return null;
+    if (!shot?.uri) return null;
+    const compressed = await compressPhotoForDiagnose(shot.uri, shot.width ?? null, shot.height ?? null, {
+      maxSide: LIVE_FRAME_MAX_SIDE,
+      quality: LIVE_FRAME_QUALITY,
+      maxBase64Chars: LIVE_FRAME_MAX_BASE64_CHARS,
+    });
+    const comma = compressed.dataUrl.indexOf(',');
+    return comma >= 0 ? compressed.dataUrl.slice(comma + 1) : null;
+  };
+
+  /**
+   * 최신 프레임 base64 를 가져온다 — 캡처는 한 번에 하나만 돌고(frameLockRef),
+   * 방금 찍은 프레임이 reuseWithinMs 안이면 다시 찍지 않고 쓴다.
+   *  · forTurn: 글 질문·첫 인사 턴에 사진으로 붙일 캡처 — 같은 캡처를 두 턴이 나눠 쓰지 않는다(usedForTurn)
+   */
+  const getLiveFrameBase64 = (
+    session: number,
+    opts?: { reuseWithinMs?: number; forTurn?: boolean },
+  ): Promise<string | null> => {
+    const run = frameLockRef.current
+      .catch(() => {})
+      .then(async (): Promise<string | null> => {
+        if (!openRef.current || session !== sessionRef.current || !canCaptureLiveFrame()) return null;
+        const last = lastCaptureRef.current;
+        const reuseMs = Math.max(0, opts?.reuseWithinMs ?? 0);
+        if (last && Date.now() - last.at <= reuseMs && (!opts?.forTurn || !last.usedForTurn)) {
+          if (opts?.forTurn) last.usedForTurn = true;
+          return last.base64;
+        }
+        let base64: string | null = null;
+        try {
+          base64 = await doCaptureLiveFrame(session);
+        } catch {
+          base64 = null;
+        }
+        if (!base64 || !openRef.current || session !== sessionRef.current) return null;
+        lastCaptureRef.current = { base64, at: Date.now(), usedForTurn: !!opts?.forTurn };
+        return base64;
+      });
+    frameLockRef.current = run.then(() => undefined).catch(() => undefined);
+    return run;
+  };
+
+  /** realtimeInput.video 한 장을 보낸다 — 1 FPS 한도(LIVE_FRAME_MIN_GAP_MS) 안에서만. 보냈으면 true */
+  const sendLiveVideoFrame = (session: number, base64: string): boolean => {
+    if (!base64) return false;
+    if (!liveVideoFrameGapOk(lastVideoSentAtRef.current, Date.now())) return false;
+    if (!openRef.current || session !== sessionRef.current || !setupDoneRef.current) return false;
     const ws = wsRef.current;
-    if (!ws || ws.readyState !== 1 || !setupDoneRef.current) return false;
+    if (!ws || ws.readyState !== 1) return false;
     try {
-      ws.send(serializeLiveMessage(buildLiveTextMessage(text)));
-      return true;
+      ws.send(serializeLiveMessage(buildLiveVideoMessage(base64, 'image/jpeg', LIVE_VIDEO_MEDIA_RESOLUTION)));
     } catch {
       return false;
     }
+    lastVideoSentAtRef.current = Date.now();
+    return true;
   };
-
-  const sendOpeningGreeting = () => {
-    if (openingSentRef.current || responseActiveRef.current) return;
-    if (phaseRef.current !== 'listening' || !setupDoneRef.current) return;
-    if (sendTextTurn(LIVE_OPENING_TEXT)) openingSentRef.current = true;
-  };
-
-  /* ─────────────────────────── 카메라 프레임 (1.8초 간격 · 전송 중이면 건너뜀) ─────────────────────────── */
 
   const scheduleFrame = (delayMs: number) => {
     clearTimer(frameTimerRef);
     if (!openRef.current) return;
     frameTimerRef.current = setTimeout(() => {
       frameTimerRef.current = null;
-      void sendFrame();
+      void runPeriodicFrame();
     }, Math.max(0, delayMs));
   };
 
-  const sendFrame = async () => {
+  /**
+   * 주기 프레임 한 장 — 지금 화면을 찍어 realtimeInput.video 로 보내고, 캡처에 걸린 시간을 빼서
+   * 「시작 간격」이 LIVE_FRAME_INTERVAL_MS 에 가깝게 다음 주기를 잡는다.
+   */
+  const runPeriodicFrame = async () => {
     if (!openRef.current) return;
     const session = sessionRef.current;
-    if (frameBusyRef.current) {
-      scheduleFrame(LIVE_FRAME_INTERVAL_MS);
-      return;
-    }
     const ws = wsRef.current;
     if (!ws || ws.readyState !== 1 || !setupDoneRef.current) {
       scheduleFrame(600);
       return;
     }
-    const cam = cameraRef.current;
-    if (!camGrantedRef.current || !cameraReadyRef.current || !cam) {
+    if (!canCaptureLiveFrame()) {
       scheduleFrame(900);
       return;
     }
-    frameBusyRef.current = true;
-    try {
-      const shot = await cam.takePictureAsync({
-        quality: LIVE_FRAME_QUALITY,
-        base64: true,
-        shutterSound: false,
-        skipProcessing: true,
-      });
-      if (!openRef.current || session !== sessionRef.current) return;
-      let b64 = '';
-      if (shot?.base64 && shot.base64.length > 0 && shot.base64.length <= LIVE_FRAME_DIRECT_MAX_CHARS) {
-        b64 = shot.base64;
-      } else if (shot?.uri) {
-        // 긴 변 960px 이하 JPEG 로 줄이고 EXIF 회전까지 반영한다
-        const compressed = await compressPhotoForDiagnose(shot.uri, shot.width ?? null, shot.height ?? null, {
-          maxSide: LIVE_FRAME_MAX_SIDE,
-          quality: LIVE_FRAME_QUALITY,
-        });
-        const comma = compressed.dataUrl.indexOf(',');
-        if (comma >= 0) b64 = compressed.dataUrl.slice(comma + 1);
-      }
-      if (!b64) return;
-      const live = wsRef.current;
-      if (!live || live.readyState !== 1 || session !== sessionRef.current) return;
-      live.send(serializeLiveMessage(buildLiveVideoMessage(b64, 'image/jpeg')));
-    } catch {
-      // 프레임 한 장 실패는 다음 주기에 다시 시도한다
-    } finally {
-      frameBusyRef.current = false;
-      if (openRef.current && session === sessionRef.current) scheduleFrame(LIVE_FRAME_INTERVAL_MS);
+    const startedAt = Date.now();
+    const base64 = await getLiveFrameBase64(session);
+    if (!openRef.current || session !== sessionRef.current) return;
+    if (base64) sendLiveVideoFrame(session, base64);
+    if (openRef.current && session === sessionRef.current) {
+      scheduleFrame(liveFrameNextDelayMs(Date.now() - startedAt));
     }
+  };
+
+  /**
+   * 말을 걸기 시작했거나 말을 마친 순간 — 다음 주기를 기다리지 않고 지금 화면 한 장을 바로 보낸다.
+   *  · 방금 찍은 프레임(LIVE_FRAME_REUSE_MAX_AGE_MS 안)이 있으면 그걸 쓰고, 1 FPS 한도는 sendLiveVideoFrame 이 지킨다.
+   *  · 보낸 뒤 다음 주기 프레임은 그 뒤 LIVE_FRAME_INTERVAL_MS 부터.
+   */
+  const sendFreshVideoFrame = () => {
+    if (!openRef.current || !setupDoneRef.current) return;
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== 1) return;
+    if (!canCaptureLiveFrame()) return;
+    const session = sessionRef.current;
+    void getLiveFrameBase64(session, { reuseWithinMs: LIVE_FRAME_REUSE_MAX_AGE_MS })
+      .then((base64) => {
+        if (!base64 || !openRef.current || session !== sessionRef.current) return;
+        if (sendLiveVideoFrame(session, base64)) scheduleFrame(LIVE_FRAME_INTERVAL_MS);
+      })
+      .catch(() => {});
+  };
+  // onMicBuffer(useCallback([])) 가 항상 최신 함수를 부르도록 (playlistStatusHandlerRef 와 같은 패턴)
+  sendFreshVideoFrameRef.current = sendFreshVideoFrame;
+
+  /**
+   * 글 턴 하나를 보낸다 — 카메라가 있으면 지금 화면 한 장을 같은 턴에 inlineData 사진으로 붙이고(모델이 확실히 보게),
+   * 질문이면 앞에 화면 확인 지침(LIVE_SCREEN_LOOK_NOTE)을 보탠다.
+   *  · 실측: realtimeInput.video 로 보낸 프레임은 바로 뒤 clientContent 질문 턴에 붙지 않는다(시각 토큰 0).
+   *    같은 턴 parts 에 inlineData 로 붙이면 질문과 함께 그대로 보인다(1064토큰).
+   */
+  const sendTextTurnWithScreen = async (text: string, opts?: { guide?: boolean; abortIfSpeech?: boolean }): Promise<boolean> => {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== 1 || !setupDoneRef.current) return false;
+    const session = sessionRef.current;
+    let frame: string | null = null;
+    if (canCaptureLiveFrame()) {
+      try {
+        // forTurn: 방금 찍은 프레임도 「사진」으로는 아직 안 쓴 경우에만 재사용하고, 새로 찍어 최대한 지금 화면을 쓴다
+        frame = await getLiveFrameBase64(session, { forTurn: true, reuseWithinMs: LIVE_FRAME_REUSE_MAX_AGE_MS });
+      } catch {
+        frame = null;
+      }
+    }
+    if (!openRef.current || session !== sessionRef.current) return false;
+    // 첫 인사: 사진을 찍는 사이에 사용자가 먼저 말을 걸었으면 글 질문은 보내지 않는다
+    if (opts?.abortIfSpeech && speechGateRef.current.inSpeech) return false;
+    const live = wsRef.current;
+    if (!live || live.readyState !== 1 || !setupDoneRef.current) return false;
+    const body = frame && opts?.guide !== false ? buildLiveScreenQuestionText(text) : (text ?? '').trim();
+    try {
+      live.send(
+        serializeLiveMessage(buildLiveTextMessage(body, frame ? { data: frame, mimeType: 'image/jpeg' } : undefined)),
+      );
+    } catch {
+      return false;
+    }
+    // 방금 프레임을 턴에 썼으니 다음 주기 프레임은 그 뒤부터 (같은 화면을 곧바로 또 보내지 않게)
+    if (frame) scheduleFrame(LIVE_FRAME_INTERVAL_MS);
+    return true;
+  };
+
+  const sendOpeningGreeting = () => {
+    if (openingSentRef.current || responseActiveRef.current) return;
+    if (phaseRef.current !== 'listening' || !setupDoneRef.current) return;
+    if (speechGateRef.current.inSpeech) return;
+    openingSentRef.current = true;
+    void sendTextTurnWithScreen(LIVE_OPENING_TEXT, { guide: false, abortIfSpeech: true }).then((sent) => {
+      if (!sent) openingSentRef.current = false;
+    });
   };
 
   /* ─────────────────────────── 세션 시작 · 정리 ─────────────────────────── */
@@ -1172,11 +1301,11 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     clearTimer(setupTimerRef);
     clearTimer(openingTimerRef);
     clearTimer(micResumeTimerRef);
-    frameBusyRef.current = false;
+    lastCaptureRef.current = null;
     // 마이크 스트림을 먼저 멈춘다 (스트림이 세션을 .record 로 잡고 있으면 아래 .playback 전환이 묻힌다)
     setMicArmed(false);
     setMicStreaming(false);
-    speechHitsRef.current = 0;
+    speechGateRef.current = createLiveSpeechGate();
     try {
       micCtrlRef.current?.stopNow();
     } catch {
@@ -1215,10 +1344,10 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     clearTimer(setupTimerRef);
     clearTimer(openingTimerRef);
     clearTimer(micResumeTimerRef);
-    frameBusyRef.current = false;
+    lastCaptureRef.current = null;
     setMicArmed(false);
     setMicStreaming(false);
-    speechHitsRef.current = 0;
+    speechGateRef.current = createLiveSpeechGate();
     try {
       micCtrlRef.current?.stopNow();
     } catch {
@@ -1316,7 +1445,10 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     setMicFailed(false);
     setMicArmed(false);
     setMicStreaming(false);
-    speechHitsRef.current = 0;
+    speechGateRef.current = createLiveSpeechGate();
+    lastCaptureRef.current = null;
+    lastVideoSentAtRef.current = 0;
+    frameLockRef.current = Promise.resolve();
     setSpeakerMuted(false);
     setAiCaption('');
     setUserCaption('');
@@ -1583,11 +1715,16 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     setRetryTick((n) => n + 1);
   };
 
-  /** 글 질문 한 개를 보낸다 (빠른 질문 칩 · 직접 입력한 한 줄 질문) */
+  /**
+   * 글 질문 한 개를 보낸다 (빠른 질문 칩 · 직접 입력한 한 줄 질문)
+   *  · 지금 화면 한 장을 같은 턴에 사진으로 붙여 보내고(생각 사진을 찍는 동안 ~0.5초), 앞에 화면 확인 지침을 붙인다.
+   *  · 연결이 안 돼 있으면 예전처럼 바로 안내를 띄운다.
+   */
   const sendQuestionText = (text: string): boolean => {
     const clean = (text ?? '').trim();
     if (!clean) return false;
-    if (!sendTextTurn(clean)) {
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== 1 || !setupDoneRef.current) {
       setNotice(
         phaseRef.current === 'connecting' || phaseRef.current === 'requesting'
           ? '아직 연결 중이에요. 연결되면 바로 물어볼 수 있어요.'
@@ -1600,6 +1737,11 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
     inputActiveRef.current = false;
     userCaptionRef.current = clean;
     setUserCaption(clean);
+    void sendTextTurnWithScreen(clean, { guide: true }).then((sent) => {
+      if (!sent && openRef.current && phaseRef.current !== 'error') {
+        setNotice('지금은 질문을 보낼 수 없어요. 다시 연결해 주세요.');
+      }
+    });
     return true;
   };
 
@@ -1750,7 +1892,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                     <Text style={styles.cardHeadText}>{badge.label}</Text>
                     {micLive ? (
                       <View style={styles.liveTag}>
-                        <Ionicons name="mic" size={10} color={ON_LIME} />
+                        <Ionicons name="mic" size={10} color={colors.onLime} />
                         <Text style={styles.liveTagText}>마이크 켜짐</Text>
                       </View>
                     ) : null}
@@ -1764,13 +1906,13 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                   <View style={styles.errorBox}>
                     <Text style={styles.errorText}>{errorText}</Text>
                     <PressableScale onPress={handleRetry} style={styles.retryBtn} haptic="medium">
-                      <Ionicons name="refresh" size={15} color={ON_LIME} />
+                      <Ionicons name="refresh" size={15} color={colors.onLime} />
                       <Text style={styles.retryBtnText}>다시 연결</Text>
                     </PressableScale>
                   </View>
                 ) : (
                   <View style={styles.captionBox}>
-                    {connecting ? <ActivityIndicator size="small" color={LIME} /> : null}
+                    {connecting ? <ActivityIndicator size="small" color={colors.lime} /> : null}
                     <Text style={styles.caption} numberOfLines={3}>
                       {caption}
                     </Text>
@@ -1800,7 +1942,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                   pressedScale={0.97}
                   accessibilityLabel="AI 코치 목소리 고르기"
                 >
-                  <Ionicons name="volume-medium" size={15} color={LIME} />
+                  <Ionicons name="volume-medium" size={15} color={colors.lime} />
                   <Text style={styles.voiceBtnLabel}>목소리</Text>
                   <Text style={styles.voiceBtnValue} numberOfLines={1}>
                     {voiceOption.name}
@@ -1869,7 +2011,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                         pressedScale={0.92}
                         disabled={!canSend}
                       >
-                        <Ionicons name="arrow-up" size={20} color={ON_LIME} />
+                        <Ionicons name="arrow-up" size={20} color={colors.onLime} />
                       </PressableScale>
                     </View>
 
@@ -1954,7 +2096,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                         </View>
                         <Text style={styles.voiceRowDesc}>{opt.description}</Text>
                       </View>
-                      {active ? <Ionicons name="checkmark-circle" size={24} color={LIME} /> : null}
+                      {active ? <Ionicons name="checkmark-circle" size={24} color={colors.lime} /> : null}
                     </PressableScale>
                   );
                 })}
@@ -1969,7 +2111,8 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
 
 export default GeminiLiveCoachModal;
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() =>
+  StyleSheet.create({
   root: { flex: 1, backgroundColor: '#000000' },
   overlay: { flex: 1 },
   topBar: {
@@ -2022,9 +2165,9 @@ const styles = StyleSheet.create({
     paddingTop: 9,
     paddingBottom: 10,
     borderRadius: 24,
-    backgroundColor: 'rgba(14,15,16,0.74)',
+    backgroundColor: colors.surface2,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.35)',
+    borderColor: colors.cardAccent,
     gap: 5,
   },
   cardHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -2037,9 +2180,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 3,
     borderRadius: 999,
-    backgroundColor: LIME,
+    backgroundColor: colors.lime,
   },
-  liveTagText: { fontSize: 10, fontWeight: '800', color: ON_LIME },
+  liveTagText: { fontSize: 10, fontWeight: '800', color: colors.onLime },
   micToggle: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -2053,12 +2196,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.2)',
   },
   micToggleLive: {
-    backgroundColor: LIME,
-    borderColor: LIME,
+    backgroundColor: colors.lime,
+    borderColor: colors.lime,
   },
   micToggleOff: { opacity: 0.75 },
   micToggleText: { fontSize: 15.5, lineHeight: 21, fontWeight: '800', color: '#FFFFFF', textAlign: 'center' },
-  micToggleTextLive: { color: ON_LIME },
+  micToggleTextLive: { color: colors.onLime },
   foldBtn: {
     width: 34,
     height: 34,
@@ -2082,9 +2225,9 @@ const styles = StyleSheet.create({
     minHeight: 42,
     paddingHorizontal: 16,
     borderRadius: 999,
-    backgroundColor: LIME,
+    backgroundColor: colors.lime,
   },
-  retryBtnText: { fontSize: 13.5, fontWeight: '800', color: ON_LIME },
+  retryBtnText: { fontSize: 13.5, fontWeight: '800', color: colors.onLime },
   chipRow: { gap: 6, paddingRight: 4, paddingVertical: 2 },
   chip: {
     minHeight: 36,
@@ -2122,7 +2265,7 @@ const styles = StyleSheet.create({
     borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: LIME,
+    backgroundColor: colors.lime,
   },
   sendBtnDisabled: { opacity: 0.4 },
   footerRow: {
@@ -2230,7 +2373,7 @@ const styles = StyleSheet.create({
   },
   voiceRowActive: {
     backgroundColor: 'rgba(200,255,62,0.14)',
-    borderColor: LIME,
+    borderColor: colors.lime,
   },
   voiceRowBody: { flex: 1, gap: 3 },
   voiceRowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
@@ -2240,7 +2383,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: 999,
-    backgroundColor: LIME,
+    backgroundColor: colors.lime,
   },
-  voiceDefaultTagText: { fontSize: 10.5, fontWeight: '900', color: ON_LIME },
-});
+  voiceDefaultTagText: { fontSize: 10.5, fontWeight: '900', color: colors.onLime },
+  }),
+);

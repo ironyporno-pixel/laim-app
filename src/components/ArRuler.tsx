@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useKeepAwake } from 'expo-keep-awake';
@@ -7,6 +7,7 @@ import { Modal, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
+import { ToolGuideSheet, useToolGuide } from '@/components/ToolGuideSheet';
 import {
   formatMeasureMeters,
   measureSegments,
@@ -27,11 +28,28 @@ import { colors, radius, sp, themedStyles, type, useThemeVersion } from '@/theme
  * 거리 계산 표시는 src/domain/walkScan.ts 의 순수 함수로 한다.
  */
 
-export function ArRulerTool() {
+export function ArRulerTool({
+  autoOpen = false,
+  onClosed,
+}: {
+  /** 도구 메뉴에서 바로 열 때: 열리자마자 AR 카메라 화면을 띄운다 (처음 안내는 라우트가 먼저 보여 준 뒤 autoOpen) */
+  autoOpen?: boolean;
+  /** AR 화면을 닫았을 때 (도구 전체 화면 라우트가 도구 메뉴로 돌아가는 데 쓴다) */
+  onClosed?: () => void;
+} = {}) {
   useThemeVersion();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(autoOpen);
   const nativeAvailable = useMemo(() => isWalkNativeAvailable(), []);
   const arSupported = useMemo(() => isArWorldTrackingSupported(), []);
+
+  useEffect(() => {
+    if (autoOpen) setOpen(true);
+  }, [autoOpen]);
+
+  const closeModal = () => {
+    setOpen(false);
+    onClosed?.();
+  };
 
   return (
     <View style={{ gap: sp.md }}>
@@ -65,7 +83,7 @@ export function ArRulerTool() {
         ) : null}
       </View>
 
-      {open ? <ArRulerModal onClose={() => setOpen(false)} /> : null}
+      {open ? <ArRulerModal onClose={closeModal} /> : null}
     </View>
   );
 }
@@ -75,6 +93,7 @@ export default ArRulerTool;
 function ArRulerModal({ onClose }: { onClose: () => void }) {
   useThemeVersion();
   useKeepAwake();
+  const guide = useToolGuide('ruler');
   const CaptureView = useMemo(() => getWalkCaptureView(), []);
   const viewRef = useRef<WalkCaptureRef>(null);
   const [points, setPoints] = useState<MeasurePoint3D[]>([]);
@@ -190,6 +209,14 @@ function ArRulerModal({ onClose }: { onClose: () => void }) {
                 조준점을 두 지점에 맞춰 [점 찍기]
               </Text>
             </View>
+            <PressableScale
+              onPress={guide.openManual}
+              style={styles.iconBtn}
+              haptic="light"
+              accessibilityLabel="설명서 보기"
+            >
+              <Ionicons name="help-circle-outline" size={24} color="#fff" />
+            </PressableScale>
           </View>
         </SafeAreaView>
 
@@ -256,6 +283,9 @@ function ArRulerModal({ onClose }: { onClose: () => void }) {
             </View>
           </View>
         </SafeAreaView>
+        {guide.manualOpen ? (
+          <ToolGuideSheet tool="ruler" mode="manual" onClose={guide.closeManual} />
+        ) : null}
       </View>
     </Modal>
   );
@@ -288,13 +318,13 @@ const styles = themedStyles(() =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: 8,
-      minHeight: 50,
+      minHeight: 52,
       marginTop: sp.lg,
-      borderRadius: radius.md,
+      borderRadius: radius.pill,
       backgroundColor: colors.lime,
     },
     openBtnText: { fontSize: 16, fontWeight: '800', color: colors.onLime },
-    root: { flex: 1, backgroundColor: '#0E0F10' },
+    root: { flex: 1, backgroundColor: colors.bg },
     crosshairWrap: {
       position: 'absolute',
       left: '50%',
@@ -316,13 +346,13 @@ const styles = themedStyles(() =>
       position: 'absolute',
       width: 44,
       height: 2,
-      backgroundColor: 'rgba(200,255,62,0.9)',
+      backgroundColor: colors.lime,
     },
     crossV: {
       position: 'absolute',
       width: 2,
       height: 44,
-      backgroundColor: 'rgba(200,255,62,0.9)',
+      backgroundColor: colors.lime,
     },
     topWrap: { position: 'absolute', left: 0, right: 0, top: 0 },
     topBar: {
@@ -339,42 +369,42 @@ const styles = themedStyles(() =>
       borderRadius: 22,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: 'rgba(14,15,16,0.72)',
+      backgroundColor: colors.surface2,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.18)',
+      borderColor: colors.cardBorder2,
     },
-    topTitle: { fontSize: 18, fontWeight: '800', color: '#FFFFFF' },
-    topSub: { fontSize: 12.5, fontWeight: '600', color: 'rgba(255,255,255,0.78)', marginTop: 1 },
+    topTitle: { fontSize: 18, fontWeight: '800', color: colors.ink },
+    topSub: { fontSize: 12.5, fontWeight: '600', color: colors.ink2, marginTop: 1 },
     bottomWrap: { position: 'absolute', left: 0, right: 0, bottom: 0 },
     sheet: {
       marginHorizontal: sp.md,
       marginBottom: sp.sm,
       padding: sp.lg,
       borderRadius: radius.xl,
-      backgroundColor: 'rgba(14,15,16,0.9)',
+      backgroundColor: colors.surface2,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.14)',
+      borderColor: colors.cardBorder,
       gap: 8,
     },
     warnText: { fontSize: 13, fontWeight: '700', color: colors.gold },
     resultRow: { flexDirection: 'row', alignItems: 'center', gap: sp.sm },
-    resultLabel: { fontSize: 12.5, fontWeight: '700', color: 'rgba(255,255,255,0.66)' },
+    resultLabel: { fontSize: 12.5, fontWeight: '700', color: colors.ink3 },
     resultVal: { fontSize: 34, lineHeight: 40, fontWeight: '800', color: colors.limeInk },
-    resultTotal: { fontSize: 13.5, fontWeight: '700', color: 'rgba(255,255,255,0.8)' },
+    resultTotal: { fontSize: 13.5, fontWeight: '700', color: colors.ink2 },
     countBox: {
       alignItems: 'center',
       minWidth: 62,
       paddingVertical: 6,
       paddingHorizontal: 8,
       borderRadius: radius.md,
-      backgroundColor: 'rgba(255,255,255,0.07)',
+      backgroundColor: colors.inset,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.14)',
+      borderColor: colors.cardBorder2,
     },
-    countVal: { fontSize: 20, fontWeight: '800', color: '#FFFFFF' },
-    countLabel: { fontSize: 11, fontWeight: '600', color: 'rgba(255,255,255,0.66)' },
+    countVal: { fontSize: 20, fontWeight: '800', color: colors.ink },
+    countLabel: { fontSize: 11, fontWeight: '600', color: colors.ink3 },
     segList: { gap: 2 },
-    segRow: { fontSize: 13, fontWeight: '700', color: 'rgba(255,255,255,0.82)' },
+    segRow: { fontSize: 13, fontWeight: '700', color: colors.ink2 },
     message: { fontSize: 13, fontWeight: '700', color: colors.limeInk },
     takeBtn: {
       flexDirection: 'row',
@@ -383,7 +413,7 @@ const styles = themedStyles(() =>
       gap: 8,
       minHeight: 52,
       marginTop: 4,
-      borderRadius: radius.md,
+      borderRadius: radius.pill,
       backgroundColor: colors.lime,
     },
     takeBtnText: { fontSize: 16.5, fontWeight: '800', color: colors.onLime },
@@ -395,11 +425,11 @@ const styles = themedStyles(() =>
       justifyContent: 'center',
       gap: 5,
       minHeight: 46,
-      borderRadius: radius.md,
-      backgroundColor: 'rgba(255,255,255,0.07)',
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface2,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.16)',
+      borderColor: colors.cardBorder2,
     },
-    ghostBtnText: { fontSize: 13.5, fontWeight: '800', color: '#FFFFFF' },
+    ghostBtnText: { fontSize: 14, fontWeight: '800', color: colors.ink },
   }),
 );

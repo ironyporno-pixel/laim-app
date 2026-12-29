@@ -10,6 +10,9 @@ import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { HomeConfig } from '@/domain/homeConfig';
+import type { CallServerDto } from '@/domain/call';
+import type { SiteDetail, SiteRole, SiteStatus, SiteSummary } from '@/domain/sites';
+import type { CommunityApiComment, CommunityApiPost } from '@/domain/community';
 import type {
   AppNotice,
   Applicant,
@@ -430,12 +433,129 @@ export function apiReadRoom(token: string, roomId: string): Promise<{ room: Chat
   return request(`/rooms/${encodeURIComponent(roomId)}/read`, { method: 'POST', token });
 }
 
+/* ───────────── 앱 내 1:1 음성 통화 ───────────── */
+
+/** POST /api/rooms/:roomId/call 본문 — invite 는 callId 없이, 나머지는 기존 통화 callId 를 붙인다 */
+export type CallSignalPayload =
+  | { action: 'invite' }
+  | { action: 'accept' | 'reject' | 'end'; callId: string }
+  | { action: 'cancel'; callId: string; reason?: 'timeout' };
+
+export interface CallSignalResponse {
+  ok: true;
+  call: CallServerDto;
+  room?: ChatRoom;
+}
+
+/** GET /api/rooms/:roomId/call — 이 방에 지금 걸려 있거나 통화 중인 통화 하나 (없으면 null) */
+export function apiCallState(token: string, roomId: string): Promise<{ ok: true; call: CallServerDto | null }> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/call`, { token, timeoutMs: 8000 });
+}
+
+/** POST /api/rooms/:roomId/call — 통화 신호 (invite · accept · reject · cancel · end) */
+export function apiCallSignal(token: string, roomId: string, payload: CallSignalPayload): Promise<CallSignalResponse> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/call`, {
+    method: 'POST',
+    token,
+    body: payload,
+    timeoutMs: 10000,
+  });
+}
+
+/**
+ * 통화 오디오 WebSocket 입구 후보(티켓·callId 제외) — apiWsEndpointBases 와 같은 순서.
+ * 1순위: 같은 주소 `/api/call-ws` (Cloudflare Pages Function → RoomHub DO `call:<callId>`)
+ * 2순위: `laim-ws` Worker 직접 주소 (같은 티켓을 Worker 가 D1 에서 직접 검증)
+ */
+export function apiCallWsEndpointBases(): string[] {
+  const base = apiBaseUrl();
+  const same = `${base.replace(/^http/i, 'ws')}/call-ws`;
+  const bases = [same];
+  let isLocal = /localhost|127\.0\.0\.1/.test(base);
+  try {
+    if (typeof window !== 'undefined' && window.location) {
+      const host = window.location.hostname;
+      if (host === 'localhost' || host === '127.0.0.1') isLocal = true;
+    }
+  } catch {
+    /* 무시 */
+  }
+  if (!isLocal) bases.push('wss://laim-ws.km9008.workers.dev/api/call-ws');
+  return bases;
+}
+
 export function apiCreateSeeker(token: string, payload: NewSeekerPayload): Promise<{ post: SeekerPost }> {
   return request('/seekers', { method: 'POST', token, body: payload });
 }
 
+/** GET /api/seekers/:id — 구직글 상세 (숨김·내가 신고한 글이면 404) */
+export function apiGetSeeker(id: string, token?: string | null): Promise<{ ok: true; seekerPost: SeekerPost }> {
+  return request(`/seekers/${encodeURIComponent(id)}`, { token });
+}
+
 export function apiDeleteSeeker(token: string, id: string): Promise<{ ok: true }> {
   return request(`/seekers/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+/* ───────────── 커뮤니티 글 · 댓글 ───────────── */
+
+export interface NewCommunityPostPayload {
+  cat: string;
+  title: string;
+  body: string;
+  images?: string[];
+  process?: string;
+  marketCategory?: string;
+  price?: number;
+}
+
+/** GET /api/community — 커뮤니티 글 목록 (내가 신고한 글 · 숨김 글 제외) */
+export function apiGetCommunity(token?: string | null): Promise<{ ok: true; posts: CommunityApiPost[]; count?: number }> {
+  return request('/community', { token });
+}
+
+/** GET /api/community/:id — 커뮤니티 글 상세 */
+export function apiGetCommunityPost(id: string, token?: string | null): Promise<{ ok: true; post: CommunityApiPost }> {
+  return request(`/community/${encodeURIComponent(id)}`, { token });
+}
+
+/** POST /api/community — 커뮤니티 글쓰기 */
+export function apiCreateCommunityPost(token: string, payload: NewCommunityPostPayload): Promise<{ ok: true; post: CommunityApiPost }> {
+  return request('/community', { method: 'POST', token, body: payload, timeoutMs: 30000 });
+}
+
+/** DELETE /api/community/:id — 내 커뮤니티 글 삭제 */
+export function apiDeleteCommunityPost(token: string, id: string): Promise<{ ok: true; deleted: string }> {
+  return request(`/community/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+/** GET /api/community/:id/comments — 댓글 목록 */
+export function apiGetCommunityComments(
+  postId: string,
+  token?: string | null,
+): Promise<{ ok: true; comments: CommunityApiComment[]; count: number }> {
+  return request(`/community/${encodeURIComponent(postId)}/comments`, { token });
+}
+
+/** POST /api/community/:id/comments — 댓글 쓰기 */
+export function apiCreateCommunityComment(
+  token: string,
+  postId: string,
+  body: string,
+): Promise<{ ok: true; comment: CommunityApiComment; count: number }> {
+  return request(`/community/${encodeURIComponent(postId)}/comments`, { method: 'POST', token, body: { body } });
+}
+
+/** DELETE /api/community/:id/comments/:commentId — 내 댓글 삭제 */
+export function apiDeleteCommunityComment(
+  token: string,
+  postId: string,
+  commentId: string,
+): Promise<{ ok: true; deleted: string; count: number }> {
+  return request(`/community/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`, {
+    method: 'DELETE',
+    token,
+  });
 }
 
 export function apiToggleFavorite(token: string, jobId: string): Promise<{ favorite: boolean }> {
@@ -520,4 +640,138 @@ export function apiWsEndpointBases(): string[] {
   }
   if (!isLocal) bases.push('wss://laim-ws.km9008.workers.dev/api/ws');
   return bases;
+}
+
+/* ───────────── 홈 하이브리드 AI 검색 · 음성 커맨드 (2단계) ───────────── */
+
+export interface HomeCommandApiResponse {
+  ok: true;
+  action: string;
+  query?: string;
+  dong?: string;
+  process?: string;
+  role?: string;
+  urgent?: boolean;
+  toolId?: string;
+  tab?: string;
+  draftTitle?: string;
+  draftPay?: number;
+  draftDate?: string;
+  dateFilter?: string;
+  reply?: string;
+  model?: string;
+  latencyMs?: number;
+}
+
+/**
+ * POST /api/home/command — 복잡한 자연어 의도 해석 (laim-web · Gemini 3.5 Flash Lite).
+ * · 앱 안 규칙 파서(domain/homeCommand.ts)가 먼저 처리하면 이 API 는 부르지 않는다.
+ * · 429 · 503 · 타임아웃 · 네트워크 오류는 ApiClientError 로 던진다 — 호출한 홈 커맨드 시트가
+ *   기존 글자 검색 결과 + 안내 문구로 폴백한다.
+ */
+export function apiHomeCommand(text: string): Promise<HomeCommandApiResponse> {
+  return request<HomeCommandApiResponse>('/home/command', { method: 'POST', body: { text }, timeoutMs: 14000 });
+}
+
+export interface HomeTranscribeApiResponse {
+  ok: true;
+  transcript: string;
+  engine: string;
+  model?: string;
+  latencyMs?: number;
+}
+
+/**
+ * POST /api/home/transcribe — 짧은 음성 녹음을 글로 받아쓰기.
+ * · 서버는 Workers AI Whisper(env.AI)를 먼저 쓰고, 없거나 실패하면 Gemini 오디오 전사로 폴백한다.
+ */
+export function apiHomeTranscribe(audioBase64: string, mimeType: string): Promise<HomeTranscribeApiResponse> {
+  return request<HomeTranscribeApiResponse>('/home/transcribe', {
+    method: 'POST',
+    body: { audioBase64, mimeType },
+    timeoutMs: 30000,
+  });
+}
+
+/* ───────────── 현장 노트 (1단계 · 2026-12-29) ───────────── */
+
+export interface SiteListResponse {
+  ok: true;
+  sites: SiteSummary[];
+}
+
+export interface SiteDetailResponse {
+  ok: true;
+  site: SiteDetail;
+}
+
+export interface NewSitePayload {
+  title: string;
+  address?: string;
+  area_pyeong?: number | null;
+  status?: SiteStatus;
+  start_date?: string;
+  end_date?: string;
+}
+
+/** GET /api/sites — 내 현장 목록 (로그인 필요) */
+export function apiListSites(token: string): Promise<SiteListResponse> {
+  return request<SiteListResponse>('/sites', { token });
+}
+
+/** POST /api/sites — 현장 만들기 (만든 사람이 자동 관리자) */
+export function apiCreateSite(token: string, payload: NewSitePayload): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>('/sites', { method: 'POST', token, body: payload });
+}
+
+/** GET /api/sites/:id — 현장 상세 (붙은 3D 스캔 · 사람 · 내 역할) */
+export function apiGetSite(token: string, id: string): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(id)}`, { token });
+}
+
+/** PATCH /api/sites/:id — 현장 이름·주소·평수·상태·기간 편집 (관리자만) */
+export function apiUpdateSite(
+  token: string,
+  id: string,
+  patch: Partial<NewSitePayload>,
+): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(id)}`, { method: 'PATCH', token, body: patch });
+}
+
+/** DELETE /api/sites/:id — 현장 삭제 (관리자만 · 붙인 링크만 지우고 3D 결과는 남는다) */
+export function apiDeleteSite(token: string, id: string): Promise<{ ok: true; deleted: string }> {
+  return request<{ ok: true; deleted: string }>(`/sites/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+/** POST /api/sites/:id/splats — 현장에 3D 스캔 붙이기 (관리자·작업자) */
+export function apiAttachSiteSplat(
+  token: string,
+  siteId: string,
+  jobId: string,
+  roomLabel?: string,
+): Promise<SiteDetailResponse> {
+  const body: Record<string, unknown> = { job_id: jobId };
+  if (roomLabel && roomLabel.trim()) body.room_label = roomLabel.trim();
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(siteId)}/splats`, {
+    method: 'POST',
+    token,
+    body,
+  });
+}
+
+/** DELETE /api/sites/:id/splats/:jobId — 현장에서 3D 스캔 떼기 (관리자·작업자) */
+export function apiDetachSiteSplat(token: string, siteId: string, jobId: string): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(siteId)}/splats/${encodeURIComponent(jobId)}`, {
+    method: 'DELETE',
+    token,
+  });
+}
+
+/** PATCH /api/sites/:id/role — 「이 현장에서 나는?」 내 역할 설정 (관리자 · 작업자 · 발주자) */
+export function apiSetSiteRole(token: string, siteId: string, role: SiteRole): Promise<SiteDetailResponse> {
+  return request<SiteDetailResponse>(`/sites/${encodeURIComponent(siteId)}/role`, {
+    method: 'PATCH',
+    token,
+    body: { role },
+  });
 }

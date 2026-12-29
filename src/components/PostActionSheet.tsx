@@ -3,16 +3,17 @@ import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { FilterChip, GhostButton, PrimaryButton } from './Buttons';
+import type { ReportTargetType } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 export type ReportTarget = {
-  /** 신고 글/공고/채팅방 식별자 */
+  /** 신고 글/공고/채팅방/댓글/구직글 식별자 */
   id: string;
   /** 신고 대상 작성자 이름 */
   author: string;
-  /** 'community' | 'job' | 'chat' 등 서버 reports.target_type 값 */
-  targetType: string;
+  /** 'community' | 'job' | 'seeker' | 'comment' | 'chat' | 'user' | 'etc' — 서버 reports.target_type 값 */
+  targetType: ReportTargetType;
   /** 시트에 보여 줄 한 줄 설명 (예: 글 제목) */
   label?: string;
 };
@@ -72,7 +73,13 @@ export function PostActionSheet({
       visible={!!target}
       onClose={close}
       title="이 글 어떻게 할까요?"
-      subtitle={target ? `${target.author}님의 글 · ${target.label ?? '신고 대상'}` : undefined}
+      subtitle={
+        target
+          ? `${target.author}님의 ${
+              target.targetType === 'comment' ? '댓글' : target.targetType === 'seeker' ? '구직글' : '글'
+            } · ${target.label ?? '신고 대상'}`
+          : undefined
+      }
       footer={
         <View style={styles.footer}>
           <GhostButton label="취소" onPress={close} style={{ flex: 1 }} />

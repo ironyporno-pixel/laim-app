@@ -12,22 +12,31 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CircleIconButton } from '@/components/Buttons';
-import { CategoryPill } from '@/components/HomeNews';
+import { CategoryPill } from '@/components/CategoryPill';
+import { InfoDetailSheet } from '@/components/InfoDetailSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import type { InfoItem } from '@/api/client';
-import { infoDateLabel, infoSafeUrl, openInfoUrl } from '@/utils/info';
+import {
+  infoCardA11yLabel,
+  infoCategoryLabel,
+  infoMetaLine,
+  infoSummaryText,
+  infoTitleText,
+} from '@/domain/info';
 import { useInfoFeed } from '@/utils/useInfoFeed';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 const ALL = '전체';
 
-/** 현장 정보 — 현장에 도움 되는 소식 · 교육 · 자격 정보 전체 목록 (분류 필터 + 원문 열기) */
+/** 현장 정보 — 현장에 도움 되는 소식 · 교육 · 자격 정보 전체 목록 (분류 필터 + 앱 안 읽기 시트) */
 export default function InfoScreen() {
   const router = useRouter();
   const { items, loading, failed, reload } = useInfoFeed(50);
   const [cat, setCat] = useState<string>(ALL);
   const [refreshing, setRefreshing] = useState(false);
+  /** 읽기 시트로 열어 둔 항목 — null 이면 시트가 닫힌다 */
+  const [reading, setReading] = useState<InfoItem | null>(null);
 
   // 목록에 실제로 있는 분류만 칩으로 보여 준다 (서버가 내려 준 순서 유지)
   const categories = useMemo(() => {
@@ -128,37 +137,37 @@ export default function InfoScreen() {
             ) : (
               <View style={styles.list}>
                 {shown.map((it) => (
-                  <InfoCard key={it.id} item={it} />
+                  <InfoCard key={it.id} item={it} onRead={() => setReading(it)} />
                 ))}
               </View>
             )}
           </ScrollView>
         </SafeAreaView>
+
+        <InfoDetailSheet item={reading} onClose={() => setReading(null)} />
       </View>
     </SwipeBack>
   );
 }
 
-function InfoCard({ item }: { item: InfoItem }) {
-  const date = infoDateLabel(item);
-  const meta = [(item.source ?? '').trim(), date].filter(Boolean).join(' · ');
-  const canOpen = !!infoSafeUrl(item.url);
+function InfoCard({ item, onRead }: { item: InfoItem; onRead: () => void }) {
+  const meta = infoMetaLine(item);
+  const summary = infoSummaryText(item.summary);
 
   return (
     <PressableScale
-      onPress={() => openInfoUrl(item.url)}
-      disabled={!canOpen}
+      onPress={onRead}
       style={styles.card}
       accessibilityRole="button"
-      accessibilityLabel={`${item.category || '현장 정보'} ${item.title}${canOpen ? ', 원문 열기' : ''}`}>
+      accessibilityLabel={infoCardA11yLabel(item)}>
       <View style={styles.cardTop}>
-        <CategoryPill label={(item.category || '소식').trim()} />
-        {canOpen ? <Ionicons name="open-outline" size={16} color={colors.ink4} /> : null}
+        <CategoryPill label={infoCategoryLabel(item.category)} />
+        <Ionicons name="chevron-forward" size={16} color={colors.ink4} />
       </View>
-      <Text style={styles.cardTitle}>{item.title}</Text>
-      {item.summary ? (
+      <Text style={styles.cardTitle}>{infoTitleText(item.title)}</Text>
+      {summary ? (
         <Text style={styles.cardSummary} numberOfLines={3}>
-          {item.summary}
+          {summary}
         </Text>
       ) : null}
       {meta ? <Text style={styles.cardMeta}>{meta}</Text> : null}

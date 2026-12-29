@@ -39,11 +39,7 @@ export function RegisterFab() {
         <Text style={styles.fabText}>등록</Text>
       </PressableScale>
 
-      <BottomSheet
-        visible={open}
-        onClose={() => setOpen(false)}
-        title="무엇을 등록할까요?"
-        subtitle="구인하는 분은 구인을, 일을 찾는 분은 구직글을 올려요.">
+      <BottomSheet visible={open} onClose={() => setOpen(false)} showClose>
         <View style={{ gap: 10 }}>
           <Option
             icon="briefcase-outline"

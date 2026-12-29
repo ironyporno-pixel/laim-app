@@ -19,13 +19,13 @@ module.exports = {
   /* ── 카카오 ───────────────────────────────────────────────────────
    * developers.kakao.com > 내 애플리케이션 > (앱) > 플랫폼 키 > iOS > 네이티브 앱 키
    * (32자리 영소문자/숫자. REST API 키가 아니라 "네이티브 앱 키") */
-  kakaoNativeAppKey: '',
+  kakaoNativeAppKey: '9b51074c513987275b7f7aed71d31af2',
 
   /* ── 네이버 ───────────────────────────────────────────────────────
    * developers.naver.com > Application > 내 애플리케이션 > (앱) > Client ID / Client Secret
    * urlScheme 은 네이버 앱 등록 화면의 "URL Scheme" 에 적는 값과 정확히 같아야 한다 (소문자·숫자). */
-  naverClientId: '',
-  naverClientSecret: '',
+  naverClientId: 'YHS3mb7iF_EIhOIOPwfS',
+  naverClientSecret: 'I8xN8L9Z3L',
   naverUrlScheme: 'laimnaver',
 
   /* ── 구글 ─────────────────────────────────────────────────────────
@@ -35,7 +35,7 @@ module.exports = {
    *                         예) com.googleusercontent.apps.123456789012-abc123…  (자동으로 만들어진다)
    *  · googleWebClientId  : (선택) 웹 클라이언트 ID — 서버가 서버 클라이언트 ID 로 검증할 때만.
    *                         비워 두면 iOS 클라이언트 ID 를 그대로 서버 검증(aud)에 쓴다. */
-  googleIosClientId: '',
-  googleIosUrlScheme: '',
+  googleIosClientId: '204524300349-7qol2telhtond97v2biuopesjualoce1.apps.googleusercontent.com',
+  googleIosUrlScheme: 'com.googleusercontent.apps.204524300349-7qol2telhtond97v2biuopesjualoce1',
   googleWebClientId: '',
 };

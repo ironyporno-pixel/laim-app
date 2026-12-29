@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,6 +15,7 @@ import { LoginSheet } from '@/components/LoginSheet';
 import { SwipeBack } from '@/components/SwipeBack';
 import { DONG_LIST, PAY_TYPES, ROLES } from '@/data/seed';
 import { ROLE_META, dateLabelFromToday, formatNumber, formatPay } from '@/domain/format';
+import { readRegisterPrefill } from '@/domain/homeCommand';
 import type { PayType, Process, WorkerRole } from '@/domain/types';
 import { getDong, useApp } from '@/store/AppStore';
 import { pickImages } from '@/utils/photoPicker';
@@ -68,23 +69,40 @@ export default function RegisterScreen() {
   const [loginOpen, setLoginOpen] = useState(false);
   const myDong = getDong(state);
 
-  const [proc, setProc] = useState<Process | null>(null);
-  const [roles, setRoles] = useState<WorkerRole[]>(['기공']);
+  // 홈 커맨드(공고 쓰기 · "내일 목수 공고 올려줘") → 초안 파라미터로 화면을 미리 채운다
+  const params = useLocalSearchParams<{
+    process?: string;
+    role?: string;
+    title?: string;
+    pay?: string;
+    date?: string;
+    dong?: string;
+    urgent?: string;
+    t?: string;
+  }>();
+  const prefill = useMemo(() => readRegisterPrefill(params, Date.now()), [params.t]);
+  const prefilled = Object.keys(prefill).length > 0;
+
+  const [proc, setProc] = useState<Process | null>(() => prefill.process ?? null);
+  const [roles, setRoles] = useState<WorkerRole[]>(() => prefill.roles ?? ['기공']);
   // 역할은 여러 개 고를 수 있다 — 마지막 하나는 해제하지 않는다
   const toggleRole = (r: WorkerRole) => {
     setRoles((prev) =>
       prev.includes(r) ? (prev.length > 1 ? prev.filter((x) => x !== r) : prev) : [...prev, r],
     );
   };
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(() => prefill.title ?? '');
   const [payType, setPayType] = useState<PayType>('일당');
-  const [amountDigits, setAmountDigits] = useState('');
-  const [dongName, setDongName] = useState(myDong.name);
+  const [amountDigits, setAmountDigits] = useState(() => (prefill.payAmount ? String(prefill.payAmount) : ''));
+  const [dongName, setDongName] = useState(() => {
+    if (prefill.dongName && DONG_LIST.some((d) => d.name === prefill.dongName)) return prefill.dongName;
+    return myDong.name;
+  });
   const [locOpen, setLocOpen] = useState(false);
-  const [startDays, setStartDays] = useState(1);
-  const [startCustom, setStartCustom] = useState(false);
-  const [startText, setStartText] = useState('');
-  const [urgent, setUrgent] = useState(false);
+  const [startDays, setStartDays] = useState(() => prefill.startDays ?? 1);
+  const [startCustom, setStartCustom] = useState(() => prefill.startCustom ?? false);
+  const [startText, setStartText] = useState(() => prefill.startText ?? '');
+  const [urgent, setUrgent] = useState(() => prefill.urgent ?? false);
   const [memo, setMemo] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -146,6 +164,12 @@ export default function RegisterScreen() {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets>
         <Text style={styles.lead}>공정 · 역할 · 제목 · 금액만 넣으면 1분이면 끝나요.</Text>
+        {prefilled ? (
+          <View style={styles.prefillNote}>
+            <Ionicons name="sparkles" size={14} color={colors.limeInk} />
+            <Text style={styles.prefillNoteText}>홈 커맨드에서 채운 공고 초안이에요. 확인하고 등록해 주세요.</Text>
+          </View>
+        ) : null}
 
         {/* 공정 — 16개 4열 격자 */}
         <FieldLabel label="공정" required hint="16개 중 골라 주세요" />
@@ -478,6 +502,27 @@ const styles = themedStyles(() => StyleSheet.create({
   lead: {
     ...type.sub,
     marginBottom: 6,
+  },
+  prefillNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    marginBottom: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 12,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+  },
+  prefillNoteText: {
+    ...type.small,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: colors.limeInk,
+    flexShrink: 1,
   },
   fieldLabelRow: {
     flexDirection: 'row',

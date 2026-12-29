@@ -57,6 +57,16 @@ export function MineBadge() {
   );
 }
 
+/** 채용 완료 배지 — 마감·완료된 공고에 붙는 라임 아닌 회색조 알약 (2026-12-28) */
+export function HiringClosedBadge() {
+  return (
+    <View style={styles.closed} accessibilityLabel="채용 완료">
+      <Ionicons name="checkmark-done" size={12} color={colors.ink3} />
+      <Text style={styles.closedText}>채용 완료</Text>
+    </View>
+  );
+}
+
 /** 사업자 인증 배지 */
 export function BizBadge({ compact }: { compact?: boolean }) {
   return (
@@ -244,6 +254,25 @@ const styles = themedStyles(() => StyleSheet.create({
     ...type.chip,
     fontSize: 12.5,
     color: colors.limeInk,
+    fontWeight: '700',
+  },
+  closed: {
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 7,
+    backgroundColor: colors.surface3,
+    borderWidth: 1,
+    borderColor: colors.cardBorder2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  closedText: {
+    ...type.chip,
+    fontSize: 12.5,
+    lineHeight: 16,
+    color: colors.ink3,
     fontWeight: '700',
   },
   biz: {

@@ -66,7 +66,7 @@ export default function ReviewsScreen() {
             <Text style={styles.title}>받은 후기</Text>
           </View>
           <Text style={styles.subtitle}>
-            작업을 마친 상대가 남긴 추천 태그와 한 줄 후기예요. 다음 지원자 카드에 신뢰 자산으로 보여요.
+            작업을 마친 상대가 남긴 평판과 한 줄 후기예요.
           </Text>
 
           <View style={styles.summary}>
@@ -77,7 +77,7 @@ export default function ReviewsScreen() {
             <View style={styles.summaryDivider} />
             <View style={styles.summaryItem}>
               <Text style={styles.summaryValue}>{me.tagsReceived.length}개</Text>
-              <Text style={styles.summaryLabel}>받은 추천</Text>
+              <Text style={styles.summaryLabel}>받은 평판</Text>
             </View>
             <View style={styles.summaryDivider} />
             <View style={styles.summaryItem}>
@@ -102,7 +102,7 @@ export default function ReviewsScreen() {
             <View style={styles.empty}>
               <Ionicons name="chatbubble-ellipses-outline" size={28} color={colors.ink4} />
               <Text style={styles.emptyTitle}>아직 받은 후기가 없어요</Text>
-              <Text style={styles.emptyText}>작업을 완료하면 상대가 추천 태그와 한 줄 후기를 남길 수 있어요.</Text>
+              <Text style={styles.emptyText}>작업을 완료하면 상대가 평판과 한 줄 후기를 남길 수 있어요.</Text>
             </View>
           ) : (
             reviews.map((r) => (

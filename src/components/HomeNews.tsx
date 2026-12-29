@@ -1,32 +1,26 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { InfoDetailSheet } from './InfoDetailSheet';
 import { PressableScale } from './PressableScale';
+import { CategoryPill } from './CategoryPill';
 import type { InfoItem } from '@/api/client';
-import { infoDateLabel, infoSafeUrl, openInfoUrl } from '@/utils/info';
+import {
+  infoCardA11yLabel,
+  infoCategoryLabel,
+  infoMetaLine,
+  infoSummaryText,
+  infoTitleText,
+} from '@/domain/info';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
-/** 현장 정보 분류 칩 (예: 교육 · 자격 · 소식) — 홈과 /info 화면이 함께 쓴다 */
-export function CategoryPill({ label }: { label: string }) {
-  return (
-    <View style={styles.pill}>
-      <Text style={styles.pillText} numberOfLines={1}>
-        {label}
-      </Text>
-    </View>
-  );
-}
-
-/** '출처 · 날짜' 한 줄 */
-function infoMeta(item: InfoItem): string {
-  return [(item.source ?? '').trim(), infoDateLabel(item)].filter(Boolean).join(' · ');
-}
+export { CategoryPill } from './CategoryPill';
 
 /**
  * 홈 '오늘의 현장 정보' — 서버(/api/info)에 정보가 있을 때만 그려진다.
  * · 맨 앞 1건은 큰 헤드라인 카드, 나머지는 count - 1 건까지 한 줄 목록 (count 1 이면 헤드라인만)
- * · 카드를 누르면 원문(https)을 외부 브라우저로 연다
+ * · 카드를 누르면 앱을 떠나지 않고 읽기 시트(InfoDetailSheet)가 열린다 — 원문은 시트 안 '원문 보기'로
  */
 export function HomeNews({
   items,
@@ -38,6 +32,7 @@ export function HomeNews({
   count: number;
   onMore: () => void;
 }) {
+  const [reading, setReading] = useState<InfoItem | null>(null);
   const shown = items.slice(0, Math.max(1, count));
   const lead = shown[0];
   if (!lead) return null;
@@ -61,31 +56,32 @@ export function HomeNews({
         </PressableScale>
       </View>
 
-      <LeadCard item={lead} />
+      <LeadCard item={lead} onRead={() => setReading(lead)} />
 
       {rows.length > 0 ? (
         <View style={styles.list}>
           {rows.map((it) => (
-            <CompactNewsRow key={it.id} item={it} />
+            <CompactNewsRow key={it.id} item={it} onRead={() => setReading(it)} />
           ))}
         </View>
       ) : null}
+
+      <InfoDetailSheet item={reading} onClose={() => setReading(null)} />
     </View>
   );
 }
 
-function LeadCard({ item }: { item: InfoItem }) {
-  const meta = infoMeta(item);
-  const canOpen = !!infoSafeUrl(item.url);
+function LeadCard({ item, onRead }: { item: InfoItem; onRead: () => void }) {
+  const meta = infoMetaLine(item);
+  const summary = infoSummaryText(item.summary);
   return (
     <PressableScale
-      onPress={() => openInfoUrl(item.url)}
-      disabled={!canOpen}
+      onPress={onRead}
       style={styles.leadCard}
       accessibilityRole="button"
-      accessibilityLabel={`${item.category || '현장 정보'} ${item.title}${canOpen ? ', 원문 열기' : ''}`}>
+      accessibilityLabel={infoCardA11yLabel(item)}>
       <View style={styles.rowTop}>
-        <CategoryPill label={(item.category || '소식').trim()} />
+        <CategoryPill label={infoCategoryLabel(item.category)} />
         {meta ? (
           <Text style={styles.meta} numberOfLines={1}>
             {meta}
@@ -93,30 +89,28 @@ function LeadCard({ item }: { item: InfoItem }) {
         ) : null}
       </View>
       <Text style={styles.leadTitle} numberOfLines={3}>
-        {item.title}
+        {infoTitleText(item.title)}
       </Text>
-      {item.summary ? (
+      {summary ? (
         <Text style={styles.leadSummary} numberOfLines={2}>
-          {item.summary}
+          {summary}
         </Text>
       ) : null}
     </PressableScale>
   );
 }
 
-function CompactNewsRow({ item }: { item: InfoItem }) {
-  const meta = infoMeta(item);
-  const canOpen = !!infoSafeUrl(item.url);
+function CompactNewsRow({ item, onRead }: { item: InfoItem; onRead: () => void }) {
+  const meta = infoMetaLine(item);
   return (
     <PressableScale
-      onPress={() => openInfoUrl(item.url)}
-      disabled={!canOpen}
+      onPress={onRead}
       style={styles.rowCard}
       accessibilityRole="button"
-      accessibilityLabel={`${item.category || '현장 정보'} ${item.title}${canOpen ? ', 원문 열기' : ''}`}>
+      accessibilityLabel={infoCardA11yLabel(item)}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <View style={styles.rowTop}>
-          <CategoryPill label={(item.category || '소식').trim()} />
+          <CategoryPill label={infoCategoryLabel(item.category)} />
           {meta ? (
             <Text style={styles.meta} numberOfLines={1}>
               {meta}
@@ -124,7 +118,7 @@ function CompactNewsRow({ item }: { item: InfoItem }) {
           ) : null}
         </View>
         <Text style={styles.rowTitle} numberOfLines={2}>
-          {item.title}
+          {infoTitleText(item.title)}
         </Text>
       </View>
       <Ionicons name="chevron-forward" size={16} color={colors.ink4} />
@@ -145,18 +139,6 @@ const styles = themedStyles(() =>
     secSub: { ...type.sub, marginTop: 3 },
     moreBtn: { flexDirection: 'row', alignItems: 'center', gap: 1, paddingBottom: 2 },
     moreText: { ...type.chip, fontSize: 13.5, color: colors.limeInk },
-    pill: {
-      height: 24,
-      paddingHorizontal: 8,
-      borderRadius: 7,
-      backgroundColor: colors.limeDim,
-      borderWidth: 1,
-      borderColor: colors.cardAccent,
-      alignItems: 'center',
-      justifyContent: 'center',
-      flexShrink: 0,
-    },
-    pillText: { ...type.chip, fontSize: 12.5, color: colors.limeInk },
     rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     meta: { ...type.small, color: colors.ink4, flexShrink: 1 },
     leadCard: {

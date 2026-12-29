@@ -8,23 +8,31 @@ import {
   LIVE_AUDIO_OUTPUT_MIME,
   LIVE_AUDIO_OUTPUT_RATE,
   LIVE_CAPTION_MAX_CHARS,
+  LIVE_FRAME_CAPTURE_QUALITY,
   LIVE_FRAME_INTERVAL_MS,
+  LIVE_FRAME_MAX_BASE64_CHARS,
   LIVE_FRAME_MAX_SIDE,
+  LIVE_FRAME_MIN_GAP_MS,
   LIVE_FRAME_QUALITY,
+  LIVE_FRAME_REUSE_MAX_AGE_MS,
   LIVE_MIC_RESUME_DELAY_MS,
   LIVE_OPENING_TEXT,
   LIVE_PLAY_FIRST_SEGMENT_MS,
   LIVE_PLAY_NEXT_SEGMENT_MS,
   LIVE_QUESTION_CHIPS,
+  LIVE_SCREEN_LOOK_NOTE,
   LIVE_SETUP_TIMEOUT_MS,
   LIVE_SOCKET_CLOSED_MESSAGE,
+  LIVE_SPEECH_END_SILENCE_MS,
   LIVE_TOKEN_EXPIRED_MESSAGE,
   LIVE_USER_CAPTION_MAX_CHARS,
+  LIVE_VIDEO_MEDIA_RESOLUTION,
   appendCaption,
   appendUserCaption,
   base64ToBytes,
   buildLiveAudioMessage,
   buildLiveAudioStreamEndMessage,
+  buildLiveScreenQuestionText,
   buildLiveSetupMessage,
   buildLiveSocketUrlFromToken,
   buildLiveTextMessage,
@@ -34,13 +42,16 @@ import {
   buildWavHeader,
   bytesToBase64,
   concatBytes,
+  createLiveSpeechGate,
   decodeUtf8BytesFallback,
   isArrayBufferLike,
   isBlobLike,
   liveCaptionPlaceholder,
   liveCaptionText,
+  liveFrameNextDelayMs,
   livePhaseBadge,
   liveSocketCloseMessage,
+  liveVideoFrameGapOk,
   maskLiveToken,
   parseLiveServerMessage,
   parsePcmRateFromMime,
@@ -51,6 +62,7 @@ import {
   redactLiveSecret,
   serializeLiveMessage,
   shouldStartSegment,
+  stepLiveSpeechGate,
   utf8BytesToString,
   liveSocketFrameToText,
 } from '../src/domain/geminiLive.ts';
@@ -63,9 +75,17 @@ const u16 = (bytes, offset) => new DataView(bytes.buffer, bytes.byteOffset, byte
 /* ─────────────────────────── 상수 ─────────────────────────── */
 
 test('상수: 프레임 간격·품질·오디오 규격·재생 조각·질문 칩', () => {
-  assert.equal(LIVE_FRAME_INTERVAL_MS, 1800);
-  assert.equal(LIVE_FRAME_MAX_SIDE, 960);
-  assert.equal(LIVE_FRAME_QUALITY, 0.35);
+  // 2026-12-26 화면 인식 개선: 1800ms·960px·0.35 → 1200ms·1280px·0.55 (Gemini Live 1 FPS 한도 안)
+  assert.equal(LIVE_FRAME_INTERVAL_MS, 1200);
+  assert.equal(LIVE_FRAME_MAX_SIDE, 1280);
+  assert.equal(LIVE_FRAME_QUALITY, 0.55);
+  assert.ok(LIVE_FRAME_INTERVAL_MS >= 1000, 'Gemini Live 영상 입력 최대 1 FPS 를 넘지 않는다');
+  assert.ok(LIVE_FRAME_MIN_GAP_MS >= 900 && LIVE_FRAME_MIN_GAP_MS <= 1000);
+  assert.ok(LIVE_FRAME_CAPTURE_QUALITY > LIVE_FRAME_QUALITY);
+  assert.ok(LIVE_FRAME_REUSE_MAX_AGE_MS > 0 && LIVE_FRAME_REUSE_MAX_AGE_MS < LIVE_FRAME_INTERVAL_MS);
+  assert.ok(LIVE_FRAME_MAX_BASE64_CHARS >= 400_000 && LIVE_FRAME_MAX_BASE64_CHARS <= 1_000_000);
+  assert.deepEqual(LIVE_VIDEO_MEDIA_RESOLUTION, { level: 'MEDIA_RESOLUTION_HIGH' });
+  assert.ok(LIVE_SPEECH_END_SILENCE_MS > 0 && LIVE_SPEECH_END_SILENCE_MS < 1000);
   assert.equal(LIVE_AUDIO_INPUT_RATE, 16000);
   assert.equal(LIVE_AUDIO_OUTPUT_RATE, 24000);
   assert.equal(LIVE_AUDIO_INPUT_MIME, 'audio/pcm;rate=16000');
@@ -261,6 +281,21 @@ test('buildLiveVideoMessage: realtimeInput.video { data, mimeType: image/jpeg }'
   assert.equal(JSON.parse(serializeLiveMessage(msg)).realtimeInput.video.data, 'QUJD');
 });
 
+test('buildLiveVideoMessage: mediaResolution(HIGH)을 주면 같은 realtimeInput 에 level 로 실린다 (실측 형식)', () => {
+  const msg = buildLiveVideoMessage('QUJD', 'image/jpeg', LIVE_VIDEO_MEDIA_RESOLUTION);
+  assert.deepEqual(msg, {
+    realtimeInput: {
+      video: { data: 'QUJD', mimeType: 'image/jpeg' },
+      mediaResolution: { level: 'MEDIA_RESOLUTION_HIGH' },
+    },
+  });
+  // null · undefined 면 예전 모양 그대로
+  assert.deepEqual(buildLiveVideoMessage('QUJD', 'image/jpeg', null), {
+    realtimeInput: { video: { data: 'QUJD', mimeType: 'image/jpeg' } },
+  });
+  assert.equal('mediaResolution' in buildLiveVideoMessage('QUJD', 'image/jpeg', undefined).realtimeInput, false);
+});
+
 test('buildLiveAudioMessage: realtimeInput.audio { data, mimeType: audio/pcm;rate=16000 }', () => {
   const msg = buildLiveAudioMessage('UENN');
   assert.deepEqual(msg, { realtimeInput: { audio: { data: 'UENN', mimeType: 'audio/pcm;rate=16000' } } });
@@ -273,6 +308,101 @@ test('buildLiveTextMessage: clientContent.turns 한 턴 + turnComplete, 앞뒤 �
   assert.deepEqual(msg, {
     clientContent: { turns: [{ role: 'user', parts: [{ text: '지금 화면 어때요?' }] }], turnComplete: true },
   });
+});
+
+test('buildLiveTextMessage: image 를 주면 같은 턴 parts 뒤에 inlineData(mimeType·data) 로 붙인다', () => {
+  const msg = buildLiveTextMessage('지금 화면 어때요?', { data: 'QUJD', mimeType: 'image/jpeg' });
+  assert.deepEqual(msg, {
+    clientContent: {
+      turns: [
+        {
+          role: 'user',
+          parts: [{ text: '지금 화면 어때요?' }, { inlineData: { mimeType: 'image/jpeg', data: 'QUJD' } }],
+        },
+      ],
+      turnComplete: true,
+    },
+  });
+  // mimeType 생략 시 image/jpeg · 빈 data 는 붙이지 않는다
+  assert.deepEqual(buildLiveTextMessage('질문', { data: 'QUJD' }).clientContent.turns[0].parts[1], {
+    inlineData: { mimeType: 'image/jpeg', data: 'QUJD' },
+  });
+  assert.equal(buildLiveTextMessage('질문', { data: '' }).clientContent.turns[0].parts.length, 1);
+  assert.equal(buildLiveTextMessage('질문', null).clientContent.turns[0].parts.length, 1);
+});
+
+test('buildLiveScreenQuestionText: 질문 앞에 화면 확인 지침을 붙이고, 빈 질문은 빈 문자열', () => {
+  const out = buildLiveScreenQuestionText('  뭘 먼저 고치죠?  ');
+  assert.equal(out, `${LIVE_SCREEN_LOOK_NOTE}\n뭘 먼저 고치죠?`);
+  assert.match(LIVE_SCREEN_LOOK_NOTE, /화면/);
+  assert.match(LIVE_SCREEN_LOOK_NOTE, /한 줄 확인/);
+  assert.equal(buildLiveScreenQuestionText('   '), '');
+  assert.equal(buildLiveScreenQuestionText(''), '');
+});
+
+test('liveFrameNextDelayMs: 캡처에 걸린 시간을 빼서 시작 간격을 1200ms 에 맞춘다', () => {
+  assert.equal(liveFrameNextDelayMs(0), LIVE_FRAME_INTERVAL_MS);
+  assert.equal(liveFrameNextDelayMs(400), 800);
+  assert.equal(liveFrameNextDelayMs(1200), 0);
+  assert.equal(liveFrameNextDelayMs(5000), 0);
+  assert.equal(liveFrameNextDelayMs(-10), LIVE_FRAME_INTERVAL_MS);
+  assert.equal(liveFrameNextDelayMs(Number.NaN), LIVE_FRAME_INTERVAL_MS);
+  assert.equal(liveFrameNextDelayMs(300, 1000), 700);
+});
+
+test('liveVideoFrameGapOk: 첫 장은 보내고, 그 뒤로는 LIVE_FRAME_MIN_GAP_MS 안에 못 보낸다 (1 FPS 한도)', () => {
+  assert.equal(liveVideoFrameGapOk(0, 1000), true);
+  assert.equal(liveVideoFrameGapOk(1000, 1000 + LIVE_FRAME_MIN_GAP_MS - 1), false);
+  assert.equal(liveVideoFrameGapOk(1000, 1000 + LIVE_FRAME_MIN_GAP_MS), true);
+  assert.equal(liveVideoFrameGapOk(1000, 5000), true);
+  assert.equal(liveVideoFrameGapOk(1000, 1500, 400), true);
+});
+
+test('stepLiveSpeechGate: 말 시작(연속 2청크)·말 끝(400ms 조용)을 한 번씩만 알린다', () => {
+  let gate = createLiveSpeechGate();
+  // 한 청크만 크면 아직 말 시작 아님 (hits 1)
+  let step = stepLiveSpeechGate(gate, 1000, 0);
+  assert.equal(step.speechStarted, false);
+  assert.equal(step.speechEnded, false);
+  assert.equal(step.state.inSpeech, false);
+  gate = step.state;
+  // 두 번째 청크에서 말 시작
+  step = stepLiveSpeechGate(gate, 900, 100);
+  assert.equal(step.speechStarted, true);
+  assert.equal(step.state.inSpeech, true);
+  gate = step.state;
+  // 계속 말하는 중 — 다시 시작을 알리지 않는다
+  step = stepLiveSpeechGate(gate, 800, 200);
+  assert.equal(step.speechStarted, false);
+  assert.equal(step.speechEnded, false);
+  gate = step.state;
+  // 조용해진 지 300ms — 아직 끝 아님
+  step = stepLiveSpeechGate(gate, 50, 500);
+  assert.equal(step.speechEnded, false);
+  assert.equal(step.state.inSpeech, true);
+  gate = step.state;
+  // 마지막 말(200) + 400ms = 600 — 말 끝
+  step = stepLiveSpeechGate(gate, 50, 600);
+  assert.equal(step.speechEnded, true);
+  assert.equal(step.speechStarted, false);
+  assert.equal(step.state.inSpeech, false);
+  gate = step.state;
+  // 계속 조용하면 다시 알리지 않는다
+  step = stepLiveSpeechGate(gate, 0, 1200);
+  assert.equal(step.speechEnded, false);
+  assert.equal(step.state.inSpeech, false);
+  // 중간에 한 번 조용했다가 다시 말하면 새 말 시작
+  gate = stepLiveSpeechGate(createLiveSpeechGate(), 900, 0).state;
+  gate = stepLiveSpeechGate(gate, 900, 100).state;
+  gate = stepLiveSpeechGate(gate, 0, 600).state; // 끝남
+  step = stepLiveSpeechGate(gate, 900, 700);
+  assert.equal(step.speechEnded, false);
+  step = stepLiveSpeechGate(step.state, 900, 800);
+  assert.equal(step.speechStarted, true);
+  // NaN · 옵션 문턱
+  assert.equal(stepLiveSpeechGate(createLiveSpeechGate(), Number.NaN, 0).state.inSpeech, false);
+  const custom = stepLiveSpeechGate(createLiveSpeechGate(), 500, 0, { threshold: 400, hits: 1 });
+  assert.equal(custom.speechStarted, true);
 });
 
 /* ─────────────────────────── 토큰 · 주소 정리 ─────────────────────────── */

@@ -27,6 +27,7 @@ import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/comp
 import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
+import { useCall } from '@/call/CallProvider';
 import {
 } from '@/data/seed';
 import { dateLabelFromToday, formatPay, splitRoles } from '@/domain/format';
@@ -69,6 +70,8 @@ export default function RoomScreen() {
 
   const room = getRoom(state, params.roomId);
   const job = room ? getJob(state, room.jobId) : undefined;
+  // 앱 내 1:1 음성 통화 — 발신 버튼 · 놓친 벨 따라잡기(실시간 WS 가 끊져 있던 사이)
+  const { startCall, syncRoomCall } = useCall();
 
   const [text, setText] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -155,6 +158,18 @@ export default function RoomScreen() {
     return () => clearInterval(timer);
   }, [mode, params.roomId, refreshRoom, realtime]);
 
+  // 통화: 방에 들어오면 걸려 오는 통화가 있는지 한 번 확인한다 (푸시 탭으로 열었거나 WS 가 끊겨 있던 사이 놓친 벨)
+  // 실시간 WS 가 없으면 4초마다 다시 확인한다 — 벨이 오면 CallOverlay 가 어느 화면에서든 뜬다
+  useEffect(() => {
+    if (mode !== 'live' || !params.roomId) return;
+    void syncRoomCall(params.roomId);
+    if (realtime === 'open') return;
+    const timer = setInterval(() => {
+      void syncRoomCall(params.roomId);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [mode, params.roomId, realtime, syncRoomCall]);
+
   // 보고 있는 방에 새 메시지가 쌓이면 바로 읽음 처리
   useEffect(() => {
     if (room && room.unread > 0) markRoomRead(room.id);
@@ -183,7 +198,7 @@ export default function RoomScreen() {
       doIt();
       return;
     }
-    Alert.alert('작업을 완료할까요?', '완료 처리하면 신뢰도 +1.0 오르고, 서로 추천 태그를 남길 수 있어요.', [
+    Alert.alert('작업을 완료할까요?', '완료 처리하면 신뢰도 +1.0 오르고, 서로 평판을 남길 수 있어요.', [
       { text: '취소', style: 'cancel' },
       { text: '작업 완료', onPress: doIt },
     ]);
@@ -243,6 +258,15 @@ export default function RoomScreen() {
               </PressableScale>
             )}
           </View>
+          <CircleIconButton
+            icon="call-outline"
+            onPress={() => {
+              void startCall({ id: room.id, peerName: room.peerName });
+            }}
+            accessibilityLabel={`${room.peerName}님에게 음성 통화`}
+            variant="plain"
+            size={40}
+          />
           <CircleIconButton
             icon="ellipsis-horizontal"
             onPress={() =>
@@ -394,7 +418,7 @@ export default function RoomScreen() {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
           }
           setReviewOpen(false);
-          notify('추천 태그를 보냈어요');
+          notify('평판을 보냈어요');
         }}
       />
 
@@ -546,7 +570,7 @@ function ReviewBubble({ review, peerName, time }: { review: ReviewCard; peerName
       <View style={styles.reviewHead}>
         <Ionicons name="thumbs-up" size={16} color={colors.limeInk} />
         <Text style={styles.reviewTitle} numberOfLines={2}>
-          {mine ? '내가 남긴 추천 태그' : `${peerName}님이 나에게 남긴 추천 태그`}
+          {mine ? '내가 남긴 평판' : `${peerName}님이 나에게 남긴 평판`}
         </Text>
         <Text style={styles.reviewDelta}>+{review.delta.toFixed(1)}</Text>
       </View>
@@ -679,15 +703,15 @@ function ReviewSheet({
       visible={visible}
       onClose={onClose}
       title={`${room.peerName}님에게 후기 남기기`}
-      subtitle="탭 한 번으로 추천 태그를 남겨 보세요. 받은 태그는 다음 지원자 카드에 신뢰 자산으로 보여요."
+      subtitle="탭 한 번으로 평판을 남겨 보세요."
       footer={
         <PrimaryButton
-          label={selected.length ? `후기 보내기 (+${delta.toFixed(1)})` : '추천 태그를 골라 주세요'}
+          label={selected.length ? `후기 보내기 (+${delta.toFixed(1)})` : '평판을 골라 주세요'}
           disabled={selected.length === 0}
           onPress={() => onSubmit(selected, note.trim() || undefined)}
         />
       }>
-      <Text style={styles.fieldLabel}>추천 태그 (여러 개 선택 가능)</Text>
+      <Text style={styles.fieldLabel}>평판 (여러 개 선택 가능)</Text>
       <View style={styles.reviewChipWrap}>
         {REVIEW_TAGS.map((t) => (
           <FilterChip key={t} label={t} active={selected.includes(t)} onPress={() => toggle(t)} />
@@ -701,7 +725,7 @@ function ReviewSheet({
         </Text>
       </View>
       <Text style={styles.deltaHint}>
-        긍정 태그 0.5~1.5{hasRehire ? ' · "다시 부르고 싶어요" 재호출 +2.0 포함' : ' · "다시 부르고 싶어요"를 고르면 재호출 +2.0'}
+        긍정 평판 0.5~1.5{hasRehire ? ' · "다시 부르고 싶어요" 재호출 +2.0 포함' : ' · "다시 부르고 싶어요"를 고르면 재호출 +2.0'}
       </Text>
 
       <Text style={styles.fieldLabel}>한 줄 메모 (선택)</Text>

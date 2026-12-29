@@ -15,7 +15,7 @@ import { PressableScale } from './PressableScale';
 import { processIcon } from './ProcessIcon';
 import { PROCESS_FILTERS } from '@/data/seed';
 import type { ProcessFilter } from '@/domain/types';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, themedStyles } from '@/theme/tokens';
 
 const TILE_W = 66;
 const TILE_H = 68;
@@ -25,14 +25,17 @@ const INDICATOR_SPRING = { damping: 18, stiffness: 240, mass: 0.72 };
 interface ProcessBarProps {
   value: ProcessFilter;
   onChange: (p: ProcessFilter) => void;
+  /** 펼침 패널(공정 선택)이 열리고 닫힐 때 알려 준다 — 열려 있는 동안 우하단 + 등록 버튼을 숨기는 데 쓴다 */
+  onExpandedChange?: (expanded: boolean) => void;
 }
 
 /**
- * 홈 공정 바 — 1줄 가로 스크롤(전체 + 공정 20개).
+ * 홈 공정 바 — 1줄 가로 스크롤(전체 + 공정 24개).
  * · 오른쪽에 아직 넘길 공정이 있으면 끝을 부드럽게 흐리게(그라데이션) 보여 준다
- * · 맨 앞 '전체' 타일을 누르면 아래로 전체 공정 격자가 부드럽게 펼쳐지고, 다시 누르거나 하나 고르면 접힌다
+ * · 맨 앞 '전체' 타일을 누르면 위 가로 줄을 접고 '공정 선택' 패널(닫기 헤더 + 4열 6줄 = 24개)을 펼친다
+ * · 하나 고르거나 '전체'·'닫기'를 누르면 접힌다
  */
-export function ProcessBar({ value, onChange }: ProcessBarProps) {
+export function ProcessBar({ value, onChange, onExpandedChange }: ProcessBarProps) {
   const scrollRef = useRef<ScrollViewInstance>(null);
   const [expanded, setExpanded] = useState(false);
   const [allPicked, setAllPicked] = useState(false);
@@ -42,6 +45,14 @@ export function ProcessBar({ value, onChange }: ProcessBarProps) {
   const selectedIdx = Math.max(0, PROCESS_FILTERS.indexOf(value));
   const indicatorX = useSharedValue(selectedIdx * (TILE_W + TILE_GAP));
   const placedRef = useRef(false);
+
+  const changeExpanded = (next: boolean) => {
+    setExpanded(next);
+    onExpandedChange?.(next);
+  };
+
+  // 화면을 벗어날 때 펼침 상태가 남지 않게 알린다 (구인↔구직 전환 등)
+  useEffect(() => () => onExpandedChange?.(false), [onExpandedChange]);
 
   useEffect(() => {
     const x = selectedIdx * (TILE_W + TILE_GAP);
@@ -67,6 +78,7 @@ export function ProcessBar({ value, onChange }: ProcessBarProps) {
   }));
 
   useEffect(() => {
+    if (expanded) return;
     const idx = PROCESS_FILTERS.indexOf(value);
     if (idx <= 0) {
       scrollRef.current?.scrollTo({ x: 0, animated: true });
@@ -76,96 +88,123 @@ export function ProcessBar({ value, onChange }: ProcessBarProps) {
       x: Math.max(0, idx * (TILE_W + TILE_GAP) - TILE_W * 1.2),
       animated: true,
     });
-  }, [value]);
+  }, [value, expanded]);
 
   const showFade = contentW > layoutW + 4 && scrollX + layoutW < contentW - 6;
 
-  return (
-    <View>
-      <View style={styles.scrollWrap}>
-        <ScrollView
-          ref={scrollRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-          onLayout={(e) => setLayoutW(e.nativeEvent.layout.width)}
-          onContentSizeChange={(w) => setContentW(w)}
-          onScroll={(e) => setScrollX(e.nativeEvent.contentOffset.x)}
-          scrollEventThrottle={16}>
-          {/* 선택 표시 — 고른 공정 타일 뒤에서 라임 블록이 스르륵 미끌러진다 */}
-          <Animated.View
-            pointerEvents="none"
-            testID="process-indicator"
-            style={[styles.indicator, indicatorStyle]}
-          />
-          {PROCESS_FILTERS.map((p) => {
-            const isAll = p === '전체';
-            const on = isAll ? allOn : value === p;
-            return (
-              <PressableScale
-                key={p}
-                onPress={() => {
-                  if (isAll) {
-                    setAllPicked(true);
-                    onChange('전체');
-                    setExpanded((e) => !e);
-                  } else {
-                    onChange(p);
-                    setExpanded(false);
-                  }
-                }}
-                haptic="selection"
-                style={[styles.tile, on && styles.tileOn]}
-                accessibilityRole="button"
-                accessibilityState={{ selected: on, expanded: isAll ? expanded : undefined }}
-                accessibilityLabel={isAll ? '전체 공정 보기' : `${p} 공정`}>
-                <Ionicons name={processIcon(p)} size={22} color={on ? colors.onLime : colors.limeInk} />
-                <View style={styles.tileLabelRow}>
-                  <Text
-                    style={[styles.tileLabel, on && { color: colors.onLime }]}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                    minimumFontScale={0.8}>
-                    {p}
-                  </Text>
-                  {isAll ? (
-                    <Ionicons
-                      name={expanded ? 'chevron-up' : 'chevron-down'}
-                      size={11}
-                      color={on ? colors.onLime : colors.ink3}
-                    />
-                  ) : null}
-                </View>
-              </PressableScale>
-            );
-          })}
-        </ScrollView>
-
-        {showFade ? (
-          <LinearGradient
-            pointerEvents="none"
-            colors={[hexToRgba(colors.bg, 0), colors.bg]}
-            style={styles.fade}
-          />
-        ) : null}
-      </View>
-
-      {expanded ? (
-        <Animated.View
-          entering={FadeInDown.duration(220)}
-          exiting={FadeOutUp.duration(140)}
-          style={styles.panel}
-          testID="process-more-panel">
-          <ProcessGrid
-            selected={[value]}
-            includeAll
-            onToggle={(p) => {
-              onChange(p);
-              setExpanded(false);
+  // 펼친 상태 — 위 가로 줄 대신 '공정 선택' 헤더 + 공정 24개 4열(6줄 꽉 참) 그리드
+  if (expanded) {
+    const allSelected = value === '전체';
+    return (
+      <Animated.View
+        entering={FadeInDown.duration(220)}
+        exiting={FadeOutUp.duration(140)}
+        style={styles.panel}
+        testID="process-more-panel">
+        <View style={styles.panelHead}>
+          <Text style={styles.panelTitle}>공정 선택</Text>
+          <View style={{ flex: 1 }} />
+          <PressableScale
+            onPress={() => {
+              setAllPicked(true);
+              onChange('전체');
+              changeExpanded(false);
             }}
-          />
-        </Animated.View>
+            haptic="selection"
+            style={[styles.panelAll, allSelected && styles.panelAllOn]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: allSelected }}
+            accessibilityLabel="전체 공정 보기">
+            <Ionicons name="grid-outline" size={14} color={allSelected ? colors.onLime : colors.limeInk} />
+            <Text style={[styles.panelAllText, allSelected && { color: colors.onLime }]}>전체</Text>
+          </PressableScale>
+          <PressableScale
+            onPress={() => changeExpanded(false)}
+            haptic="selection"
+            style={styles.panelClose}
+            accessibilityRole="button"
+            accessibilityLabel="공정 선택 닫기">
+            <Text style={styles.panelCloseText}>닫기</Text>
+            <Ionicons name="chevron-up" size={15} color={colors.ink2} />
+          </PressableScale>
+        </View>
+        <ProcessGrid
+          selected={[value]}
+          onToggle={(p) => {
+            onChange(p);
+            changeExpanded(false);
+          }}
+        />
+      </Animated.View>
+    );
+  }
+
+  return (
+    <View style={styles.scrollWrap}>
+      <ScrollView
+        ref={scrollRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        onLayout={(e) => setLayoutW(e.nativeEvent.layout.width)}
+        onContentSizeChange={(w) => setContentW(w)}
+        onScroll={(e) => setScrollX(e.nativeEvent.contentOffset.x)}
+        scrollEventThrottle={16}>
+        {/* 선택 표시 — 고른 공정 타일 뒤에서 라임 블록이 스르륵 미끌러진다 */}
+        <Animated.View
+          pointerEvents="none"
+          testID="process-indicator"
+          style={[styles.indicator, indicatorStyle]}
+        />
+        {PROCESS_FILTERS.map((p) => {
+          const isAll = p === '전체';
+          const on = isAll ? allOn : value === p;
+          return (
+            <PressableScale
+              key={p}
+              onPress={() => {
+                if (isAll) {
+                  setAllPicked(true);
+                  onChange('전체');
+                  changeExpanded(true);
+                } else {
+                  onChange(p);
+                }
+              }}
+              haptic="selection"
+              style={[styles.tile, on && styles.tileOn]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on, expanded: isAll ? expanded : undefined }}
+              accessibilityLabel={isAll ? '전체 공정 보기' : `${p} 공정`}>
+              <Ionicons name={processIcon(p)} size={22} color={on ? colors.onLime : colors.limeInk} />
+              <View style={styles.tileLabelRow}>
+                <Text
+                  style={[styles.tileLabel, on && { color: colors.onLime }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}>
+                  {p}
+                </Text>
+                {isAll ? (
+                  <Ionicons
+                    name="chevron-down"
+                    size={11}
+                    color={on ? colors.onLime : colors.ink3}
+                  />
+                ) : null}
+              </View>
+            </PressableScale>
+          );
+        })}
+      </ScrollView>
+
+      {showFade ? (
+        <LinearGradient
+          pointerEvents="none"
+          colors={[hexToRgba(colors.bg, 0), colors.bg]}
+          style={styles.fade}
+        />
       ) : null}
     </View>
   );
@@ -181,15 +220,15 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
-const FadeInDownSafe = FadeInDown.duration(180);
-
 const styles = themedStyles(() => StyleSheet.create({
   scrollWrap: {
     position: 'relative',
     marginTop: 14,
+    /** 내용 높이(TILE_H)에 기대지 않고 높이를 보장해 iOS 레이아웃에서 줄이 접히지 않게 */
+    minHeight: TILE_H,
   },
   scroll: {
-    flex: 1,
+    flexGrow: 1,
   },
   fade: {
     position: 'absolute',
@@ -243,17 +282,63 @@ const styles = themedStyles(() => StyleSheet.create({
     color: colors.limeInk,
   },
   panel: {
-    marginTop: 10,
-    padding: 10,
+    marginTop: 14,
+    padding: 12,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.cardBorder,
   },
-  sheetFoot: {
-    ...type.small,
-    textAlign: 'center',
-    color: colors.ink4,
-    marginTop: 2,
+  panelHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  panelTitle: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '700',
+    letterSpacing: -0.3,
+    color: colors.ink,
+  },
+  panelAll: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.cardBorder2,
+  },
+  panelAllOn: {
+    backgroundColor: colors.lime,
+    borderColor: 'transparent',
+  },
+  panelAllText: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: '700',
+    color: colors.ink2,
+  },
+  panelClose: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 1,
+    minHeight: 34,
+    paddingHorizontal: 10,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+  },
+  panelCloseText: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: '700',
+    color: colors.ink2,
   },
 }));

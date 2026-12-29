@@ -181,7 +181,47 @@ projects/laim-app/
 
 ---
 
-## 10. 2026-12-29 — 소셜 로그인 4종 (Apple · 카카오 · 네이버 · 구글, 네이티브 SDK)
+## 10. 2026-12-26 — 앱 내 1:1 음성 통화 (빌드 22)
+
+채팅방 헤더의 전화 버튼으로 1:1 채팅 상대에게 앱→앱 음성 통화를 건다. **새 네이티브 모듈 없이** 이미 있는 expo-audio 와 WebSocket 인프라를 재사용한다.
+
+- **파일**
+  - `src/domain/call.ts` — 순수 로직: `formatCallClock`(00:00 · 1:02:03) · `formatCallDuration`("2분 30초") · 신호 파서 `parseCallSignal` · 상태 전이 `reduceCallSession`(outgoing → connecting → active → ended / incoming → …) · `PcmChunkBuffer`(재생 조각 버퍼) · `streamBufferToPcm16`(AudioStream 버퍼 → 16kHz·16bit mono PCM) · `buildCallWavBytes`.
+  - `src/call/callSignals.ts` — AppStore 실시간 WS 가 받은 `type:'call'` 메시지를 CallProvider 로 넘기는 얇은 발행/구독.
+  - `src/call/CallProvider.tsx` — 통화 세션 상태머신 · 신호 API 호출 · 통화 오디오 WebSocket · 벨 45초/연결 15초 타임아웃 · 경과 시간 타이머.
+  - `src/call/CallOverlay.tsx` — 통화 화면(발신자 이름 · 경과 시간 · 음소거 · 스피커/이어피스 · 빨간 통화 종료) + `CallAudioBridge`(마이크 `useAudioStream` · 재생 `createAudioPlaylist`).
+  - `src/api/client.ts` — `apiCallState` · `apiCallSignal` · `apiCallWsEndpointBases` (`/api/call-ws`, 예비 `wss://laim-ws.km9008.workers.dev/api/call-ws`).
+  - `src/app/_layout.tsx` — `<AppProvider><CallProvider><RootNavigator /><CallOverlay /></CallProvider></AppProvider>` (어느 화면에 있어도 수신 벨 오버레이).
+  - `src/app/room/[roomId].tsx` — 헤더에 `call-outline` 통화 버튼 · 방에 들어오면 `syncRoomCall` 으로 놓친 벨 확인(WS 가 없으면 4초 폴링).
+  - `src/store/AppStore.tsx` — 사용자 실시간 WS `onmessage` 에 `type === 'call' → publishCallSignal(data)` 한 줄 추가.
+  - `patches/expo-audio+58.0.12.patch` — **네이티브 패치 1곳(2줄)**: `AudioStream.swift` 의 `start()` 가 AVAudioSession 을 `.record` 로 덮어쓰지 않고, 이미 `.playAndRecord`(setAudioModeAsync allowsRecording:true) 면 그대로 유지한다. 그래야 통화 때 마이크 녹음과 스피커 재생이 동시에 된다(전이중). Gemini Live 의 기존 반이중 동작은 세션이 `.playback` 일 때 그대로 `.record` 로 바뀌므로 영향 없다. 패치가 없는 빌드에서도 시작 직후 `setAudioModeAsync(allowsRecording:true)` 를 한 번 더 불러 보정한다.
+- **흐름** — ① 채팅방 전화 버튼 → `POST /api/rooms/:roomId/call {action:'invite'}` → 상대: 실시간 WS `{type:'call', action:'invite'}` 수신 시 어느 화면에서든 수신 화면(거절/받기) / 앱이 꺼져 있으면 Expo 푸시(`data.type='call', roomId`) 탭 → `/room/[roomId]` → `syncRoomCall` 이 벨을 따라잡는다.
+  ② 받기 → 양쪽이 `/api/ws-ticket`(1회용 60초) → `/api/call-ws?ticket=…&callId=…` WebSocket 연결 → 상대 소켓이 붙으면 `call-peers: 2` → 통화 시작.
+  ③ 오디오 — 마이크 `AudioStream`(16kHz·int16·mono, 약 100ms=3200바이트 버퍼) → `streamBufferToPcm16` → 바이너리 WebSocket 프레임. 받은 PCM 은 `PcmChunkBuffer` 에 모아 첫 200ms · 이후 300ms 마다 44바이트 WAV 헤더를 붙여 캐시 폴더 임시 파일(`laim-call-N.wav`) → `createAudioPlaylist`(AVQueuePlayer)에 `add({uri})` 로 이어 붙여 끊김 없이 재생. 재생이 바닥나면(`didJustFinish`) 다음 조각에서 다시 `play()`, 24조각 넘게 이어졌으면 새 큐로 갈아탄다. 조각이 5개 넘게 밀리면 새 오디오를 버려 지연을 되돌린다(지터 버퍼 최대 1.5초).
+  ④ 종료 — 빨간 버튼(또는 상대 소켓 끊김 `call-peer-left`) → `POST …/call {action:'end'}` → 서버가 통화 시간을 확정해 채팅에 **📞 통화 2분 30초** 카드. 거절은 **📞 통화 거절**, 45초 무응답·벨 중 취소는 **📞 부재중 통화** 카드.
+- **타이밍 상수** — `CALL_RING_TIMEOUT_MS 45초` · `CALL_CONNECT_TIMEOUT_MS 15초` · `CALL_ENDED_DISMISS_MS 1.6초` · `CALL_JITTER_MAX_MS 1.5초` · `CALL_MAX_QUEUED_CHUNKS 5`.
+- **스피커/이어피스** — 기본은 이어피스(`shouldRouteThroughEarpiece: true`). 스피커 버튼을 누르면 `setAudioModeAsync({ allowsRecording:true, playsInSilentMode:true, shouldPlayInBackground:true, interruptionMode:'doNotMix', shouldRouteThroughEarpiece:false })` 로 바꾼다. **음소거**는 마이크 스트림은 켜 둔 채 PCM 전송만 멈춘다.
+- **서버(별도 저장소 laim-web)** — `functions/api/rooms/[roomId]/call.ts` · `functions/api/call-ws.ts` · `functions/_lib/calls.ts` · `migrations/0016_calls.sql` · `ws/src/index.js`(RoomHub `call:<callId>` 인스턴스가 두 소켓 사이 바이너리 중계).
+- **테스트** — `node --experimental-strip-types --test tests/call.test.mjs` (18개 — 시간 표시 · 신호 파서 · 상태 전이 · PCM 버퍼 · PCM 변환 · WAV 헤더 · 신호 버스).
+- **아직 안 한 것 / 한계** — ① 통화 녹음 저장(서버 조사상 앱 내 통화는 안내음 없이 조용히 녹음이 가능할 수 있음 — 로컬 저장 옵션은 다음 빌드) ② 앱이 백그라운드→포그라운드로 돌아오며 WS 가 끊겨 있던 동안 걸린 벨은 채팅방에 들어가야 따라잡는다(방 밖 전역 폴링은 없음) ③ 통화 중 전화 수신 등 AVAudioSession 인터럽션 처리 없음 ④ 통화 오디오 소켓은 끊기면 재연결하지 않고 통화를 종료한다 ⑤ 시뮬레이터에서는 마이크·스피커 확인 불가 — 실기기 확인 필요.
+
+## 11. 2026-12-26 밤 — 걷으며 3D 스캔: 3D 서버 자동 켜기 · 이어하기 (빌드 22 OTA)
+
+`도구 → 3D 스캔 → 걸으며 3D 스캔`(`WalkScanModal`)의 3D 복원 흐름을 대표님 원문 대로 이어 붙였다 — **"그냥 3D로 이렇게 하면은 바로 켜져서. 시간 되면은. 알아서 만들고. 그 다음에. 저장 딱 되면서 꺼지게 하자."**
+
+- **흐름** — `[3D로 만들기]` → `POST https://laim.co.kr/api/splat/server/wake` (3D 서버가 꺼져 있으면 SaladCloud GPU 를 자동 start) → 앱이 `GET /api/splat/server` 을 4초마다 폴링하며 "3D 서버를 켜고 있어요 · 보통 4~7분 걸려요 · 지금 m:ss 지났어요 · 약 N분 남았어요" + 진행 막대(`splatWakeProgress`) → `state:'ready'`(게이트웨이 `/health` OK)가 되면 **다시 누르지 않아도 자동으로 업로드**(`POST /api/splat/jobs`) → 잡 상태 폴링 → 완성(`done`) 면 서버가 결과를 영구 보관한 뒤 GPU 를 끄고, 앱은 그대로 뷰어(`SplatViewerModal`)를 연다.
+- **새 phase `waking`** — 기존 `confirm → uploading → processing → viewer/error` 앞에 붙었다. 12분(`SPLAT_WAKE_MAX_WAIT_SEC`)이 지나도 안 켜지면 오류로 안내(모은 프레임은 그대로 남아 [돌아가기] → [3D로 만들기] 재시도). 기동 중 · 변환 중 화면에 `잠시 닫기 (나중에 이어하기)` 버튼.
+- **확인 화면** — 3D 서버 상태에 따라 안내 박스: "3D 서버가 꺼져 있어요. [3D로 만들기]를 누르면 자동으로 켜요 (보통 4~7분)." · 기동 중이면 "켜는 중이에요 — 누르면 준비되는 대로 이어서 올려요."
+- **이어하기 (`src/utils/walkScanStorage.ts` · AsyncStorage `laim:walk:last:v1`)** — `stopWalk` 가 끝나면 모은 프레임 요약(주소 목록 · 장수 · 시간 · 거리 · 품질)을 기기에 저장한다(프레임 JPEG 은 원래 `캐시/laim-walk/walk-…/frames/` 에 남아 있다). 앱이 닫혔다 열리면(또는 화면을 닫고 다시 열면)
+  - 진행 중이던 잡 ID 가 있으면 `processing` 으로 바로 이어서 폴링(완료 → 뷰어, 실패/404 → 프레임으로 다시 만들기),
+  - 잡 ID 가 없으면 `confirm` 화면에 "지난번에 모은 프레임이에요" 안내와 함께 그 프레임으로 다시 [3D로 만들기].
+  - 프레임 파일이 사라졌거나 2주(`WALK_SAVED_MAX_AGE_MS`)가 지난 저장은 건너뛴다. 뷰어를 닫거나 [다시 찍기] 를 누르면 저장을 지운다(다음에 열면 카메라부터).
+- **도메인(`src/domain/walkScan.ts`) 추가** — `SPLAT_SERVER_URL` · `SPLAT_SERVER_WAKE_URL` · `parseSplatServerStatus` · `parseSplatJobsInfo` · `wakeElapsedSec` · `splatWakingTitle` · `splatWakingText` · `splatWakeProgress` · `splatWakeTimedOut` · `splatWakeTimeoutText` · `serializeWalkSavedScan` · `deserializeWalkSavedScan` · `walkSnapshotFromStop` · `splatErrorText` 에 `splat_waking` · `splat_power_unavailable` · `splat_wake_failed` · `parseSplatJobStatus` 에 `stored` · `storage` · `stopped`.
+- **API(`src/utils/splatApi.ts`) 추가** — `fetchSplatJobsInfo` · `fetchSplatServer` · `wakeSplatServer`. `fetchSplatJob` 타임아웃 15초 → 60초(완료 응답은 서버가 결과 보관까지 끝내고 준다) · 서버 상태/기동 요청 25초.
+- **네이티브 모듈 추가 없음** (`expo-file-system` · `@react-native-async-storage/async-storage` 기존 포함분만 사용) → **OTA 가능**. 서버 쪽은 `laim-web` `functions/api/splat/server/*` · `_lib/splatPower.ts` · `_lib/splatStore.ts` (README 3D 항목 참고).
+- **테스트** — `node --experimental-strip-types --test tests/*.test.mjs` 290/290(새 `walkScan` 테스트 10개) · `tsc --noEmit` 0오류 · `npx expo export --platform ios` 성공(.hbc 5.7MB). 실기기 E2E(실제 GPU 켜기)는 배포 승인 뒤에 확인.
+
+## 12. 2026-12-29 — 소셜 로그인 4종 (Apple · 카카오 · 네이버 · 구글, 네이티브 SDK)
 
 - **네이티브 SDK**: `expo-apple-authentication@58.0.3` · `@react-native-seoul/kakao-login@7.2.0` · `@react-native-seoul/naver-login@6.0.0` · `@react-native-google-signin/google-signin@17.0.0`. 새 빌드(빌드 24)부터 동작하며, 웹(`laim.co.kr/app`)에는 소셜 버튼을 두지 않는다(웹은 휴대폰 번호 OTP 로그인만).
 - **빌드 설정**: `oauth.config.js`(키) → `app.config.js` 가 config plugin(Info.plist URL scheme · `KAKAO_APP_KEY` · reversed client ID · entitlement `com.apple.developer.applesignin`)과 `expo.extra.oauth`(런타임 값)로 꽂는다. `app.json` 에 `ios.usesAppleSignIn: true`, `LSApplicationQueriesSchemes`(카카오) 추가. 키가 비면 그 공급자 플러그인은 꺼지고 버튼에 "준비 중" 배지가 붙는다 — 준비물: `notes/라임-소셜-로그인-준비물.md`.

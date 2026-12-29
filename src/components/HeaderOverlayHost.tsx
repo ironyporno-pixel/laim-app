@@ -1,0 +1,103 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'expo-router';
+
+import { AlertSheet } from './AlertSheet';
+import { BottomSheet } from './BottomSheet';
+import { LoginSheet } from './LoginSheet';
+import { MyPanel } from './MyPanel';
+import { NotificationsPanel } from './NotificationsPanel';
+import { TAB_HEADER_BAR } from './TabTopHeader';
+import { WithdrawSheet } from './WithdrawSheet';
+import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
+
+/** 시트가 닫히는 애니메이션(220ms) 뒤에 다음 모달·화면을 연다 */
+const AFTER_CLOSE_MS = 280;
+
+/**
+ * 헤더 알림 · 마이 오버레이 시트 호스트 — (tabs)/_layout 에 하나만 둔다 (2026-12-28 대표님 지시).
+ *
+ *  · 헤더의 종/마이 아이콘(NotificationBell · ProfileIconButton)을 누르면 HeaderOverlayStore 가 바뀌고,
+ *    여기서 + 메뉴 시트와 같은 떠 있는 BottomSheet(배경 딤드 + 아래에서 올라옴)로 내용을 띄운다.
+ *  · 닫으면 원래 보던 탭 화면 그대로 — 라우트 이동 없음 (/notifications · /(tabs)/my 라우트는 딥링크·푸시용으로 유지).
+ *  · 시트 안에서 다른 모달(알림 기준·로그인·회원 탈퇴)이나 화면 이동이 필요하면,
+ *    먼저 오버레이를 닫고 220ms 뒤에 이어서 연다 (iOS 에서 Modal 두 개가 겹치지 않게 — + 시트와 같은 규칙).
+ */
+export function HeaderOverlayHost() {
+  const router = useRouter();
+  const overlay = useHeaderOverlay();
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [withdrawOpen, setWithdrawOpen] = useState(false);
+  const [alertOpen, setAlertOpen] = useState(false);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const afterClose = useCallback((fn: () => void) => {
+    const t = setTimeout(() => {
+      timersRef.current = timersRef.current.filter((x) => x !== t);
+      fn();
+    }, AFTER_CLOSE_MS);
+    timersRef.current.push(t);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach(clearTimeout);
+      timersRef.current = [];
+    };
+  }, []);
+
+  const close = useCallback(() => setHeaderOverlay(null), []);
+  /** 시트 안에서의 모달·화면 이동 — 오버레이를 먼저 닫고 시트가 내려간 뒤에 이어서 연다 */
+  const fromSheet = useCallback(
+    (fn: () => void) => {
+      setHeaderOverlay(null);
+      afterClose(fn);
+    },
+    [afterClose],
+  );
+
+  const showNotifications = overlay === 'notifications';
+  const showMe = overlay === 'me';
+  /** 탭 상단 고정 헤더 자리는 가리지 않게 — 시트가 올라와도 헤더의 X 가 계속 보인다 */
+  const headerReserve = TAB_HEADER_BAR + 8;
+
+  return (
+    <>
+      {/* 알림 오버레이 — 헤더 종이 360° 돌며 X 가 되는 시트 */}
+      <BottomSheet visible={showNotifications} onClose={close} floating topReserve={headerReserve}>
+        <NotificationsPanel
+          variant="sheet"
+          onOpenAlert={() => fromSheet(() => setAlertOpen(true))}
+        />
+      </BottomSheet>
+
+      {/* 마이 오버레이 — 헤더 마이 아이콘이 살짝 돌며 X 가 되는 시트 */}
+      <BottomSheet visible={showMe} onClose={close} floating topReserve={headerReserve}>
+        <MyPanel
+          variant="sheet"
+          onNavigate={(action) => fromSheet(action)}
+          onOpenLogin={() => fromSheet(() => setLoginOpen(true))}
+          onOpenWithdraw={() => fromSheet(() => setWithdrawOpen(true))}
+        />
+      </BottomSheet>
+
+      {/* 시트 안에서 이어 여는 모달들 */}
+      <AlertSheet visible={alertOpen} onClose={() => setAlertOpen(false)} />
+      <LoginSheet
+        visible={loginOpen}
+        aboveDock
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home');
+        }}
+      />
+      <WithdrawSheet
+        visible={withdrawOpen}
+        onClose={() => {
+          setWithdrawOpen(false);
+          setHeaderOverlay(null);
+        }}
+      />
+    </>
+  );
+}

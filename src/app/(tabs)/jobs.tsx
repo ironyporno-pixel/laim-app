@@ -1,18 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { BrandFoot } from '@/components/BrandFoot';
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
 import { LocationSheet } from '@/components/LocationSheet';
+import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessBar } from '@/components/ProcessBar';
-import { RegisterFab } from '@/components/RegisterFab';
 import { SeekerCard } from '@/components/SeekerCard';
 import { SlidingTabs } from '@/components/SlidingTabs';
+import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { formatRadiusLabel } from '@/domain/format';
+import { tabFabBottom, tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import {
   filteredJobItems,
   getDong,
@@ -20,7 +23,8 @@ import {
   useApp,
   type SeekerSortMode,
 } from '@/store/AppStore';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { isReportedHidden } from '@/domain/reports';
+import { colors, radius, shadow, type, themedStyles } from '@/theme/tokens';
 
 const SEEKER_SORTS: { key: SeekerSortMode; icon: 'sparkles-outline' | 'speedometer-outline' | 'briefcase-outline' | 'calendar-outline' }[] = [
   { key: '추천순', icon: 'sparkles-outline' },
@@ -32,13 +36,17 @@ const SEEKER_SORTS: { key: SeekerSortMode; icon: 'sparkles-outline' | 'speedomet
 /** 구인구직 — 구인(공고)과 구직(작업자)을 한 탭에서. 구직은 추천·신뢰도·경력·날짜 순으로 정렬 */
 export default function JobsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ board?: string; t?: string }>();
   const {
     state,
     mode,
+    myReports,
     refresh,
     setProcess,
+    setRole,
     setUrgentOnly,
+    setDongFilter,
     setSortMode,
     setDateFilter,
     setQuery,
@@ -48,13 +56,21 @@ export default function JobsScreen() {
   const [board, setBoard] = useState<'jobs' | 'seekers'>(params.board === 'seekers' ? 'seekers' : 'jobs');
   const [seekerSort, setSeekerSort] = useState<SeekerSortMode>('추천순');
   const [locOpen, setLocOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // 공정 '전체' 타일을 눌러 '공정 선택' 패널이 펼쳐지는 상태 (2026-12-28: 등록 버튼은 하단 탭 바 중앙 + 로 옮겼다)
+  const [, setProcessOpen] = useState(false);
 
   // 홈 '더보기' → /jobs?board=jobs|seekers 로 들어오면 그 보드로 연다 (t 는 같은 값으로 다시 눌러도 반영되게 하는 nonce)
   useEffect(() => {
     if (params.board === 'jobs' || params.board === 'seekers') setBoard(params.board);
   }, [params.board, params.t]);
+
+  // 보드를 바꾸면 펼쳐 둔 공정 패널은 닫는다
+  useEffect(() => {
+    setProcessOpen(false);
+  }, [board]);
 
   // 당겨서 새로고침 — 실서버 모드면 서버에서 다시 받아 온다
   const onPullRefresh = useCallback(async () => {
@@ -75,50 +91,64 @@ export default function JobsScreen() {
 
   const dong = getDong(state);
   const items = useMemo(() => filteredJobItems(state), [state]);
-  const seekerItems = useMemo(() => sortedSeekerPosts(state, seekerSort), [state, seekerSort]);
+  // 내가 신고한 구직글은 내 화면에서만 바로 숨긴다 (관리자가 기각하면 다시 보인다)
+  const seekerItems = useMemo(
+    () => sortedSeekerPosts(state, seekerSort).filter((p) => !isReportedHidden(myReports, 'seeker', p.id)),
+    [state, seekerSort, myReports],
+  );
 
+  // 필터가 실제로 걸렸을 때만 '필터 초기화'를 보여 준다 (공정 · 급구만 · 날짜 · 기본(가까운 순)이 아닌 정렬 · 검색어 · 역할)
   const hasFilter =
     state.process !== '전체' ||
+    state.role !== '전체' ||
     state.urgentOnly ||
+    state.dongFilter.length > 0 ||
     state.dateFilter !== '전체' ||
     state.sortMode !== '가까운 순' ||
     state.query.trim().length > 0;
 
   const resetFilters = () => {
     setProcess('전체');
+    setRole('전체');
     setUrgentOnly(false);
+    setDongFilter([]);
     setDateFilter('전체');
     setSortMode('가까운 순');
     setQuery('');
   };
 
-  const hasSeekerFilter = state.process !== '전체' || state.query.trim().length > 0;
+  // 구직은 공정 · 동네 · 검색어 · 기본(추천순)이 아닌 정렬이 걸렸을 때만 필터 초기화를 보여 준다
+  const hasSeekerFilter =
+    state.process !== '전체' ||
+    state.dongFilter.length > 0 ||
+    state.query.trim().length > 0 ||
+    seekerSort !== '추천순';
   const resetSeekerFilters = () => {
     setProcess('전체');
+    setDongFilter([]);
     setQuery('');
+    setSeekerSort('추천순');
   };
+  const dongFilterLabel = state.dongFilter.join(' · ');
 
   return (
     <View style={styles.root}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            {
+              paddingTop: tabTopHeaderContentPadTop(6),
+              paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
+            },
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={colors.limeInk} />
           }>
-          {/* 상단 바 — 구인구직 · 동네 · 검색 */}
+          {/* 상단 바 — 검색만 (동네 칩은 고정 헤더의 라임 로고 옆으로 올라갔고, 큰 제목은 고정 헤더 LAIM 으로 대체) */}
           <View style={styles.topBar}>
-            <Text style={styles.brandKo}>구인구직</Text>
-            <PressableScale
-              onPress={() => setLocOpen(true)}
-              style={styles.locBtn}
-              accessibilityRole="button"
-              accessibilityLabel={`${dong.name}, 위치 변경`}>
-              <Text style={styles.locName}>{dong.name}</Text>
-              <Ionicons name="chevron-down" size={13} color={colors.limeInk} />
-            </PressableScale>
             <View style={{ flex: 1 }} />
             <CircleIconButton
               icon={searchOpen ? 'close' : 'search'}
@@ -171,13 +201,34 @@ export default function JobsScreen() {
             </View>
           ) : null}
 
+          {/* 공정 바 — 1줄 가로 스크롤 + 오른쪽 ▾ 누르면 전체 공정 펼침.
+              구인·구직 두 분기 밖에 하나만 두고 board 를 key 로 줘 보드를 바꿀 때마다 새로 마운트한다
+              (2026-12-28: 두 분기의 같은 자리 ProcessBar 가 재사용되며 iOS 에서 구직 전환 후 타일이 빈칸으로 보이던 버그) */}
+          <ProcessBar
+            key={board}
+            value={state.process}
+            onChange={setProcess}
+            onExpandedChange={setProcessOpen}
+          />
+
           {board === 'jobs' ? (
             <>
-              {/* 공정 바 — 1줄 가로 스크롤 + 오른쪽 ▾ 누르면 전체 공정 펼침 */}
-              <ProcessBar value={state.process} onChange={setProcess} />
-
-              {/* 필터 */}
-              <View style={styles.filterRow}>
+              {/* 정렬 필터 — 한 줄 가로 스크롤(칩이 두 줄로 밀리지 않게) */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.filterScroll}
+                contentContainerStyle={styles.filterRow}
+                keyboardShouldPersistTaps="handled">
+                {state.dongFilter.length > 0 ? (
+                  <FilterChip
+                    label={`동네: ${dongFilterLabel}`}
+                    icon="location-outline"
+                    active
+                    onPress={() => setDongFilter([])}
+                    compact
+                  />
+                ) : null}
                 <FilterChip
                   label="추천순"
                   icon="sparkles-outline"
@@ -206,14 +257,15 @@ export default function JobsScreen() {
                   onPress={() => setUrgentOnly(!state.urgentOnly)}
                   compact
                 />
-              </View>
+              </ScrollView>
 
               {/* 섹션 헤드 */}
               <View style={styles.secHead}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.secTitle}>지금 진행 중인 구인 목록</Text>
                   <Text style={styles.secSub}>
-                    {dong.name} {formatRadiusLabel(state.radiusKm)} · {items.length}건
+                    {dong.name} {formatRadiusLabel(state.radiusKm)}
+                    {state.dongFilter.length > 0 ? ` · ${dongFilterLabel}` : ''} · {items.length}건
                   </Text>
                 </View>
                 {hasFilter ? (
@@ -256,10 +308,22 @@ export default function JobsScreen() {
             </>
           ) : (
             <>
-              <ProcessBar value={state.process} onChange={setProcess} />
-
-              {/* 구직 정렬 — 추천순(기본) · 신뢰도 순 · 경력 순 · 날짜 순 */}
-              <View style={styles.filterRow}>
+              {/* 구직 정렬 — 추천순(기본) · 신뢰도 순 · 경력 순 · 날짜 순 (한 줄 가로 스크롤) */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.filterScroll}
+                contentContainerStyle={styles.filterRow}
+                keyboardShouldPersistTaps="handled">
+                {state.dongFilter.length > 0 ? (
+                  <FilterChip
+                    label={`동네: ${dongFilterLabel}`}
+                    icon="location-outline"
+                    active
+                    onPress={() => setDongFilter([])}
+                    compact
+                  />
+                ) : null}
                 {SEEKER_SORTS.map((s) => (
                   <FilterChip
                     key={s.key}
@@ -270,7 +334,7 @@ export default function JobsScreen() {
                     compact
                   />
                 ))}
-              </View>
+              </ScrollView>
 
               <View style={{ gap: 12 }}>
                 <View style={styles.secHead}>
@@ -294,7 +358,7 @@ export default function JobsScreen() {
                   </View>
                 ) : null}
                 {seekerItems.map((p) => (
-                  <SeekerCard key={p.id} post={p} />
+                  <SeekerCard key={p.id} post={p} onPress={() => router.push(`/seeker-detail/${p.id}` as never)} />
                 ))}
                 <BrandFoot />
               </View>
@@ -303,27 +367,31 @@ export default function JobsScreen() {
         </ScrollView>
       </SafeAreaView>
 
-      <RegisterFab />
+      {/* 빈 목록의 '위치 · 반경 바꾸기' 버튼이 여는 위치 시트 (헤더 칩은 TabTopHeader 안에 자기 시트를 따로 가진다) */}
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
-    </View>
-  );
-}
 
-/** 목록 맨 아래 브랜드 푸터 — 슬로건 · LAIM 약자 · 링크 */
-function BrandFoot() {
-  return (
-    <View style={styles.foot}>
-      <Text style={styles.listFoot}>라임은 현장과 기술자를 가장 빠르게 이어 드려요.</Text>
+      {/* 고정 상단 헤더 — 홈처럼 LAIM 워드마크·호흡 점 + 동네 칩 + 알림 종·마이 아이콘 (스크롤해도 제자리) */}
+      <TabTopHeader topInset={insets.top} backdrop />
+
+      {/* 우하단 구인 등록 플로팅 버튼 — 커뮤니티 글쓰기 버튼과 같은 모양·같은 자리 (도크 바로 위) */}
       <PressableScale
-        onPress={() => {
-          Linking.openURL('https://laim.co.kr').catch(() => {});
-        }}
-        accessibilityRole="link"
-        accessibilityLabel="라임 홈페이지 laim.co.kr 열기"
-        style={styles.footBrand}>
-        <Text style={styles.footLaim}>LAIM</Text>
-        <Text style={styles.footAcronym}>Link · Architecture · Interior · Makers</Text>
+        onPress={() => (mode === 'live' ? router.push('/register' as never) : setLoginOpen(true))}
+        haptic="medium"
+        style={[styles.writeBtn, { bottom: tabFabBottom(insets.bottom) }]}
+        accessibilityRole="button"
+        accessibilityLabel="구인 등록">
+        <Ionicons name="create-outline" size={24} color={colors.onLime} />
       </PressableScale>
+
+      <LoginSheet
+        visible={loginOpen}
+        aboveDock
+        onClose={() => setLoginOpen(false)}
+        onDone={() => {
+          setLoginOpen(false);
+          router.replace('/home' as never);
+        }}
+      />
     </View>
   );
 }
@@ -336,12 +404,29 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 120,
   },
+  writeBtn: {
+    position: 'absolute',
+    right: 16,
+    bottom: 18,
+    zIndex: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.lime,
+    ...shadow,
+    shadowColor: colors.lime,
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
+  },
+  /** 검색 버튼만 남은 줄 — 버튼 높이(42)에 맞춰 줄을 줄이고 아래 탭 줄과 붙지 않게 여백을 둔다 */
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    minHeight: 48,
-    paddingBottom: 4,
+    minHeight: 42,
+    marginBottom: 2,
     backgroundColor: colors.bg,
   },
   brandKo: {
@@ -350,19 +435,6 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '900',
     color: colors.limeInk,
     letterSpacing: -0.8,
-  },
-  locBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 1,
-    marginLeft: 2,
-  },
-  locName: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '700',
-    color: colors.ink2,
-    letterSpacing: -0.3,
   },
   boardTabs: {
     alignSelf: 'flex-start',
@@ -397,11 +469,16 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingVertical: 10,
     fontSize: 15,
   },
+  filterScroll: {
+    marginTop: 14,
+    marginHorizontal: -16,
+  },
   filterRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 14,
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 16,
+    paddingRight: 20,
   },
   secHead: {
     flexDirection: 'row',
@@ -427,17 +504,6 @@ const styles = themedStyles(() => StyleSheet.create({
   list: {
     gap: 10,
   },
-  foot: { alignItems: 'center', marginTop: 12, marginBottom: 8 },
-  listFoot: {
-    ...type.small,
-    lineHeight: 19,
-    textAlign: 'center',
-    color: colors.ink4,
-    paddingHorizontal: 12,
-  },
-  footBrand: { alignItems: 'center', marginTop: 8, paddingHorizontal: 16, paddingVertical: 6 },
-  footLaim: { fontSize: 22, lineHeight: 28, fontWeight: '900', color: colors.limeInk, letterSpacing: 2.5 },
-  footAcronym: { ...type.small, color: colors.ink4, letterSpacing: 0.2, marginTop: 2 },
   empty: {
     alignItems: 'center',
     paddingVertical: 34,
