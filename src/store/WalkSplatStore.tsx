@@ -52,6 +52,7 @@ import {
   walkSplatRetryKind,
   walkSplatResultFromJob,
   walkSplatResultTitle,
+  walkSplatStagedResumable,
   walkSplatWakeOutcome,
   type SplatQuality,
   type SplatServerStatus,
@@ -62,6 +63,7 @@ import {
 } from '@/domain/walkScan';
 import {
   SplatClientError,
+  commitChunkedUpload,
   fetchSplatJob,
   fetchSplatServer,
   uploadWalkFrames,
@@ -179,6 +181,9 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
         errorText,
         errorCode: opts?.errorCode ?? null,
         jobId: opts?.clearJobId ? null : cur.jobId,
+        // 실패하면 올려 둔 세션은 버린다 — [다시 시도]는 새 업로드 세션으로 시작한다
+        stagedUploadId: null,
+        stagedAt: null,
       };
       applyJob(next, true);
     },
@@ -217,19 +222,11 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       if (savedJob) {
         if (walkSplatIsActive(savedJob.phase)) {
           if (savedJob.phase === 'waking' || savedJob.phase === 'uploading') {
-            let frames = walkFramesStillOnDisk(savedJob.frames);
-            if (frames.length < WALK_MIN_FRAMES) {
-              const last = await loadLastWalkScan();
-              if (!alive) return;
-              if (last && last.scan.frames.length >= WALK_MIN_FRAMES) frames = walkFramesStillOnDisk(last.scan.frames);
-            }
-            if (!alive) return;
-            if (frames.length >= WALK_MIN_FRAMES) {
-              // 앱을 다시 연 시점부터 기동 대기 시간을 새로 센다 (서버 경과는 서버가 알려 주는 값과 큰 쪽을 쓴다)
+            if (walkSplatStagedResumable(savedJob, Date.now())) {
+              // 2026-12-29: 사진을 다 올려 둔 세션(stagedUploadId)이 아직 살아 있다 —
+              //   프레임 없이도 서버가 깨면 그 세션으로 commit 만 다시 부를 수 있다.
               restored = {
                 ...savedJob,
-                frames,
-                frameCount: frames.length,
                 phase: 'waking' as const,
                 wakeStartedAt: Date.now(),
                 serverElapsedSec: null,
@@ -240,27 +237,59 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
                 uploadTotalCount: 0,
               };
               persistRestored = true;
-            } else if (savedJob.jobId) {
-              // 프레임은 사라졌지만 서버 잡은 이미 있으니 그 결과만 이어서 확인한다
-              restored = {
-                ...savedJob,
-                phase: 'processing',
-                frames: [],
-                processingStartedAt: Date.now(),
-                errorText: null,
-                errorCode: null,
-              };
-              persistRestored = true;
             } else {
-              restored = {
-                ...savedJob,
-                phase: 'error',
-                frames: [],
-                jobId: null,
-                errorText: WALK_SPLAT_NO_FRAMES_TEXT,
-                errorCode: 'files_missing',
-              };
-              persistRestored = true;
+              let frames = walkFramesStillOnDisk(savedJob.frames);
+              if (frames.length < WALK_MIN_FRAMES) {
+                const last = await loadLastWalkScan();
+                if (!alive) return;
+                if (last && last.scan.frames.length >= WALK_MIN_FRAMES) frames = walkFramesStillOnDisk(last.scan.frames);
+              }
+              if (!alive) return;
+              if (frames.length >= WALK_MIN_FRAMES) {
+                // 앱을 다시 연 시점부터 기동 대기 시간을 새로 센다 (서버 경과는 서버가 알려 주는 값과 큰 쪽을 쓴다)
+                restored = {
+                  ...savedJob,
+                  frames,
+                  frameCount: frames.length,
+                  phase: 'waking' as const,
+                  wakeStartedAt: Date.now(),
+                  serverElapsedSec: null,
+                  errorText: null,
+                  errorCode: null,
+                  uploadAttempt: 0,
+                  uploadedCount: 0,
+                  uploadTotalCount: 0,
+                  // 만료된 스테이징 세션은 버리고 프레임으로 새로 올린다
+                  stagedUploadId: null,
+                  stagedAt: null,
+                };
+                persistRestored = true;
+              } else if (savedJob.jobId) {
+                // 프레임은 사라졌지만 서버 잡은 이미 있으니 그 결과만 이어서 확인한다
+                restored = {
+                  ...savedJob,
+                  phase: 'processing',
+                  frames: [],
+                  processingStartedAt: Date.now(),
+                  errorText: null,
+                  errorCode: null,
+                  stagedUploadId: null,
+                  stagedAt: null,
+                };
+                persistRestored = true;
+              } else {
+                restored = {
+                  ...savedJob,
+                  phase: 'error',
+                  frames: [],
+                  jobId: null,
+                  errorText: WALK_SPLAT_NO_FRAMES_TEXT,
+                  errorCode: 'files_missing',
+                  stagedUploadId: null,
+                  stagedAt: null,
+                };
+                persistRestored = true;
+              }
             }
           } else if (savedJob.jobId) {
             // processing — 앱을 다시 연 시점부터 폴링 시간을 새로 센다
@@ -439,51 +468,62 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       const cur = jobRef.current;
       if (!alive || !cur || cur.id !== jobId || cur.phase !== 'uploading') return;
 
-      // ① 업로드 전 기기 안의 프레임 파일 확인
-      const files = inspectWalkFrames(cur.frames);
-      const present = files.filter((f) => f.exists);
-      if (present.length < WALK_MIN_FRAMES) {
-        failJob(jobId, WALK_SPLAT_NO_FRAMES_TEXT, { clearJobId: true, errorCode: 'files_missing' });
-        return;
+      // 2026-12-29: 사진을 먼저 다 올려 둔 세션(stagedUploadId)이 있으면 다시 올리지 않고 commit 만 부른다
+      //   (사진을 올리는 동안 GPU 가 아직 기동 중이어서 commit 이 503 splat_waking 으로 끝났던 경우)
+      const stagedId = cur.stagedUploadId ?? null;
+
+      let plan: string[] = [];
+      let planSizes: (number | null)[] = [];
+      if (!stagedId) {
+        // ① 업로드 전 기기 안의 프레임 파일 확인
+        const files = inspectWalkFrames(cur.frames);
+        const present = files.filter((f) => f.exists);
+        if (present.length < WALK_MIN_FRAMES) {
+          failJob(jobId, WALK_SPLAT_NO_FRAMES_TEXT, { clearJobId: true, errorCode: 'files_missing' });
+          return;
+        }
+
+        // ② 서버 상한에 맞춰 고르게 추림 — 장수가 상한 안이면 모두 그대로 올린다
+        plan = planWalkUploadFrames(
+          present.map((f) => f.uri),
+          {
+            sizes: present.map((f) => f.bytes),
+            maxImages: WALK_SPLAT_UPLOAD_MAX_IMAGES,
+            maxBytes: WALK_SPLAT_UPLOAD_MAX_BYTES,
+          },
+        );
+        if (plan.length < WALK_MIN_FRAMES) {
+          failJob(jobId, WALK_SPLAT_NO_FRAMES_TEXT, { clearJobId: true, errorCode: 'files_missing' });
+          return;
+        }
+
+        // ③ 업로드 + 일시적 실패 자동 재시도
+        //   2026-12-28(IMG_5160): 1~4장(약 4MB)씩 나눠 올리고 진행률(받은 장수 / 전체 장수)을 카드에 보여 준다
+        const sizeByUri = new Map<string, number>();
+        for (const f of present) {
+          if (typeof f.bytes === 'number' && Number.isFinite(f.bytes) && f.bytes > 0) sizeByUri.set(f.uri, f.bytes);
+        }
+        planSizes = plan.map((uri) => sizeByUri.get(uri) ?? null);
       }
 
-      // ② 서버 상한에 맞춰 고르게 추림 — 장수가 상한 안이면 모두 그대로 올린다
-      const plan = planWalkUploadFrames(
-        present.map((f) => f.uri),
-        {
-          sizes: present.map((f) => f.bytes),
-          maxImages: WALK_SPLAT_UPLOAD_MAX_IMAGES,
-          maxBytes: WALK_SPLAT_UPLOAD_MAX_BYTES,
-        },
-      );
-      if (plan.length < WALK_MIN_FRAMES) {
-        failJob(jobId, WALK_SPLAT_NO_FRAMES_TEXT, { clearJobId: true, errorCode: 'files_missing' });
-        return;
-      }
-
-      // ③ 업로드 + 일시적 실패 자동 재시도
-      //   2026-12-28(IMG_5160): 1~4장(약 4MB)씩 나눠 올리고 진행률(받은 장수 / 전체 장수)을 카드에 보여 준다
-      const sizeByUri = new Map<string, number>();
-      for (const f of present) {
-        if (typeof f.bytes === 'number' && Number.isFinite(f.bytes) && f.bytes > 0) sizeByUri.set(f.uri, f.bytes);
-      }
-      const planSizes = plan.map((uri) => sizeByUri.get(uri) ?? null);
       const maxAttempts = 1 + WALK_SPLAT_UPLOAD_RETRIES;
       for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
         if (!alive) return;
         try {
-          const id = await uploadWalkFrames(plan, cur.quality, {
-            sizes: planSizes,
-            onProgress: (uploaded, total) => {
-              if (!alive) return;
-              const latest = jobRef.current;
-              if (!latest || latest.id !== jobId || latest.phase !== 'uploading') return;
-              const nextUploaded = Math.max(0, Math.floor(uploaded));
-              const nextTotal = Math.max(0, Math.floor(total));
-              if (latest.uploadedCount === nextUploaded && latest.uploadTotalCount === nextTotal) return;
-              applyJob({ ...latest, uploadedCount: nextUploaded, uploadTotalCount: nextTotal }, false);
-            },
-          });
+          const id = stagedId
+            ? await commitChunkedUpload(stagedId, cur.quality)
+            : await uploadWalkFrames(plan, cur.quality, {
+                sizes: planSizes,
+                onProgress: (uploaded, total) => {
+                  if (!alive) return;
+                  const latest = jobRef.current;
+                  if (!latest || latest.id !== jobId || latest.phase !== 'uploading') return;
+                  const nextUploaded = Math.max(0, Math.floor(uploaded));
+                  const nextTotal = Math.max(0, Math.floor(total));
+                  if (latest.uploadedCount === nextUploaded && latest.uploadTotalCount === nextTotal) return;
+                  applyJob({ ...latest, uploadedCount: nextUploaded, uploadTotalCount: nextTotal }, false);
+                },
+              });
           if (!alive) return;
           const latest = jobRef.current;
           if (!latest || latest.id !== jobId) return;
@@ -501,6 +541,8 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
               uploadAttempt: 0,
               uploadedCount: 0,
               uploadTotalCount: 0,
+              stagedUploadId: null,
+              stagedAt: null,
             },
             true,
           );
@@ -511,11 +553,17 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
           const latest = jobRef.current;
           if (!latest || latest.id !== jobId) return;
           if (err instanceof SplatClientError && err.code === 'splat_waking') {
-            // 그 사이 서버가 다시 잠들었다 — 기동 대기로 돌아가 다시 확인
+            // GPU 가 아직 기동 중이다 — 사진은 이미 서버에 올라가 있으니(uploadId) 기동 대기로 돌아가,
+            // 서버가 깨면 다시 올리지 않고 그 세션으로 commit 만 다시 부른다
+            const nextStagedId = err.uploadId ?? stagedId ?? latest.stagedUploadId ?? null;
+            const nextStagedAt = nextStagedId ? (stagedId && latest.stagedAt ? latest.stagedAt : Date.now()) : null;
+            wakeMetaRef.current = { jobId, didWake: false, lastWakeAt: 0, lastTickAt: 0 };
             applyJob(
               {
                 ...latest,
                 phase: 'waking',
+                stagedUploadId: nextStagedId,
+                stagedAt: nextStagedAt,
                 wakeStartedAt: Date.now(),
                 serverElapsedSec: null,
                 errorText: null,
@@ -535,7 +583,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
             // 조용히 잠깐 쉬었다가 다시 올린다 — 이 동안에는 에러를 띄우지 않는다
             const delay = WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS[Math.min(attempt, WALK_SPLAT_UPLOAD_RETRY_DELAYS_MS.length - 1)];
             applyJob(
-              { ...latest, uploadAttempt: attempt + 1, uploadedCount: 0, uploadTotalCount: plan.length, errorText: null, errorCode: null },
+              { ...latest, uploadAttempt: attempt + 1, uploadedCount: 0, uploadTotalCount: stagedId ? 0 : plan.length, errorText: null, errorCode: null },
               true,
             );
             await new Promise<void>((resolve) => {

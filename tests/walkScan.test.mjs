@@ -73,6 +73,7 @@ import {
   WALK_SPLAT_POLL_MAX_MS,
   WALK_SPLAT_RESULT_FAILED_TEXT,
   WALK_SPLAT_NO_FRAMES_TEXT,
+  WALK_SPLAT_STAGED_RESUME_MAX_MS,
   WALK_RESUME_MAX_AGE_MS,
   WALK_SPLAT_UPLOAD_MAX_IMAGES,
   WALK_SPLAT_UPLOAD_MAX_BYTES,
@@ -115,6 +116,7 @@ import {
   walkSplatRetryKind,
   walkSplatResultTitle,
   walkSplatStepLabel,
+  walkSplatStagedResumable,
   walkSplatTimeAgo,
   walkSplatWakeOutcome,
   zoomForSliderFraction,
@@ -441,7 +443,7 @@ test('3D 서버 주소 상수 — /api/splat/server 와 /wake', () => {
   assert.equal(SPLAT_SERVER_URL, 'https://laim.co.kr/api/splat/server');
   assert.equal(SPLAT_SERVER_WAKE_URL, 'https://laim.co.kr/api/splat/server/wake');
   assert.equal(SPLAT_WAKE_ETA_MAX_SEC, 420);
-  assert.equal(SPLAT_WAKE_MAX_WAIT_SEC, 720);
+  assert.equal(SPLAT_WAKE_MAX_WAIT_SEC, 900);
   assert.equal(WALK_LAST_SCAN_KEY, 'laim:walk:last:v1');
   assert.equal(WALK_LAST_SCAN_VERSION, 1);
 });
@@ -500,22 +502,22 @@ test('기동 대기 문구 — 4~7분 예상 · 남은 시간 · 오래 걸릴 �
   assert.match(splatWakingText(500), /예상보다 조금 오래 걸리고 있어요/);
 });
 
-test('기동 대기 진행 막대(0~1) — 단조 증가 · 7분에 0.9 · 12분에 0.97', () => {
+test('기동 대기 진행 막대(0~1) — 단조 증가 · 7분에 0.9 · 15분에 0.97', () => {
   const p0 = splatWakeProgress(0);
   const p420 = splatWakeProgress(420);
   const p500 = splatWakeProgress(500);
-  const p720 = splatWakeProgress(720);
+  const p900 = splatWakeProgress(900);
   assert.ok(p0 >= 0.05 && p0 < 0.2, `p0=${p0}`);
-  assert.ok(p0 < p420 && p420 < p500 && p500 < p720);
+  assert.ok(p0 < p420 && p420 < p500 && p500 < p900);
   assert.ok(Math.abs(p420 - 0.9) < 1e-9);
-  assert.ok(Math.abs(p720 - 0.97) < 1e-9);
+  assert.ok(Math.abs(p900 - 0.97) < 1e-9);
   assert.ok(splatWakeProgress(9999) <= 0.97 + 1e-9);
 });
 
-test('기동 대기 타임아웃 — 12분 이상이면 멈춘다', () => {
-  assert.equal(splatWakeTimedOut(719), false);
-  assert.equal(splatWakeTimedOut(720), true);
-  assert.match(splatWakeTimeoutText(), /12분 안에 켜지지 않았어요/);
+test('기동 대기 타임아웃 — 15분 이상이면 멈춘다', () => {
+  assert.equal(splatWakeTimedOut(899), false);
+  assert.equal(splatWakeTimedOut(900), true);
+  assert.match(splatWakeTimeoutText(), /15분 안에 켜지지 않았어요/);
 });
 
 test('wakeElapsedSec — 기기 시간과 서버 elapsedSec 중 큰 값', () => {
@@ -892,7 +894,7 @@ test('백그라운드 3D 잡: 단계 이름 · 진행 카드 문구 · 경과 �
   assert.equal(walkSplatElapsedSec({ ...job, processingStartedAt: now + 2000 }, now + 5000), 3);
 });
 
-test('백그라운드 3D 잡: 서버 상태 → 다음 동작 (ready→업로드 · starting→대기 · 실패/미지원/12분 초과→오류)', () => {
+test('백그라운드 3D 잡: 서버 상태 → 다음 동작 (ready·starting→업로드 · 사진 올린 뒤 starting→대기 · 실패/미지원/15분 초과→오류)', () => {
   const now = 5_000_000;
   const job = createWalkSplatJob({ scan: scanOf(20), quality: 'standard', now });
   const server = (over) => ({
@@ -911,28 +913,38 @@ test('백그라운드 3D 잡: 서버 상태 → 다음 동작 (ready→업로드
   assert.equal(ready.action, 'upload');
   assert.equal(ready.etaMaxSec, 420);
 
-  const wait = walkSplatWakeOutcome(job, server({ elapsedSec: 55, etaMinSec: 300, etaMaxSec: 600 }), now + 1000);
-  assert.equal(wait.action, 'wait');
-  assert.equal(wait.serverElapsedSec, 55);
-  assert.equal(wait.etaMinSec, 300);
-  assert.equal(wait.etaMaxSec, 600);
+  // 2026-12-29: GPU 가 기동 중(starting)이어도 사진은 먼저 올려 둔다 — 바로 업로드로 넘어간다
+  const starting = walkSplatWakeOutcome(job, server({ elapsedSec: 55, etaMinSec: 300, etaMaxSec: 600 }), now + 1000);
+  assert.equal(starting.action, 'upload');
+  assert.equal(starting.serverElapsedSec, 55);
+  assert.equal(starting.etaMinSec, 300);
+  assert.equal(starting.etaMaxSec, 600);
+  // 서버 상태를 못 받았으면 기다린다
   assert.equal(walkSplatWakeOutcome(job, null, now + 1000).action, 'wait');
+
+  // 사진을 다 올려 둔 세션(stagedUploadId)이 있으면 starting 동안은 기다리고, ready 가 되면 그 세션으로 commit(업로드)한다
+  const staged = { ...job, stagedUploadId: JOB, stagedAt: now + 1000 };
+  assert.equal(walkSplatWakeOutcome(staged, server({ state: 'starting' }), now + 2000).action, 'wait');
+  assert.equal(walkSplatWakeOutcome(staged, server({ state: 'ready' }), now + 2000).action, 'upload');
 
   assert.equal(walkSplatWakeOutcome(job, server({ state: 'failed' }), now).action, 'error');
   const unavailable = walkSplatWakeOutcome(job, server({ state: 'unavailable' }), now);
   assert.equal(unavailable.action, 'error');
   assert.ok(unavailable.errorText.length > 0);
 
-  // 12분(720초)이 넘으면 오류 — 서버 경과가 아니라 기기에서 잰 시간으로도 판정
-  const timeout = walkSplatWakeOutcome(job, server({ state: 'starting' }), now + 12 * 60 * 1000 + 1000);
+  // 15분(900초)이 넘으면 오류 — 서버 경과가 아니라 기기에서 잰 시간으로도 판정
+  const timeout = walkSplatWakeOutcome(job, server({ state: 'starting' }), now + 15 * 60 * 1000 + 1000);
   assert.equal(timeout.action, 'error');
-  assert.match(timeout.errorText, /12분/);
+  assert.match(timeout.errorText, /15분/);
+  // 사진을 올려 두고 기다리는 중에도 15분이 넘으면 오류
+  const stagedTimeout = walkSplatWakeOutcome(staged, server({ state: 'starting' }), now + 15 * 60 * 1000 + 1000);
+  assert.equal(stagedTimeout.action, 'error');
 
-  // 그 사이 서버가 ready 가 됐으면 12분이 지났어도 업로드로 넘어간다
+  // 그 사이 서버가 ready 가 됐으면 15분이 지났어도 업로드로 넘어간다
   assert.equal(walkSplatWakeOutcome(job, server({ state: 'ready' }), now + 20 * 60 * 1000).action, 'upload');
 });
 
-test('백그라운드 3D 잡: 앱이 백그라운드에 있던 시간은 기동 대기 12분 경과에서 뺀다 (2026-12-28 16:28 실패)', () => {
+test('백그라운드 3D 잡: 앱이 백그라운드에 있던 시간은 기동 대기 15분 경과에서 뺀다 (2026-12-28 16:28 실패)', () => {
   const t0 = 1_798_440_000_000; // 2026-12-28 16:20:00 KST 쯤
   const wakeAt = t0 + 8 * 60 * 1000 + 35_000; // 16:28:35 [3D로 만들기]
   const job = createWalkSplatJob({ scan: scanOf(20), quality: 'standard', now: wakeAt });
@@ -957,9 +969,9 @@ test('백그라운드 3D 잡: 앱이 백그라운드에 있던 시간은 기동 
   // 고치기 전: 멈추기 전 wakeStartedAt 으로 20분31초를 세어 곧바로 타임아웃 오류가 났다
   const before = walkSplatWakeOutcome(job, server(), resumeAt);
   assert.equal(before.action, 'error');
-  assert.match(before.errorText, /12분/);
+  assert.match(before.errorText, /15분/);
 
-  // 고친 뒤: 잠시 멈춰 있던 시간만큼 wakeStartedAt 을 뒤로 밀어 경과가 새로 시작된다 → 대기
+  // 고친 뒤: 잠시 멈춰 있던 시간만큼 wakeStartedAt 을 뒤로 밀어 경과가 새로 시작된다
   const shifted = excludeWalkSplatWakeSleep(job, sleepGap);
   assert.notEqual(shifted, job);
   assert.equal(shifted.wakeStartedAt, wakeAt + Math.floor(sleepGap));
@@ -967,9 +979,15 @@ test('백그라운드 3D 잡: 앱이 백그라운드에 있던 시간은 기동 
   assert.equal(shifted.phase, job.phase);
   assert.equal(shifted.id, job.id);
   assert.equal(shifted.frames.length, job.frames.length);
-  const after = walkSplatWakeOutcome(shifted, server(), resumeAt);
-  assert.equal(after.action, 'wait');
   assert.ok(wakeElapsedAfter(shifted, resumeAt) < 60);
+
+  // 사진을 올려 두고 기다리는 중(stagedUploadId)이면 — 깨어난 뒤에도 시간이 새로 시작돼 계속 기다린다
+  const stagedJob = { ...job, stagedUploadId: JOB, stagedAt: wakeAt };
+  const shiftedStaged = excludeWalkSplatWakeSleep(stagedJob, sleepGap);
+  const stagedAfter = walkSplatWakeOutcome(shiftedStaged, server(), resumeAt);
+  assert.equal(stagedAfter.action, 'wait');
+  // 사진을 아직 안 올린 잡은 starting 이어도 바로 업로드로 넘어간다
+  assert.equal(walkSplatWakeOutcome(shifted, server(), resumeAt).action, 'upload');
 
   // 정상 폴링 간격(4초)처럼 짧은 간격은 그대로 — 잡을 건드리지 않는다
   assert.equal(excludeWalkSplatWakeSleep(job, 4000), job);
@@ -978,10 +996,10 @@ test('백그라운드 3D 잡: 앱이 백그라운드에 있던 시간은 기동 
   assert.equal(excludeWalkSplatWakeSleep({ ...job, wakeStartedAt: null }, sleepGap).wakeStartedAt, null);
   // 엄청 오래 멈춰 있다 돌아와 서버가 이미 ready 면 그대로 업로드
   assert.equal(walkSplatWakeOutcome(shifted, server({ state: 'ready' }), resumeAt).action, 'upload');
-  // 깨어난 뒤 실제로 다시 12분이 지나면 여전히 타임아웃된다
-  const late = wakeElapsedAfter(shifted, shifted.wakeStartedAt + 12 * 60 * 1000 + 1000);
+  // 깨어난 뒤 실제로 다시 15분이 지나면 여전히 타임아웃된다
+  const late = wakeElapsedAfter(shifted, shifted.wakeStartedAt + 15 * 60 * 1000 + 1000);
   assert.ok(splatWakeTimedOut(late));
-  assert.equal(walkSplatWakeOutcome(shifted, server({ elapsedSec: 0 }), shifted.wakeStartedAt + 12 * 60 * 1000 + 1000).action, 'error');
+  assert.equal(walkSplatWakeOutcome(shifted, server({ elapsedSec: 0 }), shifted.wakeStartedAt + 15 * 60 * 1000 + 1000).action, 'error');
 });
 
 /** 시험용 — 보정된 wakeStartedAt 으로 잰 기기 경과(초) */
@@ -1572,4 +1590,66 @@ test('multipart 본문 직접 조립: frame_0001.jpg 파트 헤더·바이너리
   assert.ok(unsafe.startsWith('--B\r\nContent-Disposition: form-data; name="imagesX: y"; filename="frame_0003.jpg"'));
   // 빈 파트 목록도 끝 경계만 남긴다
   assert.equal(new TextDecoder().decode(buildSplatMultipartBody([], 'B')), '--B--\r\n');
+});
+
+test('사진 먼저 올리기(2026-12-29): commit 503 splat_waking 뒤 stagedUploadId 로 기동 대기 → 같은 세션으로 commit · 카드 문구 · 스테이징 만료', () => {
+  const now = 20_000_000;
+  const job = createWalkSplatJob({ scan: scanOf(49), quality: 'standard', now });
+  assert.equal(job.stagedUploadId, null);
+  assert.equal(job.stagedAt, null);
+
+  // 사진을 다 올리고 commit 이 503 splat_waking 으로 끝난 상태 — upload_id 를 기억하고 기동 대기를 돌아간다
+  const staged = {
+    ...job,
+    phase: 'waking',
+    wakeStartedAt: now + 60_000,
+    uploadStartedAt: now + 1000,
+    uploadedCount: 0,
+    uploadTotalCount: 0,
+    stagedUploadId: JOB,
+    stagedAt: now + 60_000,
+  };
+
+  // 카드: 사진 올리기 완료 · 3D 서버 켜는 중…
+  const lines = walkSplatCardLines(staged, now + 90_000);
+  assert.equal(lines.label, '사진 올리기 완료 · 3D 서버 켜는 중…');
+  assert.match(lines.detail, /49장 올려 둠/);
+  assert.match(lines.detail, /0:30/);
+  assert.ok(typeof lines.progress === 'number' && lines.progress > 0 && lines.progress <= 1);
+
+  // 서버가 ready 가 되면 그 세션으로 commit 만 다시 부른다 (uploading + stagedUploadId → '3D로 보내는 중…')
+  const committing = { ...staged, phase: 'uploading' };
+  const commitLines = walkSplatCardLines(committing, now + 120_000);
+  assert.equal(commitLines.label, '3D로 보내는 중…');
+  assert.match(commitLines.detail, /49장을 3D 서버로 보내는 중/);
+  assert.equal(commitLines.progress, null);
+
+  // 저장 → 복원 왕복에서 stagedUploadId · stagedAt 이 그대로 살아남는다 (앱을 껐다 열어도 이어 commit)
+  const raw = serializeWalkSplatJob(staged);
+  const back = deserializeWalkSplatJob(raw, now + 120_000);
+  assert.equal(back.stagedUploadId, JOB);
+  assert.equal(back.stagedAt, now + 60_000);
+  assert.equal(back.phase, 'waking');
+  assert.equal(walkSplatStagedResumable(back, now + 120_000), true);
+
+  // 잘못된 uploadId 는 버린다 · processing 단계에서는 stagedUploadId 를 들고 있지 않는다
+  const bad = deserializeWalkSplatJob(JSON.stringify({ v: 1, id: 'ws-s', phase: 'waking', createdAt: now, stagedUploadId: 'nope' }), now);
+  assert.equal(bad.stagedUploadId, null);
+  const proc = deserializeWalkSplatJob(JSON.stringify({ v: 1, id: 'ws-s', phase: 'processing', createdAt: now, stagedUploadId: JOB, stagedAt: now }), now);
+  assert.equal(proc.stagedUploadId, null);
+
+  // 스테이징 TTL(마지막 chunk + 30분)보다 오래 지난 세션은 이어 쓰지 않는다
+  assert.equal(WALK_SPLAT_STAGED_RESUME_MAX_MS, 25 * 60 * 1000);
+  assert.equal(walkSplatStagedResumable(staged, now + 60_000 + WALK_SPLAT_STAGED_RESUME_MAX_MS), true);
+  assert.equal(walkSplatStagedResumable(staged, now + 60_000 + WALK_SPLAT_STAGED_RESUME_MAX_MS + 1), false);
+  assert.equal(walkSplatStagedResumable(job, now), false);
+  assert.equal(walkSplatStagedResumable({ ...staged, phase: 'processing' }, now + 60_000), false);
+
+  // [다시 시도] 로 새 업로드 세션을 시작하면 stagedUploadId 는 비운다
+  const failed = { ...staged, phase: 'error', errorCode: 'splat_failed' };
+  const plan = planWalkSplatRetry(failed, scanOf(49).frames, now + 200_000);
+  assert.equal(plan.kind, 'reupload');
+  assert.equal(plan.job.stagedUploadId, null);
+  assert.equal(plan.job.stagedAt, null);
+  assert.equal(plan.job.phase, 'waking');
 });

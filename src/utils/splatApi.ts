@@ -49,6 +49,8 @@ export class SplatClientError extends Error {
   status: number;
   /** 실제로 받은 원문 오류 (진단용 · 화면에는 안 보여 준다) */
   detail?: string;
+  /** commit 이 503 splat_waking 으로 끝났을 때 — 사진을 다 올려 둔 upload_id (다시 올리지 않고 이 세션으로 commit 만 다시 부른다) */
+  uploadId?: string;
 
   constructor(status: number, code: string, message: string, detail?: string) {
     super(message);
@@ -348,8 +350,8 @@ async function sendUploadChunk(uploadId: string, frames: string[], indices: numb
   }
 }
 
-/** 나눠 올린 사진들을 GPU 로 한 번에 → job_id */
-async function commitChunkedUpload(uploadId: string, quality: SplatQuality): Promise<string> {
+/** 나눠 올린 사진들을 GPU 로 한 번에 → job_id (스테이징된 세션으로 commit 만 다시 부를 때도 쓴다) */
+export async function commitChunkedUpload(uploadId: string, quality: SplatQuality): Promise<string> {
   const res = await timedFetch(
     splatUploadCommitUrl(uploadId),
     {
@@ -477,13 +479,21 @@ export async function uploadWalkFrames(
 
   // 3) commit — 서버가 스테이징된 사진을 frame_0001.jpg… 순서로 GPU POST /jobs 로 보낸다
   //    클라이언트가 서버에 닿지 못한 경우만 다시 시도 (서버가 이미 받았으면 중복 commit 이 같은 job_id 를 돌려준다)
-  const jobId = await retryAsync(() => commitChunkedUpload(uploadId, quality), {
-    retries: COMMIT_RETRIES,
-    retryable: (err) => {
-      const { code } = uploadErrorStatus(err);
-      return code === 'upload_network' || code === 'upload_timeout' || code === 'splat_unreachable';
-    },
-  });
+  //    2026-12-29: commit 때 GPU 가 아직 기동 중이면 503 splat_waking 이 온다 — 올려 둔 uploadId 를 오류에 실어 보내
+  //    앱이 사진을 다시 올리지 않고 이 세션으로 commit 만 다시 부르게 한다.
+  let jobId: string;
+  try {
+    jobId = await retryAsync(() => commitChunkedUpload(uploadId, quality), {
+      retries: COMMIT_RETRIES,
+      retryable: (err) => {
+        const { code } = uploadErrorStatus(err);
+        return code === 'upload_network' || code === 'upload_timeout' || code === 'splat_unreachable';
+      },
+    });
+  } catch (err) {
+    if (err instanceof SplatClientError && err.code === 'splat_waking') err.uploadId = uploadId;
+    throw err;
+  }
   report(total, total);
   return jobId;
 }

@@ -622,7 +622,11 @@ const SERVER_STATES: SplatServerState[] = [
 ];
 
 /** 경과(초) */
-export const SPLAT_WAKE_MAX_WAIT_SEC = 12 * 60;
+/**
+ * 기동 대기 한도(초) — 2026-12-29: 사진을 먼저 올려 두고 서버를 기다리는 흐름으로 바뀌어 12분 → 15분.
+ * 실제 기동이 10분 45초까지 걸렸고, 업로드가 끝난 뒤 commit 대기로 넘어가면 남은 기동 시간이 그대로 기다림이 된다.
+ */
+export const SPLAT_WAKE_MAX_WAIT_SEC = 15 * 60;
 export const SPLAT_WAKE_ETA_MIN_SEC = 240;
 export const SPLAT_WAKE_ETA_MAX_SEC = 420;
 
@@ -730,13 +734,14 @@ export function splatWakeProgress(
   return 0.9 + 0.07 * over;
 }
 
-/** 12분이 넘었으면 true — 앱이 기동 대기를 멈추고 오류로 안내 */
+/** 15분이 넘었으면 true — 앱이 기동 대기를 멈추고 오류로 안내 */
 export function splatWakeTimedOut(elapsedSec: number): boolean {
   return elapsedSec >= SPLAT_WAKE_MAX_WAIT_SEC;
 }
 
 export function splatWakeTimeoutText(): string {
-  return '3D 서버가 12분 안에 켜지지 않았어요. 잠시 후 다시 시도해 주세요. 모은 프레임은 이 기기에 그대로 있어요.';
+  const mins = Math.round(SPLAT_WAKE_MAX_WAIT_SEC / 60);
+  return `3D 서버가 ${mins}분 안에 켜지지 않았어요. 잠시 후 다시 시도해 주세요. 모은 프레임은 이 기기에 그대로 있어요.`;
 }
 
 /* ───────────────────────── 마지막 스캔 이어하기 (기기에 저장) ───────────────────────── */
@@ -1505,6 +1510,8 @@ export function planWalkSplatRetry(
       uploadAttempt: 0,
       uploadedCount: 0,
       uploadTotalCount: 0,
+      stagedUploadId: null,
+      stagedAt: null,
       jobId: null,
       frames: present,
       frameCount: present.length,
@@ -1541,7 +1548,11 @@ export function walkSplatStepLabel(phase: WalkSplatPhase | null | undefined): st
   }
 }
 
-/** 진행 중이거나 실패한 3D 생성 잡 */
+/**
+ * 진행 중이거나 실패한 3D 생성 잡
+ *  2026-12-29: 사진을 먼저 올려 두고 GPU 기동을 기다리는 흐름 — 업로드를 마친 upload_id 를
+ *  `stagedUploadId` 에 기억해 두고, 서버가 깨면 사진을 다시 올리지 않고 그 세션으로 commit 만 다시 부른다.
+ */
 export interface WalkSplatJob {
   id: string;
   phase: WalkSplatPhase;
@@ -1572,6 +1583,10 @@ export interface WalkSplatJob {
   /** 나눠 올리기 진행 — 서버가 받은 장수 / 보내는 전체 장수 (0 이면 아직 시작 전) */
   uploadedCount?: number;
   uploadTotalCount?: number;
+  /** 사진을 다 올려 둔 업로드 세션 id — 서버가 깨면 이 세션으로 commit 만 다시 부른다 (commit 503 splat_waking 뒤) */
+  stagedUploadId?: string | null;
+  /** stagedUploadId 를 기억해 둔 시각 — 서버 스테이징 TTL(30분)을 넘기면 이어 쓰지 않는다 */
+  stagedAt?: number | null;
   title: string;
 }
 
@@ -1620,6 +1635,8 @@ export function createWalkSplatJob(input: {
     uploadAttempt: 0,
     uploadedCount: 0,
     uploadTotalCount: 0,
+    stagedUploadId: null,
+    stagedAt: null,
     title: walkSplatResultTitle(new Date(now)),
   };
 }
@@ -1651,9 +1668,24 @@ export function walkSplatCardLines(job: WalkSplatJob, now: number): WalkSplatCar
         const left = Math.max(1, Math.ceil((etaMax - el) / 60));
         detail = `지금 ${elTxt} · 약 ${left}분 남았어요`;
       } else detail = `지금 ${elTxt} · 조금만 더 기다려 주세요`;
+      // 사진을 이미 다 올려 두고 GPU 기동을 기다리는 중 — 한 줄로 그 사실을 알려 준다
+      if (job.stagedUploadId) {
+        return {
+          label: '사진 올리기 완료 · 3D 서버 켜는 중…',
+          detail: `사진 ${Math.max(0, Math.floor(job.frameCount || job.frames.length || 0))}장 올려 둠 · ${detail}`,
+          progress: splatWakeProgress(el, etaMax),
+        };
+      }
       return { label: '3D 서버 켜는 중…', detail, progress: splatWakeProgress(el, etaMax) };
     }
     case 'uploading': {
+      if (job.stagedUploadId) {
+        return {
+          label: '3D로 보내는 중…',
+          detail: `올려 둔 사진 ${Math.max(0, Math.floor(job.frameCount || 0))}장을 3D 서버로 보내는 중`,
+          progress: null,
+        };
+      }
       const attempt = typeof job.uploadAttempt === 'number' && job.uploadAttempt > 0 ? Math.floor(job.uploadAttempt) : 0;
       const total = Math.max(
         0,
@@ -1695,7 +1727,13 @@ export function walkSplatCardLines(job: WalkSplatJob, now: number): WalkSplatCar
   }
 }
 
-/** 기동 대기 중 서버 상태를 받았을 때 다음 동작 (순수 함수 — 단위 테스트) */
+/**
+ * 기동 대기 중 서버 상태를 받았을 때 다음 동작 (순수 함수 — 단위 테스트)
+ *
+ *  2026-12-29: 사진을 먼저 올려 두는 흐름 — 서버가 starting 이어도(기동 중) 이제 POST /api/splat/uploads 가
+ *  200 을 주므로 바로 업로드로 넘어간다.
+ *  단, 사진을 다 올려 둔 세션(stagedUploadId)이 있으면 서버가 ready 가 될 때까지 기다렸다가 그 세션으로 commit 만 다시 부른다.
+ */
 export interface WalkSplatWakeOutcome {
   action: 'upload' | 'wait' | 'error';
   errorText?: string;
@@ -1725,6 +1763,8 @@ export function walkSplatWakeOutcome(
     }
   }
   if (splatWakeTimedOut(elapsed)) return { action: 'error', errorText: splatWakeTimeoutText(), ...base };
+  // 기동 중(starting)이어도 사진은 먼저 올려 둔다 — 단, 이미 다 올려 둔 세션이 있으면 ready 가 될 때까지 기다린다
+  if (server && server.state === 'starting' && !job.stagedUploadId) return { action: 'upload', ...base };
   return { action: 'wait', ...base };
 }
 
@@ -1807,6 +1847,19 @@ export function findWalkSplatResult(list: WalkSplatResult[], jobId: string | nul
   return list.find((r) => r && r.jobId === jobId) ?? null;
 }
 
+/**
+ * 사진을 다 올려 둔 업로드 세션(stagedUploadId)을 앱을 다시 열었을 때 이어 써도 되는지.
+ *  · 서버 스테이징 TTL 이 마지막 chunk + 30분이라, 너무 오래된 세션이면 버리고 프레임으로 다시 올리게 한다.
+ */
+export const WALK_SPLAT_STAGED_RESUME_MAX_MS = 25 * 60 * 1000;
+
+export function walkSplatStagedResumable(job: WalkSplatJob | null | undefined, now: number): boolean {
+  if (!job || !isValidSplatJobId(job.stagedUploadId ?? null)) return false;
+  if (job.phase !== 'waking' && job.phase !== 'uploading') return false;
+  const at = typeof job.stagedAt === 'number' && Number.isFinite(job.stagedAt) ? job.stagedAt : job.createdAt;
+  return Math.max(0, now - at) <= WALK_SPLAT_STAGED_RESUME_MAX_MS;
+}
+
 /** 잡 → 저장 문자열 (업로드가 끝난 뒤에는 프레임 목록을 빼서 저장 크기를 줄인다) */
 export function serializeWalkSplatJob(job: WalkSplatJob): string {
   const frames = job.phase === 'processing' || job.phase === 'done' ? [] : job.frames;
@@ -1887,6 +1940,11 @@ export function deserializeWalkSplatJob(raw: string | null | undefined, now: num
       typeof p.uploadTotalCount === 'number' && Number.isFinite(p.uploadTotalCount)
         ? Math.max(0, Math.floor(p.uploadTotalCount))
         : 0,
+    stagedUploadId:
+      (phase === 'waking' || phase === 'uploading') && typeof p.stagedUploadId === 'string' && isValidSplatJobId(p.stagedUploadId)
+        ? p.stagedUploadId
+        : null,
+    stagedAt: numOrNull(p.stagedAt),
     title: typeof p.title === 'string' && p.title ? p.title : walkSplatResultTitle(new Date(createdAt)),
   };
 }
