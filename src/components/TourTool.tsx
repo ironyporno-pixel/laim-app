@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
   Alert,
@@ -69,6 +70,8 @@ function tick() {
 
 export function TourTool() {
   useThemeVersion();
+  // 3D 스캔 미지원 화면의 「최근 걷기 스캔으로 로드뷰 만들기」로 들어오면(?auto=1) 자동 로드뷰를 바로 연다
+  const params = useLocalSearchParams<{ auto?: string }>();
   const [tours, setTours] = useState<Tour[]>([]);
   const toursRef = useRef<Tour[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -86,6 +89,9 @@ export function TourTool() {
   const [sweep, setSweep] = useState<{ tourId: string; name: string } | null>(null);
   /** 자동 로드뷰 — 최근 걷기 스캔 한 번으로 지점·파노라마·화살표를 자동으로 만든다 */
   const [autoOpen, setAutoOpen] = useState(false);
+  useEffect(() => {
+    if (params?.auto === '1') setAutoOpen(true);
+  }, [params?.auto]);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const apply = (list: Tour[]) => {

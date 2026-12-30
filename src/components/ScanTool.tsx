@@ -1,15 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { Camera } from 'expo-camera';
 import { Image } from 'expo-image';
+import { useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { Alert, Linking, Platform, ScrollView, Share, Text, TextInput, View } from 'react-native';
 
 import { PressableScale } from '@/components/PressableScale';
 import { RoomPlanDiagram } from '@/components/RoomPlanDiagram';
 import { ScanPhotoViewer } from '@/components/ScanPhotoViewer';
-import { SensorFallback } from '@/components/SensorFallback';
+import { ScanRoadviewGuide } from '@/components/ScanRoadviewGuide';
 import { WalkSplatPanel } from '@/components/WalkSplatPanel';
 import { useWalkSplat } from '@/store/WalkSplatStore';
 import { Chip, ResultRow, SumCell, tapHaptic, toolStyles as styles } from '@/components/toolKit';
@@ -55,11 +56,17 @@ import {
   updateScanInStore,
   updateScanShareInStore,
 } from '@/domain/scanStorage';
-import { toolFallbackNotice } from '@/domain/toolsCatalog';
+import { detectScanDevice, type ScanDevice } from '@/domain/scanDevice';
 import { colors, sp } from '@/theme/tokens';
 import { pickScanImages } from '@/utils/scanPhotoPicker';
 import { ScanShareClientError, deleteScanShare, uploadScanShare } from '@/utils/scanShareApi';
-import { isQuickLookAvailable, isWalkNativeAvailable, presentQuickLook } from '../../modules/laim-walk';
+import { loadLastWalkScan } from '@/utils/walkScanStorage';
+import {
+  getWalkCameraCapabilities,
+  isQuickLookAvailable,
+  isWalkNativeAvailable,
+  presentQuickLook,
+} from '../../modules/laim-walk';
 
 /**
  * 3D 스캔 도구 본문 — /tool/scan 전체 화면(ToolFrame) 안에서 연다.
@@ -72,6 +79,26 @@ type WalkScanModalComponent = React.ComponentType<{
   roomSummary?: RoomPlanSummary | null;
   onGoCalc?: () => void;
 }>;
+
+/**
+ * 3D 스캔 기기 판단 — 이 휴대폰이 LiDAR 3D 실측 스캔(방 스캔)을 할 수 있는지.
+ *  · iOS: LaimWalk 모듈의 getCameraCapabilities().lidarMeshSupported (빌드 22+ · Swift 추가 없음)
+ *  · 렌즈 목록이 비어 있으면 값을 못 읽은 것 → 판단 실패(null) → 로드뷰 안내로 안전 폴백
+ *  · 안드로이드·웹: LiDAR 없음과 같은 값(false)
+ */
+function readScanDevice(): ScanDevice {
+  let lidar: boolean | null = null;
+  const nativeAvailable = isWalkNativeAvailable();
+  if (nativeAvailable) {
+    try {
+      const caps = getWalkCameraCapabilities();
+      lidar = caps.lenses.length > 0 ? caps.lidarMeshSupported === true : null;
+    } catch {
+      lidar = null;
+    }
+  }
+  return detectScanDevice({ platform: Platform.OS, nativeAvailable, lidarMeshSupported: lidar });
+}
 
 /**
  * 걸며 3D 스캔 모달 — LaimWalk 네이티브 모듈(빌드 21+)이 있는 바이너리에서만 불러온다.
@@ -128,6 +155,26 @@ export function ScanTool({
   onSendToCalc: (seed: CalcSeed) => void;
   onRequestScrollTop?: () => void;
 }) {
+  const router = useRouter();
+  // 기기 판단 — 화면에 들어올 때 한 번 판단해 상태로 들고 있는다
+  //   LiDAR 있음(아이폰 프로) → 지금의 3D 실측 스캔 화면 · 없음·판단 실패·비아이폰 → 360° 로드뷰 안내 화면
+  const device = useMemo(() => readScanDevice(), []);
+  const roadviewGuide = device.mode !== 'scan3d';
+  // 걷기 스캔은 iOS + LaimWalk 네이티브 모듈(빌드 21+)이 있을 때만 이 화면에서 시작할 수 있다
+  const walkNative = roadviewGuide && Platform.OS === 'ios' && isWalkNativeAvailable();
+  // 미지원 화면 — 최근 걷기 스캔(24시간 안 · 프레임 남음)이 있으면 주 버튼이 바로 자동 로드뷰로 이어진다
+  const [recentWalk, setRecentWalk] = useState<{ savedAt: number; frames: number } | null>(null);
+  const refreshRecentWalk = useCallback(() => {
+    loadLastWalkScan()
+      .then((saved) => {
+        setRecentWalk(saved ? { savedAt: saved.savedAt, frames: saved.scan.frames.length } : null);
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (roadviewGuide) refreshRecentWalk();
+  }, [roadviewGuide, refreshRecentWalk]);
+
   // 스캔 내보내기 방식: parametric(도면용·깔끔한 화이트, 기본) / model(실제 질감·사진 느낌, iOS 17+)
   const [exportMode, setExportMode] = useState<ScanExportMode>('parametric');
   const rp = getRoomPlanModule();
@@ -292,6 +339,14 @@ export function ScanTool({
     setWalkNotice(null);
     setWalkModal(() => mod);
     setWalkOpen(true);
+  };
+
+  /** 360° 로드뷰 도구로 — auto=true 면 그 화면에서 「최근 걷기 스캔으로 자동 로드뷰」가 바로 열린다 */
+  const openTours = (auto: boolean) => {
+    tapHaptic();
+    router.replace(
+      { pathname: '/tool/[id]', params: auto ? { id: 'tour', auto: '1' } : { id: 'tour' } } as never,
+    );
   };
 
   const start = async () => {
@@ -1269,8 +1324,10 @@ export function ScanTool({
     />
   );
 
-  if (Platform.OS !== 'ios') {
-    const scanFallback = toolFallbackNotice('scan', { platform: Platform.OS });
+  if (roadviewGuide) {
+    // ── 미지원 기기(아이폰 일반 모델 · 안드로이드 · 판단 실패) — 3D 스캔 대신 걷기 스캔 → 360° 로드뷰 안내 화면 ──
+    //    LiDAR 방 스캔 버튼은 빼고, 걷기 스캔으로 로드뷰를 만드는 길을 크게 안내한다.
+    //    저장된 3D 스캔은 그대로 열어 볼 수 있다.
     const selectedView: ResultView | null = selected
       ? {
           summary: selected.summary,
@@ -1282,10 +1339,39 @@ export function ScanTool({
       : null;
     return (
       <View style={{ gap: sp.md }}>
-        {scanFallback ? <SensorFallback info={scanFallback} /> : null}
+        <ScanRoadviewGuide
+          recentWalk={walkNative ? recentWalk : null}
+          walkAvailable={walkNative}
+          onWalkScan={openWalkScan}
+          onMakeRoadview={() => openTours(true)}
+          onOpenTours={() => openTours(false)}
+        />
+        {walkNotice ? <Text style={styles.hintText}>{walkNotice}</Text> : null}
         {selectedView ? <View style={styles.card}>{renderResult(selectedView)}</View> : null}
+
+        {/* 걷기 스캔 — 백그라운드 3D 생성 진행 카드 + 완성 저장 목록 (걷기 스캔이 되는 기기에서만) */}
+        {walkNative ? <WalkSplatPanel /> : null}
+
         {renderSavedScans()}
         {photoViewer}
+        {walkOpen && WalkModal ? (
+          <WalkModal
+            onClose={() => {
+              setWalkOpen(false);
+              // 걷기 스캔을 마치고 돌아왔는지 확인 → 주 버튼이 「최근 걷기 스캔으로 로드뷰 만들기」로 바뀐다
+              refreshRecentWalk();
+            }}
+            roomSummary={scans[0]?.summary ?? null}
+            onGoCalc={
+              scans[0]?.summary
+                ? () => {
+                    const seed = buildCalcSeed(scans[0].summary);
+                    if (seed) onSendToCalc(seed);
+                  }
+                : undefined
+            }
+          />
+        ) : null}
       </View>
     );
   }
