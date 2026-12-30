@@ -53,6 +53,8 @@ enum WalkCoverage {
   static let holdToleranceDegrees: Float = 12
   static let guideInterval: TimeInterval = 0.1
   static let levelHeight: Float = 1.5
+  /// 빌드 26: 위아래 기울기(pitch)가 이만큼 바뀌면 프레임을 찍는다 — 천장 단차·간접등·틈새 디테일용
+  static let pitchCaptureStepDegrees: Float = 15
 
   static func normalize360(_ deg: Float) -> Float {
     var d = deg.truncatingRemainder(dividingBy: 360)
@@ -86,6 +88,13 @@ enum WalkCoverage {
   /// 세계 방위(도) → 시작 방향 기준 시계방향 각도(도). 오른쪽으로 돌면 heading 이 줄므로 start − heading.
   static func relativeYaw(startHeading: Float, heading: Float) -> Float {
     return normalize360(startHeading - heading)
+  }
+
+  /// 카메라 위아래 기울기(도, + 위로) — ARKit 카메라 앞(−Z)의 y 성분. 거의 위/아래를 봐도 값은 나온다.
+  static func pitchDegrees(of transform: simd_float4x4) -> Float {
+    let c = transform.columns.2
+    let fy = max(-1, min(1, -c.y))
+    return asin(fy) * 180 / Float.pi
   }
 
   static func cellKey(x: Float, z: Float, level: Int) -> String {
@@ -316,6 +325,14 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   private var reachedFull = false
 
   // 360° 가이드 커버리지 (빌드 23)
+  private var guidePitch: Float = 0              // 지금 카메라 위아래 기울기 (도, + 위)
+  private var captureLastPitch: Float?           // 마지막 캡처 때 기울기 — 15° 바뀌면 pitch 캡처
+  private let surfaceCoverage = WalkSurfaceCoverage()   // 빌드 26: LiDAR 표면 조각 판정 (detail/normal/skip)
+  private var stairDetector = WalkStairDetector()       // 빌드 26: 단차 연속 → 계단 구역
+  private var surfaceDetailPending = 0
+  private var surfaceDetailYaw: Float = 0
+  private var surfaceDetailPitch: Float = 0
+  private var surfaceHasDetail = false
   private var coverageCells: [String: WalkCoverageCell] = [:]
   private var guideStartHeading: Float?
   private var guideStartPos: SIMD3<Float>?
@@ -578,6 +595,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     config.environmentTexturing = .none
     // LiDAR 메시 — AR 위치와 같은 월드 좌표계의 ARMeshAnchor 를 받는다 (지원 기기 + 요청 시에만)
     meshAnchors.removeAll()
+    surfaceCoverage.reset()
     meshCaptureActive = false
     if meshRequested, mode == "walk", WalkCaptureView.lidarMeshSupported {
       config.sceneReconstruction = .mesh
@@ -979,6 +997,29 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     if let start = guideStartHeading {
       guideRelYaw = WalkCoverage.relativeYaw(startHeading: start, heading: guideHeading)
     }
+    guidePitch = WalkCoverage.pitchDegrees(of: frame.camera.transform)
+    // 빌드 26 · LiDAR 표면 판정 — 안에서 0.5s/1s/0.15s 간격으로 나눠 돌린다
+    if meshCaptureActive {
+      surfaceCoverage.tick(frame: frame, now: now)
+      let pending = surfaceCoverage.pendingCounts()
+      if pending.detail > 0,
+        let target = surfaceCoverage.nearestTarget(
+          camPos: pos,
+          startHeading: guideStartHeading ?? 0,
+          currentRelYaw: guideRelYaw,
+          currentPitchDeg: guidePitch,
+          preferDetail: true
+        ) {
+        surfaceDetailPending = pending.detail
+        surfaceDetailYaw = target.yawDeltaDeg
+        surfaceDetailPitch = target.targetPitchDeg
+        surfaceHasDetail = true
+      } else {
+        surfaceDetailPending = 0
+        surfaceHasDetail = false
+      }
+    }
+    _ = stairDetector.update(pos: pos, now: now)
     if let base = guideStartPos {
       guideLevel = Int(((pos.y - base.y) / WalkCoverage.levelHeight).rounded(.down))
     }
@@ -1010,12 +1051,20 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     let turnReady = sinceLast >= WalkCoverage.rotationCaptureMinInterval && yawSinceLast >= WalkCoverage.yawCaptureStepDegrees
     let holdReady = !snap.complete && snap.targetSector >= 0 && abs(snap.delta) <= WalkCoverage.holdToleranceDegrees
       && sinceLast >= captureInterval && snap.targetCount < WalkCoverage.sectorMinFrames
+    // 빌드 26: 위·아래로 들면(기울기 15° 변화) 천장 단차·간접등·틈새 디테일을 찍는다
+    var pitchSinceLast: Float = 180
+    if let lp = captureLastPitch {
+      pitchSinceLast = abs(guidePitch - lp)
+    }
+    let pitchReady = sinceLast >= WalkCoverage.rotationCaptureMinInterval && pitchSinceLast >= WalkCoverage.pitchCaptureStepDegrees
     var captureKind = ""
     if !reachedFull && !saving && capturedCount < captureMaxFrames && sinceLast > 0 {
       if moveReady {
         captureKind = "move"
       } else if turnReady {
         captureKind = "turn"
+      } else if pitchReady {
+        captureKind = "pitch"
       } else if holdReady {
         captureKind = "hold"
       }
@@ -1025,6 +1074,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       captureLastTime = now
       captureLastPos = pos
       captureLastYaw = guideRelYaw
+      captureLastPitch = guidePitch
       saving = true
       let index = capturedCount + 1
       let sector = WalkCoverage.sectorIndex(guideRelYaw)
@@ -1043,6 +1093,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         "lens": arActiveLens.rawValue,
         "zoom": 1.0,
         "yaw": Double(guideRelYaw),
+        "pitch": Double(guidePitch),
         "sector": sector,
         "capture": captureKind,
       ]
@@ -1070,12 +1121,18 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     guideRelYaw = 0
     guideLevel = 0
     captureLastYaw = nil
+    captureLastPitch = nil
+    guidePitch = 0
     lastGuideEmit = 0
     lastDoorCheck = 0
     doorPlaneCountCache = 0
     pendingCoverageKey = nil
     pendingCoverageSector = -1
     lastCoveragePayload = nil
+    surfaceCoverage.reset()
+    stairDetector.reset()
+    surfaceDetailPending = 0
+    surfaceHasDetail = false
   }
 
   private func applyCoverage(key: String, sector: Int) {
@@ -1237,9 +1294,17 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       "cellsComplete": s.cellsComplete,
       "doors": doorPlaneCountCache,
       "level": guideLevel,
+      "pitch": Double(guidePitch),
+      "stairs": stairDetector.zoneCount,
     ]
     if let md = s.moveDeg {
       payload["moveDeg"] = Double(md)
+    }
+    // 빌드 26: LiDAR 표면 판정 — 아직 못 찍은 디테일 지점이 있으면 방향·기울기를 함께 보낸다 (JS 가 우선 안내)
+    if meshCaptureActive && surfaceHasDetail {
+      payload["detailPending"] = surfaceDetailPending
+      payload["detailYaw"] = Double(surfaceDetailYaw)
+      payload["detailPitch"] = Double(surfaceDetailPitch)
     }
     lastCoveragePayload = payload
     onGuide(payload)
@@ -1252,6 +1317,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       for case let mesh as ARMeshAnchor in anchors {
         meshAnchors[mesh.identifier] = mesh
       }
+      surfaceCoverage.markDirty(anchors.compactMap { $0 as? ARMeshAnchor })
     }
     if planeCaptureActive {
       for case let plane as ARPlaneAnchor in anchors {
@@ -1265,6 +1331,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       for case let mesh as ARMeshAnchor in anchors {
         meshAnchors[mesh.identifier] = mesh
       }
+      surfaceCoverage.markDirty(anchors.compactMap { $0 as? ARMeshAnchor })
     }
     if planeCaptureActive {
       for case let plane as ARPlaneAnchor in anchors {
