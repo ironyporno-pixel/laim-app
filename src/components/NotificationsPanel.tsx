@@ -1,11 +1,12 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { CircleIconButton } from './Buttons';
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
-import type { NoticeKind } from '@/domain/types';
+import type { AppNotice, NoticeKind } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
@@ -35,17 +36,30 @@ export interface NotificationsPanelProps {
   onBack?: () => void;
   /** '알림 받기 설정' 시트 열기 — 시트 안에서는 호스트가 오버레이를 닫고 이어서 연다 */
   onOpenAlert: () => void;
+  /** 다른 화면으로 이동 — 헤더 알림 시트에서는 오버레이를 먼저 닫고 이동하도록 호스트가 감싼다 */
+  onNavigate?: (action: () => void) => void;
 }
 
 /**
  * 알림 내용 — 새 공고, 채팅, 지원, 채용 확정, 댓글 소식 + '알림 받기 설정' (2026-12-28 분리).
  * /notifications 라우트 화면과 헤더 알림 종 오버레이 시트가 함께 쓴다.
  */
-export function NotificationsPanel({ variant = 'screen', onBack, onOpenAlert }: NotificationsPanelProps) {
+export function NotificationsPanel({ variant = 'screen', onBack, onOpenAlert, onNavigate }: NotificationsPanelProps) {
+  const router = useRouter();
   const { state, markAllNoticesRead, markNoticeRead } = useApp();
   const sheet = variant === 'sheet';
   const notices = [...state.notices].sort((a, b) => b.createdAt - a.createdAt);
   const unread = notices.filter((n) => !n.read).length;
+
+  /** 알림을 누르면 읽음 처리하고, 목적지(link)가 있으면 그 화면을 연다 */
+  const openNotice = (n: AppNotice) => {
+    markNoticeRead(n.id);
+    const link = typeof n.link === 'string' ? n.link.trim() : '';
+    if (!link.startsWith('/') || link.startsWith('//')) return;
+    const go = () => router.push(link as never);
+    if (onNavigate) onNavigate(go);
+    else go();
+  };
 
   const body = (
     <>
@@ -94,8 +108,11 @@ export function NotificationsPanel({ variant = 'screen', onBack, onOpenAlert }: 
           {notices.map((n) => (
             <PressableScale
               key={n.id}
-              onPress={() => markNoticeRead(n.id)}
-              style={[styles.card, !n.read && styles.unreadCard]}>
+              onPress={() => openNotice(n)}
+              haptic="selection"
+              style={[styles.card, !n.read && styles.unreadCard]}
+              accessibilityRole="button"
+              accessibilityLabel={n.link ? `${n.title} — 열기` : n.title}>
               <View style={[styles.iconWrap, !n.read && styles.iconWrapOn]}>
                 <Ionicons
                   name={KIND_ICON[n.kind]}
@@ -110,7 +127,11 @@ export function NotificationsPanel({ variant = 'screen', onBack, onOpenAlert }: 
                 </Text>
                 <Text style={styles.time}>{ago(n.createdAt)}</Text>
               </View>
-              {!n.read ? <View style={styles.dot} /> : null}
+              {!n.read ? (
+                <View style={styles.dot} />
+              ) : n.link ? (
+                <Ionicons name="chevron-forward" size={18} color={colors.ink4} />
+              ) : null}
             </PressableScale>
           ))}
         </View>

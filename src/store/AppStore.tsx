@@ -2384,14 +2384,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refresh],
   );
 
-  const toggleCommunityLike = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      community: prev.community.map((c) =>
-        c.id === id ? { ...c, liked: !c.liked, likes: c.likes + (c.liked ? -1 : 1) } : c,
-      ),
-    }));
-  }, []);
+  const toggleCommunityLike = useCallback(
+    (id: string) => {
+      const flip = (list: typeof state.community) =>
+        list.map((c) => (c.id === id ? { ...c, liked: !c.liked, likes: Math.max(0, c.likes + (c.liked ? -1 : 1)) } : c));
+      // 화면은 먼저 바꾸고, live 모드면 서버에 저장한 뒤 결과로 맞춘다 (실패하면 되돌림)
+      setState((prev) => ({ ...prev, community: flip(prev.community) }));
+      const token = tokenRef.current;
+      if (modeRef.current !== 'live' || !token) return;
+      api
+        .apiToggleCommunityLike(token, id)
+        .then((res) => {
+          setState((prev) => ({
+            ...prev,
+            community: prev.community.map((c) => (c.id === id ? { ...c, liked: res.liked, likes: res.likes } : c)),
+          }));
+        })
+        .catch(() => {
+          setState((prev) => ({ ...prev, community: flip(prev.community) }));
+          notify('좋아요를 저장하지 못했어요');
+        });
+    },
+    [notify],
+  );
 
   /** 커뮤니티 글 새로고침 — live 모드에서 서버 목록 + 내 신고 내역을 다시 받아 온다 */
   const refreshCommunity = useCallback(async () => {

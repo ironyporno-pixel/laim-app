@@ -68,3 +68,15 @@ test('앱 아이콘 배지 숫자: 0 미만·NaN 은 0, 최대 9999', () => {
   assert.equal(badgeCountForUnread(12), 12);
   assert.equal(badgeCountForUnread(20000), 9999);
 });
+
+test('푸시 알림 탭 경로: 댓글·구직 제안·키워드 알림(공고)·채용 완료', () => {
+  assert.equal(routeForNotificationData({ type: 'comment', postId: 'cp_abc-123' }), '/post/cp_abc-123');
+  assert.equal(routeForNotificationData({ type: 'comment' }), '/community');
+  assert.equal(routeForNotificationData({ type: 'proposal', roomId: 'room_prop-1' }), '/room/room_prop-1');
+  assert.equal(routeForNotificationData({ type: 'proposal' }), '/chats');
+  assert.equal(routeForNotificationData({ type: 'jobAlert', jobId: 'job_123' }), '/job/job_123');
+  assert.equal(routeForNotificationData({ type: 'jobClosed', jobId: 'job_123' }), '/job/job_123');
+  assert.equal(routeForNotificationData({ type: 'communityAlert', postId: 'cp_9' }), '/post/cp_9');
+  assert.equal(routeForNotificationData({ type: 'job', jobId: 'job_abc' }), '/job/job_abc');
+  assert.equal(routeForNotificationData({ type: 'job', jobId: '' }), '/jobs');
+});

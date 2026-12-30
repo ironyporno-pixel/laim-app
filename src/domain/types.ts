@@ -416,6 +416,8 @@ export interface AppNotice {
   kind: NoticeKind;
   title: string;
   body: string;
+  /** 누르면 열 앱 화면 경로 (예: /room/room_xxx · /job/job_xxx · /post/cp_xxx). 없으면 알림함에 머문다 */
+  link?: string | null;
   createdAt: number;
   read: boolean;
 }

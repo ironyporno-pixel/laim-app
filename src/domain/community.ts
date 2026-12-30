@@ -20,6 +20,8 @@ export interface CommunityApiPost {
   body: string;
   images?: string[];
   likes?: number;
+  /** 내가 좋아요 눌렀는지 (서버 저장) */
+  liked?: boolean;
   comments?: number;
   createdAt: number;
   mine?: boolean;
@@ -104,6 +106,7 @@ export function communityPostFromApi(dto: CommunityApiPost): CommunityPost {
     title: dto.title ?? '',
     body: dto.body ?? '',
     likes: Number(dto.likes ?? 0),
+    liked: dto.liked === true,
     comments: Number(dto.comments ?? 0),
     createdAt: Number(dto.createdAt ?? Date.now()),
     mine: !!dto.mine,

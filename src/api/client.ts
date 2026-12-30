@@ -740,6 +740,14 @@ export function apiGetCommunityComments(
   return request(`/community/${encodeURIComponent(postId)}/comments`, { token });
 }
 
+/** POST /api/community/:id/like — 좋아요 누르기 · 다시 누르면 취소 (사람마다 한 번) */
+export function apiToggleCommunityLike(
+  token: string,
+  postId: string,
+): Promise<{ ok: true; liked: boolean; likes: number }> {
+  return request(`/community/${encodeURIComponent(postId)}/like`, { method: 'POST', token });
+}
+
 /** POST /api/community/:id/comments — 댓글 쓰기 */
 export function apiCreateCommunityComment(
   token: string,

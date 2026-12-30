@@ -48,6 +48,25 @@ export function routeForNotificationData(data: unknown): string | null {
     // 1:1 문의에 운영팀 답변이 붙었다 — 1:1 문의하기 화면으로 (내 문의 내역 탭에서 답변을 본다)
     return '/inquiry';
   }
+  if (type === 'comment') {
+    // 내 커뮤니티 글에 댓글이 달렸다 — 그 글로
+    const postId = typeof d.postId === 'string' ? d.postId.trim() : typeof d.post_id === 'string' ? d.post_id.trim() : '';
+    return /^[A-Za-z0-9_-]{3,80}$/.test(postId) ? `/post/${encodeURIComponent(postId)}` : '/community';
+  }
+  if (type === 'jobClosed' || type === 'jobAlert' || type === 'job') {
+    // keyword 알림·채용 완료 — 공고 상세로
+    const jobId = typeof d.jobId === 'string' ? d.jobId.trim() : typeof d.job_id === 'string' ? d.job_id.trim() : '';
+    return /^[A-Za-z0-9_-]{3,80}$/.test(jobId) ? `/job/${encodeURIComponent(jobId)}` : '/jobs';
+  }
+  if (type === 'community' || type === 'communityAlert') {
+    // keyword 알림 — 커뮤니티 글로
+    const postId = typeof d.postId === 'string' ? d.postId.trim() : typeof d.post_id === 'string' ? d.post_id.trim() : '';
+    return /^[A-Za-z0-9_-]{3,80}$/.test(postId) ? `/post/${encodeURIComponent(postId)}` : '/community';
+  }
+  if (type === 'proposal') {
+    // 구직 제안 — 방 번호가 빠졌으면 채팅 목록으로
+    return '/chats';
+  }
   if (type === 'notice' || type === 'verification' || type === 'report' || type === 'system') {
     return '/notifications';
   }
