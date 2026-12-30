@@ -21,6 +21,7 @@ export type ToolId =
   | 'docscan'
   | 'tour'
   | 'noise'
+  | 'sun'
   | 'unit'
   | 'stair'
   | 'tile'
@@ -261,6 +262,28 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     },
   },
   {
+    id: 'sun',
+    label: '채광·방위·높이',
+    title: '채광·방위·높이',
+    open: 'sheet',
+    guide: {
+      first: [
+        '폰을 창 쪽으로 들면 창 방위와 지금 햇빛이 드는지 알려 줘요.',
+        '계절 칩으로 햇빛 시간을 비교하고, 계단에서는 기압계로 높이 차이를 재요.',
+      ],
+      manual: [
+        '나침반 — 폰 윗면을 창 밖으로 향하면 실시간 방위(진북 기준)가 남향·동향 같은 이름과 도수로 나와요. 8방위가 바뀔 때마다 가볍게 진동해요.',
+        '센서가 없는 기기(웹)이거나 방위가 안 잡히면 「수동으로 맞추기」를 눌러 8방위 칩과 ±15° 버튼으로 창 방향을 직접 맞출 수 있어요.',
+        '채광·태양 — 지금 위치(없으면 서울 기준)와 시각으로 태양 방위·고도를 계산해 이 창에 햇빛이 직접 드는지, 비스듬히 드는지, 그늘인지 보여 줘요. 궤적의 라임 점이 햇빛이 드는 때예요.',
+        '계절 칩(지금 · 하지 · 춘·추분 · 동지)을 누르면 그 날의 일출·남중·일몰, 남중 고도와 햇빛 드는 시간대가 바로 바뀌어요. 커튼·조명·단열을 판단할 때 써 보세요.',
+        '높이 — 「현재 높이를 0m로」를 눌러 기준점을 잡은 뒤 계단을 오르내리면 기압 변화로 상대 높이(m)와 약 몇 층인지 알려 줘요(3.0m ≈ 1층 참고).',
+        'GPS 해발 고도는 위치 권한이 있을 때만 나오고, 실내·지하에서는 오차가 커요. 기압계가 없는 기기에서는 상대 높이 대신 안내가 나와요.',
+      ],
+      caution:
+        '태양 위치는 간략 계산식이라 시각 ±1~2분·각도 ±1~2° 오차가 있어요. 기압계 높이는 날씨(기압) 변화에 따라 조금씩 달라져요. 정밀 설계·발주에는 실측·전문 장비를 함께 쓰세요.',
+    },
+  },
+  {
     id: 'unit',
     label: '평·헤베·루베',
     title: '평·헤베·루베',
@@ -387,7 +410,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
     id: 'sensor',
     title: '카메라·센서 계기',
-    items: ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise'],
+    items: ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise', 'sun'],
   },
   {
     id: 'calc',
@@ -522,6 +545,8 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
       manualLabel: null,
     };
   }
+  // sun — 나침반·태양 위치·높이: 센서가 없어도 수동 방위 + 서울 기준 계산으로 동작하므로 막지 않는다
+  if (id === 'sun') return null;
   if (id === 'docscan') {
     if (env.platform === 'ios') return null;
     return {

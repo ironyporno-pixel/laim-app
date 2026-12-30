@@ -42,6 +42,7 @@ type MappingModule = typeof import('@/components/MappingTool');
 type DocScanModule = typeof import('@/components/DocScanTool');
 type TourModule = typeof import('@/components/TourTool');
 type NoiseModule = typeof import('@/components/NoiseMeterTool');
+type SunModule = typeof import('@/components/SunCompassTool');
 type Lidar3DModule = typeof import('@/components/Lidar3DTool');
 
 const lazyCache = new Map<string, unknown>();
@@ -232,6 +233,16 @@ function SheetTool({
     return (
       <ToolFrame key="tour" tool="tour" onClose={onClose}>
         {Tour ? <Tour /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+
+  if (id === 'sun') {
+    const mod = lazyRequire<SunModule>('sun', () => require('@/components/SunCompassTool') as SunModule);
+    const Sun = mod?.SunCompassTool ?? null;
+    return (
+      <ToolFrame key="sun" tool="sun" onClose={onClose}>
+        {Sun ? <Sun /> : <SensorFallback info={GENERIC_FALLBACK} />}
       </ToolFrame>
     );
   }

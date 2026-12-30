@@ -49,6 +49,8 @@ function renderGlyph(id: ToolId): React.ReactNode {
       return <TourGlyph />;
     case 'noise':
       return <NoiseGlyph />;
+    case 'sun':
+      return <SunGlyph />;
     case 'unit':
       return <UnitGlyph />;
     case 'stair':
@@ -92,6 +94,23 @@ function NoiseGlyph() {
         <View style={[glyphStyles.noiseBar, { height: 15 }]} />
       </View>
       <Text style={glyphStyles.noiseDb}>dB</Text>
+    </>
+  );
+}
+
+/* 채광·방위·높이 — 나침반 다이얼(바늘·N 눈금) + 햇빛 배지 */
+function SunGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.sunDial}>
+        <View style={glyphStyles.sunTickTop} />
+        <View style={glyphStyles.sunNeedle} />
+        <View style={glyphStyles.sunHub} />
+      </View>
+      <View style={glyphStyles.sunBadge}>
+        <MaterialCommunityIcons name="white-balance-sunny" size={17} color={colors.limeInk} />
+      </View>
+      <Text style={glyphStyles.sunN}>N</Text>
     </>
   );
 }
@@ -263,6 +282,71 @@ const glyphStyles = themedStyles(() =>
       fontWeight: '900',
       letterSpacing: 0.3,
       color: colors.lime,
+    },
+
+    // 채광·방위·높이 — 나침반 다이얼 + 햇빛 배지
+    sunDial: {
+      position: 'absolute',
+      left: 16,
+      top: 18,
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      borderWidth: 2.5,
+      borderColor: colors.limeInk,
+      backgroundColor: colors.inset,
+    },
+    sunTickTop: {
+      position: 'absolute',
+      left: 22,
+      top: 3,
+      width: 4,
+      height: 7,
+      borderRadius: 2,
+      backgroundColor: colors.limeInk,
+    },
+    sunNeedle: {
+      position: 'absolute',
+      left: 24,
+      top: 10,
+      width: 4,
+      height: 32,
+      borderRadius: 2,
+      backgroundColor: colors.limeInk,
+      transform: [{ rotate: '32deg' }],
+    },
+    sunHub: {
+      position: 'absolute',
+      left: 19,
+      top: 19,
+      width: 14,
+      height: 14,
+      borderRadius: 7,
+      backgroundColor: colors.bg,
+      borderWidth: 2.5,
+      borderColor: colors.limeInk,
+    },
+    sunBadge: {
+      position: 'absolute',
+      right: 5,
+      top: 5,
+      width: 27,
+      height: 27,
+      borderRadius: 13.5,
+      backgroundColor: colors.bg,
+      borderWidth: 1.5,
+      borderColor: colors.limeLine,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sunN: {
+      position: 'absolute',
+      left: 6,
+      top: 6,
+      fontSize: 13,
+      lineHeight: 16,
+      fontWeight: '900',
+      color: colors.limeInk,
     },
 
     // 360° 로드뷰
