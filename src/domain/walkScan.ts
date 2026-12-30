@@ -2027,3 +2027,79 @@ export function walkSplatTimeAgo(ts: number, now: number = Date.now()): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getMonth() + 1}-${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
+
+/* ───────────────────── 온디바이스 3D (빌드 28 · M3) — 걷기 스캔 GPU 업로드 끄기 ─────────────────────
+ * 2026-12-30 대표님 지시: 3D 스캔 주력을 GPU(SaladCloud COLMAP+gsplat · 과금)에서 폰 안에서 끝나는
+ * 온디바이스 3D(LiDAR 메시 + 사진 텍스처 → USDZ → AR Quick Look)로 전환한다.
+ *  · WALK_GPU_3D_ENABLED = false — 걷기 스캔 [3D로 만들기] 는 서버로 아무것도 올리지 않는다
+ *    (자동 서버 켜기·업로드·폴링·서버 자동 commit 없음). 예전 GPU 결과 보관록은 그대로 읽을 수 있다.
+ *  · 결과 USDZ 는 AR Quick Look(앱 안) · 기존 「링크 공유」(/api/scans/shares · 60MB 상한)로 본다.
+ */
+export const WALK_GPU_3D_ENABLED = false;
+/** 온디바이스 3D 만들기 시간 상한(초) — 넘으면 네이티브가 멈추고 ok:false reason:'timeout' */
+export const WALK_ONDEVICE_3D_MAX_SECONDS = 90;
+/** 공유 링크 업로드 상한(60MB — scanShare.ts SCAN_SHARE_MAX_BYTES 와 같은 값) */
+export const WALK_ONDEVICE_3D_MAX_BYTES = 60 * 1024 * 1024;
+/** 마지막 온디바이스 3D 결과(기기): { usdz, name, createdAt, triangles?, bytes?, coverage? } */
+export const WALK_ONDEVICE_LAST_KEY = 'laim:lidar3d:last:v1';
+
+/** 온디바이스 3D 실패 reason → 사용자 안내 문구 */
+export function walkOnDevice3dErrorText(reason: string | null | undefined): string {
+  switch (reason) {
+    case 'unsupported':
+      return '온디바이스 3D는 새 빌드(28)에서 쓸 수 있어요. 그 전에는 같은 스캔을 링크 공유로 볼 수 있어요.';
+    case 'no_mesh':
+    case 'mesh_parse_failed':
+      return 'LiDAR 메시가 없어서 3D를 만들지 못했어요. 아이폰 프로에서 「LiDAR 메시도 함께 저장」을 켜고 다시 찍어 주세요.';
+    case 'no_poses':
+    case 'path_parse_failed':
+      return '사진의 위치 정보가 없어요. 1× 표준 렌즈로 AR 추적을 켜고 다시 찍어 주세요.';
+    case 'no_frames':
+    case 'bad_dir':
+      return '찍어 둔 사진을 찾지 못했어요. 다시 스캔해 주세요.';
+    case 'timeout':
+      return '3D를 만드는 데 시간이 오래 걸려 멈췄어요. 조금 더 짧게 다시 찍어 주세요.';
+    case 'texture_failed':
+    case 'usdz_failed':
+      return '3D 파일을 마무리하지 못했어요. 한 번 더 시도하거나 다시 찍어 주세요.';
+    default:
+      return '3D 파일을 만들지 못했어요. 한 번 더 시도해 주세요.';
+  }
+}
+
+/** 온디바이스 3D 걸린 시간 표기 — '12.3초' / '1분 5초' */
+export function formatOnDevice3dSeconds(ms: number | null | undefined): string {
+  if (!Number.isFinite(Number(ms)) || Number(ms) < 0) return '';
+  const s = Number(ms) / 1000;
+  if (s < 60) return `${s.toFixed(1)}초`;
+  const m = Math.floor(s / 60);
+  const rest = Math.round(s - m * 60);
+  return `${m}분 ${rest}초`;
+}
+
+/** 결과 요약 한 줄 — '3.2만 삼각형 · 질감 86% · 12.4MB · 12.3초' (값이 없으면 빼고) */
+export function onDevice3dSummary(r: {
+  triangles?: number;
+  coverage?: number;
+  bytes?: number;
+  durationMs?: number;
+}): string {
+  const parts: string[] = [];
+  const tri = Number(r.triangles);
+  if (Number.isFinite(tri) && tri > 0) {
+    parts.push(tri >= 10000 ? `${(tri / 10000).toFixed(1)}만 삼각형` : `${Math.round(tri)}개 삼각형`);
+  }
+  const cov = Number(r.coverage);
+  if (Number.isFinite(cov) && cov > 0) parts.push(`질감 ${Math.round(Math.min(1, cov) * 100)}%`);
+  const bytes = Number(r.bytes);
+  if (Number.isFinite(bytes) && bytes > 0) parts.push(`${(bytes / (1024 * 1024)).toFixed(1)}MB`);
+  const sec = formatOnDevice3dSeconds(r.durationMs);
+  if (sec) parts.push(sec);
+  return parts.join(' · ');
+}
+
+/** 공유 링크 올리기 전 상한 확인 — 60MB 넘으면 false */
+export function walkOnDevice3dWithinShareLimit(bytes: number | null | undefined): boolean {
+  const b = Number(bytes);
+  return Number.isFinite(b) && b > 0 && b <= WALK_ONDEVICE_3D_MAX_BYTES;
+}

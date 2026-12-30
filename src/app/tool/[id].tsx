@@ -42,6 +42,7 @@ type MappingModule = typeof import('@/components/MappingTool');
 type DocScanModule = typeof import('@/components/DocScanTool');
 type TourModule = typeof import('@/components/TourTool');
 type NoiseModule = typeof import('@/components/NoiseMeterTool');
+type Lidar3DModule = typeof import('@/components/Lidar3DTool');
 
 const lazyCache = new Map<string, unknown>();
 function lazyRequire<T>(key: string, load: () => T): T | null {
@@ -140,6 +141,10 @@ function SheetTool({
     if (siteId && /^[0-9a-f]{24}$/.test(siteId)) setScanSite({ siteId, siteTitle: siteTitle ?? '' });
     else setScanSite(null);
   }, [id, siteId, siteTitle, setScanSite]);
+
+  if (id === 'lidar3d') {
+    return <Lidar3DRoute fallback={fallback} onClose={onClose} />;
+  }
 
   if (id === 'level') {
     if (fallback) {
@@ -272,6 +277,27 @@ function SheetTool({
       {body}
     </ToolFrame>
   );
+}
+
+/** 3D 라이다 — 자체 풀스크린(온디바이스 3D: 폰 안에서 LiDAR 메시 + 사진 텍스처 → USDZ → AR Quick Look) */
+function Lidar3DRoute({ fallback, onClose }: { fallback: ToolFallback | null; onClose: () => void }) {
+  if (fallback) {
+    return (
+      <ToolFrame tool="lidar3d" onClose={onClose}>
+        <SensorFallback info={fallback} />
+      </ToolFrame>
+    );
+  }
+  const mod = lazyRequire<Lidar3DModule>('lidar3d', () => require('@/components/Lidar3DTool') as Lidar3DModule);
+  const Lidar3D = mod?.Lidar3DTool ?? null;
+  if (!Lidar3D) {
+    return (
+      <ToolFrame tool="lidar3d" onClose={onClose}>
+        <SensorFallback info={GENERIC_FALLBACK} />
+      </ToolFrame>
+    );
+  }
+  return <Lidar3D onClose={onClose} />;
 }
 
 /** AR 줄자 — 처음 안내를 확인하면 AR 카메라 화면이 바로 열린다 (안내를 이미 봤으면 곧장) */

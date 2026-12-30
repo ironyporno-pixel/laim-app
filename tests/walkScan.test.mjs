@@ -1676,3 +1676,39 @@ test('사진 먼저 올리기(2026-12-29): commit 503 splat_waking 뒤 stagedUpl
   assert.equal(plan.job.stagedAt, null);
   assert.equal(plan.job.phase, 'waking');
 });
+
+test('온디바이스 3D(빌드 28) — GPU 업로드 기본 끄기 · 실패 안내 · 결과 요약 · 60MB 상한', async () => {
+  const m = await import('../src/domain/walkScan.ts');
+  // GPU(SaladCloud · 과금) 업로드 스위치는 꺼져 있다 — 걷기 스캔 3D 는 폰 안에서 만든다
+  assert.equal(m.WALK_GPU_3D_ENABLED, false);
+  assert.equal(m.WALK_ONDEVICE_3D_MAX_SECONDS, 90);
+  assert.equal(m.WALK_ONDEVICE_3D_MAX_BYTES, 60 * 1024 * 1024);
+  assert.equal(m.WALK_ONDEVICE_LAST_KEY, 'laim:lidar3d:last:v1');
+
+  // 실패 사유별 안내 문구 — 서로 다르고 비어 있지 않다
+  for (const r of ['unsupported', 'no_mesh', 'no_poses', 'no_frames', 'timeout', 'usdz_failed', 'weird']) {
+    const t = m.walkOnDevice3dErrorText(r);
+    assert.ok(typeof t === 'string' && t.length > 8, r);
+  }
+  assert.ok(m.walkOnDevice3dErrorText('no_mesh').includes('LiDAR 메시'));
+  assert.ok(m.walkOnDevice3dErrorText('timeout').includes('시간'));
+  assert.ok(m.walkOnDevice3dErrorText('unsupported').includes('28'));
+
+  // 걸린 시간 표기
+  assert.equal(m.formatOnDevice3dSeconds(1230), '1.2초');
+  assert.equal(m.formatOnDevice3dSeconds(65000), '1분 5초');
+  assert.equal(m.formatOnDevice3dSeconds(undefined), '');
+
+  // 결과 요약 한 줄
+  assert.equal(
+    m.onDevice3dSummary({ triangles: 32000, coverage: 0.86, bytes: 12.4 * 1024 * 1024, durationMs: 12300 }),
+    '3.2만 삼각형 · 질감 86% · 12.4MB · 12.3초',
+  );
+  assert.equal(m.onDevice3dSummary({}), '');
+
+  // 공유 링크 상한(60MB)
+  assert.equal(m.walkOnDevice3dWithinShareLimit(1024), true);
+  assert.equal(m.walkOnDevice3dWithinShareLimit(60 * 1024 * 1024), true);
+  assert.equal(m.walkOnDevice3dWithinShareLimit(60 * 1024 * 1024 + 1), false);
+  assert.equal(m.walkOnDevice3dWithinShareLimit(0), false);
+});

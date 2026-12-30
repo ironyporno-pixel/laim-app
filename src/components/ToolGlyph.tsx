@@ -29,6 +29,8 @@ function renderGlyph(id: ToolId): React.ReactNode {
       return <PayGlyph />;
     case 'scan':
       return <ScanGlyph />;
+    case 'lidar3d':
+      return <Lidar3DGlyph />;
     case 'ruler':
       return (
         <View style={glyphStyles.center}>
@@ -62,6 +64,18 @@ function renderGlyph(id: ToolId): React.ReactNode {
     default:
       return null;
   }
+}
+
+/* 3D 라이다 — 라이다 스캔 큐브(점 격자) + 작은 LiDAR 표기 */
+function Lidar3DGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.center}>
+        <MaterialCommunityIcons name="cube-scan" size={52} color={colors.lime} />
+      </View>
+      <Text style={glyphStyles.lidarTag}>LiDAR</Text>
+    </>
+  );
 }
 
 /* 소음 측정기 — 마이크 + 올라가는 레벨 막대 4개 + dB */
@@ -482,6 +496,16 @@ const glyphStyles = themedStyles(() =>
       opacity: 0.55,
     },
     docCorner: { position: 'absolute', width: 12, height: 12, borderColor: colors.lime },
+    lidarTag: {
+      position: 'absolute',
+      bottom: 4,
+      alignSelf: 'center',
+      fontSize: 11,
+      lineHeight: 13,
+      fontWeight: '900',
+      letterSpacing: 0.4,
+      color: colors.lime,
+    },
     docCornerTL: { left: 16, top: 12, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 4 },
     docCornerBR: { right: 16, bottom: 12, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 4 },
 

@@ -26,6 +26,7 @@ import { AppState } from 'react-native';
 import {
   SPLAT_WAKE_ETA_MAX_SEC,
   SPLAT_WAKE_ETA_MIN_SEC,
+  WALK_GPU_3D_ENABLED,
   WALK_MIN_FRAMES,
   WALK_SPLAT_ADOPT_MAX_AGE_MS,
   WALK_SPLAT_BANNER_MS,
@@ -289,7 +290,9 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
       if (!alive) return;
       let restored: WalkSplatJob | null = null;
       let persistRestored = false;
-      if (savedJob) {
+      // 2026-12-30: GPU 3D 주력 끔 (온디바이스 전환) — 예전 GPU 잡은 이어 돌리지 않는다.
+      //   저장된 잡·결과 보관록(laim:walk:splatJob:v1 · splatResults:v1)은 지우지 않고 그대로 둔다.
+      if (WALK_GPU_3D_ENABLED && savedJob) {
         if (walkSplatIsActive(savedJob.phase)) {
           if (savedJob.phase === 'waking' || savedJob.phase === 'uploading') {
             if (walkSplatStagedResumable(savedJob, Date.now())) {
@@ -372,7 +375,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
         } else {
           restored = savedJob;
         }
-      } else {
+      } else if (WALK_GPU_3D_ENABLED) {
         // 예전 버전(모달 안에서 만들던 방식)에서 남은 '마지막 스캔의 jobId' 를 이어받는다
         const last = await loadLastWalkScan();
         if (!alive) return;
@@ -420,6 +423,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
 
   /* ── 1) 3D 서버 자동 켜기 (waking) ── */
   useEffect(() => {
+    if (!WALK_GPU_3D_ENABLED) return;
     const current = jobRef.current;
     if (!hydrated || !current || current.phase !== 'waking') return;
     const jobId = current.id;
@@ -621,6 +625,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
    *  ③ 연결 끊김·타임아웃·5xx 는 조용히 두 번 더 시도한 뒤에만 사용자에게 보여 준다
    */
   useEffect(() => {
+    if (!WALK_GPU_3D_ENABLED) return;
     const current = jobRef.current;
     if (!hydrated || !current || current.phase !== 'uploading') return;
     const jobId = current.id;
@@ -802,6 +807,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
 
   /* ── 3) 복원 상태 폴링 (processing) ── */
   useEffect(() => {
+    if (!WALK_GPU_3D_ENABLED) return;
     const current = jobRef.current;
     if (!hydrated || !current || current.phase !== 'processing' || !current.jobId) return;
     const jobId = current.id;
@@ -883,6 +889,8 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
 
   const startJob = useCallback(
     (scan: WalkScanSnapshot, quality: SplatQuality, dims?: ViewerDim[]): WalkSplatJob | null => {
+      // GPU 업로드 끔 — [3D로 만들기] 는 이제 온디바이스(WalkScanModal/Lidar3DTool)가 직접 만든다
+      if (!WALK_GPU_3D_ENABLED) return null;
       const existing = jobRef.current;
       if (existing && walkSplatIsActive(existing.phase)) return existing;
       const frames = Array.isArray(scan?.frames) ? scan.frames.filter((f) => typeof f === 'string' && f.length > 0) : [];
@@ -900,6 +908,7 @@ export function WalkSplatProvider({ children }: { children: React.ReactNode }) {
   );
 
   const retryJob = useCallback(async () => {
+    if (!WALK_GPU_3D_ENABLED) return;
     const cur = jobRef.current;
     if (!cur || cur.phase !== 'error') return;
     const now = Date.now();

@@ -533,3 +533,77 @@ export async function presentQuickLook(url: string): Promise<QuickLookResult> {
     return { ok: false, reason: 'failed' };
   }
 }
+
+/* ───────────────────────── 온디바이스 3D (빌드 28 · M3) ───────────────────────── */
+
+/**
+ * 온디바이스 3D 결과 — 폰 안에서 LiDAR 메시 + 사진 텍스처로 텍스처 USDZ 를 만든다 (서버 0원).
+ *  ok:false 사유:
+ *   · bad_dir · no_mesh · mesh_parse_failed · no_frames · no_poses · path_parse_failed
+ *   · timeout(시간 상한 초과) · texture_failed · usdz_failed
+ *   · unsupported — 빌드 28 이전 바이너리(네이티브 함수 없음) · failed — 그 밖의 오류
+ */
+export interface BakeWalkScan3DResult {
+  ok: boolean;
+  reason?: string;
+  /** 결과 USDZ (file://…/laim-walk/<id>/lidar3d.usdz) */
+  usdz?: string;
+  durationMs?: number;
+  /** 색·가림 판정에 쓴 프레임 수 */
+  frames?: number;
+  triangles?: number;
+  vertices?: number;
+  /** 아틀라스 텍스처 한 변 (px) */
+  texture?: number;
+  /** 사진 색을 얻은 꼭짓점 비율 (0~1) */
+  coverage?: number;
+  bytes?: number;
+}
+
+/** 이 바이너리(LaimWalk 빌드 28+)에 온디바이스 3D 텍스처 베이크가 들어 있는지 */
+export function isOnDevice3dAvailable(): boolean {
+  try {
+    return !!(Native && typeof Native.bakeWalkScan3D === 'function');
+  } catch {
+    return false;
+  }
+}
+
+/** 이 기기가 LiDAR 메시 3D 를 만들 수 있는지 (아이폰 프로 LiDAR — supportsSceneReconstruction(.mesh)) */
+export function isLidar3dDeviceSupported(): boolean {
+  try {
+    return !!(Native && typeof Native.isOnDevice3dSupported === 'function' && Native.isOnDevice3dSupported());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 걷기 스캔 폴더(laim-walk/<id> — mesh.json + frames/frame_####.jpg + path.json)로
+ * 텍스처 USDZ 를 폰 안에서 만든다 (빌드 28+). 결과는 같은 폴더의 lidar3d.usdz.
+ *  · 서버·네트워크 통신 없음 · 과금 없음 · 실패는 ok:false + reason (크래시 없음)
+ *  · 빌드 28 이전 바이너리에서는 { ok:false, reason:'unsupported' }.
+ */
+export async function bakeWalkScan3D(dir: string, maxSeconds?: number): Promise<BakeWalkScan3DResult> {
+  if (!dir || typeof dir !== 'string') return { ok: false, reason: 'bad_dir' };
+  if (!isOnDevice3dAvailable()) return { ok: false, reason: 'unsupported' };
+  try {
+    const raw = await Native.bakeWalkScan3D(dir, typeof maxSeconds === 'number' ? maxSeconds : null);
+    if (!raw || typeof raw !== 'object') return { ok: false, reason: 'failed' };
+    const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : undefined);
+    return {
+      ok: !!raw.ok,
+      reason: typeof raw.reason === 'string' ? raw.reason : undefined,
+      usdz: typeof raw.usdz === 'string' ? raw.usdz : undefined,
+      durationMs: num(raw.durationMs),
+      frames: num(raw.frames),
+      triangles: num(raw.triangles),
+      vertices: num(raw.vertices),
+      texture: num(raw.texture),
+      coverage: num(raw.coverage),
+      bytes: num(raw.bytes),
+    };
+  } catch {
+    return { ok: false, reason: 'failed' };
+  }
+}

@@ -42,9 +42,14 @@ const SEED = {
   floorEstimated: false,
 };
 
-test('도구 카탈로그 — 13개 도구(360° 로드뷰·소음 측정기 포함), id 중복 없음, 라벨·제목이 있다', () => {
-  assert.equal(TOOL_CATALOG.length, 13);
-  assert.equal(new Set(TOOL_IDS).size, 13);
+test('도구 카탈로그 — 14개 도구(3D 라이다·360° 로드뷰·소음 측정기 포함), id 중복 없음, 라벨·제목이 있다', () => {
+  assert.equal(TOOL_CATALOG.length, 14);
+  assert.equal(new Set(TOOL_IDS).size, 14);
+  assert.equal(getTool('lidar3d').label, '3D 라이다');
+  assert.equal(getTool('lidar3d').title, '3D 라이다');
+  assert.equal(getTool('lidar3d').open, 'sheet');
+  assert.equal(isToolId('lidar3d'), true);
+  assert.equal(toolRoutePath('lidar3d'), '/tool/lidar3d');
   assert.equal(getTool('tour').label, '360° 로드뷰');
   assert.equal(getTool('tour').title, '360° 로드뷰');
   assert.equal(getTool('tour').open, 'sheet');
@@ -62,14 +67,14 @@ test('도구 카탈로그 — 13개 도구(360° 로드뷰·소음 측정기 포
   }
 });
 
-test('두 묶음 — 위: 카메라·센서 계기 8개(문서 스캔·360° 로드뷰·소음 측정기 포함), 아래: 계산·기록 5개', () => {
+test('두 묶음 — 위: 카메라·센서 계기 9개(3D 라이다·문서 스캔·360° 로드뷰·소음 측정기 포함), 아래: 계산·기록 5개', () => {
   assert.deepEqual(
     TOOL_GROUPS.map((g) => g.id),
     ['sensor', 'calc'],
   );
   const sensor = TOOL_GROUPS.find((g) => g.id === 'sensor');
   const calc = TOOL_GROUPS.find((g) => g.id === 'calc');
-  assert.deepEqual([...sensor.items], ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise']);
+  assert.deepEqual([...sensor.items], ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise']);
   assert.deepEqual([...calc.items], ['pay', 'unit', 'stair', 'tile', 'calc']);
   // 모든 도구가 정확히 한 묶음에만 들어간다
   const all = [...sensor.items, ...calc.items].sort();
@@ -78,7 +83,7 @@ test('두 묶음 — 위: 카메라·센서 계기 8개(문서 스캔·360° 로
   for (const id of calc.items) assert.equal(isSensorTool(id), false);
 });
 
-test('그리드 줄 나누기 — 2열 기본, 카메라·센서 8개는 2·2·2·2, 계산·기록 5개는 2·2·1', () => {
+test('그리드 줄 나누기 — 2열 기본, 카메라·센서 9개는 2·2·2·2·1, 계산·기록 5개는 2·2·1', () => {
   assert.equal(TOOL_GRID_COLUMNS, 2);
   assert.deepEqual(chunkRows([1, 2, 3, 4, 5]), [[1, 2], [3, 4], [5]]);
   assert.deepEqual(chunkRows([1, 2, 3, 4], 3), [[1, 2, 3], [4]]);
@@ -90,14 +95,16 @@ test('그리드 줄 나누기 — 2열 기본, 카메라·센서 8개는 2·2·2
   assert.deepEqual(
     groups.map((g) => g.rows.map((r) => r.length)),
     [
-      [2, 2, 2, 2],
+      [2, 2, 2, 2, 1],
       [2, 2, 1],
     ],
   );
   assert.equal(groups[0].rows[0][0].id, 'scan');
-  assert.equal(groups[0].rows[2][1].id, 'docscan');
-  assert.equal(groups[0].rows[3][0].id, 'tour');
-  assert.equal(groups[0].rows[3][1].id, 'noise');
+  assert.equal(groups[0].rows[0][1].id, 'lidar3d');
+  assert.equal(groups[0].rows[2][1].id, 'mapping');
+  assert.equal(groups[0].rows[3][0].id, 'docscan');
+  assert.equal(groups[0].rows[3][1].id, 'tour');
+  assert.equal(groups[0].rows[4][0].id, 'noise');
   assert.equal(groups[1].rows[0][0].id, 'pay');
   assert.equal(gridItemWidthPercent(2), '50%');
   assert.equal(gridItemWidthPercent(4), '25%');
@@ -255,4 +262,23 @@ test('기기 지원 안내 — 계산 도구는 어디서나, 카메라·센서 
   assert.equal(noiseWeb.manualTool, null);
   assert.equal(toolFallbackNotice('noise', iosFull), null);
   assert.equal(toolFallbackNotice('noise', { platform: 'android' }), null);
+});
+
+test('3D 라이다 — 새 도구: 카메라·센서 묶음, iOS 앱은 안내 없음, 웹·안드로이드는 안내 + 치수 직접 입력 길', () => {
+  const web = { platform: 'web', walkNative: false, arSupported: false };
+  const iosFull = { platform: 'ios', walkNative: true, arSupported: true };
+  assert.equal(toolFallbackNotice('lidar3d', iosFull), null);
+  assert.equal(toolFallbackNotice('lidar3d', { platform: 'ios', walkNative: true, arSupported: false }), null);
+  const webNotice = toolFallbackNotice('lidar3d', web);
+  assert.ok(webNotice);
+  assert.equal(webNotice.manualTool, 'calc');
+  assert.ok(toolFallbackNotice('lidar3d', { platform: 'android' }));
+  assert.equal(isSensorTool('lidar3d'), true);
+  // 설명서 — 폰 안에서 만든다 · 서버 요금 없음 · LiDAR 없는 기기 안내가 들어 있다
+  const guide = getTool('lidar3d').guide;
+  assert.ok(guide.first.some((l) => l.includes('폰 안')));
+  assert.ok(guide.manual.some((l) => l.includes('요금이 없어요')));
+  assert.ok(guide.manual.some((l) => l.includes('사진 모드로 스캔돼요')));
+  assert.ok(guide.manual.some((l) => l.includes('AR로 보기')));
+  assert.ok(guide.manual.some((l) => l.includes('링크 공유')));
 });

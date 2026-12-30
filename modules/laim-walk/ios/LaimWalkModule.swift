@@ -233,6 +233,18 @@ public class LaimWalkModule: Module {
       LaimQuickLook.present(urlString: url, promise: promise)
     }
 
+    // 온디바이스 3D (빌드 28 · M3) — 이 기기가 LiDAR 메시 3D 를 만들 수 있는지 (아이폰 프로 LiDAR)
+    Function("isOnDevice3dSupported") { () -> Bool in
+      return WalkOnDevice3D.supported()
+    }
+
+    // 걷기 스캔 폴더(laim-walk/<id>)의 mesh.json + frames + path.json 으로 텍스처 USDZ 를 폰 안에서 만든다 (서버 0원)
+    //  → { ok: true, usdz, durationMs, frames, triangles, vertices, texture, coverage, bytes }
+    //  | { ok: false, reason: "bad_dir" | "no_mesh" | "mesh_parse_failed" | "no_frames" | "no_poses" | "path_parse_failed" | "timeout" | "texture_failed" | "usdz_failed", durationMs }
+    AsyncFunction("bakeWalkScan3D") { (dir: String, maxSeconds: Double?) -> [String: Any] in
+      return WalkOnDevice3D.bake(dirPath: dir, maxSeconds: maxSeconds)
+    }
+
     View(WalkCaptureView.self) {
       Events("onStatus", "onWalk", "onLens", "onGuide")
 

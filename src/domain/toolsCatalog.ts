@@ -13,6 +13,7 @@ import type { CalcSeed } from './roomplan';
 export type ToolId =
   | 'pay'
   | 'scan'
+  | 'lidar3d'
   | 'ruler'
   | 'level'
   | 'stud'
@@ -92,6 +93,28 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
         '방 스캔은 LiDAR가 있는 아이폰 프로에서만 돼요. 다른 휴대폰은 걷기 스캔으로 360° 로드뷰를 만들어요. 저장된 스캔은 어느 기기에서나 열려요.',
       ],
       caution: '스캔 치수에는 추정값이 섞일 수 있어요. 정밀 발주 전 줄자로 한 번 더 확인하세요.',
+    },
+  },
+  {
+    id: 'lidar3d',
+    label: '3D 라이다',
+    title: '3D 라이다',
+    open: 'sheet',
+    guide: {
+      first: [
+        '걸어 다니며 LiDAR 메시와 사진을 모아 폰 안에서 바로 3D 모델을 만들어요.',
+        '「스캔 시작」 → 방을 천천히 한 바퀴 → 「스캔 끝내기」 → 「3D로 만들기」를 누르세요.',
+      ],
+      manual: [
+        '1× 표준 렌즈로 AR 위치와 LiDAR 메시를 함께 모으며 프레임을 모아요. 시작 지점에서 「스캔 시작」을 누르세요.',
+        '천천히 걸어 다니며 벽·바닥·천장을 화면에 비춰 주세요. 문·계단을 지나도 이어서 모아요.',
+        '「스캔 끝내기」 뒤 「3D로 만들기」를 누르면 사진을 LiDAR 메시에 입혀 폰 안에서 텍스처 3D(USDZ)를 만들어요. 서버에 올리지 않아 요금이 없어요.',
+        '완성되면 「AR로 보기」로 실제 공간에 1:1 크기로 띄워 걸어 다니며 보고, 「링크 공유」로 현장 밖에서도 볼 수 있는 링크(최대 60MB)를 만들어요.',
+        'LiDAR가 없는 기기(아이폰 프로가 아닌 아이폰)는 “이 기기는 사진 모드로 스캔돼요” 안내와 함께 360° 로드뷰로 이어 드려요.',
+        '3D 파일은 폰 안에만 저장돼요. 「링크 공유」를 누를 때만 라임 서버에 올라가요.',
+      ],
+      caution:
+        '카메라·LiDAR가 본 면만 복원돼요. 가구 뒤처럼 가려진 곳은 비어 보이고, 3D 모양은 실측과 몇 cm 차이가 날 수 있어요. 정밀 발주 전 줄자로 한 번 더 확인하세요.',
     },
   },
   {
@@ -364,7 +387,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
     id: 'sensor',
     title: '카메라·센서 계기',
-    items: ['scan', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise'],
+    items: ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise'],
   },
   {
     id: 'calc',
@@ -432,6 +455,18 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
       body: web
         ? '3D 스캔은 LiDAR가 있는 아이폰 프로 앱에서만 새로 스캔할 수 있어요. 저장된 스캔은 아래에서 그대로 볼 수 있고, 현장 사진은 카메라로 찍어 두고 치수를 직접 넣어 계산할 수 있어요.'
         : '3D 스캔은 LiDAR가 있는 아이폰 프로에서만 새로 스캔할 수 있어요. 치수를 직접 넣어 계산할 수도 있어요.',
+      manualTool: 'calc',
+      manualLabel: '치수 직접 넣어 계산하기',
+    };
+  }
+
+  if (id === 'lidar3d') {
+    if (env.platform === 'ios') return null;
+    return {
+      title: FALLBACK_TITLE,
+      body: web
+        ? '3D 라이다는 LiDAR가 있는 아이폰 프로 앱에서만 폰 안에서 3D로 만들어요. 3D 스캔에 저장된 결과는 아래에서 그대로 볼 수 있어요.'
+        : '3D 라이다는 LiDAR가 있는 아이폰 프로에서만 폰 안에서 3D로 만들어요. 치수를 직접 넣어 계산할 수도 있어요.',
       manualTool: 'calc',
       manualLabel: '치수 직접 넣어 계산하기',
     };
