@@ -24,6 +24,7 @@ import {
   plusMenuPanelHeight,
   tabFabBottom,
   tabFabScrollPaddingBottom,
+  tabHasWriteFab,
   tabScrollPaddingBottom,
   toolCardWidth,
   writeMenuColumnHeight,
@@ -151,6 +152,16 @@ test('커뮤니티·구인구직 글쓰기 플로팅 버튼 — 도크 위로 �
   }
   // 2026-12-30 모션 A안 시안 — FAB 지름 48
   assert.equal(TAB_FAB_SIZE, 48);
+});
+
+test('글쓰기 FAB 는 구인구직·커뮤니티 탭에만 뜬다 (2026-12-30 대표님 지시)', () => {
+  assert.deepEqual(
+    DOCK_TAB_NAMES.filter((name) => tabHasWriteFab(name)),
+    ['jobs', 'community'],
+  );
+  for (const name of ['home', 'tools', 'chats', 'my']) {
+    assert.equal(tabHasWriteFab(name), false, `${name} 탭에는 글쓰기 FAB 가 없어야 한다`);
+  }
 });
 
 test('글쓰기 3줄 메뉴 — 모션 A안 시안: 폭 244 · 줄 58 · 간격 6 · 모서리 16 · 기둥 186', () => {

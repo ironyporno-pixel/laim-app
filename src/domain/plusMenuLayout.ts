@@ -176,6 +176,14 @@ export function tabFabBottom(safeBottom: number): number {
 }
 
 /**
+ * 글쓰기 FAB(WriteFab)를 띄우는 탭 — 구인구직·커뮤니티에만 둔다 (2026-12-30 대표님 지시).
+ * 홈·도구·채팅·마이에서는 그리지 않고 그 자리를 비워 둔다.
+ */
+export function tabHasWriteFab(tab: DockTabName): boolean {
+  return tab === 'jobs' || tab === 'community';
+}
+
+/**
  * 플로팅 글쓰기 버튼이 있는 탭 화면(커뮤니티·구인구직)의 스크롤 끝 여백 —
  * 맨 끝 카드가 도크뿐 아니라 그 위에 뜬 버튼에도 가리지 않도록 버튼 높이만큼 더 잡는다.
  */

@@ -18,6 +18,7 @@ import {
   DOCK_TAB_NAMES,
   dockBottomSpace,
   tabFabBottom,
+  tabHasWriteFab,
   type DockTabName,
 } from '@/domain/plusMenuLayout';
 import { unreadTotal, useApp } from '@/store/AppStore';
@@ -42,7 +43,9 @@ const TAB_META: Record<DockTabName, { icon: IoniconName; active: IoniconName }> 
  *  · 좌우 여백(DOCK_SIDE)을 두고 떠 있는 둥근 유리 필, 활성 탭만 라임 아이콘 · 라임 라벨 · 라임 점 (testID="tabbar-indicator")
  *  · 도크는 화면 위에 떠 있는 절대 위치(투명 래퍼) — 도크 아래·양옆이 막히지 않고 배경·스크롤 콘텐츠가 그대로 비친다
  *  · `+`가 하던 글쓰기는 도크 바로 위 오른쪽의 둥근 라임 글쓰기 FAB(WriteFab)로 옮겼다.
- *    탭에 따라 커뮤니티 글쓰기 / 구인 글쓰기 / 구직 글쓰기 / 3줄 메뉴(홈·도구·채팅·마이) 로 동작이 다르다.
+ *    단, 글쓰기 FAB 는 글을 쓰는 탭인 구인구직·커뮤니티에만 뜬다 (2026-12-30 대표님 지시).
+ *    구인구직 탭 → 구인/구직 글쓰기, 커뮤니티 탭 → 커뮤니티 글쓰기.
+ *    홈·도구·채팅·마이 탭에서는 그리지 않는다 (그 자리는 비워 둔다).
  */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const router = useRouter();
@@ -51,6 +54,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const { routes } = state;
   const focusedKey = routes[state.index]?.key;
   const focusedName = (routes[state.index]?.name ?? 'home') as DockTabName;
+  // 글쓰기 FAB 는 구인구직·커뮤니티 탭에만 — 다른 탭에서는 아예 그리지 않는다 (자리를 비워 둔다)
+  const showWriteFab = tabHasWriteFab(focusedName);
 
   /** 헤더 알림·마이 오버레이 — 탭을 옮길 때 닫는다 */
   const headerOverlay = useHeaderOverlay();
@@ -170,14 +175,16 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         </View>
       </View>
 
-      {/* 도크 위 오른쪽 글쓰기 FAB — 탭마다 동작이 다르다 (커뮤니티 글쓰기 · 구인/구직 글쓰기 · 3줄 메뉴) */}
-      <WriteFab
-        tabName={focusedName}
-        bottom={tabFabBottom(insets.bottom)}
-        onCommunityWrite={openCommunityWrite}
-        onRegister={() => go('/register')}
-        onSeeker={() => go('/seeker')}
-      />
+      {/* 도크 위 오른쪽 글쓰기 FAB — 구인구직(구인/구직 글쓰기)·커뮤니티(커뮤니티 글쓰기) 탭에만 뜬다 */}
+      {showWriteFab ? (
+        <WriteFab
+          tabName={focusedName}
+          bottom={tabFabBottom(insets.bottom)}
+          onCommunityWrite={openCommunityWrite}
+          onRegister={() => go('/register')}
+          onSeeker={() => go('/seeker')}
+        />
+      ) : null}
 
       <LoginSheet
         visible={loginOpen}
