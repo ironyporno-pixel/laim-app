@@ -359,6 +359,8 @@ export interface CommunityPost {
   comments: number;
   /** 내가 좋아요를 눌렀는지 */
   liked?: boolean;
+  /** 내가 찜(북마크)했는지 — 좋아요와 별개, 서버 저장 */
+  favorited?: boolean;
   createdAt: number;
   /** 셀프홍보(또는 업체 글)의 업체명 */
   sponsor?: string;

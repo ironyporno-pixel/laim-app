@@ -47,6 +47,7 @@ export default function CommunityPostDetailScreen() {
     myReports,
     notify,
     toggleCommunityLike,
+    toggleCommunityFavorite,
     loadCommunityPost,
     loadCommunityComments,
     addCommunityComment,
@@ -192,6 +193,8 @@ export default function CommunityPostDetailScreen() {
         ? [post.sponsor, post.process].filter(Boolean).join(' · ')
         : post.process ?? '';
   const isMine = !!post.mine;
+  // 찜(북마크) — 좋아요와 별개, 서버 저장 (state.communityFavorites 가 기준)
+  const isFavorite = state.communityFavorites.includes(post.id);
   const commentCount = commentsLoaded || mode !== 'live' ? comments.length : post.comments;
 
   return (
@@ -337,6 +340,17 @@ export default function CommunityPostDetailScreen() {
                 <Ionicons name="chatbubble-outline" size={18} color={colors.ink4} />
                 <Text style={styles.actionText}>{commentCount}</Text>
               </View>
+              <PressableScale
+                onPress={() => toggleCommunityFavorite(post.id)}
+                haptic="selection"
+                hitSlop={8}
+                style={styles.action}
+                accessibilityRole="button"
+                accessibilityLabel={isFavorite ? '찜 해제' : '찜하기'}
+                accessibilityState={{ selected: isFavorite }}>
+                <Ionicons name={isFavorite ? 'bookmark' : 'bookmark-outline'} size={18} color={isFavorite ? colors.limeInk : colors.ink4} />
+                <Text style={[styles.actionText, isFavorite && { color: colors.limeInk }]}>{isFavorite ? '찜함' : '찜'}</Text>
+              </PressableScale>
             </View>
 
             {isMine && post.kind === 'market' ? (

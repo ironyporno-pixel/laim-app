@@ -28,6 +28,8 @@ export function CommunityCard({
   mePhoto,
   showKind,
   onToggleLike,
+  favorite,
+  onToggleFavorite,
   onMore,
   onPress,
 }: {
@@ -36,6 +38,10 @@ export function CommunityCard({
   /** '전체·인기' 모아보기 피드처럼 카테고리를 섞어 보여 줄 때 — 메타 줄 앞에 카테고리 이름 */
   showKind?: boolean;
   onToggleLike: () => void;
+  /** 찜 상태 — onToggleFavorite 를 넘길 때만 찜(북마크) 버튼이 보인다 */
+  favorite?: boolean;
+  /** 찜(북마크) 토글 — 좋아요와 별개 */
+  onToggleFavorite?: () => void;
   /** ⋯ 버튼 — 신고 · 차단 시트 열기 */
   onMore?: () => void;
   /** 카드를 누르면 글 상세 화면 열기 */
@@ -181,6 +187,19 @@ export function CommunityCard({
           <Ionicons name="chatbubble-outline" size={17} color={colors.ink4} />
           <Text style={styles.actionText}>{p.comments}</Text>
         </PressableScale>
+        {onToggleFavorite ? (
+          <PressableScale
+            onPress={onToggleFavorite}
+            haptic="selection"
+            hitSlop={8}
+            style={styles.action}
+            accessibilityRole="button"
+            accessibilityLabel={favorite ? '찜 해제' : '찜하기'}
+            accessibilityState={{ selected: !!favorite }}>
+            <Ionicons name={favorite ? 'bookmark' : 'bookmark-outline'} size={17} color={favorite ? colors.limeInk : colors.ink4} />
+            <Text style={[styles.actionText, favorite && { color: colors.limeInk }]}>{favorite ? '찜함' : '찜'}</Text>
+          </PressableScale>
+        ) : null}
       </View>
     </View>
   );

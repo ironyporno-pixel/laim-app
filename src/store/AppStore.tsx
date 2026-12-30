@@ -334,6 +334,8 @@ export interface AppState {
   rooms: ChatRoom[];
   /** 커뮤니티 게시글 · 광고 */
   community: CommunityPost[];
+  /** 내가 찜한 커뮤니티 글 id (최신 찜 먼저) */
+  communityFavorites: string[];
   /** 커뮤니티 댓글 — 글 id 별 댓글 배열 (서버 · 로컬 저장) */
   communityComments: Record<string, CommunityComment[]>;
   /** 종합 알림 */
@@ -363,6 +365,7 @@ export function createInitialState(): AppState {
     seekerFavorites: [],
     rooms: buildSeedRooms(now),
     community: buildSeedCommunity(now),
+    communityFavorites: [],
     communityComments: buildSeedCommunityComments(now),
     notices: buildSeedNotices(now),
     alerts: loadLocal<AlertRule[]>(LS_KEYS.alerts, []),
@@ -637,6 +640,8 @@ interface AppContextValue {
   markAllNoticesRead: () => void;
   markNoticeRead: (id: string) => void;
   toggleCommunityLike: (id: string) => void;
+  /** 커뮤니티 글 찜(북마크) 토글 — 좋아요와 별개 (live 는 서버 저장) */
+  toggleCommunityFavorite: (id: string) => void;
   /** 커뮤니티 글 새로고침 (live — 서버 목록 + 내 신고 내역 갱신) */
   refreshCommunity: () => Promise<void>;
   /** 커뮤니티 글 하나 불러오기 (state 에 없으면 live 에서 GET) */
@@ -874,6 +879,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       seekerPosts: data.seekerPosts,
       favorites: data.favorites,
       seekerFavorites: Array.isArray(data.seekerFavorites) ? data.seekerFavorites : prev.seekerFavorites,
+      communityFavorites: Array.isArray(data.communityFavorites) ? data.communityFavorites : prev.communityFavorites,
       rooms: mergeServerRooms(prev.rooms, data.rooms),
       notices: data.notices,
     };
@@ -2537,6 +2543,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [notify],
   );
 
+  /** 커뮤니티 글 찜(북마크) 토글 — 좋아요와 별개, live 모드면 서버에 저장 */
+  const toggleCommunityFavorite = useCallback(
+    (id: string) => {
+      const flipList = (list: string[]) => (list.includes(id) ? list.filter((x) => x !== id) : [id, ...list]);
+      const flipPosts = (list: typeof state.community) =>
+        list.map((c) => (c.id === id ? { ...c, favorited: !c.favorited } : c));
+      // 화면은 먼저 바꾸고, live 모드면 서버에 저장한 뒤 결과로 맞춘다 (실패하면 되돌림)
+      setState((prev) => ({
+        ...prev,
+        communityFavorites: flipList(prev.communityFavorites),
+        community: flipPosts(prev.community),
+      }));
+      const token = tokenRef.current;
+      if (modeRef.current !== 'live' || !token) return;
+      api
+        .apiToggleCommunityFavorite(token, id)
+        .then((res) => {
+          setState((prev) => ({
+            ...prev,
+            communityFavorites: res.favorited
+              ? prev.communityFavorites.includes(id)
+                ? prev.communityFavorites
+                : [id, ...prev.communityFavorites]
+              : prev.communityFavorites.filter((x) => x !== id),
+            community: prev.community.map((c) => (c.id === id ? { ...c, favorited: res.favorited } : c)),
+          }));
+        })
+        .catch(() => {
+          setState((prev) => ({
+            ...prev,
+            communityFavorites: flipList(prev.communityFavorites),
+            community: flipPosts(prev.community),
+          }));
+          notify('찜을 저장하지 못했어요');
+        });
+    },
+    [notify],
+  );
+
   /** 커뮤니티 글 새로고침 — live 모드에서 서버 목록 + 내 신고 내역을 다시 받아 온다 */
   const refreshCommunity = useCallback(async () => {
     const token = tokenRef.current;
@@ -3170,6 +3215,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markAllNoticesRead,
       markNoticeRead,
       toggleCommunityLike,
+      toggleCommunityFavorite,
       refreshCommunity,
       loadCommunityPost,
       addCommunityPost,
@@ -3251,6 +3297,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markAllNoticesRead,
       markNoticeRead,
       toggleCommunityLike,
+      toggleCommunityFavorite,
       refreshCommunity,
       loadCommunityPost,
       addCommunityPost,

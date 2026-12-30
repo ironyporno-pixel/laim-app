@@ -182,6 +182,8 @@ export interface SyncResponse {
   favorites: string[];
   /** 내가 찜한 구직글 id */
   seekerFavorites?: string[];
+  /** 내가 찜한 커뮤니티 글 id (최신 찜 먼저) */
+  communityFavorites?: string[];
 }
 
 export interface PublicConfigResponse {
@@ -749,6 +751,11 @@ export function apiToggleCommunityLike(
   postId: string,
 ): Promise<{ ok: true; liked: boolean; likes: number }> {
   return request(`/community/${encodeURIComponent(postId)}/like`, { method: 'POST', token });
+}
+
+/** POST /api/community/:id/favorite — 커뮤니티 글 찜(북마크) 토글 (좋아요와 별개) */
+export function apiToggleCommunityFavorite(token: string, postId: string): Promise<{ ok: true; favorited: boolean }> {
+  return request(`/community/${encodeURIComponent(postId)}/favorite`, { method: 'POST', token });
 }
 
 /** POST /api/community/:id/comments — 댓글 쓰기 */

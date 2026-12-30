@@ -22,6 +22,8 @@ export interface CommunityApiPost {
   likes?: number;
   /** 내가 좋아요 눌렀는지 (서버 저장) */
   liked?: boolean;
+  /** 내가 찜(북마크)했는지 (서버 저장 · 좋아요와 별개) */
+  favorited?: boolean;
   comments?: number;
   createdAt: number;
   mine?: boolean;
@@ -107,6 +109,7 @@ export function communityPostFromApi(dto: CommunityApiPost): CommunityPost {
     body: dto.body ?? '',
     likes: Number(dto.likes ?? 0),
     liked: dto.liked === true,
+    favorited: dto.favorited === true,
     comments: Number(dto.comments ?? 0),
     createdAt: Number(dto.createdAt ?? Date.now()),
     mine: !!dto.mine,
