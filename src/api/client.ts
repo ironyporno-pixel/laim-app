@@ -201,6 +201,39 @@ export interface MyReport {
   createdAt: number;
 }
 
+/* ── 1:1 문의 (2026-12-30 · POST /api/inquiries · GET /api/inquiries/mine) ── */
+
+/** 보낼 문의 — 서버 검증과 같은 글자 (유형 4종 · 제목/내용 · 연락처 메모 선택) */
+export interface NewInquiryPayload {
+  category: string;
+  title: string;
+  body: string;
+  contactNote?: string;
+}
+
+/** 서버가 돌려주는 문의 한 건 — 앱 화면은 domain/inquiry.ts 의 InquiryItem 모양과 같다 */
+export interface ApiInquiry {
+  id: string;
+  category: string;
+  title: string;
+  body: string;
+  status: 'open' | 'answered' | 'closed' | string;
+  statusLabel: string;
+  answered: boolean;
+  adminReply: string;
+  repliedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface InquiryListResponse {
+  ok: true;
+  inquiries: ApiInquiry[];
+  count: number;
+  /** 내 문의 중 아직 답변을 기다리는 건수 */
+  openCount?: number;
+}
+
 /** 인증 서류 종류 — 사업자등록증(biz) · 자격증(license) */
 export type VerifyKind = 'biz' | 'license';
 
@@ -579,6 +612,16 @@ export function apiCreateReport(token: string, payload: NewReportPayload): Promi
 /** GET /api/reports — 내가 접수한 신고 내역 */
 export function apiMyReports(token: string): Promise<{ reports: MyReport[] }> {
   return request('/reports', { token });
+}
+
+/** POST /api/inquiries — 1:1 문의 등록 (로그인한 사용자 본인) */
+export function apiCreateInquiry(token: string, payload: NewInquiryPayload): Promise<{ ok: true; inquiry: ApiInquiry }> {
+  return request('/inquiries', { method: 'POST', token, body: payload });
+}
+
+/** GET /api/inquiries/mine — 내가 남긴 1:1 문의 목록 + 관리자 답변 (최신 순) */
+export function apiMyInquiries(token: string): Promise<InquiryListResponse> {
+  return request('/inquiries/mine', { token });
 }
 
 /** GET /api/me/verify-request — 내 사업자 · 자격 인증 서류 신청 현황 (최신 5건) */

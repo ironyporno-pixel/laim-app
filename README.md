@@ -240,3 +240,15 @@ projects/laim-app/
   - 업로드 어댑터 `src/utils/scanShareApi.ts` — `expo-file-system` `FileHandle.readBytes` 로 조각씩만 읽고(전체를 메모리에 올리지 않음) 조각마다 2회 재시도, 중간 실패 시 만들던 세션을 지운다. 최대 60MB · 로그인 필요.
   - 웹 쪽(`laim-web`): `/api/scans/shares/*`(본인만) · 공개 `/s/:token` 페이지(`<a rel="ar">` Apple AR Quick Look) · `/s/:token/model.usdz`(D1 조각 스트림 · Range) · `migrations/0027_scan_shares.sql`.
 - **검증**: `tsc --noEmit` 0오류 · `node --experimental-strip-types --test tests/*.test.mjs` **515/515** · `expo export --platform ios` 성공(6.6MB). Swift 컴파일은 이 환경(Linux)에서 검증 불가 — 빌드 25 에서 확인.
+
+## 14. 2026-12-30 — 1:1 문의하기 (마이 → 문의 작성 · 내 문의 내역 · 답변 확인, JS/OTA)
+
+- **화면** `src/app/inquiry.tsx` (`/inquiry`) — 헤더 · 탭 두 개(`문의하기` / `내 문의 내역`).
+  - 문의하기: 유형 칩 4종(계정/로그인 · 공고/지원 · 오류/버그 · 제안/기타) · 제목(2~100자) · 내용(2~2000자) · 연락처 메모(선택, 200자) → **문의 보내기** → `POST /api/inquiries`. 보내면 내 문의 내역 탭으로 이동.
+  - 내 문의 내역: `GET /api/inquiries/mine` — 답변 대기 / 답변 완료 / 종료 배지 · 운영팀 답변 카드(`adminReply`, `repliedAt`) · 답변 도착 배너.
+  - 로그인 전(체험 모드)에는 로그인 안내 카드 + [로그인 · 가입하기] (`LoginSheet`).
+- **마이 메뉴**: `MyPanel.tsx` — '안전 · 신고 센터' 아래 **`1:1 문의하기`**.
+- **API 클라이언트**: `src/api/client.ts` `apiCreateInquiry` · `apiMyInquiries` · 순수 함수 `src/domain/inquiry.ts` (`tests/inquiry.test.mjs` 8개).
+- **푸시 딥링크**: `pushLinks.ts` — `{ type: 'inquiry' }` → `/inquiry`.
+- 네이티브 모듈 추가 없음 → **무료 OTA** 가능.
+- **검증**: `tsc --noEmit` 0오류 · `node --experimental-strip-types --test tests/*.test.mjs` **524/524**.

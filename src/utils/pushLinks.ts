@@ -7,6 +7,7 @@
  *    · 앱 내 통화       { type: 'call', action: 'invite', callId, roomId } → /room/[roomId] (방에서 벨을 따라잡는다)
  *    · 3D 스캔 완성    { type: 'splat', jobId }           → /tools?tool=scan&t=[jobId] (3D 스캔 도구 화면)
  *    · 공지·인증·신고    { type: 'notice'|'verification'|'report', … } → /notifications
+ *    · 1:1 문의 답변     { type: 'inquiry', inquiryId }   → /inquiry (1:1 문의하기 화면 · 내 문의 내역)
  *  방 번호가 있으면 채팅·지원 등 종류와 상관없이 그 채팅방을 바로 연다.
  */
 
@@ -42,6 +43,10 @@ export function routeForNotificationData(data: unknown): string | null {
     return SPLAT_JOB_ID_PATTERN.test(jobId)
       ? `/tools?tool=scan&t=${encodeURIComponent(jobId)}`
       : '/tools?tool=scan&t=splat';
+  }
+  if (type === 'inquiry') {
+    // 1:1 문의에 운영팀 답변이 붙었다 — 1:1 문의하기 화면으로 (내 문의 내역 탭에서 답변을 본다)
+    return '/inquiry';
   }
   if (type === 'notice' || type === 'verification' || type === 'report' || type === 'system') {
     return '/notifications';

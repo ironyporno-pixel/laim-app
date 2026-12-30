@@ -28,6 +28,11 @@ test('푸시 알림 탭 경로: 공지·인증·신고와 모르는 알림은 �
   assert.equal(routeForNotificationData({}), '/notifications');
 });
 
+test('푸시 알림 탭 경로: 1:1 문의 답변은 1:1 문의하기 화면으로', () => {
+  assert.equal(routeForNotificationData({ type: 'inquiry', inquiryId: 'inq_0123456789abcdef' }), '/inquiry');
+  assert.equal(routeForNotificationData({ type: 'inquiry' }), '/inquiry');
+});
+
 test('푸시 알림 탭 경로: 잘못된 방 번호는 무시하고, 빈 data 는 null', () => {
   assert.equal(routeForNotificationData(null), null);
   assert.equal(routeForNotificationData(undefined), null);

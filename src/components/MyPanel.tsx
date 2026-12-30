@@ -362,6 +362,12 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
             sub="신고 접수 · 차단 목록 · 인증 배지 안내"
             onPress={() => navigate(() => router.push('/safety' as never))}
           />
+          <MenuRow
+            icon="help-buoy-outline"
+            label="1:1 문의하기"
+            sub="불편한 점 · 오류 · 제안을 라임 운영팀에 문의"
+            onPress={() => navigate(() => router.push('/inquiry' as never))}
+          />
           {mode === 'live' ? null : (
             <MenuRow
               icon="shield-checkmark-outline"
