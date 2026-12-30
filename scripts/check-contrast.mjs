@@ -216,6 +216,8 @@ const DEFAULT_FILES = [
   'src/components/OnDevice3DViewerModal.tsx',
   'src/components/Saved3dList.tsx',
   'src/components/WalkScanModal.tsx',
+  // 채광·방위·높이 도구 (JS/OTA)
+  'src/components/SunCompassTool.tsx',
 ];
 
 /** 파일에서 스타일 규칙 { name: { backgroundColor: colors.X, color: colors.Y, fontSize: 26 ... } } 를 뽑는다 */
