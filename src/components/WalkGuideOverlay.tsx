@@ -1,6 +1,8 @@
 import React, { memo, useEffect, useMemo, useRef } from 'react';
-import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   WALK_COVERAGE_SECTORS,
@@ -9,10 +11,11 @@ import {
   guideSectorSpan,
   normalizeAngle,
 } from '@/domain/walkScan';
+import type { CoveragePrompt } from '@/domain/coverageGuide';
 import type { WalkGuideEvent } from '../../modules/laim-walk';
 
 /**
- * WalkGuideOverlay — 걷으며 3D 스캔의 360° 가이드 오버레이 (빌드 23 OTA: 전체화면 노란 막 + 자유 걷기 모드)
+ * WalkGuideOverlay — 걷으며 3D 스캔의 360° 가이드 + AR 커버리지 안내 (빌드 23 OTA: 전체화면 노란 막 + 자유 걷기 모드)
  *
  *  · 카메라 화면 **전체**를 은은한 반투명 노란 막(야간 투시/필름 느낌)으로 덮는다.
  *  · 12방향 섹터(30°씩)를 지금 카메라가 보는 가로 시야각(≈64°) 안에 세로 띠로 매핑한다 —
@@ -20,16 +23,12 @@ import type { WalkGuideEvent } from '../../modules/laim-walk';
  *  · 아직 안 찍은 방향 = 노란 막(가장자리로 갈수록 옅어지는 그라데이션 + 필름 스캔라인 + 경계 광선).
  *    다음에 채울 방향(targetSector)은 살짝 더 선명한 노란 힌트.
  *  · 찍어서 채운 방향(minFrames 이상) = 막이 위아래로 걷히며 투명해져 **원래 카메라 색**이 그대로 드러난다.
- *    360° 를 다 채우면(cellComplete) 모든 막이 0이 되어 깨끗한 카메라 화면만 남는다.
  *
- *  자유 걷기 모드(2026-12-27): 숙제 느낌 UI 를 걷어냈다 —
- *   · 깜빡이는 좌/우 회전 화살표 · 이동 화살표 없음
- *   · `남은 방향 N / 12` · `이 구역 360° 완료` 카운터 알약 없음
- *   · hold_still 때 커지는 조준점 없음 (시야를 가리지 않는 아주 작은 점 하나만)
- *  노란 막이 찍은 방향마다 걷혀 카메라 색이 드러나는 핵심 시각 효과만 남긴다.
+ *  커버리지 가이드(2026-12-30, OTA): 판정은 `domain/coverageGuide` 가 하고 이 오버레이는 그린다 —
+ *   · 화살표(왼쪽·오른쪽·앞) + 가운데 카드: "잠깐 멈추세요" → (자동 촬영) → "찍었어요 · 또 이동하세요"
+ *   · 위쪽 알약: 남은 곳 N · 지금 층 구역 · 다 찍고 지나온 구역 수
  *
  *  onGuide 이벤트(10Hz) 값만 그린다 — 카메라·캡처는 네이티브가 한다.
- *  위치·투명도·스케일 애니메이션은 모두 useNativeDriver — 10Hz 이벤트 사이를 UI 스레드에서 채운다.
  */
 
 /** 노란 적외선 / 야간 투시 팔레트 (테마 스킨과 무관하게 카메라 위에서 항상 노랑) */
@@ -39,6 +38,9 @@ const IR = {
   ink: '#1A1500',
   done: '#C8FF3E',
 };
+
+const LIME = '#C8FF3E';
+const INK = '#050608';
 
 /** 화면 밖이어도 이만큼 가까우면 미리 그린다 (띠가 화면 가장자리로 매끄럽게 들어오도록) */
 const EDGE_MARGIN = 0.22;
@@ -54,10 +56,13 @@ const SCAN_LINE_TOPS = [0.06, 0.14, 0.22, 0.3, 0.38, 0.46, 0.54, 0.62, 0.7, 0.78
 
 type Props = {
   guide: WalkGuideEvent;
+  /** 커버리지 가이드 판정 결과 (없으면 노란 막과 가운데 점만) */
+  prompt?: CoveragePrompt | null;
 };
 
-function WalkGuideOverlayImpl({ guide }: Props) {
+function WalkGuideOverlayImpl({ guide, prompt }: Props) {
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
 
   const sectors = guide.sectors ?? [];
   const minFrames = guide.minFrames > 0 ? guide.minFrames : 2;
@@ -84,6 +89,32 @@ function WalkGuideOverlayImpl({ guide }: Props) {
     return list;
   }, [yaw, width, total, minFrames, sectors, complete, guide.targetSector]);
 
+  // 화살표 펄스 — 한 방향으로 살짝 밀렸다 돌아온다 (UI 스레드)
+  const pulse = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, { toValue: 1, duration: 520, easing: Easing.out(Easing.quad), useNativeDriver: true }),
+        Animated.timing(pulse, { toValue: 0, duration: 520, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  const remaining = prompt ? prompt.remaining : Math.max(0, total - (Number(guide.filled) || 0));
+  const arrow = prompt?.arrow ?? null;
+  const kind = prompt?.kind ?? null;
+  const nudgeX = pulse.interpolate({ inputRange: [0, 1], outputRange: [0, 12] });
+  const nudgeXNeg = pulse.interpolate({ inputRange: [0, 1], outputRange: [0, -12] });
+  const nudgeY = pulse.interpolate({ inputRange: [0, 1], outputRange: [0, -12] });
+  const nudgeYDown = pulse.interpolate({ inputRange: [0, 1], outputRange: [0, 10] });
+
+  const arrowWrapStyle =
+    arrow === 'left' || arrow === 'right'
+      ? [styles.arrowSide, arrow === 'left' ? { left: 18 } : { right: 18 }]
+      : styles.arrowTop;
+
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {/* 전체화면 노란 막 — 안 찍은 방향은 덮고, 찍은 방향은 걷혀서 카메라 색이 그대로 보인다 */}
@@ -93,10 +124,81 @@ function WalkGuideOverlayImpl({ guide }: Props) {
         ))}
       </View>
 
-      {/* 아주 작은 가운데 점 — 시야를 가리지 않는 조용한 기준점 (커짐·링·화살표·카운터 없음) */}
+      {/* 아주 작은 가운데 점 — 시야를 가리지 않는 조용한 기준점 */}
       <View style={styles.dotWrap}>
         <View style={styles.dot} />
       </View>
+
+      {/* 남은 곳 · 층 구역 알약 */}
+      <View style={[styles.pillWrap, { top: insets.top + 66 }]}>
+        <View style={styles.pill}>
+          <View style={[styles.pillDot, remaining === 0 && styles.pillDotDone]} />
+          <Text style={styles.pillText}>
+            {remaining > 0 ? `남은 곳 ${remaining}` : '이 구역 완료'}
+            {prompt ? ` · ${prompt.zoneLabel}` : ''}
+            {prompt && prompt.zonesDone > 0 ? ` · 구역 ${prompt.zonesDone} 완료` : ''}
+          </Text>
+        </View>
+      </View>
+
+      {/* 화살표 — 회전(좌/우) · 이동/위(앞·위로) */}
+      {arrow ? (
+        <View style={arrowWrapStyle}>
+          <Animated.View
+            style={{
+              transform: [
+                { translateX: arrow === 'left' ? nudgeXNeg : arrow === 'right' ? nudgeX : 0 },
+                { translateY: arrow === 'up' ? nudgeY : arrow === 'down' ? nudgeYDown : 0 },
+              ],
+            }}>
+            <View style={styles.arrowCircle}>
+              <Ionicons
+                name={
+                  arrow === 'left'
+                    ? 'chevron-back'
+                    : arrow === 'right'
+                      ? 'chevron-forward'
+                      : arrow === 'up'
+                        ? 'arrow-up'
+                        : 'arrow-down'
+                }
+                size={36}
+                color={LIME}
+              />
+            </View>
+          </Animated.View>
+        </View>
+      ) : null}
+
+      {/* 가운데 안내 카드 — 잠깐 멈추세요 → 찍었어요 → 다음 안내 */}
+      {prompt ? (
+        <View style={[styles.cardWrap, { top: height * 0.56 }]}>
+          <View
+            style={[
+              styles.card,
+              kind === 'captured' && styles.cardCaptured,
+              kind === 'pause' && styles.cardPause,
+              kind === 'warning' && styles.cardWarning,
+            ]}>
+            <Text
+              style={[
+                styles.title,
+                kind === 'pause' && styles.titlePause,
+                kind === 'captured' && styles.titleCaptured,
+                kind === 'warning' && styles.titleWarning,
+                (kind === 'turn' || kind === 'move' || kind === 'detail' || kind === 'stairs') && styles.titleSoft,
+              ]}
+              numberOfLines={2}>
+              {prompt.title}
+            </Text>
+            {prompt.sub ? (
+              <Text style={[styles.sub, kind === 'captured' && styles.subCaptured]} numberOfLines={2}>
+                {prompt.sub}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -177,6 +279,11 @@ const VeilBand = memo(function VeilBand({
 function sameGuide(a: Props, b: Props): boolean {
   const g1 = a.guide;
   const g2 = b.guide;
+  const p1 = a.prompt ?? null;
+  const p2 = b.prompt ?? null;
+  if (p1?.key !== p2?.key || p1?.remaining !== p2?.remaining || p1?.zonesDone !== p2?.zonesDone || p1?.zoneLabel !== p2?.zoneLabel) {
+    return false;
+  }
   if (g1 === g2) return true;
   if (
     g1.yaw !== g2.yaw ||
@@ -215,6 +322,66 @@ const styles = StyleSheet.create({
 
   dotWrap: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,246,176,0.55)' },
+
+  pillWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(5,6,8,0.72)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(200,255,62,0.45)',
+  },
+  pillDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIME, marginRight: 7 },
+  pillDotDone: { backgroundColor: '#FFFFFF' },
+  pillText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700', letterSpacing: -0.1 },
+
+  arrowSide: { position: 'absolute', top: '42%' },
+  arrowTop: { position: 'absolute', left: 0, right: 0, top: '33%', alignItems: 'center' },
+  arrowCircle: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(5,6,8,0.62)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(200,255,62,0.55)',
+  },
+
+  cardWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', paddingHorizontal: 22 },
+  card: {
+    minWidth: 200,
+    maxWidth: 340,
+    paddingHorizontal: 22,
+    paddingVertical: 14,
+    borderRadius: 22,
+    alignItems: 'center',
+    backgroundColor: 'rgba(5,6,8,0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  cardPause: {
+    backgroundColor: 'rgba(5,6,8,0.86)',
+    borderWidth: 2,
+    borderColor: LIME,
+    shadowColor: LIME,
+    shadowOpacity: 0.45,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 0 },
+  },
+  cardCaptured: { backgroundColor: LIME, borderColor: LIME },
+  cardWarning: { borderColor: 'rgba(242,227,166,0.7)' },
+
+  title: { color: '#FFFFFF', fontSize: 24, fontWeight: '800', letterSpacing: -0.4, textAlign: 'center' },
+  titlePause: { color: LIME, fontSize: 30 },
+  titleCaptured: { color: INK, fontSize: 28 },
+  titleWarning: { color: '#F2E3A6', fontSize: 22 },
+  titleSoft: { fontSize: 23 },
+  sub: { marginTop: 4, color: 'rgba(255,255,255,0.82)', fontSize: 13.5, fontWeight: '600', textAlign: 'center', lineHeight: 18 },
+  subCaptured: { color: 'rgba(5,6,8,0.85)', fontWeight: '700', fontSize: 15 },
 });
 
 export const WalkGuideOverlay = memo(WalkGuideOverlayImpl, sameGuide);

@@ -114,6 +114,16 @@ export interface WalkGuideEvent {
   level: number;
   /** 다 찍은 칸에서 이동할 옆 칸 방향 (오른쪽 +, 도) */
   moveDeg?: number;
+  /** 빌드 26+ · 지금 카메라 위아래 기울기 (도, + 위) — 아직 없으면 undefined */
+  pitch?: number;
+  /** 빌드 26+ · LiDAR 표면 판정 — 아직 못 찍은 디테일 지점 수 (없으면 undefined = pose 판정) */
+  detailPending?: number;
+  /** 빌드 26+ · 가장 가까운 디테일 지점까지 회전각 (오른쪽 +, 도) */
+  detailYaw?: number;
+  /** 빌드 26+ · 그 지점을 보려면 들어야 하는 위아래 기울기 (도, + 위) */
+  detailPitch?: number;
+  /** 빌드 26+ · 감지된 계단 구역 수 */
+  stairs?: number;
 }
 
 export interface WalkCoverageSummary {

@@ -2,11 +2,18 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
+import * as Haptics from 'expo-haptics';
 import { ActivityIndicator, Image, Modal, PanResponder, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
 import { WalkGuideOverlay } from '@/components/WalkGuideOverlay';
+import {
+  initialCoveragePromptState,
+  judgeCoveragePrompt,
+  type CoveragePrompt,
+  type CoveragePromptState,
+} from '@/domain/coverageGuide';
 import type { RoomPlanSummary } from '@/domain/roomplan';
 import {
   TORCH_BLINK_INTERVAL_MS,
@@ -155,6 +162,24 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   // 빌드 23: 360° 가이드 — 노란 야간 투시 오버레이·방향 안내 (끄면 화면은 깨끗한 카메라, 캡처는 그대로)
   const [guideOn, setGuideOn] = useState(true);
   const [guide, setGuide] = useState<WalkGuideEvent | null>(null);
+  // 2026-12-30 · AR 커버리지 가이드 — 덜 찍힌 곳으로 '잠깐 멈추세요' → 자동 촬영 → '또 이동하세요'
+  const [prompt, setPrompt] = useState<CoveragePrompt | null>(null);
+  const promptStateRef = useRef<CoveragePromptState>(initialCoveragePromptState());
+  const guideLiveRef = useRef<WalkGuideEvent | null>(null);
+  const countLiveRef = useRef(0);
+  const guideActiveRef = useRef(false);
+  const lastHapticKeyRef = useRef('');
+  const refreshPrompt = useCallback(() => {
+    const g = guideLiveRef.current;
+    if (!g || !guideActiveRef.current) return;
+    const res = judgeCoveragePrompt(g, countLiveRef.current, Date.now(), promptStateRef.current);
+    promptStateRef.current = res.state;
+    setPrompt((prev) =>
+      prev && res.prompt && prev.key === res.prompt.key && prev.remaining === res.prompt.remaining && prev.zonesDone === res.prompt.zonesDone && prev.zoneLabel === res.prompt.zoneLabel
+        ? prev
+        : res.prompt,
+    );
+  }, []);
 
   const arSupported = useMemo(() => isArWorldTrackingSupported(), []);
   const nativeAvailable = useMemo(() => isWalkNativeAvailable(), []);
@@ -278,9 +303,15 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
     setStatus(e.nativeEvent);
   }, []);
 
-  const onNativeWalk = useCallback((e: { nativeEvent: WalkProgressEvent }) => {
-    setProgress(e.nativeEvent);
-  }, []);
+  const onNativeWalk = useCallback(
+    (e: { nativeEvent: WalkProgressEvent }) => {
+      const ev = e.nativeEvent;
+      countLiveRef.current = Math.max(0, Number(ev.count) || 0);
+      setProgress(ev);
+      refreshPrompt();
+    },
+    [refreshPrompt],
+  );
 
   // 네이티브가 알려 주는 렌즈·배율·엔진 상태 (핀치로 바뀐 값도 여기로 올라온다)
   const onNativeLens = useCallback((e: { nativeEvent: WalkLensEvent }) => {
@@ -294,9 +325,14 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   }, []);
 
   // 360° 가이드 (10Hz) — 방위·남은 방향·섹터 커버리지
-  const onNativeGuide = useCallback((e: { nativeEvent: WalkGuideEvent }) => {
-    setGuide(e.nativeEvent);
-  }, []);
+  const onNativeGuide = useCallback(
+    (e: { nativeEvent: WalkGuideEvent }) => {
+      guideLiveRef.current = e.nativeEvent;
+      setGuide(e.nativeEvent);
+      refreshPrompt();
+    },
+    [refreshPrompt],
+  );
 
   // 렌즈 칩 — 누르면 그 렌즈의 기본 배율(1.0×)로 맞춘다. 같은 칩을 다시 누르면 초기화(1× 면 AR 추적 복귀)
   const selectLens = useCallback((id: WalkLensId) => {
@@ -345,6 +381,11 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
       });
       setErrorText(null);
       setGuide(null);
+      guideLiveRef.current = null;
+      countLiveRef.current = 0;
+      promptStateRef.current = initialCoveragePromptState();
+      lastHapticKeyRef.current = '';
+      setPrompt(null);
       setPhase('capturing');
     } catch {
       setErrorText('스캔을 시작하지 못했어요. 다시 시도해 주세요.');
@@ -357,6 +398,8 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
     setPhase('stopping');
     setTorchMode('off');
     setGuide(null);
+    setPrompt(null);
+    guideLiveRef.current = null;
     try {
       const res = await ref.stopWalk();
       setStopResult(res);
@@ -386,9 +429,34 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
     setStatus(null);
     setResumeNote(null);
     setGuide(null);
+    setPrompt(null);
+    guideLiveRef.current = null;
+    countLiveRef.current = 0;
+    promptStateRef.current = initialCoveragePromptState();
+    lastHapticKeyRef.current = '';
     setNoticeOpen(false);
     setPhase('camera');
   }, []);
+
+  // 커버리지 안내는 200ms 마다 한 번 더 판정한다 — '찍었어요' 표시·계단 안내가 시간이 지나면 스스로 걷힌다
+  useEffect(() => {
+    if (phase !== 'capturing' || !guideOn) return;
+    const timer = setInterval(refreshPrompt, 200);
+    return () => clearInterval(timer);
+  }, [phase, guideOn, refreshPrompt]);
+
+  // 안내가 바뀔 때만 짧은 햅틱 — 소리는 없다
+  useEffect(() => {
+    if (!prompt) {
+      lastHapticKeyRef.current = '';
+      return;
+    }
+    if (lastHapticKeyRef.current === prompt.key) return;
+    lastHapticKeyRef.current = prompt.key;
+    if (prompt.kind === 'pause') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    else if (prompt.kind === 'captured') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    else if (prompt.kind === 'stairs') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  }, [prompt]);
 
   /** [3D로 만들기] — 화면을 막지 않고 백그라운드로 시작한 뒤, 안내 카드를 한 번 띄운다 */
   const makeSplat = useCallback(() => {
@@ -451,6 +519,7 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   const serverAwake = serverStatus?.state === 'ready';
   // 360° 가이드가 지금 이 화면에서 유효한지 (AR 추적이 돌고 + 가이드 켜짐 + 스캔 중 + 방위 옴)
   const guideActive = guideOn && phase === 'capturing' && !!guide && guide.ar && progress?.mode === 'ar';
+  guideActiveRef.current = guideActive;
   // 자유 걷기 모드: 회전·이동 지시는 띄우지 않고 평온한 한 줄만 — 트래킹 경고(limited · ar_paused)일 때만 주의 문구
   const captureHint = guideActive && guide ? guide.hint : progress?.hint;
   const captureWarning = walkCaptureWarning(captureHint);
@@ -585,7 +654,7 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
         />
 
         {/* 빌드 23: 360° 가이드 — 화면 전체를 덮는 노란 야간 투시 막 (미채운 방향만 노랗게, 채운 방향은 막이 걷혀 카메라가 그대로) */}
-        {guideActive && guide ? <WalkGuideOverlay guide={guide} /> : null}
+        {guideActive && guide ? <WalkGuideOverlay guide={guide} prompt={prompt} /> : null}
 
         {/* 초광각·줌(AR 추적 일시 중지) 안내 — 스캔 중에는 아래 힌트 배너가 대신 알린다 */}
         {phase === 'camera' && arPausedNote ? (
@@ -660,8 +729,8 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
               ) : null}
               <Text style={styles.sheetTitle}>시작 지점에 서서 [스캔 시작]</Text>
               <Text style={styles.sheetText}>
-                현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 서서 한 바퀴 돌아도 방향마다
-                프레임이 모여요. 노란 가이드 막이 아직 안 찍은 방향을 덮고 있고, 다 찍은 방향은 막이 걷혀 카메라 화면이 그대로 보여요.
+                현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 노란 막이 덮인 곳으로 가 화면을 비추면
+                ‘잠깐 멈추세요’가 뜨고 그 방향을 알아서 찍어요. 다 찍은 방향은 막이 걷혀 카메라 화면이 그대로 보여요.
                 지하부터 위층까지 이어 걸어도 장수 상한 없이 계속 모아요 — 다 찍으면 [스캔 끝내기]를 누르면 돼요.
               </Text>
               {hasUltraWide ? (
