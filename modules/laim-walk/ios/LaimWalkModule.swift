@@ -256,20 +256,10 @@ public class LaimWalkModule: Module {
       return WalkOnDevice3D.bake(dirPath: dir, maxSeconds: maxSeconds)
     }
 
-    // 앱 안 3D 뷰어 (빌드 30) — AR 없이 손가락으로 USDZ 를 돌려 보는 SceneKit 뷰
-    //  props: url(로컬 USDZ file://) · autoRotate(천천히 자동 회전) · event onState { state: loading|loaded|error, reason?, triangles?, sizeM? }
-    View(Walk3DViewer.self) {
-      ViewName("Walk3DViewer")
-      Events("onState")
-
-      Prop("url") { (view, value: String?) in
-        view.setURL(value)
-      }
-      Prop("autoRotate") { (view, value: Bool?) in
-        view.setAutoRotate(value ?? false)
-      }
-    }
-
+    // ⚠️ View 순서 중요: 정의에서 **첫 번째 View 가 기본 뷰(모듈 이름 `LaimWalk`)** 가 된다
+    //    (ModuleDefinition.views[DEFAULT_MODULE_VIEW] = viewDefinitions.first).
+    //    JS getWalkCaptureView() 가 requireNativeViewManager('LaimWalk') 로 기본 뷰를 잡으므로 WalkCaptureView 가 먼저다.
+    //    빌드 30 3D 뷰어(Walk3DViewer)는 이름 있는 뷰 `LaimWalk_Walk3DViewer` 로 따로 등록한다.
     View(WalkCaptureView.self) {
       Events("onStatus", "onWalk", "onLens", "onGuide")
 
@@ -319,6 +309,20 @@ public class LaimWalkModule: Module {
 
       AsyncFunction("resetMeasure") { (view) in
         view.resetMeasure()
+      }
+    }
+
+    // 앱 안 3D 뷰어 (빌드 30) — AR 없이 손가락으로 USDZ 를 돌려 보는 SceneKit 뷰 (기본 뷰 뒤에 둔다 — 위 주석 참고)
+    //  props: url(로컬 USDZ file://) · autoRotate(천천히 자동 회전) · event onState { state: loading|loaded|error, reason?, triangles?, sizeM? }
+    View(Walk3DViewer.self) {
+      ViewName("Walk3DViewer")
+      Events("onState")
+
+      Prop("url") { (view, value: String?) in
+        view.setURL(value)
+      }
+      Prop("autoRotate") { (view, value: Bool?) in
+        view.setAutoRotate(value ?? false)
       }
     }
   }
