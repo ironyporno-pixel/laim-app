@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -13,6 +13,7 @@ import {
   UrgentBadge,
 } from '@/components/Badges';
 import { CircleIconButton, GhostButton, PrimaryButton } from '@/components/Buttons';
+import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { JobCard } from '@/components/JobCard';
 import { PressableScale } from '@/components/PressableScale';
 import { RegisterFab } from '@/components/RegisterFab';
@@ -27,8 +28,35 @@ type Segment = 'applied' | 'posted' | 'seeker' | 'saved';
 
 export default function WorkScreen() {
   const router = useRouter();
-  const { state, toggleFavorite, removeSeekerPost } = useApp();
-  const [seg, setSeg] = useState<Segment>('applied');
+  const params = useLocalSearchParams<{ seg?: string }>();
+  const { state, notify, toggleFavorite, removeSeekerPost, updateJob, deleteJob } = useApp();
+  const [seg, setSeg] = useState<Segment>(
+    params.seg === 'posted' || params.seg === 'seeker' || params.seg === 'saved' ? params.seg : 'applied',
+  );
+  const [confirmTarget, setConfirmTarget] = useState<{ type: 'close' | 'delete'; job: Job } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const runJobAction = async (type: 'close' | 'reopen' | 'delete', job: Job) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (type === 'close') {
+        await updateJob(job.id, { status: '마감' });
+        notify('공고를 마감했어요 · 지원자에게 채용이 끝났다고 알렸어요');
+      } else if (type === 'reopen') {
+        await updateJob(job.id, { status: '모집중' });
+        notify('다시 모집을 시작했어요');
+      } else {
+        await deleteJob(job.id);
+        notify('공고를 삭제했어요');
+      }
+      setConfirmTarget(null);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const applied = useMemo(
     () => [...state.myApplications].sort((a, b) => b.createdAt - a.createdAt),
@@ -158,6 +186,10 @@ export default function WorkScreen() {
                     applicants={countFor(job.id)}
                     onOpenJob={() => router.push(`/job/${job.id}`)}
                     onOpenApplicants={() => router.push(`/applicants/${job.id}`)}
+                    onEdit={() => router.push(`/register?edit=${job.id}` as never)}
+                    onClose={() => setConfirmTarget({ type: 'close', job })}
+                    onReopen={() => void runJobAction('reopen', job)}
+                    onDelete={() => setConfirmTarget({ type: 'delete', job })}
                   />
                 ))}
               </View>
@@ -228,6 +260,23 @@ export default function WorkScreen() {
       </SafeAreaView>
 
       <RegisterFab />
+
+      <ConfirmSheet
+        visible={!!confirmTarget}
+        title={confirmTarget?.type === 'delete' ? '이 공고를 삭제할까요?' : '공고를 조기 마감할까요?'}
+        message={
+          confirmTarget?.type === 'delete'
+            ? '삭제한 공고는 다시 볼 수 없어요.'
+            : '지원자에게 채용이 끝났다고 알려요. 작업 확정 전이면 다시 모집할 수 있어요.'
+        }
+        confirmLabel={confirmTarget?.type === 'delete' ? '삭제' : '조기 마감'}
+        busy={busy}
+        onConfirm={() => {
+          if (!confirmTarget) return;
+          void runJobAction(confirmTarget.type, confirmTarget.job);
+        }}
+        onClose={() => setConfirmTarget(null)}
+      />
     </View>
     </SwipeBack>
   );
@@ -238,11 +287,19 @@ function PostedJobCard({
   applicants,
   onOpenJob,
   onOpenApplicants,
+  onEdit,
+  onClose,
+  onReopen,
+  onDelete,
 }: {
   job: Job;
   applicants: number;
   onOpenJob: () => void;
   onOpenApplicants: () => void;
+  onEdit: () => void;
+  onClose: () => void;
+  onReopen: () => void;
+  onDelete: () => void;
 }) {
   return (
     <View style={styles.card}>
@@ -282,6 +339,17 @@ function PostedJobCard({
         ) : (
           <GhostButton label="공고 보기" onPress={onOpenJob} small />
         )}
+      </View>
+
+      {/* 내 공고 관리 — 수정 · 조기 마감/다시 모집 · 삭제 */}
+      <View style={styles.manageRow}>
+        <GhostButton label="수정" icon="create-outline" onPress={onEdit} small />
+        {job.status === '모집중' ? (
+          <GhostButton label="조기 마감" icon="checkmark-done-outline" onPress={onClose} small />
+        ) : job.status === '마감' && !job.confirmedWith ? (
+          <GhostButton label="다시 모집" icon="refresh-outline" onPress={onReopen} small />
+        ) : null}
+        <GhostButton label="삭제" icon="trash-outline" onPress={onDelete} small />
       </View>
     </View>
   );
@@ -414,6 +482,14 @@ const styles = themedStyles(() => StyleSheet.create({
     flex: 1,
     color: colors.ink3,
     lineHeight: 17,
+  },
+  manageRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
   },
   applicantBar: {
     flexDirection: 'row',

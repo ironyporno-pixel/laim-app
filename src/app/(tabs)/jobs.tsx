@@ -155,6 +155,15 @@ export default function JobsScreen() {
           }>
           {/* 상단 바 — 검색만 (동네 칩은 고정 헤더의 라임 로고 옆으로 올라갔고, 큰 제목은 고정 헤더 LAIM 으로 대체) */}
           <View style={styles.topBar}>
+            <PressableScale
+              onPress={() => router.push('/work?seg=posted' as never)}
+              style={styles.myJobsBtn}
+              haptic="selection"
+              accessibilityRole="button"
+              accessibilityLabel="내 공고 관리">
+              <Ionicons name="briefcase-outline" size={16} color={colors.limeInk} />
+              <Text style={styles.myJobsText}>내 공고</Text>
+            </PressableScale>
             <View style={{ flex: 1 }} />
             <CircleIconButton
               icon={searchOpen ? 'close' : 'search'}
@@ -401,6 +410,18 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingBottom: 120,
   },
   /** 검색 버튼만 남은 줄 — 버튼 높이(42)에 맞춰 줄을 줄이고 아래 탭 줄과 붙지 않게 여백을 둔다 */
+  myJobsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 36,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.cardAccent,
+  },
+  myJobsText: { ...type.chip, color: colors.limeInk, fontSize: 13.5 },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',

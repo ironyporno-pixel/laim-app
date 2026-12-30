@@ -49,7 +49,7 @@ export function CommunityCard({
         : p.process ?? '';
 
   return (
-    <View style={[styles.card, p.kind === 'promo' && styles.promoCard]}>
+    <View style={[styles.card, p.kind === 'promo' && styles.promoCard, p.closed && styles.cardClosed]}>
       {/* 상단 1px 라임 림 글로우 — 다크 에메랄드 유리 카드 (2026-12-28 6탭 디자인 패키지) */}
       <LinearGradient
         colors={['rgba(200,255,62,0)', 'rgba(200,255,62,0.42)', 'rgba(200,255,62,0)']}
@@ -80,6 +80,11 @@ export function CommunityCard({
               {p.mine ? (
                 <View style={styles.mineTag}>
                   <Text style={styles.mineTagText}>내 글</Text>
+                </View>
+              ) : null}
+              {p.kind === 'market' && p.closed ? (
+                <View style={styles.closedTag}>
+                  <Text style={styles.closedTagText}>거래완료</Text>
                 </View>
               ) : null}
             </View>
@@ -199,6 +204,7 @@ const styles = themedStyles(() => StyleSheet.create({
     height: 1.5,
   },
   promoCard: { borderColor: colors.cardAccent, backgroundColor: colors.surface2 },
+  cardClosed: { opacity: 0.55 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   headTap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
   tapBody: { gap: 8 },
@@ -215,6 +221,15 @@ const styles = themedStyles(() => StyleSheet.create({
     borderColor: colors.cardAccent,
   },
   mineTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.limeInk },
+  closedTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: colors.surface3,
+    borderWidth: 1,
+    borderColor: colors.cardBorder2,
+  },
+  closedTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '800', color: colors.ink2 },
   anonTag: {
     paddingHorizontal: 7,
     paddingVertical: 2,

@@ -601,6 +601,10 @@ interface AppContextValue {
   toggleFavorite: (jobId: string) => void;
   applyToJob: (jobId: string, input: ApplyInput) => Promise<string>;
   addJob: (input: NewJobInput) => Promise<Job>;
+  /** 내 공고 수정 · 조기 마감/다시 모집 */
+  updateJob: (jobId: string, patch: JobEditPatch) => Promise<Job>;
+  /** 내 공고 삭제 */
+  deleteJob: (jobId: string) => Promise<void>;
   addSeekerPost: (input: NewSeekerInput) => Promise<SeekerPost>;
   removeSeekerPost: (id: string) => void;
   chatWithApplicant: (applicantId: string) => Promise<string | null>;
@@ -623,6 +627,13 @@ interface AppContextValue {
   addCommunityPost: (input: NewCommunityInput) => Promise<CommunityPost>;
   /** 내 커뮤니티 글 삭제 (live 는 서버 소프트 삭제) */
   deleteCommunityPost: (id: string) => Promise<void>;
+  /** 내 장터·나눔 글 수정 (title · body · images · price · marketCategory) */
+  updateCommunityPost: (
+    id: string,
+    patch: { title?: string; body?: string; photos?: string[]; price?: number; marketCategory?: MarketCategory },
+  ) => Promise<CommunityPost>;
+  /** 내 장터·나눔 글 거래완료 표시 켜기/끄기 */
+  setCommunityClosed: (id: string, closed: boolean) => Promise<void>;
   /** 댓글 불러오기 (live 는 API 댓글 목록) */
   loadCommunityComments: (postId: string) => Promise<void>;
   /** 댓글 쓰기 — live 는 서버 저장 · 데모는 앱에 남기고 기기에 저장 */
@@ -648,6 +659,22 @@ export interface NewCommunityInput {
   photos?: string[];
   /** 익명으로 올리기 (현장톡 · 단가·일당 · 주의·미수금만) */
   anon?: boolean;
+}
+
+/** 내 공고 수정에서 바꿀 수 있는 칸 (서버 PATCH /api/jobs/:id 와 같다) */
+export interface JobEditPatch {
+  process?: Process;
+  role?: string;
+  title?: string;
+  payType?: PayType;
+  payAmount?: number;
+  dongName?: string;
+  startInDays?: number;
+  urgent?: boolean;
+  site?: string;
+  memo?: string;
+  photos?: string[];
+  status?: '모집중' | '마감';
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -1573,6 +1600,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return job;
   }, []);
 
+  const updateJob = useCallback(async (jobId: string, patch: JobEditPatch): Promise<Job> => {
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      const res = await api.apiPatchJob(token, jobId, patch as Parameters<typeof api.apiPatchJob>[2]);
+      setState((prev) => ({
+        ...prev,
+        jobs: prev.jobs.map((j) => (j.id === jobId ? { ...j, ...res.job } : j)),
+      }));
+      return res.job;
+    }
+    let updated: Job | null = null;
+    setState((prev) => ({
+      ...prev,
+      jobs: prev.jobs.map((j) => {
+        if (j.id !== jobId) return j;
+        updated = { ...j, ...patch } as Job;
+        return updated;
+      }),
+    }));
+    return updated ?? (stateRef.current.jobs.find((j) => j.id === jobId) as Job);
+  }, []);
+
+  const deleteJob = useCallback(async (jobId: string): Promise<void> => {
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      await api.apiDeleteJob(token, jobId);
+    }
+    setState((prev) => ({ ...prev, jobs: prev.jobs.filter((j) => j.id !== jobId) }));
+  }, []);
+
   const chatWithApplicant = useCallback(async (applicantId: string): Promise<string | null> => {
     const token = tokenRef.current;
     if (modeRef.current === 'live' && token) {
@@ -2264,6 +2321,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [notify],
   );
 
+  const updateCommunityPost = useCallback(
+    async (
+      id: string,
+      patch: { title?: string; body?: string; photos?: string[]; price?: number; marketCategory?: MarketCategory },
+    ): Promise<CommunityPost> => {
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        const res = await api.apiUpdateCommunityPost(token, id, {
+          title: patch.title,
+          body: patch.body,
+          images: patch.photos,
+          price: patch.price,
+          marketCategory: patch.marketCategory,
+        });
+        const post = communityPostFromApi(res.post);
+        setState((prev) => ({ ...prev, community: prev.community.map((c) => (c.id === id ? post : c)) }));
+        return post;
+      }
+      let updated: CommunityPost | null = null;
+      setState((prev) => ({
+        ...prev,
+        community: prev.community.map((c) => {
+          if (c.id !== id) return c;
+          updated = {
+            ...c,
+            ...(patch.title !== undefined ? { title: patch.title } : {}),
+            ...(patch.body !== undefined ? { body: patch.body } : {}),
+            ...(patch.photos !== undefined ? { photos: patch.photos.length ? patch.photos : undefined } : {}),
+            ...(patch.price !== undefined ? { price: patch.price } : {}),
+            ...(patch.marketCategory !== undefined ? { marketCategory: patch.marketCategory } : {}),
+          };
+          return updated;
+        }),
+      }));
+      return updated ?? (stateRef.current.community.find((c) => c.id === id) as CommunityPost);
+    },
+    [],
+  );
+
+  const setCommunityClosed = useCallback(async (id: string, closed: boolean): Promise<void> => {
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      const res = await api.apiUpdateCommunityPost(token, id, { closed });
+      const post = communityPostFromApi(res.post);
+      setState((prev) => ({ ...prev, community: prev.community.map((c) => (c.id === id ? post : c)) }));
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      community: prev.community.map((c) => (c.id === id ? { ...c, closed: closed ? true : undefined } : c)),
+    }));
+  }, []);
+
   /** 댓글 목록 — live 모드면 서버에서 불러와 저장하고 글의 댓글 수를 맞춘다 */
   const loadCommunityComments = useCallback(async (postId: string) => {
     const token = tokenRef.current;
@@ -2678,6 +2788,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toggleFavorite,
       applyToJob,
       addJob,
+      updateJob,
+      deleteJob,
       addSeekerPost,
       removeSeekerPost,
       chatWithApplicant,
@@ -2696,6 +2808,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       loadCommunityPost,
       addCommunityPost,
       deleteCommunityPost,
+      updateCommunityPost,
+      setCommunityClosed,
       loadCommunityComments,
       addCommunityComment,
       removeCommunityComment,
@@ -2750,6 +2864,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toggleFavorite,
       applyToJob,
       addJob,
+      updateJob,
+      deleteJob,
       addSeekerPost,
       removeSeekerPost,
       chatWithApplicant,
@@ -2768,6 +2884,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       loadCommunityPost,
       addCommunityPost,
       deleteCommunityPost,
+      updateCommunityPost,
+      setCommunityClosed,
       loadCommunityComments,
       addCommunityComment,
       removeCommunityComment,

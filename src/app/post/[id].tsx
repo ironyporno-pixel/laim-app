@@ -16,7 +16,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
 import { ProcessBadge } from '@/components/Badges';
-import { CircleIconButton } from '@/components/Buttons';
+import { BottomSheet } from '@/components/BottomSheet';
+import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { ago } from '@/components/CommunityCard';
 import { LoginSheet } from '@/components/LoginSheet';
@@ -25,8 +26,9 @@ import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import { formatNumber } from '@/domain/format';
 import { isReportedHidden } from '@/domain/reports';
+import { pickImages } from '@/utils/photoPicker';
 import { COMMUNITY_KIND_LABEL } from '@/domain/community';
-import type { CommunityKind } from '@/domain/types';
+import type { CommunityKind, CommunityPost, MarketCategory } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
@@ -49,6 +51,8 @@ export default function CommunityPostDetailScreen() {
     addCommunityComment,
     removeCommunityComment,
     deleteCommunityPost,
+    updateCommunityPost,
+    setCommunityClosed,
   } = useApp();
 
   const [triedLoad, setTriedLoad] = useState(false);
@@ -59,6 +63,8 @@ export default function CommunityPostDetailScreen() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [closeBusy, setCloseBusy] = useState(false);
 
   const post = state.community.find((c) => c.id === postId);
 
@@ -132,6 +138,19 @@ export default function CommunityPostDetailScreen() {
       notify(err instanceof Error ? err.message : '삭제하지 못했어요.');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const toggleClosed = async () => {
+    if (!post || closeBusy) return;
+    setCloseBusy(true);
+    try {
+      await setCommunityClosed(post.id, !post.closed);
+      notify(post.closed ? '거래중으로 되돌렸어요' : '거래완료로 표시했어요');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setCloseBusy(false);
     }
   };
 
@@ -236,6 +255,11 @@ export default function CommunityPostDetailScreen() {
                       <Text style={styles.mineTagText}>내 글</Text>
                     </View>
                   ) : null}
+                  {post.kind === 'market' && post.closed ? (
+                    <View style={styles.closedTag}>
+                      <Text style={styles.closedTagText}>거래완료</Text>
+                    </View>
+                  ) : null}
                 </View>
                 <Text style={styles.meta}>
                   {meta ? `${meta} · ` : ''}
@@ -265,7 +289,7 @@ export default function CommunityPostDetailScreen() {
               </View>
             ) : null}
 
-            <Text style={styles.title} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">{post.title}</Text>
+            <Text style={[styles.title, post.closed && styles.closedDim]} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">{post.title}</Text>
             {post.body ? <Text style={styles.body} lineBreakStrategyIOS="hangul-word">{post.body}</Text> : null}
 
             {post.photos && post.photos.length ? (
@@ -307,6 +331,20 @@ export default function CommunityPostDetailScreen() {
                 <Text style={styles.actionText}>{commentCount}</Text>
               </View>
             </View>
+
+            {isMine && post.kind === 'market' ? (
+              <View style={styles.manageRow}>
+                <GhostButton label="수정" icon="create-outline" small onPress={() => setEditOpen(true)} />
+                <GhostButton
+                  label={closeBusy ? '처리 중…' : post.closed ? '거래중으로' : '거래완료'}
+                  icon={post.closed ? 'refresh-outline' : 'checkmark-done-outline'}
+                  small
+                  disabled={closeBusy}
+                  onPress={() => void toggleClosed()}
+                />
+                <GhostButton label="삭제" icon="trash-outline" small onPress={() => setDeleteTarget({ type: 'post', id: post.id })} />
+              </View>
+            ) : null}
           </View>
 
           {/* 댓글 */}
@@ -403,6 +441,18 @@ export default function CommunityPostDetailScreen() {
           onConfirm={() => void confirmDelete()}
           onClose={() => setDeleteTarget(null)}
         />
+        {isMine && post.kind === 'market' ? (
+          <MarketEditSheet
+            visible={editOpen}
+            post={post}
+            onClose={() => setEditOpen(false)}
+            onSave={async (patch) => {
+              await updateCommunityPost(post.id, patch);
+              notify('글을 수정했어요');
+              setEditOpen(false);
+            }}
+          />
+        ) : null}
         <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
         <LoginSheet
           visible={loginOpen}
@@ -414,6 +464,99 @@ export default function CommunityPostDetailScreen() {
         />
       </KeyboardAvoidingView>
     </SwipeBack>
+  );
+}
+
+const MARKET_CATS: MarketCategory[] = ['남은 자재', '중고 공구', '기타'];
+
+/** 장터·나눔 글 수정 시트 — 제목 · 분류 · 가격 · 사진 · 내용 */
+function MarketEditSheet({
+  visible,
+  post,
+  onClose,
+  onSave,
+}: {
+  visible: boolean;
+  post: CommunityPost;
+  onClose: () => void;
+  onSave: (patch: { title: string; body: string; photos: string[]; price: number; marketCategory: MarketCategory }) => Promise<void>;
+}) {
+  const [title, setTitle] = useState(post.title);
+  const [body, setBody] = useState(post.body);
+  const [price, setPrice] = useState(post.price != null ? String(post.price) : '');
+  const [cat, setCat] = useState<MarketCategory>(post.marketCategory ?? '기타');
+  const [photos, setPhotos] = useState<string[]>(post.photos ?? []);
+  const [busy, setBusy] = useState(false);
+  const priceNum = price.length > 0 ? Number(price) : NaN;
+  const valid = title.trim().length > 0 && body.trim().length > 0 && Number.isFinite(priceNum) && priceNum >= 0;
+
+  const save = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    try {
+      await onSave({ title: title.trim(), body: body.trim(), photos, price: priceNum, marketCategory: cat });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      title="글 수정"
+      subtitle="장터·나눔 글을 고쳐요"
+      footer={<PrimaryButton label={busy ? '저장 중…' : '수정 저장'} icon="checkmark-outline" onPress={() => void save()} disabled={!valid || busy} />}>
+      <Text style={styles.editFieldLabel}>분류</Text>
+      <View style={styles.editChipRow}>
+        {MARKET_CATS.map((c) => (
+          <FilterChip key={c} label={c} active={cat === c} onPress={() => setCat(c)} />
+        ))}
+      </View>
+      <Text style={styles.editFieldLabel}>제목</Text>
+      <TextInput value={title} onChangeText={setTitle} style={styles.editInput} placeholder="제목" placeholderTextColor={colors.ink4} maxLength={50} />
+      <Text style={styles.editFieldLabel}>가격 (원)</Text>
+      <TextInput
+        value={price}
+        onChangeText={(v) => setPrice(v.replace(/[^0-9]/g, '').slice(0, 9))}
+        style={styles.editInput}
+        placeholder="예) 30000 (0원이면 무료 나눔)"
+        placeholderTextColor={colors.ink4}
+        keyboardType="number-pad"
+        maxLength={9}
+      />
+      <Text style={styles.editFieldLabel}>사진 (최대 10장)</Text>
+      <View style={styles.editPhotoRow}>
+        {photos.map((uri, i) => (
+          <View key={`${i}-${uri.slice(-12)}`} style={styles.editPhotoWrap}>
+            <Image source={{ uri }} style={styles.editPhotoThumb} contentFit="cover" transition={100} />
+            <PressableScale
+              onPress={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))}
+              style={styles.editPhotoRemove}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="사진 삭제">
+              <Ionicons name="close" size={14} color={colors.ink} />
+            </PressableScale>
+          </View>
+        ))}
+        {photos.length < 10 ? (
+          <PressableScale
+            onPress={async () => {
+              const urls = await pickImages(10 - photos.length);
+              if (urls.length) setPhotos((prev) => [...prev, ...urls].slice(0, 10));
+            }}
+            style={styles.editPhotoAdd}
+            accessibilityRole="button"
+            accessibilityLabel="사진 추가">
+            <Ionicons name="camera-outline" size={22} color={colors.ink3} />
+            <Text style={styles.editPhotoAddText}>{photos.length}/10</Text>
+          </PressableScale>
+        ) : null}
+      </View>
+      <Text style={styles.editFieldLabel}>내용</Text>
+      <TextInput value={body} onChangeText={setBody} style={[styles.editInput, styles.editTextarea]} placeholder="내용" placeholderTextColor={colors.ink4} multiline maxLength={400} />
+    </BottomSheet>
   );
 }
 
@@ -551,5 +694,60 @@ const styles = themedStyles(() =>
     centerBox: { marginTop: 80, alignItems: 'center', gap: 8 },
     centerTitle: { ...type.screenTitle, fontSize: 22, lineHeight: 30, textAlign: 'center' },
     centerText: { ...type.body, color: colors.ink2, textAlign: 'center' },
+    closedTag: {
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 6,
+      backgroundColor: colors.surface3,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    closedTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '800', color: colors.ink2 },
+    closedDim: { opacity: 0.55 },
+    manageRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
+    editFieldLabel: { ...type.chip, color: colors.ink, fontSize: 15, marginTop: 4, marginBottom: -4 },
+    editInput: {
+      minHeight: 48,
+      borderRadius: radius.md,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.line2,
+      paddingHorizontal: 14,
+      paddingVertical: 11,
+      ...type.body,
+      color: colors.ink,
+      fontSize: 15.5,
+    },
+    editTextarea: { minHeight: 96, textAlignVertical: 'top' },
+    editChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    editPhotoRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    editPhotoWrap: { width: 78, height: 78 },
+    editPhotoThumb: { width: 78, height: 78, borderRadius: radius.md, backgroundColor: colors.surface3 },
+    editPhotoRemove: {
+      position: 'absolute',
+      top: -6,
+      right: -6,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.ink2,
+      borderWidth: 2,
+      borderColor: colors.bg,
+    },
+    editPhotoAdd: {
+      width: 78,
+      height: 78,
+      borderRadius: radius.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+      borderStyle: 'dashed',
+    },
+    editPhotoAddText: { ...type.small, color: colors.ink4, fontWeight: '700' },
   }),
 );

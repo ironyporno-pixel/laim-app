@@ -24,6 +24,9 @@ export interface CommunityApiPost {
   createdAt: number;
   mine?: boolean;
   anon?: boolean;
+  /** 장터·나눔 글 거래완료 여부 */
+  closed?: boolean;
+  closedAt?: number | null;
 }
 
 /** 서버 /api/community/:id/comments DTO */
@@ -108,6 +111,7 @@ export function communityPostFromApi(dto: CommunityApiPost): CommunityPost {
     photos: images.length ? images : undefined,
     price: kind === 'market' && typeof dto.price === 'number' ? dto.price : undefined,
     sponsor: kind === 'promo' ? dto.authorName : undefined,
+    closed: kind === 'market' && dto.closed === true ? true : undefined,
   };
   return p;
 }

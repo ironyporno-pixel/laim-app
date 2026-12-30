@@ -422,6 +422,18 @@ export function apiCreateJob(token: string, payload: NewJobPayload): Promise<{ j
   return request('/jobs', { method: 'POST', token, body: payload, timeoutMs: 30000 });
 }
 
+/** PATCH /api/jobs/:id — 내 공고 수정 · 상태 변경(마감/모집중) */
+export type PatchJobPayload = Partial<NewJobPayload> & { status?: '모집중' | '마감' };
+
+export function apiPatchJob(token: string, jobId: string, payload: PatchJobPayload): Promise<{ ok: true; job: Job }> {
+  return request(`/jobs/${encodeURIComponent(jobId)}`, { method: 'PATCH', token, body: payload, timeoutMs: 30000 });
+}
+
+/** DELETE /api/jobs/:id — 내 공고 삭제 */
+export function apiDeleteJob(token: string, jobId: string): Promise<{ ok: true; deleted: string }> {
+  return request(`/jobs/${encodeURIComponent(jobId)}`, { method: 'DELETE', token });
+}
+
 export function apiApply(
   token: string,
   jobId: string,
@@ -566,6 +578,24 @@ export function apiGetCommunityPost(id: string, token?: string | null): Promise<
 /** POST /api/community — 커뮤니티 글쓰기 */
 export function apiCreateCommunityPost(token: string, payload: NewCommunityPostPayload): Promise<{ ok: true; post: CommunityApiPost }> {
   return request('/community', { method: 'POST', token, body: payload, timeoutMs: 30000 });
+}
+
+/** PATCH /api/community/:id — 내 장터·나눔 글 수정 · 거래완료 표시 */
+export interface PatchCommunityPostPayload {
+  title?: string;
+  body?: string;
+  images?: string[];
+  price?: number | null;
+  marketCategory?: string;
+  closed?: boolean;
+}
+
+export function apiUpdateCommunityPost(
+  token: string,
+  id: string,
+  payload: PatchCommunityPostPayload,
+): Promise<{ ok: true; post: CommunityApiPost }> {
+  return request(`/community/${encodeURIComponent(id)}`, { method: 'PATCH', token, body: payload, timeoutMs: 30000 });
 }
 
 /** DELETE /api/community/:id — 내 커뮤니티 글 삭제 */

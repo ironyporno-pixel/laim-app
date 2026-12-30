@@ -327,6 +327,8 @@ export interface CommunityPost {
   price?: number;
   /** 올린 사진 (최대 10장, 데이터 URL) */
   photos?: string[];
+  /** 장터·나눔 글 거래완료 표시 (서버 closed_at) */
+  closed?: boolean;
   /** 내가 직접 올린 글 */
   mine?: boolean;
 }

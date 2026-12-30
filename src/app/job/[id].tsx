@@ -11,6 +11,7 @@ import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, RoleBadges, 
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { LoginSheet } from '@/components/LoginSheet';
+import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
@@ -41,10 +42,12 @@ export default function JobDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string }>();
-  const { state, mode, notify, toggleFavorite, applyToJob } = useApp();
+  const { state, mode, notify, toggleFavorite, applyToJob, updateJob, deleteJob } = useApp();
   const [applyOpen, setApplyOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  const [confirmAction, setConfirmAction] = useState<'close' | 'delete' | null>(null);
+  const [busy, setBusy] = useState(false);
 
   const job = getJob(state, params.id);
   const dong = getDong(state);
@@ -70,6 +73,30 @@ export default function JobDetailScreen() {
 
   const distanceKm = haversineKm(dong.lat, dong.lng, job.lat, job.lng);
   const isMine = !!job.mine;
+
+  const runManage = async (action: 'close' | 'reopen' | 'delete') => {
+    if (busy || !job) return;
+    setBusy(true);
+    try {
+      if (action === 'close') {
+        await updateJob(job.id, { status: '마감' });
+        notify('공고를 마감했어요 · 지원자에게 채용이 끝났다고 알렸어요');
+      } else if (action === 'reopen') {
+        await updateJob(job.id, { status: '모집중' });
+        notify('다시 모집을 시작했어요');
+      } else {
+        await deleteJob(job.id);
+        notify('공고를 삭제했어요');
+        router.back();
+        return;
+      }
+      setConfirmAction(null);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '처리하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setBusy(false);
+    }
+  };
   const contractorTemp = isMine ? state.me.temp : job.contractorTemp;
   const contractorBiz = isMine ? state.me.verifiedBiz : job.contractorBiz;
   const contractorResponse = isMine ? state.me.responseRate : job.contractorResponseRate;
@@ -143,6 +170,19 @@ export default function JobDetailScreen() {
           <Text style={styles.title} lineBreakStrategyIOS="hangul-word" textBreakStrategy="balanced">
             {job.title}
           </Text>
+
+          {/* 내 공고면 — 수정 · 조기 마감/다시 모집 · 삭제 */}
+          {isMine ? (
+            <View style={styles.manageRow}>
+              <GhostButton label="수정" icon="create-outline" small onPress={() => router.push(`/register?edit=${job.id}` as never)} />
+              {job.status === '모집중' ? (
+                <GhostButton label="조기 마감" icon="checkmark-done-outline" small onPress={() => setConfirmAction('close')} />
+              ) : job.status === '마감' && !job.confirmedWith ? (
+                <GhostButton label="다시 모집" icon="refresh-outline" small onPress={() => void runManage('reopen')} />
+              ) : null}
+              <GhostButton label="삭제" icon="trash-outline" small onPress={() => setConfirmAction('delete')} />
+            </View>
+          ) : null}
 
           {/* 핵심 정보 카드 */}
           <View style={styles.infoCard}>
@@ -276,6 +316,19 @@ export default function JobDetailScreen() {
         }}
       />
       <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
+      <ConfirmSheet
+        visible={!!confirmAction}
+        title={confirmAction === 'delete' ? '이 공고를 삭제할까요?' : '공고를 조기 마감할까요?'}
+        message={
+          confirmAction === 'delete'
+            ? '삭제한 공고는 다시 볼 수 없어요.'
+            : '지원자에게 채용이 끝났다고 알려요. 작업 확정 전이면 다시 모집할 수 있어요.'
+        }
+        confirmLabel={confirmAction === 'delete' ? '삭제' : '조기 마감'}
+        busy={busy}
+        onConfirm={() => void runManage(confirmAction === 'delete' ? 'delete' : 'close')}
+        onClose={() => setConfirmAction(null)}
+      />
     </View>
     </SwipeBack>
   );
@@ -465,6 +518,12 @@ const styles = themedStyles(() => StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
     alignItems: 'center',
+  },
+  manageRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
   },
   title: {
     ...type.screenTitle,

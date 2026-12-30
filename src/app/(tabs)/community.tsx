@@ -173,7 +173,9 @@ export default function CommunityScreen() {
       );
     }
     // 전체·인기 = 좋아요·댓글 가중 + 최신 글 가산으로 정렬한 모아보기 피드
-    return tab === 'all' ? sortCommunityPopular(list) : [...list].sort((a, b) => b.createdAt - a.createdAt);
+    const sorted = tab === 'all' ? sortCommunityPopular(list) : [...list].sort((a, b) => b.createdAt - a.createdAt);
+    // 거래완료 글은 아래로 — 거래중인 글이 먼저 보인다
+    return [...sorted].sort((a, b) => Number(!!a.closed) - Number(!!b.closed));
   }, [state.community, blocked, myReports, tab, marketCat, procFilter, query]);
 
   const selectProc = (p: ProcFilter) => {

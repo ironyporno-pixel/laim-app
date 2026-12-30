@@ -14,10 +14,10 @@ import { roleIcon } from '@/components/ProcessIcon';
 import { LoginSheet } from '@/components/LoginSheet';
 import { SwipeBack } from '@/components/SwipeBack';
 import { DONG_LIST, PAY_TYPES, ROLES } from '@/data/seed';
-import { ROLE_META, dateLabelFromToday, formatNumber, formatPay } from '@/domain/format';
+import { ROLE_META, dateLabelFromToday, formatNumber, formatPay, splitRoles } from '@/domain/format';
 import { readRegisterPrefill } from '@/domain/homeCommand';
 import type { PayType, Process, WorkerRole } from '@/domain/types';
-import { getDong, useApp } from '@/store/AppStore';
+import { getDong, getJob, useApp } from '@/store/AppStore';
 import { pickImages } from '@/utils/photoPicker';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
@@ -65,12 +65,14 @@ const QUICK_AMOUNTS: Record<PayType, number[]> = {
 export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { state, addJob, notify, mode } = useApp();
+  const { state, addJob, updateJob, notify, mode } = useApp();
   const [loginOpen, setLoginOpen] = useState(false);
   const myDong = getDong(state);
 
   // 홈 커맨드(공고 쓰기 · "내일 목수 공고 올려줘") → 초안 파라미터로 화면을 미리 채운다
   const params = useLocalSearchParams<{
+    /** 수정할 내 공고 id — 있으면 '공고 수정' 모드 (2026-12-30 내 공고 관리) */
+    edit?: string;
     process?: string;
     role?: string;
     title?: string;
@@ -82,29 +84,42 @@ export default function RegisterScreen() {
   }>();
   const prefill = useMemo(() => readRegisterPrefill(params, Date.now()), [params.t]);
   const prefilled = Object.keys(prefill).length > 0;
+  // 수정 모드 — 내 공고를 불러와 폼을 채운다
+  const editing = useMemo(() => (params.edit ? getJob(state, params.edit) : undefined), [params.edit, state]);
+  const editDays = editing?.startInDays ?? 1;
+  const editCustomDate = useMemo(() => {
+    if (!editing || editDays <= 7) return '';
+    const d = new Date(Date.now() + editDays * 86400000);
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  }, [editing, editDays]);
 
-  const [proc, setProc] = useState<Process | null>(() => prefill.process ?? null);
-  const [roles, setRoles] = useState<WorkerRole[]>(() => prefill.roles ?? ['기공']);
+  const [proc, setProc] = useState<Process | null>(() => prefill.process ?? editing?.process ?? null);
+  const [roles, setRoles] = useState<WorkerRole[]>(() =>
+    prefill.roles ?? (editing ? (splitRoles(editing.role) as WorkerRole[]) : ['기공']),
+  );
   // 역할은 여러 개 고를 수 있다 — 마지막 하나는 해제하지 않는다
   const toggleRole = (r: WorkerRole) => {
     setRoles((prev) =>
       prev.includes(r) ? (prev.length > 1 ? prev.filter((x) => x !== r) : prev) : [...prev, r],
     );
   };
-  const [title, setTitle] = useState(() => prefill.title ?? '');
-  const [payType, setPayType] = useState<PayType>('일당');
-  const [amountDigits, setAmountDigits] = useState(() => (prefill.payAmount ? String(prefill.payAmount) : ''));
+  const [title, setTitle] = useState(() => prefill.title ?? editing?.title ?? '');
+  const [payType, setPayType] = useState<PayType>(() => editing?.payType ?? '일당');
+  const [amountDigits, setAmountDigits] = useState(() =>
+    prefill.payAmount ? String(prefill.payAmount) : editing && editing.payAmount > 0 ? String(editing.payAmount) : '',
+  );
   const [dongName, setDongName] = useState(() => {
     if (prefill.dongName && DONG_LIST.some((d) => d.name === prefill.dongName)) return prefill.dongName;
+    if (editing?.dong && DONG_LIST.some((d) => d.name === editing.dong)) return editing.dong;
     return myDong.name;
   });
   const [locOpen, setLocOpen] = useState(false);
-  const [startDays, setStartDays] = useState(() => prefill.startDays ?? 1);
-  const [startCustom, setStartCustom] = useState(() => prefill.startCustom ?? false);
-  const [startText, setStartText] = useState(() => prefill.startText ?? '');
-  const [urgent, setUrgent] = useState(() => prefill.urgent ?? false);
-  const [memo, setMemo] = useState('');
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [startDays, setStartDays] = useState(() => prefill.startDays ?? (editDays >= 0 && editDays <= 7 ? editDays : 1));
+  const [startCustom, setStartCustom] = useState(() => prefill.startCustom ?? !!editCustomDate);
+  const [startText, setStartText] = useState(() => prefill.startText ?? editCustomDate);
+  const [urgent, setUrgent] = useState(() => prefill.urgent ?? editing?.urgent ?? false);
+  const [memo, setMemo] = useState(() => editing?.memo ?? '');
+  const [photos, setPhotos] = useState<string[]>(() => editing?.photos ?? []);
   const [submitting, setSubmitting] = useState(false);
 
   const amount = useMemo(() => Number(amountDigits || '0'), [amountDigits]);
@@ -120,7 +135,7 @@ export default function RegisterScreen() {
     }
     setSubmitting(true);
     try {
-      await addJob({
+      const payload = {
         process: proc,
         role: roles.join(','),
         title: title.trim(),
@@ -129,9 +144,21 @@ export default function RegisterScreen() {
         dongName,
         startInDays: startCustom && customDays !== null ? customDays : startDays,
         urgent,
-        site: '',
         memo: memo.trim(),
         photos,
+      };
+      if (editing) {
+        await updateJob(editing.id, payload);
+        if (Platform.OS !== 'web') {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        }
+        notify('공고를 수정했어요');
+        router.back();
+        return;
+      }
+      await addJob({
+        ...payload,
+        site: '',
       });
       if (Platform.OS !== 'web') {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -143,7 +170,7 @@ export default function RegisterScreen() {
       );
       router.dismissTo('/home');
     } catch (err) {
-      notify(err instanceof Error ? err.message : '공고를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.');
+      notify(err instanceof Error ? err.message : editing ? '공고를 수정하지 못했어요. 잠시 후 다시 시도해 주세요.' : '공고를 등록하지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {
       setSubmitting(false);
     }
@@ -154,7 +181,7 @@ export default function RegisterScreen() {
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <CircleIconButton icon="close" onPress={() => router.back()} accessibilityLabel="등록 닫기" size={40} />
-        <Text style={styles.headerTitle}>구인 등록</Text>
+        <Text style={styles.headerTitle}>{editing ? '공고 수정' : '구인 등록'}</Text>
         <View style={{ width: 40 }} />
       </View>
 
@@ -163,7 +190,7 @@ export default function RegisterScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets>
-        <Text style={styles.lead}>공정 · 역할 · 제목 · 금액만 넣으면 1분이면 끝나요.</Text>
+        <Text style={styles.lead}>{editing ? '바꿀 내용만 고치고 저장하면 바로 반영돼요.' : '공정 · 역할 · 제목 · 금액만 넣으면 1분이면 끝나요.'}</Text>
         {prefilled ? (
           <View style={styles.prefillNote}>
             <Ionicons name="sparkles" size={14} color={colors.limeInk} />
@@ -383,7 +410,7 @@ export default function RegisterScreen() {
         />
 
         <View style={styles.submitBox}>
-          <PrimaryButton label={submitting ? '등록 중…' : '구인 등록하기'} onPress={submit} disabled={!valid || submitting} />
+          <PrimaryButton label={submitting ? (editing ? '저장 중…' : '등록 중…') : editing ? '수정 저장' : '구인 등록하기'} onPress={submit} disabled={!valid || submitting} />
           {!valid ? (
             <View style={styles.validHintRow}>
               <Ionicons name="information-circle-outline" size={15} color={colors.ink3} />
