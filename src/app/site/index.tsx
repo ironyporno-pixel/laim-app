@@ -1,6 +1,6 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -54,6 +54,9 @@ export default function SiteListScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { notify } = useApp();
+  // 다른 화면(채팅방 확정 카드 등)에서 「현장 노트에 추가」로 넘어오면 새 현장 시트를 미리 채워 연다
+  const params = useLocalSearchParams<{ new?: string; title?: string; address?: string }>();
+  const prefilledRef = useRef(false);
 
   const [sites, setSites] = useState<SiteSummary[]>([]);
   const [filter, setFilter] = useState<SiteFilter>('all');
@@ -105,6 +108,23 @@ export default function SiteListScreen() {
     setFormError(null);
     setCreateOpen(true);
   };
+
+  // 채팅방 확정 카드 → 「현장 노트에 추가」: 제목·주소를 들고 /site?new=1 로 들어오면 새 현장 시트를 바로 연다
+  useEffect(() => {
+    if (prefilledRef.current) return;
+    if (params.new !== '1' && params.new !== 'true') return;
+    prefilledRef.current = true;
+    const title = typeof params.title === 'string' ? params.title : '';
+    const address = typeof params.address === 'string' ? params.address : '';
+    setForm({ ...EMPTY_SITE_FORM, title: title.slice(0, 60), address: address.slice(0, 120) });
+    setFormError(null);
+    setCreateOpen(true);
+    try {
+      router.setParams({ new: undefined, title: undefined, address: undefined } as never);
+    } catch {
+      /* 파라미터 정리는 실패해도 무방 */
+    }
+  }, [params.new, params.title, params.address, router]);
 
   const openJoin = () => {
     setJoinCode('');

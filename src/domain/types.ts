@@ -252,6 +252,10 @@ export type RoomStatus = '지원완료' | '채팅중' | '작업확정' | '작업
 export interface ChatRoom {
   id: string;
   jobId: string;
+  /** 공고 지원으로 열린 방('job', 기본) · 구직글 제안으로 열린 방('proposal') */
+  kind?: 'job' | 'proposal';
+  /** 구직 제안 방이면 연결된 구직글 id */
+  seekerPostId?: string | null;
   /** 상대 이름 */
   peerName: string;
   peerInitial: string;

@@ -217,6 +217,21 @@ export default function RoomScreen() {
 
   const canReview = room.status === '작업완료' && !room.reviewedByMe;
   const regularWorker = regulars.find((r) => r.name === room.peerName);
+  /** 공고가 있는 채팅방이면 상단 배너를 눌러 공고 상세로 간다 */
+  const canOpenJob = !!room.jobId && !!job;
+  const openJob = () => {
+    if (canOpenJob) router.push(`/job/${room.jobId}` as never);
+  };
+  /** 확정 카드의 장소를 들고 현장 노트의 새 현장 시트를 바로 연다 (2026-12-30) */
+  const addToSiteNote = (address: string) => {
+    const title = job?.title || room.jobTitle;
+    router.push(
+      {
+        pathname: '/site',
+        params: { new: '1', title: title.slice(0, 60), address: (address || job?.site || '').slice(0, 120) },
+      } as never,
+    );
+  };
 
   return (
     <SwipeBack>
@@ -286,15 +301,31 @@ export default function RoomScreen() {
         {/* 고정 공고 배너 */}
         <View style={styles.banner}>
           <View style={styles.bannerAccent} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.bannerTitle} numberOfLines={1}>
-              {room.jobTitle}
-            </Text>
-            <Text style={styles.bannerPay} numberOfLines={1}>
-              {room.payLabel}
-            </Text>
-          </View>
-          {room.status === '작업확정' ? (
+          {canOpenJob ? (
+            <PressableScale
+              onPress={openJob}
+              haptic="selection"
+              style={{ flex: 1, minWidth: 0 }}
+              accessibilityRole="button"
+              accessibilityLabel={`${room.jobTitle} 공고 보기`}>
+              <Text style={styles.bannerTitle} numberOfLines={1}>
+                {room.jobTitle}
+              </Text>
+              <Text style={styles.bannerPay} numberOfLines={1}>
+                {room.payLabel}
+              </Text>
+            </PressableScale>
+          ) : (
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.bannerTitle} numberOfLines={1}>
+                {room.jobTitle}
+              </Text>
+              <Text style={styles.bannerPay} numberOfLines={1}>
+                {room.payLabel}
+              </Text>
+            </View>
+          )}
+          {room.kind === 'proposal' ? null : room.status === '작업확정' ? (
             <GhostButton label="작업 완료" onPress={onComplete} small icon="checkmark-circle-outline" />
           ) : room.status === '작업완료' ? (
             room.reviewedByMe ? (
@@ -323,6 +354,7 @@ export default function RoomScreen() {
               fresh={freshMap.get(m.id) ?? 'none'}
               showStatus={m.id === lastMineText?.id}
               delivery={deliveryOf(m)}
+              onAddSite={addToSiteNote}
             />
           ))}
         </ScrollView>
@@ -437,12 +469,14 @@ function MessageRow({
   fresh = 'none',
   showStatus = false,
   delivery = '전송됨',
+  onAddSite,
 }: {
   message: ChatMessage;
   room: ChatRoom;
   fresh?: FreshKind;
   showStatus?: boolean;
   delivery?: DeliveryState;
+  onAddSite?: (address: string) => void;
 }) {
   // 새 말풍선 등장 모션 — 아래에서 톡 올라오며 0.92 → 1로 팝
   const enter = useSharedValue(fresh === 'none' ? 1 : 0);
@@ -492,6 +526,17 @@ function MessageRow({
             {c.payLabel} ({c.payNote})
           </Text>
         </View>
+        {onAddSite ? (
+          <PressableScale
+            onPress={() => onAddSite(c.address)}
+            haptic="light"
+            style={styles.confirmSiteBtn}
+            accessibilityRole="button"
+            accessibilityLabel="이 작업을 현장 노트에 추가">
+            <Ionicons name="business-outline" size={16} color={colors.limeInk} />
+            <Text style={styles.confirmSiteBtnText}>현장 노트에 추가</Text>
+          </PressableScale>
+        ) : null}
       </Animated.View>
     );
   }
@@ -949,6 +994,24 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 22,
     color: colors.ink,
     fontWeight: '600',
+  },
+  confirmSiteBtn: {
+    marginTop: 4,
+    minHeight: 42,
+    borderRadius: radius.pill,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.cardAccent,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+  },
+  confirmSiteBtnText: {
+    ...type.bodyBold,
+    fontSize: 14.5,
+    color: colors.limeInk,
   },
   reviewCard: {
     borderRadius: radius.lg,

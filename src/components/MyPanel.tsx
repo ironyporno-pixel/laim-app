@@ -130,19 +130,29 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
       showsVerticalScrollIndicator={false}>
       <Text style={styles.title}>마이</Text>
 
-        {/* 현장 노트 2·3단계 (2026-12-29) — 맨 위 「내 달력」 · 「내 지갑」 두 칸 (진짜 화면으로 이동) */}
+        {/* 현장 노트 입구 (2026-12-30) — 맨 위 「내 현장」 · 「내 달력」 · 「내 지갑」 세 칸 (진짜 화면으로 이동) */}
         <View style={styles.quickTiles}>
+          <PressableScale
+            onPress={() => navigate(() => router.push('/site' as never))}
+            haptic="light"
+            accessibilityRole="button"
+            accessibilityLabel="내 현장, 현장 노트 열기">
+            <View style={styles.quickIconBox}>
+              <Ionicons name="business-outline" size={21} color={colors.lime} />
+            </View>
+            <Text style={styles.quickTitle}>내 현장</Text>
+            <Text style={styles.quickSub}>현장 노트 · 3D</Text>
+          </PressableScale>
           <PressableScale
             onPress={() => navigate(() => router.push('/site/calendar' as never))}
             haptic="light"
             accessibilityRole="button"
-            accessibilityLabel="내 달력, 내 현장 일정 모아보기"
-            style={styles.quickTile}>
+            accessibilityLabel="내 달력, 내 현장 일정 모아보기">
             <View style={styles.quickIconBox}>
               <Ionicons name="calendar-outline" size={21} color={colors.lime} />
             </View>
             <Text style={styles.quickTitle}>내 달력</Text>
-            <Text style={styles.quickSub}>내 현장 일정 모아보기</Text>
+            <Text style={styles.quickSub}>현장 일정 모아보기</Text>
           </PressableScale>
           <PressableScale
             onPress={() => navigate(() => router.push('/wallet' as never))}
@@ -153,7 +163,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
               <Ionicons name="wallet-outline" size={21} color={colors.lime} />
             </View>
             <Text style={styles.quickTitle}>내 지갑</Text>
-            <Text style={styles.quickSub}>받을 돈 · 나갈 돈 · 내 일당</Text>
+            <Text style={styles.quickSub}>받을 돈 · 나갈 돈</Text>
           </PressableScale>
         </View>
 
