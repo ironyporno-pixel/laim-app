@@ -319,7 +319,8 @@ enum WalkOnDevice3D {
     let cs = CGColorSpaceCreateDeviceRGB()
     let info = CGImageAlphaInfo.noneSkipLast.rawValue
     var image: CGImage?
-    rgba.withUnsafeMutableBytes { raw -> Void in
+    var buf = rgba   // withUnsafeMutableBytes 는 var 버퍼에만 쓸 수 있다 (CGContext 가 그 메모리에 직접 그린다)
+    buf.withUnsafeMutableBytes { raw -> Void in
       guard let ctx = CGContext(
         data: raw.baseAddress, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
         space: cs, bitmapInfo: info
