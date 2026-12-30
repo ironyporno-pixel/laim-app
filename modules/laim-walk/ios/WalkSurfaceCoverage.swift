@@ -271,7 +271,9 @@ final class WalkSurfaceCoverage {
       // 가구 뒤 가림 — 화면의 그 점으로 레이캐스트해서 거의 같은 거리면 보이는 것
       let q = frame.raycastQuery(from: CGPoint(x: CGFloat(pt.x), y: CGFloat(pt.y)), allowing: .estimatedPlane, alignment: .any)
       if let hit = session.raycast(q).first {
-        if Float(hit.distance) + 0.35 + 0.12 * dist < dist { continue }
+        let hp = hit.worldTransform.columns.3
+        let hitDist = simd_distance(camPos, SIMD3<Float>(hp.x, hp.y, hp.z))
+        if hitDist + 0.35 + 0.12 * dist < dist { continue }
       }
       vox.frames += 1
       if angle < vox.bestAngleDeg { vox.bestAngleDeg = angle }
