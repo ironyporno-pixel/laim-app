@@ -167,11 +167,11 @@ export function OnDevice3dResultCard({
           </Text>
           <View style={styles.linkRow}>
             <PressableScale onPress={copyLink} style={styles.linkBtn} haptic="light">
-              <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={15} color={colors.limeInk} />
+              <Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={15} color={colors.onLime} />
               <Text style={styles.linkBtnText}>{copied ? '복사됨' : '링크 복사'}</Text>
             </PressableScale>
             <PressableScale onPress={() => void Share.share({ message: link }).catch(() => {})} style={styles.linkBtn} haptic="light">
-              <Ionicons name="share-outline" size={15} color={colors.limeInk} />
+              <Ionicons name="share-outline" size={15} color={colors.onLime} />
               <Text style={styles.linkBtnText}>보내기</Text>
             </PressableScale>
           </View>
@@ -275,7 +275,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.lime,
   },
-  linkBtnText: { fontSize: 13, fontWeight: '800', color: colors.limeInk },
+  linkBtnText: { fontSize: 13, fontWeight: '800', color: colors.onLime },
   error: { fontSize: 12.5, lineHeight: 17, fontWeight: '600', color: '#FF8A8A' },
   footRow: { flexDirection: 'row', gap: 8 },
   smallBtn: {

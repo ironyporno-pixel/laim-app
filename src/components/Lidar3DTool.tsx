@@ -51,6 +51,9 @@ import { colors, radius, sp } from '@/theme/tokens';
 type Phase = 'camera' | 'capturing' | 'stopping' | 'confirm' | 'baking' | 'done';
 
 const CAPTURE_PRESET = WALK_PRESETS.standard;
+/** topBar 높이 — 아이콘 버튼 42 + 위아래 여백 8×2 = 58. 결과 패널은 이 높이 + 여백(8) 아래에서 시작한다 */
+const TOP_BAR_HEIGHT = 58;
+const PANEL_TOP_GAP = 8;
 
 export function Lidar3DTool({ onClose }: { onClose: () => void }) {
   useKeepAwake();
@@ -361,7 +364,7 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
               <Ionicons
                 name={captureWarning ? 'warning-outline' : 'walk-outline'}
                 size={16}
-                color={captureWarning ? colors.gold : colors.limeInk}
+                color={colors.onLime}
               />
               <Text style={styles.hintText}>{captureBanner}</Text>
             </View>
@@ -377,7 +380,7 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
 
       {/* 3) 모은 프레임 확인 · 4) 만드는 중 · 5) 완성 */}
       {phase === 'confirm' || phase === 'baking' || phase === 'done' ? (
-        <SafeAreaView style={styles.panelRoot} edges={['bottom']} pointerEvents="box-none">
+        <SafeAreaView style={styles.panelRoot} edges={['top', 'bottom']} pointerEvents="box-none">
           <ScrollView style={styles.panelScroll} contentContainerStyle={styles.panelBody} showsVerticalScrollIndicator={false}>
             {stopResult ? (
               <>
@@ -398,11 +401,11 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
 
                 <View style={styles.chipRow}>
                   <View style={[styles.chip, meshSaved && styles.chipOn]}>
-                    <Ionicons name={meshSaved ? 'checkmark' : 'alert-circle-outline'} size={13} color={meshSaved ? colors.limeInk : colors.gold} />
+                    <Ionicons name={meshSaved ? 'checkmark' : 'alert-circle-outline'} size={13} color={meshSaved ? colors.onLime : colors.gold} />
                     <Text style={[styles.chipText, meshSaved && styles.chipTextOn]}>{meshSaved ? 'LiDAR 메시 저장됨' : 'LiDAR 메시 없음'}</Text>
                   </View>
                   <View style={[styles.chip, arFrames > 0 && styles.chipOn]}>
-                    <Ionicons name={arFrames > 0 ? 'checkmark' : 'alert-circle-outline'} size={13} color={arFrames > 0 ? colors.limeInk : colors.gold} />
+                    <Ionicons name={arFrames > 0 ? 'checkmark' : 'alert-circle-outline'} size={13} color={arFrames > 0 ? colors.onLime : colors.gold} />
                     <Text style={[styles.chipText, arFrames > 0 && styles.chipTextOn]}>
                       {arFrames > 0 ? '카메라 위치 저장됨' : '카메라 위치 없음'}
                     </Text>
@@ -604,7 +607,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     top: 0,
     backgroundColor: 'rgba(8,10,7,0.97)',
-    paddingTop: 76,
+    // edges=['top'] 가 안전영역(top inset)을 additive 로 더하므로, Dynamic Island 기기에서도
+    // 헤더(topWrap: inset + 58) 아래에서 내용이 시작한다 (inset + 58 + 8)
+    paddingTop: TOP_BAR_HEIGHT + PANEL_TOP_GAP,
   },
   panelScroll: { flex: 1 },
   panelBody: { paddingHorizontal: sp.md, paddingBottom: 16, gap: 12 },
@@ -631,7 +636,8 @@ const styles = StyleSheet.create({
   },
   chipOn: { backgroundColor: colors.lime },
   chipText: { fontSize: 12.5, fontWeight: '700', color: 'rgba(255,255,255,0.8)' },
-  chipTextOn: { color: colors.limeInk },
+  // 라임 배경 위 글자는 어두운 onLime — limeInk(검은 스킨에서 lime 과 같은 값)을 쓰면 글자가 안 보인다
+  chipTextOn: { color: colors.onLime },
   errBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
