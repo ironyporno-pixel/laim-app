@@ -75,6 +75,7 @@ import { localReportBlockReason } from '@/domain/reports';
 import { CHAT_MAX_PHOTOS, chatMessageFingerprint, demoReplyForMedia } from '@/domain/chatMedia';import * as api from '@/api/client';
 import { publishCallSignal } from '@/call/callSignals';
 import { registerPushTokenForSession, unregisterPushTokenForSession } from '@/utils/push';
+import { cancelWorkReminders, scheduleWorkReminders } from '@/utils/workReminders';
 import type { SyncResponse } from '@/api/client';
 import { currentOAuthClientConfig, isSocialCancel, runNativeSocialLogin, socialLoginErrorText } from '@/auth/socialAuth';
 import {
@@ -1749,10 +1750,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (modeRef.current === 'live' && token) {
       await api.apiConfirmRoom(token, roomId, card);
       await refresh();
+      const info = stateRef.current.rooms.find((r) => r.id === roomId);
+      void scheduleWorkReminders(roomId, card, {
+        jobTitle: info?.jobTitle ?? '작업',
+        peerName: info?.peerName ?? '상대',
+      });
       return;
     }
     const now = Date.now();
     const time = clockLabel(new Date(now));
+    const demoRoom = stateRef.current.rooms.find((r) => r.id === roomId);
+    void scheduleWorkReminders(roomId, card, {
+      jobTitle: demoRoom?.jobTitle ?? '작업',
+      peerName: demoRoom?.peerName ?? '상대',
+    });
     setState((prev) => {
       const room = prev.rooms.find((r) => r.id === roomId);
       if (!room) return prev;
@@ -1822,6 +1833,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const completeJob = useCallback(
     async (roomId: string): Promise<void> => {
+      void cancelWorkReminders(roomId);
       const token = tokenRef.current;
       if (modeRef.current === 'live' && token) {
         try {
