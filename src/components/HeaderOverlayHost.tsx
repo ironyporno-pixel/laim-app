@@ -67,6 +67,7 @@ export function HeaderOverlayHost() {
         <NotificationsPanel
           variant="sheet"
           onOpenAlert={() => fromSheet(() => setAlertOpen(true))}
+          onNavigate={(action) => fromSheet(action)}
         />
       </BottomSheet>
 
