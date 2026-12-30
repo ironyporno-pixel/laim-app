@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
+import { Camera } from 'expo-camera';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
 import { Alert, Linking, Platform, ScrollView, Share, Text, TextInput, View } from 'react-native';
@@ -34,8 +36,13 @@ import {
   type ScanFloorValue,
   type ScanPhoto,
   type ScanPhotoKind,
+  type ScanShareLink,
   type StoredScan,
 } from '@/domain/scanStore';
+import {
+  formatScanShareProgress,
+  scanShareLabelFor,
+} from '@/domain/scanShare';
 import {
   addPhotosToStore,
   deleteScanFromStore,
@@ -46,11 +53,13 @@ import {
   saveScanSettings,
   storedFileExists,
   updateScanInStore,
+  updateScanShareInStore,
 } from '@/domain/scanStorage';
 import { toolFallbackNotice } from '@/domain/toolsCatalog';
 import { colors, sp } from '@/theme/tokens';
 import { pickScanImages } from '@/utils/scanPhotoPicker';
-import { isWalkNativeAvailable } from '../../modules/laim-walk';
+import { ScanShareClientError, deleteScanShare, uploadScanShare } from '@/utils/scanShareApi';
+import { isQuickLookAvailable, isWalkNativeAvailable, presentQuickLook } from '../../modules/laim-walk';
 
 /**
  * 3D 스캔 도구 본문 — /tool/scan 전체 화면(ToolFrame) 안에서 연다.
@@ -153,6 +162,11 @@ export function ScanTool({
   const [viewer, setViewer] = useState<{ scanId: string; photo: ScanPhoto } | null>(null);
   // 벽 목록 표: 700mm 미만 짧은 조각 벽이 많을 때 접어 두고 펼쳐서 본다
   const [shortWallsOpen, setShortWallsOpen] = useState(false);
+  // ── 앱 안 AR Quick Look(빌드 25 · M1) · 원격 공유 링크(「링크 공유」) ──
+  const [linkBusyKey, setLinkBusyKey] = useState<string | null>(null);
+  const [linkProgress, setLinkProgress] = useState<{ key: string; text: string } | null>(null);
+  // 아직 목록에 저장되기 전의 현재 결과에 대해 만든 공유 링크
+  const [quickShare, setQuickShare] = useState<{ scanUrl: string; link: ScanShareLink } | null>(null);
   const autoSavedRef = useRef<string | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -367,6 +381,10 @@ export function ScanTool({
     const res = await deleteScanFromStore(scansRef.current, id);
     if (!res.removed) return;
     applyScans(res.list);
+    // 원격 공유 링크가 있으면 서버에서도 끊는다 (best effort — 실패해도 목록 삭제는 유지)
+    if (res.removed.share?.token) {
+      deleteScanShare(res.removed.share.token).catch(() => {});
+    }
     if (selectedId === id) {
       setSelectedId(null);
       setParsed(null);
@@ -442,6 +460,280 @@ export function ScanTool({
     setViewer({ scanId, photo });
   };
 
+  /* ───── 앱 안 AR Quick Look (빌드 25 · M1) — RoomPlan USDZ 를 Quick Look(AR)으로 띄운다 ───── */
+
+  const arCameraDeniedAlert = (url: string, label: string, message: string) => {
+    Alert.alert('카메라 권한이 필요해요', message, [
+      { text: '닫기', style: 'cancel' },
+      { text: '공유 시트로 내보내기', onPress: () => void shareFileUrl(url, label) },
+      {
+        text: '설정 열기',
+        onPress: () => {
+          Linking.openSettings().catch(() => {});
+        },
+      },
+    ]);
+  };
+
+  const openArQuickLook = async (url: string | null, label: string) => {
+    tapHaptic();
+    if (!url || !storedFileExists(url)) {
+      Alert.alert('3D 파일이 없어요', '이 스캔의 3D 파일(USDZ)이 기기에 남아 있지 않아요. 다시 스캔해 주세요.');
+      return;
+    }
+    if (Platform.OS !== 'ios' || !isQuickLookAvailable()) {
+      Alert.alert(
+        'AR로 보기',
+        'AR로 보기는 앱을 새 빌드(25)로 업데이트하면 열려요. 지금은 공유 시트로 3D 파일을 내보낸 뒤 파일 앱에서 길게 눌러 열 수 있어요.',
+        [
+          { text: '닫기', style: 'cancel' },
+          { text: '공유 시트로 내보내기', onPress: () => void shareFileUrl(url, label) },
+        ],
+      );
+      return;
+    }
+    // AR Quick Look 이 AR 카메라를 쓴다 — 권한이 없으면 먼저 요청하고, 거부면 설정 안내 + 공유 폴백
+    try {
+      const perm = await Camera.getCameraPermissionsAsync();
+      if (!perm.granted) {
+        if (perm.canAskAgain) {
+          const asked = await Camera.requestCameraPermissionsAsync();
+          if (!asked.granted) {
+            arCameraDeniedAlert(
+              url,
+              label,
+              'AR로 보려면 라임 앱의 카메라 권한이 필요해요. 설정에서 카메라를 허용해 주세요.',
+            );
+            return;
+          }
+        } else {
+          arCameraDeniedAlert(
+            url,
+            label,
+            'AR로 보려면 라임 앱의 카메라 권한이 필요해요. 설정에서 카메라를 허용해 주세요.',
+          );
+          return;
+        }
+      }
+    } catch {
+      // 권한 확인을 못 하면 Quick Look 이 자체 안내를 띄운다
+    }
+
+    const res = await presentQuickLook(url);
+    if (res.ok) return;
+    if (res.reason === 'camera_denied') {
+      arCameraDeniedAlert(
+        url,
+        label,
+        'AR로 보려면 라임 앱의 카메라 권한이 필요해요. 설정에서 카메라를 허용해 주세요.',
+      );
+      return;
+    }
+    if (res.reason === 'file_missing' || res.reason === 'bad_url' || res.reason === 'not_usdz') {
+      Alert.alert('AR로 열 수 없어요', '이 스캔의 3D 파일(USDZ)을 찾지 못했어요. 다시 스캔해 주세요.');
+      return;
+    }
+    if (res.reason === 'unsupported_device') {
+      Alert.alert('AR로 보기', '이 기기에서는 AR Quick Look 을 열 수 없어요. 공유 시트로 3D 파일을 내보낼 수 있어요.', [
+        { text: '닫기', style: 'cancel' },
+        { text: '공유 시트로 내보내기', onPress: () => void shareFileUrl(url, label) },
+      ]);
+      return;
+    }
+    // 그 밖의 실패(no_presenter · failed · unsupported 등) → 기존 Share 시트 폴백
+    Alert.alert('AR로 보지 못했어요', '공유 시트로 3D 파일을 내보낸 뒤 파일 앱에서 길게 눌러 AR로 열어 볼 수 있어요.', [
+      { text: '닫기', style: 'cancel' },
+      { text: '공유 시트로 내보내기', onPress: () => void shareFileUrl(url, label) },
+    ]);
+  };
+
+  /* ───── 원격 공유 링크 — USDZ 를 라임 서버에 나눠 올려 https://laim.co.kr/s/<token> 만들기 ───── */
+
+  const createShareLink = async (p: {
+    key: string;
+    scanUrl: string | null;
+    name: string;
+    record: StoredScan | null;
+  }) => {
+    tapHaptic();
+    if (linkBusyKey) return;
+    if (!p.scanUrl || !storedFileExists(p.scanUrl)) {
+      Alert.alert('3D 파일이 없어요', '이 스캔의 3D 파일(USDZ)이 기기에 남아 있지 않아 링크를 만들 수 없어요. 다시 스캔해 주세요.');
+      return;
+    }
+    setLinkBusyKey(p.key);
+    setLinkProgress({ key: p.key, text: '공유 링크 준비 중…' });
+    try {
+      const out = await uploadScanShare(p.scanUrl, scanShareLabelFor(p.name), {
+        onProgress: (done, total) => setLinkProgress({ key: p.key, text: formatScanShareProgress(done, total) }),
+      });
+      const link: ScanShareLink = {
+        token: out.token,
+        url: out.url,
+        createdAt: new Date().toISOString(),
+        bytes: out.bytes,
+      };
+      if (p.record) {
+        const res = await updateScanShareInStore(scansRef.current, p.record.id, link);
+        if (res.record) applyScans(res.list);
+      } else {
+        setQuickShare({ scanUrl: p.scanUrl, link });
+      }
+      showNotice('공유 링크를 만들었어요');
+    } catch (err) {
+      const message =
+        err instanceof ScanShareClientError
+          ? err.message
+          : '공유 링크를 만들지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.';
+      Alert.alert('공유 링크를 만들지 못했어요', message);
+    } finally {
+      setLinkBusyKey(null);
+      setLinkProgress(null);
+    }
+  };
+
+  const copyShareLink = async (url: string) => {
+    tapHaptic();
+    try {
+      await Clipboard.setStringAsync(url);
+      showNotice('공유 링크를 복사했어요');
+    } catch {
+      Alert.alert('복사하지 못했어요', '링크를 길게 눌러 복사해 주세요.');
+    }
+  };
+
+  const shareLinkSheet = async (link: ScanShareLink) => {
+    tapHaptic();
+    try {
+      await Share.share({
+        message: `라임 3D 스캔이에요. 아이폰 사파리에서 열면 AR로 실제 공간에 띄워 볼 수 있어요.\n${link.url}`,
+        url: link.url,
+        title: '라임 3D 스캔',
+      });
+    } catch {
+      // 공유 시트를 닫은 경우
+    }
+  };
+
+  const openShareLinkInBrowser = async (url: string) => {
+    tapHaptic();
+    // 인앱 브라우저 시트는 AR Quick Look 을 못 띄울 수 있어 기본 사파리로 연다
+    Linking.openURL(url).catch(() => {
+      Alert.alert('링크를 열지 못했어요', url);
+    });
+  };
+
+  const removeShareLink = (p: { key: string; link: ScanShareLink; record: StoredScan | null }) => {
+    tapHaptic();
+    const doRemove = async () => {
+      setLinkBusyKey(p.key);
+      try {
+        await deleteScanShare(p.link.token);
+        if (p.record) {
+          const res = await updateScanShareInStore(scansRef.current, p.record.id, null);
+          if (res.record) applyScans(res.list);
+        } else {
+          setQuickShare((cur) => (cur && cur.link.token === p.link.token ? null : cur));
+        }
+        showNotice('공유 링크를 끊었어요');
+      } catch (err) {
+        const message =
+          err instanceof ScanShareClientError
+            ? err.message
+            : '링크를 끊지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.';
+        Alert.alert('링크를 끊지 못했어요', message);
+      } finally {
+        setLinkBusyKey(null);
+      }
+    };
+    Alert.alert(
+      '공유 링크 끊기',
+      '이 링크로는 더 이상 3D 스캔을 볼 수 없어요. 링크를 받은 사람도 바로 열 수 없게 돼요.',
+      [
+        { text: '취소', style: 'cancel' },
+        { text: '링크 끊기', style: 'destructive', onPress: () => void doRemove() },
+      ],
+    );
+  };
+
+  /** 원격 공유 링크 블록 — 결과 카드와 저장 목록 '보내기' 패널이 같이 쓴다 */
+  const renderShareLinkSection = (p: {
+    shareKey: string;
+    scanUrl: string | null;
+    name: string;
+    record: StoredScan | null;
+    link: ScanShareLink | null;
+    compact?: boolean;
+  }) => {
+    const busy = linkBusyKey === p.shareKey;
+    const busyText = linkProgress && linkProgress.key === p.shareKey ? linkProgress.text : '공유 링크 준비 중…';
+    if (p.link) {
+      return (
+        <View style={styles.shareLinkBox}>
+          <Text style={styles.shareLinkLabel}>공유 링크 · 받는 사람은 로그인 없이 열 수 있어요</Text>
+          <Text selectable style={styles.shareLinkUrl}>
+            {p.link.url}
+          </Text>
+          <View style={styles.scanActionRow}>
+            <PressableScale
+              onPress={() => copyShareLink(p.link!.url)}
+              style={[styles.scanSubBtn, styles.scanSubBtnPrimary]}
+              haptic="light"
+            >
+              <Ionicons name="copy-outline" size={15} color={colors.limeInk} />
+              <Text style={styles.scanSubBtnTextPrimary}>복사</Text>
+            </PressableScale>
+            <PressableScale onPress={() => shareLinkSheet(p.link!)} style={styles.scanSubBtn} haptic="light">
+              <Ionicons name="share-outline" size={15} color={colors.ink2} />
+              <Text style={styles.scanSubBtnText}>공유 시트</Text>
+            </PressableScale>
+            <PressableScale
+              onPress={() => openShareLinkInBrowser(p.link!.url)}
+              style={styles.scanSubBtn}
+              haptic="light"
+            >
+              <Ionicons name="open-outline" size={15} color={colors.ink2} />
+              <Text style={styles.scanSubBtnText}>열기</Text>
+            </PressableScale>
+          </View>
+          <PressableScale
+            onPress={() => removeShareLink({ key: p.shareKey, link: p.link!, record: p.record })}
+            style={styles.scanSubBtnFull}
+            haptic="light"
+          >
+            <Ionicons name="link-outline" size={16} color={colors.ink2} />
+            <Text style={styles.scanSubBtnText}>{busy ? '링크 끊는 중…' : '링크 끊기'}</Text>
+          </PressableScale>
+        </View>
+      );
+    }
+    return (
+      <View style={p.compact ? undefined : styles.scanBridgeBox}>
+        <PressableScale
+          onPress={() =>
+            createShareLink({
+              key: p.shareKey,
+              scanUrl: p.scanUrl,
+              name: p.name,
+              record: p.record,
+            })
+          }
+          style={[styles.scanSubBtnFull, styles.scanBridgeBtn, styles.scanSubBtnPrimary]}
+          haptic="light"
+        >
+          <Ionicons name="link-outline" size={16} color={colors.limeInk} />
+          <Text style={styles.scanSubBtnTextPrimary}>{busy ? busyText : '링크 공유 (현장 밖에서 보기)'}</Text>
+        </PressableScale>
+        {p.compact ? null : (
+          <Text style={styles.hintText}>
+            3D 파일을 라임 서버에 올려 공유 링크를 만들어요. 링크를 받은 사람은 로그인 없이 아이폰 사파리에서 AR로
+            실제 공간에 띄워 볼 수 있어요. (최대 60MB)
+          </Text>
+        )}
+      </View>
+    );
+  };
+
   // 현재 결과 뷰: 선택한 저장 스캔 → 없으면 방금 스캔한 결과
   const selected = selectedId ? scans.find((s) => s.id === selectedId) ?? null : null;
 
@@ -473,6 +765,9 @@ export function ScanTool({
     const scanFileOk = storedFileExists(v.scanUrl);
     const jsonFileOk = storedFileExists(v.jsonUrl);
     const heightNote = heightSpreadNote(sum);
+    const shareKey = v.record ? v.record.id : '__current__';
+    const shareLink: ScanShareLink | null =
+      v.record?.share ?? (v.scanUrl && quickShare && quickShare.scanUrl === v.scanUrl ? quickShare.link : null);
     const shortWallCount = sum.walls.filter((w) => w.widthM < SHORT_WALL_M).length;
     const longWallCount = sum.walls.length - shortWallCount;
     // 700mm 미만 조각 벽이 4개 이상이면 기본은 접어 두고 버튼으로 펼친다
@@ -633,6 +928,20 @@ export function ScanTool({
           </View>
         ) : null}
 
+        {/* 앱 안 AR Quick Look (빌드 25 · M1) — 실제 바닥에 1:1로 세워 걸어 다니며 본다 */}
+        {scanFileOk ? (
+          <View style={styles.scanBridgeBox}>
+            <PressableScale
+              onPress={() => openArQuickLook(v.scanUrl, v.record?.name ?? '라임 3D 스캔 (USDZ)')}
+              style={[styles.scanSubBtnFull, styles.scanBridgeBtn, styles.scanSubBtnPrimary]}
+              haptic="medium"
+            >
+              <Ionicons name="cube" size={17} color={colors.limeInk} />
+              <Text style={styles.scanSubBtnTextPrimary}>AR로 보기 — 실제 공간에 띄워 보기</Text>
+            </PressableScale>
+          </View>
+        ) : null}
+
         {scanFileOk || jsonFileOk ? (
           <View style={styles.scanActionRow}>
             {scanFileOk ? (
@@ -657,6 +966,17 @@ export function ScanTool({
             ) : null}
           </View>
         ) : null}
+
+        {/* 원격 공유 링크 — 현장 밖에서도 3D·AR로 보기 (링크를 받은 사람만 · 로그인 불필요) */}
+        {Platform.OS !== 'web' && scanFileOk
+          ? renderShareLinkSection({
+              shareKey,
+              scanUrl: v.scanUrl,
+              name: v.record?.name ?? '라임 3D 스캔',
+              record: v.record,
+              link: shareLink,
+            })
+          : null}
 
         <PressableScale
           onPress={() => shareText(buildSummaryText(sum), '라임 3D 스캔 치수 요약')}
@@ -786,6 +1106,11 @@ export function ScanTool({
                       <View style={styles.savedModeTag}>
                         <Text style={styles.savedModeTagText}>{exportModeLabel(scan.mode)}</Text>
                       </View>
+                      {scan.share ? (
+                        <View style={styles.savedFloorTag}>
+                          <Text style={styles.savedFloorTagText}>공유 중</Text>
+                        </View>
+                      ) : null}
                     </View>
                     <Text style={styles.savedDate}>{formatScanDate(scan.createdAt)}</Text>
                     <View style={styles.savedMetaRow}>
@@ -869,6 +1194,26 @@ export function ScanTool({
                     </View>
                     {shareOpen ? (
                       <View style={styles.savedPanel}>
+                        {scanFileOk ? (
+                          <PressableScale
+                            onPress={() => openArQuickLook(scan.scanUrl, scan.name)}
+                            style={[styles.scanSubBtnFull, styles.scanBridgeBtn, styles.scanSubBtnPrimary]}
+                            haptic="light"
+                          >
+                            <Ionicons name="cube" size={16} color={colors.limeInk} />
+                            <Text style={styles.scanSubBtnTextPrimary}>AR로 보기</Text>
+                          </PressableScale>
+                        ) : null}
+                        {Platform.OS !== 'web' && scanFileOk
+                          ? renderShareLinkSection({
+                              shareKey: scan.id,
+                              scanUrl: scan.scanUrl,
+                              name: scan.name,
+                              record: scan,
+                              link: scan.share ?? null,
+                              compact: true,
+                            })
+                          : null}
                         <PressableScale
                           onPress={() => shareText(buildSummaryText(scan.summary), '라임 3D 스캔 치수 요약')}
                           style={styles.scanSubBtnFull}
@@ -1020,6 +1365,16 @@ export function ScanTool({
                   {parseError ? <Text style={styles.bigNote}>{parseError}</Text> : null}
                 </View>
                 <View style={styles.scanActionRow}>
+                  {scanUrl ? (
+                    <PressableScale
+                      onPress={() => openArQuickLook(scanUrl, '라임 3D 스캔 (USDZ)')}
+                      style={[styles.scanSubBtn, styles.scanSubBtnPrimary]}
+                      haptic="light"
+                    >
+                      <Ionicons name="cube" size={16} color={colors.limeInk} />
+                      <Text style={styles.scanSubBtnTextPrimary}>AR로 보기</Text>
+                    </PressableScale>
+                  ) : null}
                   {scanUrl ? (
                     <PressableScale
                       onPress={() => shareFileUrl(scanUrl, '라임 3D 스캔 (USDZ)')}

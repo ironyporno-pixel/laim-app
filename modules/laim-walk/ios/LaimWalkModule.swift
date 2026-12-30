@@ -1,6 +1,8 @@
 import ExpoModulesCore
 import ARKit
 import AVFoundation
+import QuickLook
+import UIKit
 
 /**
  * LaimTorch — 손전등(후면 카메라 LED 토치) 켜기/끄기 (빌드 22)
@@ -48,6 +50,122 @@ private enum LaimTorch {
 }
 
 /**
+ * LaimQuickLook — 앱 안 AR Quick Look (빌드 25 · 온디바이스 3D 스캔 M1)
+ *
+ *  · RoomPlan 이 내보낸 USDZ(로컬 file://…/laim-scans/<id>.usdz)를 Quick Look(ARQuickLookPreviewItem)으로 띄운다.
+ *    Quick Look 은 USDZ 를 만나면 3D 미리보기와 AR 버튼을 보여 주고, AR 을 누르면 실제 바닥에 1:1 크기로 선다.
+ *  · 카메라 권한이 없으면 미리 denied 를 돌려준다 — 앱이 "설정에서 카메라 허용" 안내를 띄운다(크래시 없음).
+ *  · 파일 없음 · USDZ 아님 · AR 미지원 기기 · 띄울 화면 없음도 ok:false + reason 으로 돌려준다
+ *    — 앱이 기존 공유 시트 폴백을 안내한다.
+ */
+private final class LaimQuickLookPresenter: NSObject, QLPreviewControllerDataSource {
+  static let shared = LaimQuickLookPresenter()
+  private var previewItem: ARQuickLookPreviewItem?
+
+  func setItem(_ url: URL) {
+    previewItem = ARQuickLookPreviewItem(fileAt: url)
+  }
+
+  func numberOfPreviewItems(in controller: QLPreviewController) -> Int {
+    return previewItem == nil ? 0 : 1
+  }
+
+  func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+    if let item = previewItem { return item }
+    return URL(fileURLWithPath: "/nonexistent.usdz") as QLPreviewItem
+  }
+}
+
+private enum LaimQuickLook {
+  static func result(ok: Bool, reason: String? = nil) -> [String: Any] {
+    var out: [String: Any] = ["ok": ok]
+    if let reason = reason {
+      out["reason"] = reason
+    }
+    return out
+  }
+
+  static func resolve(_ promise: Promise, _ value: [String: Any]) {
+    if Thread.isMainThread {
+      promise.resolve(value)
+    } else {
+      DispatchQueue.main.async { promise.resolve(value) }
+    }
+  }
+
+  static func topViewController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let windows = scenes.flatMap { $0.windows }
+    let window = windows.first { $0.isKeyWindow } ?? windows.first
+    var top = window?.rootViewController
+    while let presented = top?.presentedViewController {
+      top = presented
+    }
+    return top
+  }
+
+  static func present(urlString: String, promise: Promise) {
+    // UIKit · ARKit 확인은 모두 메인 스레드에서
+    DispatchQueue.main.async {
+      let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard let url = URL(string: trimmed), url.isFileURL else {
+        promise.resolve(result(ok: false, reason: "bad_url"))
+        return
+      }
+      let path = url.path
+      guard path.lowercased().hasSuffix(".usdz") else {
+        promise.resolve(result(ok: false, reason: "not_usdz"))
+        return
+      }
+      guard FileManager.default.fileExists(atPath: path) else {
+        promise.resolve(result(ok: false, reason: "file_missing"))
+        return
+      }
+      guard ARWorldTrackingConfiguration.isSupported else {
+        promise.resolve(result(ok: false, reason: "unsupported_device"))
+        return
+      }
+
+      // AR 카메라 권한 — 거부돼 있으면 Quick Look 을 띄우지 않고 앱이 설정 안내를 띄우게 한다
+      let status = AVCaptureDevice.authorizationStatus(for: .video)
+      if status == .denied || status == .restricted {
+        promise.resolve(result(ok: false, reason: "camera_denied"))
+        return
+      }
+
+      let show: () -> Void = {
+        DispatchQueue.main.async {
+          guard let top = topViewController() else {
+            resolve(promise, result(ok: false, reason: "no_presenter"))
+            return
+          }
+          let presenter = LaimQuickLookPresenter.shared
+          presenter.setItem(url)
+          let controller = QLPreviewController()
+          controller.dataSource = presenter
+          controller.modalPresentationStyle = .fullScreen
+          top.present(controller, animated: true) {
+            resolve(promise, result(ok: true))
+          }
+        }
+      }
+
+      if status == .notDetermined {
+        AVCaptureDevice.requestAccess(for: .video) { granted in
+          if granted {
+            show()
+          } else {
+            resolve(promise, result(ok: false, reason: "camera_denied"))
+          }
+        }
+      } else {
+        show()
+      }
+    }
+  }
+}
+
+/**
  * LaimWalk — 라임 걷기 스캔 자동 캡처 · AR 두 점 측정 (로컬 Expo 모듈, 빌드 22: 초광각·수동 줌)
  *
  * 화면(WalkCaptureView)이 ARWorldTracking 세션을 돌리며 걸어 다니는 동안
@@ -69,6 +187,10 @@ private enum LaimTorch {
  *  · 회전 캡처: 제자리에서 15° 돌 때마다(0.25s 간격) 프레임 캡처 — 기존 이동(0.15m/0.8s) 캡처는 그대로
  * 빌드 23 추가:
  *  · recognizeDocument(uris, languages?) — 문서 스캔 페이지 이미지들의 글자를 Vision OCR 로 읽는다 (DocumentOCR.swift)
+ *
+ * 빌드 25 추가 (온디바이스 3D 스캔 M1):
+ *  · presentQuickLook(url) — RoomPlan USDZ 를 앱 안 AR Quick Look(QLPreviewController + ARQuickLookPreviewItem)으로 띄운다
+ *    → { ok: true } | { ok: false, reason: "bad_url" | "not_usdz" | "file_missing" | "unsupported_device" | "camera_denied" | "no_presenter" }
  *
  * JS 쪽 사용법은 같은 폴더의 index.ts 참고.
  */
@@ -103,6 +225,12 @@ public class LaimWalkModule: Module {
     //  → { ok, pages: [{ uri, ok, text, lineCount, lines: [{ text, confidence, x, y, w, h }], width, height }], text, durationMs, languages, reason? }
     AsyncFunction("recognizeDocument") { (uris: [String], languages: [String]?) -> [String: Any] in
       return LaimDocumentOCR.recognize(uris: uris, languages: languages)
+    }
+
+    // 앱 안 AR Quick Look (빌드 25 · M1) — RoomPlan USDZ(로컬 file://)를 Quick Look(AR)으로 띄운다
+    //  → { ok: true } 또는 { ok: false, reason: "bad_url" | "not_usdz" | "file_missing" | "unsupported_device" | "camera_denied" | "no_presenter" }
+    AsyncFunction("presentQuickLook") { (url: String, promise: Promise) in
+      LaimQuickLook.present(urlString: url, promise: promise)
     }
 
     View(WalkCaptureView.self) {

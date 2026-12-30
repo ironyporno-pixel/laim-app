@@ -11,6 +11,10 @@
  * 빌드 23: 문서 스캔 글자 인식(OCR) — `isDocumentOcrAvailable()`, `recognizeDocumentPages(uris, languages?)`.
  *   스캔 카메라(VisionKit VNDocumentCameraViewController)는 expo-camera 의 CameraView.scanDocumentAsync 가 맡는다.
  *   빌드 23 이전 바이너리에서는 `{ ok:false, reason:'unsupported' }` 를 돌려준다(크래시 없음).
+ *
+ * 빌드 25: 앱 안 AR Quick Look (온디바이스 3D 스캔 M1) — `isQuickLookAvailable()`, `presentQuickLook(url)`.
+ *   RoomPlan USDZ(로컬 file://…/laim-scans/<id>.usdz)를 앱 안에서 Quick Look(AR)으로 띄운다.
+ *   빌드 25 이전 바이너리에서는 `{ ok:false, reason:'unsupported' }` 를 돌려준다(크래시 없음).
  */
 import { requireOptionalNativeModule, requireNativeViewManager } from 'expo-modules-core';
 import type React from 'react';
@@ -471,5 +475,47 @@ export async function recognizeDocumentPages(
     };
   } catch {
     return emptyOcrResult('failed');
+  }
+}
+
+/* ───────────────────────── 앱 안 AR Quick Look (빌드 25 · M1) ───────────────────────── */
+
+/**
+ * AR Quick Look 결과 — ok:false 사유:
+ *  · bad_url · not_usdz · file_missing · unsupported_device · camera_denied · no_presenter
+ *  · unsupported — 빌드 25 이전 바이너리(네이티브 함수 없음) · failed — 그 밖의 오류
+ */
+export interface QuickLookResult {
+  ok: boolean;
+  reason?: string;
+}
+
+/** 이 바이너리(LaimWalk 빌드 25+)에 앱 안 AR Quick Look 이 들어 있는지 */
+export function isQuickLookAvailable(): boolean {
+  try {
+    return !!(Native && typeof Native.presentQuickLook === 'function');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 로컬 USDZ(file://…/laim-scans/<id>.usdz)를 앱 안 AR Quick Look 으로 띄운다 (빌드 25+).
+ *  · 실제 바닥에 1:1 크기로 서서 걸어 다니며 안팎을 볼 수 있다.
+ *  · 카메라 권한 거부·파일 없음·USDZ 아님·미지원 기기는 ok:false + reason (크래시 없음)
+ *    → 호출 쪽(ScanTool)이 설정 안내나 기존 공유 시트 폴백을 띄운다.
+ *  · 빌드 25 이전 바이너리에서는 { ok:false, reason:'unsupported' }.
+ */
+export async function presentQuickLook(url: string): Promise<QuickLookResult> {
+  if (!url || typeof url !== 'string') return { ok: false, reason: 'bad_url' };
+  if (!isQuickLookAvailable()) return { ok: false, reason: 'unsupported' };
+  try {
+    const raw = await Native.presentQuickLook(url);
+    if (raw && typeof raw === 'object') {
+      return { ok: !!raw.ok, reason: typeof raw.reason === 'string' ? raw.reason : undefined };
+    }
+    return { ok: false, reason: 'failed' };
+  } catch {
+    return { ok: false, reason: 'failed' };
   }
 }

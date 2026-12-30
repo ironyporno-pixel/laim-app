@@ -417,6 +417,18 @@ export const toolStyles = themedStyles(() =>
       borderColor: colors.cardBorder2,
     },
     savedModeTagText: { fontSize: 11, fontWeight: '700', color: colors.ink3 },
+    /* 원격 공유 링크 (「링크 공유」 · 빌드 25) */
+    shareLinkBox: {
+      gap: sp.sm,
+      padding: sp.md,
+      borderRadius: radius.lg,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    shareLinkLabel: { ...type.small, fontSize: 12, fontWeight: '800', color: colors.limeInk },
+    shareLinkUrl: { ...type.small, fontSize: 12.5, color: colors.ink, lineHeight: 18 },
+    shareLinkHint: { ...type.small, fontSize: 11.5, color: colors.ink3, lineHeight: 17 },
     /* 현장 사진 · 360° 파노라마 */
     photoBox: {
       gap: sp.sm,

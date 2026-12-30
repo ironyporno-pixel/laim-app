@@ -229,3 +229,14 @@ projects/laim-app/
 - **순수 규칙** `src/domain/socialAuth.ts` (`tests/socialAuth.test.mjs` 12개): 설정 파싱 · 공급자별 준비 여부 · 응답 해석 · 이름 힌트 · 오류 문구.
 - **화면**: `src/components/SocialLoginButtons.tsx` — 같은 크기 2×2 타일(Apple 첫 자리 · 지침 4.8), 브랜드 색(카카오 노랑 · 네이버 초록 · 구글 흰색 · 애플 검정), 준비 중 배지. `src/app/index.tsx` 는 유리 카드 안에 소셜 타일 + "또는" + 휴대폰 번호 버튼, `LoginSheet.tsx` 는 시트 첫 단계에 같은 타일을 둔다.
 - **개인정보처리방침**(`src/data/seed.ts` TERMS.privacy, `laim-web/privacy/index.html`): 소셜 로그인 수집 항목(계정 식별자 · 이메일 · 닉네임 · 프로필 사진)과 Apple·카카오·네이버·Google 항목 추가.
+
+## 13. 2026-12-30 — 온디바이스 3D 스캔 M1: 앱 안 AR Quick Look + 원격 공유 링크 (빌드 25)
+
+- **AR Quick Look (네이티브 · 빌드 25)** — `modules/laim-walk/ios/LaimWalkModule.swift` 에 `presentQuickLook(url)` 추가. `QLPreviewController` + `ARQuickLookPreviewItem(fileAt:)`로 RoomPlan USDZ(로컬 `file://…/laim-scans/<id>.usdz`)를 앱 안에서 띄운다. 파일 없음 · USDZ 아님 · AR 미지원 · 카메라 권한 거부(`AVCaptureDevice.authorizationStatus`) · 띄울 화면 없음은 `{ ok:false, reason }` 으로 돌려준다(크래시 없음). `LaimWalk.podspec` frameworks 에 `QuickLook` 추가.
+  - JS: `modules/laim-walk/index.ts` — `isQuickLookAvailable()` · `presentQuickLook(url)`. 빌드 25 이전 바이너리에서는 `{ ok:false, reason:'unsupported' }` (크래시 없음).
+  - 화면: `src/components/ScanTool.tsx` 결과 카드 · 저장 목록 '보내기' 패널의 **「AR로 보기」**. 누르기 전 `expo-camera` 로 카메라 권한을 확인하고 거부면 [설정 열기] · [공유 시트로 내보내기] 를 안내한다. 실패하면 기존 Share 시트 폴백.
+- **원격 공유 링크** — 결과 카드 · 저장 목록 '보내기' 패널의 **「링크 공유 (현장 밖에서 보기)」** → 로그인 토큰으로 USDZ 를 768KB 조각으로 나눠 `POST https://laim.co.kr/api/scans/shares` → `/:token/chunk?seq=N` → `/:token/complete` → `https://laim.co.kr/s/<token>` 복사 · 공유 시트 · 열기 · 링크 끊기. 만든 링크는 `StoredScan.share` 에 저장되고(`scanStore.ts` `setScanShare` · `scanStorage.ts` `updateScanShareInStore`) 저장 목록에 `공유 중` 태그가 붙는다. 스캔을 삭제하면 원격 링크도 함께 끊는다(best effort).
+  - 순수 함수 `src/domain/scanShare.ts` (조각 계산 · 라벨 정리 · 세션/마감 응답 해석 · 오류 문구) — `tests/scanShare.test.mjs` 11개.
+  - 업로드 어댑터 `src/utils/scanShareApi.ts` — `expo-file-system` `FileHandle.readBytes` 로 조각씩만 읽고(전체를 메모리에 올리지 않음) 조각마다 2회 재시도, 중간 실패 시 만들던 세션을 지운다. 최대 60MB · 로그인 필요.
+  - 웹 쪽(`laim-web`): `/api/scans/shares/*`(본인만) · 공개 `/s/:token` 페이지(`<a rel="ar">` Apple AR Quick Look) · `/s/:token/model.usdz`(D1 조각 스트림 · Range) · `migrations/0027_scan_shares.sql`.
+- **검증**: `tsc --noEmit` 0오류 · `node --experimental-strip-types --test tests/*.test.mjs` **515/515** · `expo export --platform ios` 성공(6.6MB). Swift 컴파일은 이 환경(Linux)에서 검증 불가 — 빌드 25 에서 확인.

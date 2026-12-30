@@ -44,6 +44,36 @@ export const FLOOR_TAGS = ['지하', '1층', '2층', '3층', '옥상', '계단�
 export type FloorTag = (typeof FLOOR_TAGS)[number];
 export type ScanFloorValue = FloorTag | '';
 
+/**
+ * 원격 공유 링크 — 앱이 USDZ 를 라임 서버에 올려 받은 추측 불가능한 토큰 링크 (빌드 25)
+ *  https://laim.co.kr/s/<32자리 hex> · 받는 사람은 로그인 없이 아이폰 사파리에서 AR로 본다.
+ */
+export type ScanShareLink = {
+  token: string;
+  /** https://laim.co.kr/s/<token> */
+  url: string;
+  /** ISO 8601 — 링크를 만든 때 */
+  createdAt: string;
+  /** 올린 USDZ 바이트 */
+  bytes: number;
+};
+
+const SCAN_SHARE_TOKEN_RE = /^[0-9a-f]{32}$/;
+const SCAN_SHARE_URL_RE = /^https:\/\/laim\.co\.kr\/s\/([0-9a-f]{32})$/;
+
+/** 저장된 공유 링크 검증 — 형식이 맞으면 정리된 값, 아니면 null */
+export function sanitizeScanShareLink(v: unknown): ScanShareLink | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const token = typeof o.token === 'string' ? o.token : '';
+  if (!SCAN_SHARE_TOKEN_RE.test(token)) return null;
+  const url = typeof o.url === 'string' && SCAN_SHARE_URL_RE.test(o.url) ? o.url : `https://laim.co.kr/s/${token}`;
+  const bytes = typeof o.bytes === 'number' && Number.isFinite(o.bytes) && o.bytes > 0 ? Math.floor(o.bytes) : 0;
+  const created = typeof o.createdAt === 'string' && Number.isFinite(Date.parse(o.createdAt)) ? o.createdAt : null;
+  if (!created) return null;
+  return { token, url, createdAt: created, bytes };
+}
+
 export type StoredScan = {
   id: string;
   /** ISO 8601 */
@@ -64,6 +94,8 @@ export type StoredScan = {
   mode?: ScanExportMode;
   /** 스캔에 붙인 현장 사진·파노라마 (최대 SCAN_MAX_PHOTOS 장) */
   photos?: ScanPhoto[];
+  /** 원격 공유 링크(「링크 공유」로 만든 링크) — 없으면 아직 안 올림 */
+  share?: ScanShareLink;
   /** JSON 원문 — 용량이 커서 저장할 때는 비워 둔다(파일로 보관) */
   rawJson?: string;
 };
@@ -155,6 +187,7 @@ export type ScanRecordInput = {
   id?: string;
   mode?: string;
   photos?: ScanPhoto[];
+  share?: ScanShareLink;
 };
 
 /** 새 저장 항목을 만든다 — 이름을 비우면 "스캔 12/26 11:40" 기본 이름 */
@@ -183,8 +216,27 @@ export function createScanRecord(input: ScanRecordInput): StoredScan {
   if (Array.isArray(input.photos) && input.photos.length > 0) {
     record.photos = input.photos.slice(0, SCAN_MAX_PHOTOS);
   }
+  const share = sanitizeScanShareLink(input.share);
+  if (share) record.share = share;
   if (typeof input.rawJson === 'string') record.rawJson = input.rawJson;
   return record;
+}
+
+/** 스캔 하나의 원격 공유 링크를 바꾼다 — null 이면 링크 끊기(share 제거) */
+export function setScanShare(
+  list: StoredScan[],
+  id: string,
+  share: ScanShareLink | null,
+): { list: StoredScan[]; record: StoredScan | null } {
+  let record: StoredScan | null = null;
+  const next = list.map((s) => {
+    if (s.id !== id) return s;
+    const { share: _old, ...rest } = s;
+    const clean = sanitizeScanShareLink(share);
+    record = clean ? { ...rest, share: clean } : rest;
+    return record;
+  });
+  return record ? { list: next, record } : { list, record: null };
 }
 
 /** 같은 스캔(같은 id 또는 같은 원본·복사 jsonUrl)이 목록에 이미 있는지 찾는다 */
@@ -453,6 +505,8 @@ export function deserializeScans(raw: string | null | undefined, max: number = S
       }
       if (photos.length > 0) record.photos = photos.slice(0, SCAN_MAX_PHOTOS);
     }
+    const share = sanitizeScanShareLink(item.share);
+    if (share) record.share = share;
     if (typeof item.rawJson === 'string') record.rawJson = item.rawJson;
 
     const dup = findScanDuplicate(out, record);

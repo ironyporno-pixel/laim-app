@@ -28,11 +28,13 @@ import {
   removeScanPhoto,
   serializeScanSettings,
   serializeScans,
+  setScanShare,
   updateScan,
   type ScanExportMode,
   type ScanPhoto,
   type ScanPhotoKind,
   type ScanSettings,
+  type ScanShareLink,
   type StoredScan,
 } from './scanStore';
 
@@ -227,6 +229,18 @@ export async function updateScanInStore(
   patch: { name?: string; floorTag?: string },
 ): Promise<{ list: StoredScan[]; record: StoredScan | null; stored: boolean }> {
   const res = updateScan(list, id, patch);
+  if (!res.record) return { list, record: null, stored: false };
+  const stored = await persistStoredScans(res.list);
+  return { list: res.list, record: res.record, stored };
+}
+
+/** 스캔 하나의 원격 공유 링크(「링크 공유」)를 저장한다 — null 이면 링크 끊기 */
+export async function updateScanShareInStore(
+  list: StoredScan[],
+  id: string,
+  share: ScanShareLink | null,
+): Promise<{ list: StoredScan[]; record: StoredScan | null; stored: boolean }> {
+  const res = setScanShare(list, id, share);
   if (!res.record) return { list, record: null, stored: false };
   const stored = await persistStoredScans(res.list);
   return { list: res.list, record: res.record, stored };

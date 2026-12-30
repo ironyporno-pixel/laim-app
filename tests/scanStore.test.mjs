@@ -28,11 +28,13 @@ import {
   sanitizeExportMode,
   sanitizeFloorTag,
   sanitizePhotoKind,
+  sanitizeScanShareLink,
   scanSpecLine,
   scanSpecPieces,
   scanPhotoSpec,
   serializeScanSettings,
   serializeScans,
+  setScanShare,
   sortScans,
   updateScan,
 } from '../src/domain/scanStore.ts';
@@ -420,4 +422,51 @@ test('makePhotoId: 시간+무작위 꼬리', () => {
   const d = new Date(2026, 11, 26, 11, 40);
   assert.equal(makePhotoId(d, 'x1y2z'), `photo-${d.getTime().toString(36)}-x1y2z`);
   assert.match(makePhotoId(), /^photo-[0-9a-z]+-[0-9a-z]{1,5}$/);
+});
+
+/* ── 원격 공유 링크(빌드 25 — 「링크 공유」) ── */
+
+test('sanitizeScanShareLink: 32자리 hex 토큰·url 보정·잘못된 값은 null', () => {
+  const token = '0123456789abcdef0123456789abcdef';
+  const ok = sanitizeScanShareLink({ token, url: `https://laim.co.kr/s/${token}`, createdAt: '2026-12-30T03:00:00.000Z', bytes: 12345 });
+  assert.deepEqual(ok, { token, url: `https://laim.co.kr/s/${token}`, createdAt: '2026-12-30T03:00:00.000Z', bytes: 12345 });
+  // url 이 이상하면 토큰으로 다시 만든다
+  assert.equal(sanitizeScanShareLink({ token, url: 'https://evil.example/s/x', createdAt: '2026-12-30T03:00:00.000Z', bytes: 1 }).url, `https://laim.co.kr/s/${token}`);
+  // 잘못된 토큰·날짜·객체 아님
+  assert.equal(sanitizeScanShareLink({ token: 'zz', url: '', createdAt: '2026-12-30T03:00:00.000Z', bytes: 1 }), null);
+  assert.equal(sanitizeScanShareLink({ token, url: '', createdAt: 'nope', bytes: 1 }), null);
+  assert.equal(sanitizeScanShareLink(null), null);
+  assert.equal(sanitizeScanShareLink('x'), null);
+});
+
+test('setScanShare: 링크 붙이기·바꾸기·끊기(null) — 다른 스캔은 그대로', () => {
+  const token = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const link = { token, url: `https://laim.co.kr/s/${token}`, createdAt: '2026-12-30T03:10:00.000Z', bytes: 2048 };
+  const base = [makeRecord({ id: 'a' }), makeRecord({ id: 'b', jsonUrl: 'file:///b.json' })];
+  const r1 = setScanShare(base, 'a', link);
+  assert.equal(r1.record.share.url, link.url);
+  assert.equal(r1.list[0].share.token, token);
+  assert.equal(r1.list[1].share, undefined);
+  assert.equal(base[0].share, undefined, '입력 배열은 그대로');
+  assert.equal(setScanShare(base, 'zzz', link).record, null);
+
+  const r2 = setScanShare(r1.list, 'a', null);
+  assert.equal(r2.record.share, undefined);
+  assert.equal('share' in r2.list[0], false);
+});
+
+test('serializeScans/deserializeScans: 공유 링크가 저장·복원되고 깨진 share 는 버린다', () => {
+  const token = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  const link = { token, url: `https://laim.co.kr/s/${token}`, createdAt: '2026-12-30T03:20:00.000Z', bytes: 4096 };
+  const list = setScanShare([makeRecord({ id: 'a' })], 'a', link).list;
+  const restored = deserializeScans(serializeScans(list));
+  assert.equal(restored.length, 1);
+  assert.deepEqual(restored[0].share, link);
+
+  // 깨진 share 는 무시하고 스캔은 살려 둔다
+  const broken = JSON.parse(serializeScans(list));
+  broken.scans[0].share = { token: 'nope', url: 'https://evil.example', createdAt: 'x' };
+  const restored2 = deserializeScans(JSON.stringify(broken));
+  assert.equal(restored2.length, 1);
+  assert.equal(restored2[0].share, undefined);
 });
