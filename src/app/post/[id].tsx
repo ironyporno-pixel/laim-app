@@ -30,6 +30,7 @@ import { pickImages } from '@/utils/photoPicker';
 import { COMMUNITY_KIND_LABEL } from '@/domain/community';
 import type { CommunityKind, CommunityPost, MarketCategory } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
+import { sharePost } from '@/utils/share';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 const KIND_LABEL: Record<CommunityKind, string> = COMMUNITY_KIND_LABEL;
@@ -203,6 +204,12 @@ export default function CommunityPostDetailScreen() {
           <Text style={styles.headerTitle} numberOfLines={1}>
             커뮤니티 · {KIND_LABEL[post.kind]}
           </Text>
+          <CircleIconButton
+            icon="share-social-outline"
+            onPress={() => void sharePost('post', post.id, post.title)}
+            accessibilityLabel="글 공유하기"
+            size={40}
+          />
           {isMine ? (
             <CircleIconButton
               icon="trash-outline"

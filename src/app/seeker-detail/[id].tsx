@@ -16,6 +16,7 @@ import { SwipeBack } from '@/components/SwipeBack';
 import { ROLE_META, formatPay } from '@/domain/format';
 import { isReportedHidden } from '@/domain/reports';
 import { useApp } from '@/store/AppStore';
+import { sharePost } from '@/utils/share';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 /** 구직자 상세 — 구인 상세(job/[id])와 같은 결: 상단 SwipeBack/뒤로, 카드·배지, 스크롤, 하단 버튼 */
@@ -120,6 +121,13 @@ export default function SeekerDetailScreen() {
             <View style={[styles.heroTop, { top: insets.top + 8 }]}>
               <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" variant="overlay" size={42} />
               <View style={{ flexDirection: 'row', gap: 8 }}>
+                <CircleIconButton
+                  icon="share-social-outline"
+                  onPress={() => void sharePost('seeker', post.id, post.title)}
+                  accessibilityLabel="구직글 공유하기"
+                  variant="overlay"
+                  size={42}
+                />
                 {isMine ? null : (
                   <CircleIconButton
                     icon="ellipsis-horizontal"

@@ -34,6 +34,7 @@ import {
 import { levelOf } from '@/domain/levels';
 import type { Job } from '@/domain/types';
 import { getDong, getJob, myApplicationForJob, useApp } from '@/store/AppStore';
+import { sharePost } from '@/utils/share';
 import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 const MESSAGE_EXAMPLES = ['내일 오전부터 바로 가능합니다', '팀 2인으로 출근 가능해요', '비슷한 현장 경험 많습니다'];
@@ -130,6 +131,13 @@ export default function JobDetailScreen() {
           <View style={[styles.heroTop, { top: insets.top + 8 }]}>
             <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" variant="overlay" size={42} />
             <View style={{ flexDirection: 'row', gap: 8 }}>
+              <CircleIconButton
+                icon="share-social-outline"
+                onPress={() => void sharePost('job', job.id, job.title)}
+                accessibilityLabel="공고 공유하기"
+                variant="overlay"
+                size={42}
+              />
               {isMine ? null : (
                 <CircleIconButton
                   icon="ellipsis-horizontal"
