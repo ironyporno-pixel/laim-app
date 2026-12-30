@@ -1000,7 +1000,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     guidePitch = WalkCoverage.pitchDegrees(of: frame.camera.transform)
     // 빌드 26 · LiDAR 표면 판정 — 안에서 0.5s/1s/0.15s 간격으로 나눠 돌린다
     if meshCaptureActive {
-      surfaceCoverage.tick(frame: frame, now: now)
+      surfaceCoverage.tick(frame: frame, session: session, now: now)
       let pending = surfaceCoverage.pendingCounts()
       if pending.detail > 0,
         let target = surfaceCoverage.nearestTarget(

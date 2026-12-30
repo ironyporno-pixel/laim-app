@@ -243,7 +243,7 @@ final class WalkSurfaceCoverage {
   }
 
   /// 카메라 화면 안 + 레이캐스트로 가려지지 않은 조각만 "봤다" 로 센다 — 0.15초에 한 번, 한 번에 320개까지 (라운드로빈)
-  private func updateVisibility(frame: ARFrame, now: TimeInterval) {
+  private func updateVisibility(frame: ARFrame, session: ARSession, now: TimeInterval) {
     guard now - lastVisibility >= 0.15, voxels.count > 0 else { return }
     lastVisibility = now
     let keys = Array(voxels.keys)
@@ -270,7 +270,7 @@ final class WalkSurfaceCoverage {
       if pt.x < 0 || pt.y < 0 || pt.x > viewport.width || pt.y > viewport.height { continue }
       // 가구 뒤 가림 — 화면의 그 점으로 레이캐스트해서 거의 같은 거리면 보이는 것
       let q = frame.raycastQuery(from: CGPoint(x: CGFloat(pt.x), y: CGFloat(pt.y)), allowing: .estimatedPlane, alignment: .any)
-      if let hit = frame.raycast(q).first {
+      if let hit = session.raycast(q).first {
         if Float(hit.distance) + 0.35 + 0.12 * dist < dist { continue }
       }
       vox.frames += 1
@@ -282,10 +282,10 @@ final class WalkSurfaceCoverage {
   }
 
   /// 매 프레임 불러 준다 — 안에서 0.5초/1초/0.15초 간격으로 알아서 나눠 돌린다
-  func tick(frame: ARFrame, now: TimeInterval) {
+  func tick(frame: ARFrame, session: ARSession, now: TimeInterval) {
     ingest(now: now)
     computeFeatures(now: now)
-    updateVisibility(frame: frame, now: now)
+    updateVisibility(frame: frame, session: session, now: now)
   }
 
   /// 아직 못 찍은 조각 요약 — detail 을 먼저, 없으면 normal
