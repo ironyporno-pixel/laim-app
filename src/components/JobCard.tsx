@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { BorderBeam } from './BorderBeam';
 import { PressableScale } from './PressableScale';
 import { processIcon, processTint } from './ProcessIcon';
 import { ApplicationStatusChip, HiringClosedBadge, MineBadge, ProcessBadge, RoleBadges, UrgentBadge } from './Badges';
@@ -40,6 +41,8 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
       accessibilityLabel={closed ? `${job.title}, 채용 완료` : job.title}>
       {/* 흐리게(opacity)는 안쪽 카드에 — PressableScale 의 누림 opacity 가 바깥 스타일을 덮어쓰기 때문 */}
       <View style={[styles.card, closed && styles.cardClosed]}>
+        {/* 급구 카드 — 라임 테두리를 따라 파란 빛줄기가 한 바퀴 돈다 (모집 중인 급구만 · 채용 완료는 정지) */}
+        {job.urgent && !closed ? <BorderBeam /> : null}
         {job.photos?.[0] || job.imageKey ? (
           <Image
             source={job.photos?.[0] ? { uri: job.photos[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
