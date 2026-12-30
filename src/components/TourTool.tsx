@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 
 import { PressableScale } from '@/components/PressableScale';
+import { AutoRoadviewModal } from '@/components/AutoRoadviewModal';
 import { RoadviewTourViewer } from '@/components/RoadviewTourViewer';
 import { TourSweepModal, type TourSweepMeta, type TourSweepPick } from '@/components/TourSweepModal';
 import {
@@ -83,6 +84,8 @@ export function TourTool() {
   const [notice, setNotice] = useState<string | null>(null);
   /** 360° 한 바퀴 스윕 촬영 모달 — 열려 있으면 그 지점(tourId·이름)을 들고 있다 */
   const [sweep, setSweep] = useState<{ tourId: string; name: string } | null>(null);
+  /** 자동 로드뷰 — 최근 걷기 스캔 한 번으로 지점·파노라마·화살표를 자동으로 만든다 */
+  const [autoOpen, setAutoOpen] = useState(false);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const apply = (list: Tour[]) => {
@@ -308,6 +311,21 @@ export function TourTool() {
     return res.tour;
   };
 
+  /* ───────── 자동 로드뷰 (걷기 스캔 한 번 → 지점·파노라마·화살표 자동) ───────── */
+
+  const handleAutoCreated = useCallback(async (tourId: string) => {
+    const list = await loadTours();
+    apply(list);
+    setSelectedId(tourId);
+    showNotice('걷기 스캔으로 자동 로드뷰를 만들었어요', 3000);
+  }, [showNotice]);
+
+  const handleAutoOpenTour = useCallback((tourId: string) => {
+    setAutoOpen(false);
+    setSelectedId(tourId);
+    setViewer({ tourId, spotId: null });
+  }, []);
+
   /* ───────── 화면 ───────── */
 
   const renderEmpty = () => (
@@ -319,6 +337,17 @@ export function TourTool() {
       <PressableScale onPress={() => void newTour()} style={styles.primaryBtn} haptic="medium">
         <Ionicons name="add" size={20} color={colors.onLime} />
         <Text style={styles.primaryBtnText}>새 현장 투어 만들기</Text>
+      </PressableScale>
+      <PressableScale
+        onPress={() => {
+          tick();
+          setAutoOpen(true);
+        }}
+        style={styles.addTourBtn}
+        haptic="medium"
+      >
+        <Ionicons name="footsteps-outline" size={18} color={colors.limeInk} />
+        <Text style={styles.addTourText}>최근 걷기 스캔으로 자동 로드뷰</Text>
       </PressableScale>
       <View style={styles.steps}>
         <StepRow n={1} text="투어 만들기 — 현장 이름만 정하면 돼요" />
@@ -334,6 +363,17 @@ export function TourTool() {
       <PressableScale onPress={() => void newTour()} style={styles.addTourBtn} haptic="medium">
         <Ionicons name="add" size={18} color={colors.limeInk} />
         <Text style={styles.addTourText}>새 현장 투어 만들기</Text>
+      </PressableScale>
+      <PressableScale
+        onPress={() => {
+          tick();
+          setAutoOpen(true);
+        }}
+        style={styles.autoBtn}
+        haptic="medium"
+      >
+        <Ionicons name="footsteps-outline" size={18} color={colors.limeInk} />
+        <Text style={styles.addTourText}>최근 걷기 스캔으로 자동 로드뷰</Text>
       </PressableScale>
 
       {tours.map((tour) => {
@@ -695,6 +735,17 @@ export function TourTool() {
           onRemoveLink={handleRemoveLink}
         />
       ) : null}
+      {autoOpen ? (
+        <AutoRoadviewModal
+          visible
+          onClose={() => {
+            tick();
+            setAutoOpen(false);
+          }}
+          onCreated={(tourId) => void handleAutoCreated(tourId)}
+          onOpenTour={handleAutoOpenTour}
+        />
+      ) : null}
       {sweep ? (
         <TourSweepModal
           spotName={sweep.name}
@@ -791,6 +842,17 @@ const styles = themedStyles(() =>
       minHeight: 46,
       borderRadius: radius.md,
       backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    autoBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 46,
+      borderRadius: radius.md,
+      backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.limeLine,
     },
