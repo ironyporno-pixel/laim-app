@@ -10,6 +10,7 @@ import {
   DOCK_SIDE,
   DOCK_TAB_LABELS,
   DOCK_TAB_NAMES,
+  DOCK_WRAP_PAD_TOP,
   PLUS_MENU_METRICS,
   PLUS_MENU_SHORTCUTS,
   PLUS_MENU_TOOL_IDS,
@@ -18,6 +19,7 @@ import {
   WRITE_MENU_METRICS,
   dockBottomSpace,
   dockTabSlotWidth,
+  dockTapZoneHeight,
   floatingSheetBottomMargin,
   isCompactPlusMenu,
   plusMenuFits,
@@ -189,4 +191,15 @@ test('+ 메뉴 등록 섹션은 3줄(구인 글 등록·구직 글 등록·커�
   // 390×844 기준 시트가 화면을 다 덥지 않아 배경이 보인다
   assert.equal(plusMenuFits(844, 34, 47), true);
   assert.ok(plusMenuPanelHeight(false) <= 844 - floatingSheetBottomMargin(34) - 47);
+});
+
+test('떠 있는 시트의 도크 탭 층 — 도크 자리(높이·여백)에 맞고 판과 겹치지 않는다', () => {
+  assert.equal(DOCK_WRAP_PAD_TOP, 6);
+  for (const safeBottom of [0, 20, 34]) {
+    // 도크 아래 여백 + 도크 62 + 래퍼 위 6
+    assert.equal(dockTapZoneHeight(safeBottom), dockBottomSpace(safeBottom) + DOCK_HEIGHT + 6);
+    // 판 바닥(floatingSheetBottomMargin)보다 6pt(DOCK_GAP_ABOVE - DOCK_WRAP_PAD_TOP) 만큼 낮게 끝난다 → 판과 겹치지 않는다
+    assert.equal(dockTapZoneHeight(safeBottom), floatingSheetBottomMargin(safeBottom) - (DOCK_GAP_ABOVE - DOCK_WRAP_PAD_TOP));
+  }
+  assert.equal(dockTapZoneHeight(34), 34 + 62 + 6);
 });

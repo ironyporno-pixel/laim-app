@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { Alert, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,6 +12,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
+import { MY_ACTIVITY_TILES, myActivityTileSub } from '@/domain/mySettings';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import type { LevelMetrics } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
@@ -26,18 +27,21 @@ export interface MyPanelProps {
   onNavigate?: (action: () => void) => void;
   /** 로그인 시트 열기 (체험 모드 로그인 카드) */
   onOpenLogin?: () => void;
-  /** 회원 탈퇴 시트 열기 */
-  onOpenWithdraw?: () => void;
+  /** 프로필 카드를 누르면 「내 프로필 · 설정」 카드를 연다 — 호스트가 오버레이를 닫거나 카드를 여는 걸 감싼다 */
+  onOpenSettings?: () => void;
 }
 
 /**
  * 마이 내용 — /(tabs)/my 탭 화면과 헤더 마이 아이콘 오버레이 시트가 함께 쓴다 (2026-12-28 분리).
- * 시트 안에서는 로그인·회원 탈퇴 같은 모달을 호스트가 이어서 열고, 화면 이동은 오버레이를 닫은 뒤에 한다.
+ * 시트 안에서는 로그인 같은 모달을 호스트가 이어서 열고, 화면 이동은 오버레이를 닫은 뒤에 한다.
+ *
+ * 2026-12-30 개편: 본문은 내 정보·내 활동·목록 중심으로 두고, 계정 일(프로필 편집·약관·문의·초기화·탈퇴·로그아웃)은
+ * 프로필 카드를 누르면 열리는 「내 프로필 · 설정」 카드(SettingsSheet)로 옮겼다.
  */
-export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWithdraw }: MyPanelProps) {
+export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSettings }: MyPanelProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { state, mode, regulars, notify, resetDemo, logout } = useApp();
+  const { state, mode, regulars, notify } = useApp();
   const me = state.me;
   const sheet = variant === 'sheet';
   /** 시트에서는 오버레이를 먼저 닫고 이동하도록 호스트가 감싼다 */
@@ -75,19 +79,11 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
     return Array.from(map.entries()).map(([tag, count]) => ({ tag, count }));
   }, [me.tagsReceived]);
 
-  const confirmReset = () => {
-    const run = () => {
-      resetDemo();
-    };
-    if (Platform.OS === 'web') {
-      run();
-      return;
-    }
-    Alert.alert('체험 데이터 초기화', '지원 · 채팅 · 신뢰도 변화를 처음 상태로 되돌려요.', [
-      { text: '취소', style: 'cancel' },
-      { text: '초기화', style: 'destructive', onPress: run },
-    ]);
-  };
+  /** 내 활동 · 목록 카드 타일 부제에 넣는 지금 숫자 */
+  const tileSubCtx = useMemo(
+    () => ({ reviewsCount, tagsCount: me.tagsReceived.length, regularsCount: regulars.length }),
+    [reviewsCount, me.tagsReceived.length, regulars.length],
+  );
 
   // 앱에 로그인된 관리자면 1회용 티켓(60초)을 받아 콘솔에 그대로 입장시킨다.
   // 티켓을 못 받으면 예전처럼 콘솔 로그인 화면으로 보낸다.
@@ -111,11 +107,6 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
     Linking.openURL(`https://laim.co.kr${entryPath}`).catch(() => {
       notify('관리자 콘솔을 열 수 없어요.');
     });
-  };
-
-  const handleLogout = async () => {
-    await logout();
-    navigate(() => router.replace('/'));
   };
 
   return (
@@ -183,13 +174,13 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
           </PressableScale>
         ) : null}
 
-        {/* 통합 계정 프로필 — 누르면 프로필 편집(사진·공정·경력)으로 */}
+        {/* 통합 계정 프로필 — 누르면 「내 프로필 · 설정」 카드가 열리고 첫 줄 「프로필 편집」 으로 닿는다 (2026-12-30) */}
         <PressableScale
-          onPress={() => navigate(() => router.push('/profile' as never))}
+          onPress={() => onOpenSettings?.()}
           haptic="light"
           style={styles.profileCard}
           accessibilityRole="button"
-          accessibilityLabel="프로필 편집, 사진 바꾸기">
+          accessibilityLabel="프로필과 설정 열기">
           <View>
             <Avatar initial={me.initial} size={58} highlight uri={me.photoUri} />
             <View style={styles.avatarCam}>
@@ -332,99 +323,55 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
           </Animated.View>
         ) : null}
 
-        {/* 메뉴 */}
-        <View style={styles.menuCard}>
-          {mode === 'live' && me.isAdmin === true ? (
-            <MenuRow
-              icon="construct-outline"
-              label="관리자 콘솔"
-              sub="운영 현황 · 회원 · 공고 · 신고 · 스킨 설정"
-              onPress={openAdminConsole}
-            />
-          ) : null}
-          <MenuRow
-            icon="chatbubble-ellipses-outline"
-            label="받은 후기"
-            sub={`받은 후기 ${reviewsCount}건 · 평판 ${me.tagsReceived.length}개`}
-            onPress={() => navigate(() => router.push('/reviews' as never))}
-          />
-          <MenuRow
-            icon="clipboard-outline"
-            label="내 활동"
-            sub="지원한 구인 · 올린 구인 · 구직글 · 찜"
-            onPress={() => navigate(() => router.push('/work'))}
-          />
-          <MenuRow
-            icon="people-outline"
-            label="단골 작업자 · 팀"
-            sub={`저장한 단골 ${regulars.length}명 · 채팅으로 바로 다시 부르기`}
-            onPress={() => navigate(() => router.push('/regulars' as never))}
-          />
-          <MenuRow
-            icon="wallet-outline"
-            label="수입 · 미수금"
-            sub="이번 달 입금 완료와 미수금 합계 메모"
-            onPress={() => navigate(() => router.push('/ledger' as never))}
-          />
-          <MenuRow
-            icon="shield-half-outline"
-            label="안전 · 신고 센터"
-            sub="신고 접수 · 차단 목록 · 인증 배지 안내"
-            onPress={() => navigate(() => router.push('/safety' as never))}
-          />
-          <MenuRow
-            icon="help-buoy-outline"
-            label="1:1 문의하기"
-            sub="불편한 점 · 오류 · 제안을 라임 운영팀에 문의"
-            onPress={() => navigate(() => router.push('/inquiry' as never))}
-          />
-          {mode === 'live' ? null : (
-            <MenuRow
-              icon="shield-checkmark-outline"
-              label="인증 센터"
-              sub={
-                me.verifiedPhone && me.verifiedBiz
-                  ? '휴대폰 · 사업자 인증 완료'
-                  : me.verifiedPhone
-                    ? '사업자 인증을 마치면 배지가 달려요'
-                    : me.verifiedBiz
-                      ? '휴대폰 인증을 마치면 배지가 달려요'
-                      : '휴대폰 · 사업자 인증하고 배지 받기'
-              }
-              onPress={() => navigate(() => router.push('/verify' as never))}
-            />
-          )}
-          <MenuRow
-            icon="create-outline"
-            label="프로필 편집"
-            sub="사진 · 주력 공정 · 역할 · 경력 · 자기소개"
-            onPress={() => navigate(() => router.push('/profile'))}
-          />
-          <MenuRow
-            icon="document-text-outline"
-            label="이용약관"
-            onPress={() => navigate(() => router.push('/terms/terms'))}
-          />
-          <MenuRow
-            icon="location-outline"
-            label="위치기반서비스 이용약관"
-            onPress={() => navigate(() => router.push('/terms/location'))}
-          />
-          <MenuRow
-            icon="lock-closed-outline"
-            label="개인정보처리방침"
-            onPress={() => navigate(() => router.push('/terms/privacy'))}
-          />
-          {mode === 'demo' ? (
-            <MenuRow icon="refresh-outline" label="체험 데이터 초기화" sub="처음 상태로 되돌리기" onPress={confirmReset} />
-          ) : null}
-          <MenuRow
-            icon="person-remove-outline"
-            label="회원 탈퇴"
-            sub={mode === 'live' ? '계정과 연결된 데이터를 함께 삭제' : '체험 데이터를 처음 상태로'}
-            onPress={() => onOpenWithdraw?.()}
-          />
-          <MenuRow icon="log-out-outline" label="로그아웃" onPress={handleLogout} last />
+        {/* 관리자 콘솔 — 실서버 관리자에게만 보이는 강조 카드 (자주 쓰는 줄이라 마이 탭에 둔다) */}
+        {mode === 'live' && me.isAdmin === true ? (
+          <PressableScale
+            onPress={openAdminConsole}
+            haptic="light"
+            style={styles.adminCard}
+            accessibilityRole="button"
+            accessibilityLabel="관리자 콘솔">
+            <View style={styles.adminIconBox}>
+              <Ionicons name="construct-outline" size={20} color={colors.lime} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.adminTitle}>관리자 콘솔</Text>
+              <Text style={styles.adminSub} numberOfLines={1}>
+                운영 현황 · 회원 · 공고 · 신고 · 스킨 설정
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.ink4} />
+          </PressableScale>
+        ) : null}
+
+        {/* 내 활동 · 목록 — 줄줄이 메뉴 대신 카드 타일 5칸 (2026-12-30 개편) */}
+        <View style={styles.sectionHead}>
+          <View style={styles.sectionTitleRow}>
+            <View style={styles.sectionDot} />
+            <Text style={styles.sectionTitle}>내 활동 · 목록</Text>
+          </View>
+          <Text style={styles.sectionSub}>프로필 편집 · 약관 · 로그아웃은 위 프로필 카드를 누르면 열려요</Text>
+        </View>
+        <View style={styles.activityGrid}>
+          {MY_ACTIVITY_TILES.map((tile) => (
+            <PressableScale
+              key={tile.key}
+              onPress={() => navigate(() => router.push(tile.route as never))}
+              haptic="light"
+              style={styles.activityTile}
+              accessibilityRole="button"
+              accessibilityLabel={tile.label}>
+              <View style={styles.activityIconBox}>
+                <Ionicons name={tile.icon as IoniconName} size={20} color={colors.lime} />
+              </View>
+              <Text style={styles.activityTitle} numberOfLines={1}>
+                {tile.label}
+              </Text>
+              <Text style={styles.activitySub} numberOfLines={2}>
+                {myActivityTileSub(tile.key, tileSubCtx)}
+              </Text>
+            </PressableScale>
+          ))}
         </View>
 
         <Text style={styles.footBrand}>라임 LAIM · Link. Architecture. Interior. Makers.</Text>
@@ -443,35 +390,6 @@ function Stat({ label, value }: { label: string; value: string }) {
       <Text style={styles.statValue}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
     </View>
-  );
-}
-
-function MenuRow({
-  icon,
-  label,
-  sub,
-  onPress,
-  last,
-}: {
-  icon: IoniconName;
-  label: string;
-  sub?: string;
-  onPress: () => void;
-  last?: boolean;
-}) {
-  return (
-    <PressableScale
-      onPress={onPress}
-      style={[styles.menuRow, !last && styles.menuRowBorder]}
-      accessibilityRole="button"
-      accessibilityLabel={label}>
-      <Ionicons name={icon} size={20} color={colors.limeInk} />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={styles.menuLabel}>{label}</Text>
-        {sub ? <Text style={styles.menuSub}>{sub}</Text> : null}
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={colors.ink4} />
-    </PressableScale>
   );
 }
 
@@ -749,6 +667,17 @@ const styles = themedStyles(() => StyleSheet.create({
     marginTop: 22,
     marginBottom: 10,
   },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  sectionDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.lime,
+  },
   sectionTitle: {
     ...type.header,
     fontSize: 18,
@@ -756,7 +685,8 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   sectionSub: {
     ...type.small,
-    marginTop: 2,
+    marginTop: 3,
+    color: colors.ink3,
   },
   emptyTags: {
     padding: 16,
@@ -848,33 +778,75 @@ const styles = themedStyles(() => StyleSheet.create({
     color: colors.limeInk,
     fontWeight: '700',
   },
-  menuCard: {
+  /** 관리자 콘솔 — 실서버 관리자에게만 보이는 라임 강조 카드 */
+  adminCard: {
     marginTop: 22,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: radius.xl,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.cardAccent,
+  },
+  adminIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+  },
+  adminTitle: {
+    ...type.bodyBold,
+    fontSize: 16.5,
+  },
+  adminSub: {
+    ...type.small,
+    marginTop: 2,
+    color: colors.ink2,
+  },
+  /** 내 활동 · 목록 — 카드 타일 2열 그리드 (마지막 한 칸은 한 줄을 다 채운다) */
+  activityGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  activityTile: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    minHeight: 108,
+    padding: 14,
     borderRadius: radius.xl,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.cardBorder,
-    overflow: 'hidden',
+    gap: 3,
   },
-  menuRow: {
-    flexDirection: 'row',
+  activityIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    justifyContent: 'center',
+    backgroundColor: colors.limeDim,
+    marginBottom: 5,
   },
-  menuRowBorder: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
+  activityTitle: {
+    fontSize: 16.5,
+    lineHeight: 22,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    color: colors.ink,
   },
-  menuLabel: {
-    ...type.bodyBold,
-    fontSize: 15.5,
-  },
-  menuSub: {
-    ...type.small,
-    marginTop: 2,
-    color: colors.ink3,
+  activitySub: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '600',
+    color: colors.ink4,
   },
   footBrand: {
     ...type.small,

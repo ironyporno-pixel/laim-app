@@ -154,9 +154,21 @@ export function dockBottomSpace(safeBottom: number): number {
   return Math.max(Number.isFinite(safeBottom) ? safeBottom : 0, DOCK_PAD_BOTTOM_MIN);
 }
 
+/** 도크를 감싼 래퍼의 위쪽 여백(TabBar dockWrap paddingTop) — 도크를 덮는 떠 있는 시트의 '도크 탭 영역' 이 같은 자리를 쓰도록 맞춘다 */
+export const DOCK_WRAP_PAD_TOP = 6;
+
 /** + 메뉴 시트 판의 아래 여백 — 도크를 덮지 않고 바로 위에 뜨게 한다 */
 export function floatingSheetBottomMargin(safeBottom: number): number {
   return dockBottomSpace(safeBottom) + DOCK_HEIGHT + DOCK_GAP_ABOVE;
+}
+
+/**
+ * 떠 있는 시트(설정 카드 등)가 도크 자리를 눌러 탭을 옮길 때 쓰는 영역의 높이 —
+ * 화면 바닥부터 도크 위 여백까지 = 도크 아래 여백 + 도크 높이 + 래퍼 위 여백.
+ * 떠 있는 판의 아래 여백(floatingSheetBottomMargin)보다 DOCK_GAP_ABOVE - DOCK_WRAP_PAD_TOP(6) 만큼 낮게 끝나 판과 겹치지 않는다.
+ */
+export function dockTapZoneHeight(safeBottom: number): number {
+  return dockBottomSpace(safeBottom) + DOCK_HEIGHT + DOCK_WRAP_PAD_TOP;
 }
 
 /**

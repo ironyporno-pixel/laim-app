@@ -16,6 +16,7 @@ import {
   DOCK_SIDE,
   DOCK_TAB_LABELS,
   DOCK_TAB_NAMES,
+  DOCK_WRAP_PAD_TOP,
   dockBottomSpace,
   tabFabBottom,
   tabHasWriteFab,
@@ -23,6 +24,7 @@ import {
 } from '@/domain/plusMenuLayout';
 import { unreadTotal, useApp } from '@/store/AppStore';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
+import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
 import { GLASS } from '@/theme/spatial';
 import { colors, themedStyles } from '@/theme/tokens';
 
@@ -59,6 +61,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
 
   /** 헤더 알림·마이 오버레이 — 탭을 옮길 때 닫는다 */
   const headerOverlay = useHeaderOverlay();
+  /** 「내 프로필 · 설정」 카드 — 탭을 옮길 때 닫는다 (2026-12-30) */
+  const settingsOpen = useSettingsSheetOpen();
   const [loginOpen, setLoginOpen] = useState(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -109,6 +113,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     const onPress = () => {
       // 헤더 알림 오버레이가 열려 있으면 닫고 탭을 옮긴다
       if (headerOverlay) setHeaderOverlay(null);
+      // 설정 카드가 열려 있으면 닫고 탭을 옮긴다 — 카드가 다른 탭 위에 얹혀 남지 않게
+      if (settingsOpen) setSettingsSheetOpen(false);
       const event = emitter.emit({
         type: 'tabPress',
         target: route.key,
@@ -208,7 +214,7 @@ const styles = themedStyles(() =>
       bottom: 0,
       zIndex: 10,
       paddingHorizontal: DOCK_SIDE,
-      paddingTop: 6,
+      paddingTop: DOCK_WRAP_PAD_TOP,
       backgroundColor: 'transparent',
     },
     dock: {

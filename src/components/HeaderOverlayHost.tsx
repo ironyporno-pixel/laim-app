@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 
 import { AlertSheet } from './AlertSheet';
 import { BottomSheet } from './BottomSheet';
 import { LoginSheet } from './LoginSheet';
 import { MyPanel } from './MyPanel';
 import { NotificationsPanel } from './NotificationsPanel';
+import { SettingsSheet } from './SettingsSheet';
 import { TAB_HEADER_BAR } from './TabTopHeader';
 import { WithdrawSheet } from './WithdrawSheet';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
+import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
 
 /** 시트가 닫히는 애니메이션(220ms) 뒤에 다음 모달·화면을 연다 */
 const AFTER_CLOSE_MS = 280;
@@ -24,11 +26,21 @@ const AFTER_CLOSE_MS = 280;
  */
 export function HeaderOverlayHost() {
   const router = useRouter();
+  const pathname = usePathname();
   const overlay = useHeaderOverlay();
+  const settingsOpen = useSettingsSheetOpen();
   const [loginOpen, setLoginOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  // 화면(탭)이 바뀌면 「내 프로필 · 설정」 카드를 닫는다 — 카드가 다른 화면 위에 얹혀 남지 않게
+  const prevPath = useRef(pathname);
+  useEffect(() => {
+    if (prevPath.current === pathname) return;
+    prevPath.current = pathname;
+    setSettingsSheetOpen(false);
+  }, [pathname]);
 
   const afterClose = useCallback((fn: () => void) => {
     const t = setTimeout(() => {
@@ -77,9 +89,20 @@ export function HeaderOverlayHost() {
           variant="sheet"
           onNavigate={(action) => fromSheet(action)}
           onOpenLogin={() => fromSheet(() => setLoginOpen(true))}
-          onOpenWithdraw={() => fromSheet(() => setWithdrawOpen(true))}
+          onOpenSettings={() => fromSheet(() => setSettingsSheetOpen(true))}
         />
       </BottomSheet>
+
+      {/* 「내 프로필 · 설정」 카드 — 마이 탭 프로필 카드에서 열린다 (2026-12-30 개편).
+          도크 탭은 BottomSheet 의 도크 탭 층이 이 카드를 먼저 닫고 그 탭으로 옮긴다 */}
+      <SettingsSheet
+        visible={settingsOpen}
+        onClose={() => setSettingsSheetOpen(false)}
+        onOpenWithdraw={() => {
+          setSettingsSheetOpen(false);
+          afterClose(() => setWithdrawOpen(true));
+        }}
+      />
 
       {/* 시트 안에서 이어 여는 모달들 */}
       <AlertSheet visible={alertOpen} onClose={() => setAlertOpen(false)} />
@@ -96,7 +119,6 @@ export function HeaderOverlayHost() {
         visible={withdrawOpen}
         onClose={() => {
           setWithdrawOpen(false);
-          setHeaderOverlay(null);
         }}
       />
     </>

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Keyboard,
@@ -27,7 +28,15 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PressableScale } from './PressableScale';
-import { DOCK_SIDE, floatingSheetBottomMargin } from '@/domain/plusMenuLayout';
+import {
+  DOCK_SIDE,
+  DOCK_TAB_LABELS,
+  DOCK_TAB_NAMES,
+  DOCK_WRAP_PAD_TOP,
+  dockBottomSpace,
+  dockTapZoneHeight,
+  floatingSheetBottomMargin,
+} from '@/domain/plusMenuLayout';
 import { GLASS } from '@/theme/spatial';
 import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
@@ -96,6 +105,7 @@ export function BottomSheet({
   aboveDock = false,
   topReserve = 0,
 }: BottomSheetProps) {
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
@@ -269,6 +279,37 @@ export function BottomSheet({
         />
       </Animated.View>
 
+      {floating ? (
+        /* 떠 있는 판 아래 도크 자리(2026-12-30 대표님 지시) — 도크 탭을 누르면 이 판을 먼저 닫고 그 탭 화면으로 옮긴다.
+           스크림 아래로 비치는 도크와 같은 자리·같은 6칸 너비(TabBar 도크와 같은 여백)라 눈에 보이는 도크를 그대로 누른다.
+           ※ Modal 이 도크까지 덮고 있어 이 투명 층이 없으면 도크 대신 스크림만 눌려 닫히기만 한다 */
+        <View
+          style={[
+            styles.dockTapZone,
+            {
+              height: dockTapZoneHeight(insets.bottom),
+              paddingBottom: dockBottomSpace(insets.bottom),
+              paddingTop: DOCK_WRAP_PAD_TOP,
+            },
+          ]}
+          pointerEvents="box-none">
+          {DOCK_TAB_NAMES.map((name) => (
+            <Pressable
+              key={name}
+              style={styles.dockTapCell}
+              onPress={() => {
+                // 닫히는 중이면 두 번 옮기지 않는다
+                if (closingRef.current) return;
+                closeSheet(true);
+                router.navigate(`/(tabs)/${name}` as never);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`${DOCK_TAB_LABELS[name]} 탭으로 이동`}
+            />
+          ))}
+        </View>
+      ) : null}
+
       <Animated.View
         testID="bottom-sheet-panel"
         style={[
@@ -431,6 +472,16 @@ const styles = themedStyles(() => StyleSheet.create({
   backdrop: {
     backgroundColor: colors.scrim,
   },
+  /** 떠 있는 판 아래 도크 자리를 덮는 투명한 탭 층 — 도크와 같은 좌우 여백(DOCK_SIDE + 도크 안쪽 4) */
+  dockTapZone: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    paddingHorizontal: DOCK_SIDE + 4,
+  },
+  dockTapCell: { flex: 1 },
   panel: {
     maxHeight: '90%',
     backgroundColor: colors.bg2,
