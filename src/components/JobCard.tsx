@@ -41,7 +41,7 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
       accessibilityLabel={closed ? `${job.title}, 채용 완료` : job.title}>
       {/* 흐리게(opacity)는 안쪽 카드에 — PressableScale 의 누림 opacity 가 바깥 스타일을 덮어쓰기 때문 */}
       <View style={[styles.card, closed && styles.cardClosed]}>
-        {/* 급구 카드 — 라임 테두리를 따라 파란 빛줄기가 한 바퀴 돈다 (모집 중인 급구만 · 채용 완료는 정지) */}
+        {/* 급구 카드 — 라임 테두리 안쪽을 밝은 라임 빛줄기가 천천히 한 바퀴 돈다 (모집 중인 급구만 · 채용 완료는 정지) */}
         {job.urgent && !closed ? <BorderBeam /> : null}
         {job.photos?.[0] || job.imageKey ? (
           <Image
