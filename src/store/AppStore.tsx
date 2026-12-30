@@ -646,6 +646,8 @@ export interface NewCommunityInput {
   body: string;
   price?: number;
   photos?: string[];
+  /** 익명으로 올리기 (현장톡 · 단가·일당 · 주의·미수금만) */
+  anon?: boolean;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -2208,6 +2210,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           process: input.kind === 'market' ? undefined : input.process,
           marketCategory: input.kind === 'market' ? input.marketCategory : undefined,
           price: input.kind === 'market' ? input.price : undefined,
+          anon: input.anon ? true : undefined,
         });
         const post = communityPostFromApi(res.post);
         setState((prev) => ({ ...prev, community: [post, ...prev.community.filter((c) => c.id !== post.id)] }));
@@ -2220,8 +2223,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         kind: input.kind,
         process: input.process,
         marketCategory: input.kind === 'market' ? input.marketCategory : undefined,
-        author: stateRef.current.me.name,
-        initial: stateRef.current.me.initial || stateRef.current.me.name.charAt(0) || '나',
+        author: input.anon
+          ? `익명의 ${input.process ? `${input.process} 작업자` : '현장 작업자'}`
+          : stateRef.current.me.name,
+        initial: input.anon
+          ? '익'
+          : stateRef.current.me.initial || stateRef.current.me.name.charAt(0) || '나',
+        anon: input.anon ? true : undefined,
         title: input.title.trim(),
         body: input.body.trim(),
         likes: 0,

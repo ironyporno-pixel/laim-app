@@ -23,6 +23,7 @@ export interface CommunityApiPost {
   comments?: number;
   createdAt: number;
   mine?: boolean;
+  anon?: boolean;
 }
 
 /** 서버 /api/community/:id/comments DTO */
@@ -37,8 +38,44 @@ export interface CommunityApiComment {
   mine?: boolean;
 }
 
+/** 글쓰기 카테고리 7개 — '전체·인기'는 모아보기 피드라 여기 없다 */
+export const COMMUNITY_KINDS: CommunityKind[] = ['review', 'pay', 'warn', 'sos', 'tip', 'market', 'promo'];
+
+/** 8대 메뉴 라벨 (전체·인기 피드 포함) */
+export const COMMUNITY_KIND_LABEL: Record<CommunityKind, string> = {
+  review: '현장톡',
+  pay: '단가·일당',
+  warn: '주의·미수금',
+  sos: '현장 SOS',
+  tip: '시공 노하우',
+  market: '장터·나눔',
+  promo: '팀·업체 홍보',
+};
+
+/** 익명으로 올릴 수 있는 카테고리 — 현장톡 · 단가·일당 · 주의·미수금 */
+export const COMMUNITY_ANON_KINDS: CommunityKind[] = ['review', 'pay', 'warn'];
+
+export function isCommunityAnonKind(kind: CommunityKind): boolean {
+  return COMMUNITY_ANON_KINDS.includes(kind);
+}
+
 export function isCommunityKind(v: unknown): v is CommunityKind {
-  return v === 'review' || v === 'tip' || v === 'market' || v === 'promo';
+  return typeof v === 'string' && (COMMUNITY_KINDS as string[]).includes(v);
+}
+
+/** '전체·인기' 피드 점수 — 좋아요·댓글 가중 + 최신 글 가산 (시간이 지나면 천천히 식는다) */
+export function communityPopularityScore(p: Pick<CommunityPost, 'likes' | 'comments' | 'createdAt'>, now: number): number {
+  const ageH = Math.max(0, now - p.createdAt) / 3_600_000;
+  const heat = p.likes * 3 + p.comments * 5 + 4;
+  return heat / Math.pow(ageH + 2, 0.6);
+}
+
+/** '전체·인기' 피드 정렬 — 점수 높은 순, 같으면 최신 순 (원본은 바꾸지 않는다) */
+export function sortCommunityPopular(posts: CommunityPost[], now: number = Date.now()): CommunityPost[] {
+  return [...posts].sort((a, b) => {
+    const d = communityPopularityScore(b, now) - communityPopularityScore(a, now);
+    return d !== 0 ? d : b.createdAt - a.createdAt;
+  });
 }
 
 function asProcess(v: unknown): Process | undefined {
@@ -67,6 +104,7 @@ export function communityPostFromApi(dto: CommunityApiPost): CommunityPost {
     comments: Number(dto.comments ?? 0),
     createdAt: Number(dto.createdAt ?? Date.now()),
     mine: !!dto.mine,
+    anon: dto.anon === true,
     photos: images.length ? images : undefined,
     price: kind === 'market' && typeof dto.price === 'number' ? dto.price : undefined,
     sponsor: kind === 'promo' ? dto.authorName : undefined,

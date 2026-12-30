@@ -27,7 +27,7 @@ import { HeaderRightActions } from '@/components/HeaderRightActions';
 import { PressableScale } from '@/components/PressableScale';
 import { SpatialHero } from '@/components/SpatialHero';
 import { timeAgo } from '@/domain/format';
-import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import {
   walkSplatCardLines,
   walkSplatIsActive,
@@ -56,10 +56,13 @@ const SCAN_THUMB = require('@/assets/home/spatial-thumb.png');
 const NATIVE_DRIVER = Platform.OS !== 'web';
 
 const COMMUNITY_KIND_LABEL: Record<CommunityKind, string> = {
-  review: '작업후기',
-  tip: '기술공유',
-  market: '중고장터',
-  promo: '셀프홍보',
+  review: '현장톡',
+  pay: '단가·일당',
+  warn: '주의·미수금',
+  sos: '현장 SOS',
+  tip: '시공 노하우',
+  market: '장터·나눔',
+  promo: '팀·업체 홍보',
 };
 
 /** 현장 도구 바로가기 — 2×2 카드 (2026-12-28 확정 시안: 아이콘 · 이름 · 한 줄 설명) */
@@ -266,7 +269,7 @@ export default function HomeScreen() {
         style={styles.flex}
         contentContainerStyle={{
           paddingTop: 0,
-          paddingBottom: tabScrollPaddingBottom(insets.bottom),
+          paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
         }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"

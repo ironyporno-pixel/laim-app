@@ -9,7 +9,7 @@ import { BrandFoot } from '@/components/BrandFoot';
 import { PressableScale } from '@/components/PressableScale';
 import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { clockLabel } from '@/domain/format';
-import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import type { ChatRoom } from '@/domain/types';
 import { sortedRooms, useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
@@ -61,7 +61,7 @@ export default function ChatsScreen() {
             styles.content,
             {
               paddingTop: tabTopHeaderContentPadTop(10),
-              paddingBottom: tabScrollPaddingBottom(insets.bottom),
+              paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
             },
           ]}
           showsVerticalScrollIndicator={false}>

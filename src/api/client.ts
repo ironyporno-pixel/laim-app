@@ -549,6 +549,8 @@ export interface NewCommunityPostPayload {
   process?: string;
   marketCategory?: string;
   price?: number;
+  /** 익명으로 올리기 (현장톡 · 단가·일당 · 주의·미수금만) */
+  anon?: boolean;
 }
 
 /** GET /api/community — 커뮤니티 글 목록 (내가 신고한 글 · 숨김 글 제외) */

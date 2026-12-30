@@ -15,7 +15,8 @@ import { SeekerCard } from '@/components/SeekerCard';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { formatRadiusLabel } from '@/domain/format';
-import { tabFabBottom, tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { setJobsBoard } from '@/store/JobsBoardStore';
 import {
   filteredJobItems,
   getDong,
@@ -24,7 +25,7 @@ import {
   type SeekerSortMode,
 } from '@/store/AppStore';
 import { isReportedHidden } from '@/domain/reports';
-import { colors, radius, shadow, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
 const SEEKER_SORTS: { key: SeekerSortMode; icon: 'sparkles-outline' | 'speedometer-outline' | 'briefcase-outline' | 'calendar-outline' }[] = [
   { key: '추천순', icon: 'sparkles-outline' },
@@ -70,6 +71,11 @@ export default function JobsScreen() {
   // 보드를 바꾸면 펼쳐 둔 공정 패널은 닫는다
   useEffect(() => {
     setProcessOpen(false);
+  }, [board]);
+
+  // 하단 도크 위 글쓰기 FAB(WriteFab)가 이 보드에 따라 구인(/register) · 구직(/seeker)으로 가도록 알린다
+  useEffect(() => {
+    setJobsBoard(board);
   }, [board]);
 
   // 당겨서 새로고침 — 실서버 모드면 서버에서 다시 받아 온다
@@ -373,16 +379,6 @@ export default function JobsScreen() {
       {/* 고정 상단 헤더 — 홈처럼 LAIM 워드마크·호흡 점 + 동네 칩 + 알림 종·마이 아이콘 (스크롤해도 제자리) */}
       <TabTopHeader topInset={insets.top} backdrop />
 
-      {/* 우하단 구인 등록 플로팅 버튼 — 커뮤니티 글쓰기 버튼과 같은 모양·같은 자리 (도크 바로 위) */}
-      <PressableScale
-        onPress={() => (mode === 'live' ? router.push('/register' as never) : setLoginOpen(true))}
-        haptic="medium"
-        style={[styles.writeBtn, { bottom: tabFabBottom(insets.bottom) }]}
-        accessibilityRole="button"
-        accessibilityLabel="구인 등록">
-        <Ionicons name="create-outline" size={24} color={colors.onLime} />
-      </PressableScale>
-
       <LoginSheet
         visible={loginOpen}
         aboveDock
@@ -403,22 +399,6 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 4,
     paddingBottom: 120,
-  },
-  writeBtn: {
-    position: 'absolute',
-    right: 16,
-    bottom: 18,
-    zIndex: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.lime,
-    ...shadow,
-    shadowColor: colors.lime,
-    shadowOpacity: 0.45,
-    shadowRadius: 16,
   },
   /** 검색 버튼만 남은 줄 — 버튼 높이(42)에 맞춰 줄을 줄이고 아래 탭 줄과 붙지 않게 여백을 둔다 */
   topBar: {

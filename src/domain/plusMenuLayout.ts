@@ -23,27 +23,48 @@ export const DOCK_GAP_ABOVE = 12;
 export const TAB_FAB_SIZE = 56;
 export const TAB_FAB_GAP = 14;
 
-/** 도크에 표시하는 탭 이름 — 왼쪽 2개 · [+ 중앙] · 오른쪽 2개 (확정 B안: 홈 · 구인구직 · + · 채팅 · 마이) */
-export const DOCK_TAB_NAMES = ['home', 'jobs', 'chats', 'my'] as const;
+/**
+ * 도크에 표시하는 탭 이름 — 6칸 (2026-12-30 개편: `+`를 빼고 6칸으로 되돌림)
+ *  홈 · 구인구직 · 커뮤니티 · 도구 · 채팅 · 마이
+ */
+export const DOCK_TAB_NAMES = ['home', 'jobs', 'community', 'tools', 'chats', 'my'] as const;
 export type DockTabName = (typeof DOCK_TAB_NAMES)[number];
 
 /** 도크 탭 라벨 */
 export const DOCK_TAB_LABELS: Record<DockTabName, string> = {
   home: '홈',
   jobs: '구인구직',
+  community: '커뮤니티',
+  tools: '도구',
   chats: '채팅',
   my: '마이',
 };
 
-/** 도크 크기 토큰 (2026-12-28 통화 승인 — 라벨 10/12pt · 아이콘 20 · + 버튼 40/20/24 · 슬롯 46) */
+/**
+ * 도크 6칸 크기 토큰 (2026-12-30 시안 v2 `laim-write-fab-mock-v2.png` 확정)
+ *  · 아이콘 18 · 라벨 9.5 · 아이콘–라벨 간격 1
+ */
 export const DOCK_METRICS = {
-  labelSize: 10,
-  labelLineHeight: 12,
-  iconSize: 20,
-  plusSlotWidth: 46,
-  plusBtnSize: 40,
-  plusBtnRadius: 20,
-  plusIconSize: 24,
+  labelSize: 9.5,
+  labelLineHeight: 11.5,
+  iconSize: 18,
+  iconGap: 1,
+} as const;
+
+/** 활성 탭 점(탭바 인디케이터) 크기 — 비활성 탭도 같은 자리를 비워 둔다 */
+export const DOCK_DOT_SIZE = 4;
+
+/**
+ * 글쓰기 FAB 위 3줄 메뉴(홈·도구·채팅·마이에서 누를 때) — 도크 오른쪽 끝과 같은 선(DOCK_SIDE)에 맞춘다
+ */
+export const WRITE_MENU_METRICS = {
+  width: 244,
+  gapAboveFab: 12,
+  radius: 20,
+  headerHeight: 38,
+  rowHeight: 58,
+  rowIcon: 36,
+  rowIconGlyph: 18,
 } as const;
 
 /** 도크에서 빠진 커뮤니티는 + 시트 '바로 가기' 한 줄로 이동한다 (탭 라우트 자체는 그대로 유지) */
@@ -162,9 +183,9 @@ export function plusMenuFits(winH: number, safeBottom: number, topInset = 20): b
 /* ───── 도크 한 칸 너비 계산 (6+1 → 4+1 로 줄면서 여유가 생김) ───── */
 
 /** 도크 안쪽에서 탭 하나가 차지하는 너비 — [좌우 여백][4탭][+ 버튼][4탭] */
-export function dockTabSlotWidth(winW: number, plusSlotWidth: number = DOCK_METRICS.plusSlotWidth, innerPad = 4): number {
+export function dockTabSlotWidth(winW: number, innerPad = 4): number {
   const dockW = winW - DOCK_SIDE * 2;
-  const inner = dockW - innerPad * 2 - plusSlotWidth;
+  const inner = dockW - innerPad * 2;
   return Math.max(0, inner / DOCK_TAB_NAMES.length);
 }
 

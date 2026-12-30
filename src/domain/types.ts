@@ -290,8 +290,12 @@ export interface Dong {
 export type DateFilter = '전체' | '오늘' | '내일' | '이번 주';
 
 
-/** 커뮤니티 4개 탭 — 작업후기 · 기술공유 · 중고장터 · 셀프홍보 */
-export type CommunityKind = 'review' | 'tip' | 'market' | 'promo';
+/**
+ * 커뮤니티 8대 메뉴 중 글쓰기 카테고리 7개 (2026-12-30 개편 — '전체·인기'는 모아보기 피드라 제외)
+ *  · review 현장톡 · pay 단가·일당 · warn 주의·미수금 · sos 현장 SOS · tip 시공 노하우 · market 장터·나눔 · promo 팀·업체 홍보
+ *  · DB `cat` 값은 기존 4개(review·tip·market·promo)를 그대로 두고 새 3개(pay·warn·sos)만 추가했다.
+ */
+export type CommunityKind = 'review' | 'pay' | 'warn' | 'sos' | 'tip' | 'market' | 'promo';
 
 /** 중고장터 분류 */
 export type MarketCategory = '남은 자재' | '중고 공구' | '기타';
@@ -317,6 +321,8 @@ export interface CommunityPost {
   createdAt: number;
   /** 셀프홍보(또는 업체 글)의 업체명 */
   sponsor?: string;
+  /** 익명 글 (현장톡 · 단가·일당 · 주의·미수금) — 서버가 다른 사람에게 작성자 정보를 가린다 */
+  anon?: boolean;
   /** 중고장터 가격 (원) */
   price?: number;
   /** 올린 사진 (최대 10장, 데이터 URL) */

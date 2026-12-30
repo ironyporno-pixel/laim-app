@@ -25,16 +25,12 @@ import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import { formatNumber } from '@/domain/format';
 import { isReportedHidden } from '@/domain/reports';
+import { COMMUNITY_KIND_LABEL } from '@/domain/community';
 import type { CommunityKind } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
-const KIND_LABEL: Record<CommunityKind, string> = {
-  review: '작업후기',
-  tip: '기술공유',
-  market: '중고장터',
-  promo: '셀프홍보',
-};
+const KIND_LABEL: Record<CommunityKind, string> = COMMUNITY_KIND_LABEL;
 
 /** 커뮤니티 글 상세 — 글 전체(+사진) · 좋아요 · 신고/차단/삭제 · 댓글 목록/쓰기 */
 export default function CommunityPostDetailScreen() {
@@ -230,6 +226,11 @@ export default function CommunityPostDetailScreen() {
                   <Text style={styles.author} numberOfLines={1}>
                     {post.author}
                   </Text>
+                  {post.anon ? (
+                    <View style={styles.mineTag}>
+                      <Text style={styles.mineTagText}>익명</Text>
+                    </View>
+                  ) : null}
                   {post.mine ? (
                     <View style={styles.mineTag}>
                       <Text style={styles.mineTagText}>내 글</Text>
@@ -244,6 +245,11 @@ export default function CommunityPostDetailScreen() {
               {post.kind === 'market' && post.marketCategory ? (
                 <View style={styles.catTag}>
                   <Text style={styles.catTagText}>{post.marketCategory}</Text>
+                </View>
+              ) : null}
+              {post.kind === 'warn' ? (
+                <View style={styles.factTag}>
+                  <Text style={styles.factTagText}>팩트체크 중</Text>
                 </View>
               ) : null}
               {post.kind === 'promo' ? (
@@ -463,6 +469,15 @@ const styles = themedStyles(() =>
       borderColor: colors.cardAccent,
     },
     promoTagText: { ...type.small, color: colors.limeInk, fontWeight: '700' },
+    factTag: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: radius.pill,
+      backgroundColor: 'rgba(242,227,166,0.14)',
+      borderWidth: 1,
+      borderColor: 'rgba(242,227,166,0.45)',
+    },
+    factTagText: { ...type.small, color: colors.gold, fontWeight: '700' },
     title: { ...type.screenTitle, fontSize: 21, lineHeight: 29, marginTop: 4 },
     body: { ...type.body, color: colors.ink2, fontSize: 16, lineHeight: 25 },
     photos: { gap: 8, marginTop: 4 },

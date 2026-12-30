@@ -45,20 +45,22 @@ test('+ 메뉴 현장 도구 6칸은 모두 기존 toolsCatalog 도구다 (3×2 
   assert.ok(TOOL_CATALOG.length >= 6);
 });
 
-test('하단 도크는 확정 B안 — 홈 · 구인구직 · 채팅 · 마이 4탭 + 중앙 + (커뮤니티·도구는 도크에 없다)', () => {
-  assert.deepEqual([...DOCK_TAB_NAMES], ['home', 'jobs', 'chats', 'my']);
-  assert.equal(DOCK_TAB_NAMES.includes('community'), false);
-  assert.equal(DOCK_TAB_NAMES.includes('tools'), false);
-  assert.deepEqual(DOCK_TAB_LABELS, { home: '홈', jobs: '구인구직', chats: '채팅', my: '마이' });
-  // 도크 크기 토큰 — 라벨 10/12pt · 아이콘 20 · + 버튼 40/20/24 · 슬롯 46
+test('하단 도크는 6칸 — 홈 · 구인구직 · 커뮤니티 · 도구 · 채팅 · 마이 (2026-12-30 `+` 제거)', () => {
+  assert.deepEqual([...DOCK_TAB_NAMES], ['home', 'jobs', 'community', 'tools', 'chats', 'my']);
+  assert.deepEqual(DOCK_TAB_LABELS, {
+    home: '홈',
+    jobs: '구인구직',
+    community: '커뮤니티',
+    tools: '도구',
+    chats: '채팅',
+    my: '마이',
+  });
+  // 도크 크기 토큰 — 시안 v2: 아이콘 18 · 라벨 9.5 · 아이콘–라벨 간격 1
   assert.deepEqual({ ...DOCK_METRICS }, {
-    labelSize: 10,
-    labelLineHeight: 12,
-    iconSize: 20,
-    plusSlotWidth: 46,
-    plusBtnSize: 40,
-    plusBtnRadius: 20,
-    plusIconSize: 24,
+    labelSize: 9.5,
+    labelLineHeight: 11.5,
+    iconSize: 18,
+    iconGap: 1,
   });
 });
 
@@ -104,8 +106,8 @@ test('+ 메뉴 시트 — 큰 화면(390×844)은 스크롤 없이 피트, 작�
 
 test('도크 한 칸 · 도구 카드 너비가 라벨을 담을 만큼 나온다', () => {
   for (const w of [320, 360, 375, 390, 430]) {
-    // 도크 4칸: '구인구직' 4글자(11pt ≈ 44pt) 가 들어갈 한 칸 폭
-    assert.ok(dockTabSlotWidth(w) >= 55, `tab slot on ${w}pt: ${dockTabSlotWidth(w)}`);
+    // 도크 6칸: '구인구직' 4글자(9.5pt ≈ 38pt) 가 들어갈 한 칸 폭
+    assert.ok(dockTabSlotWidth(w) >= 44, `tab slot on ${w}pt: ${dockTabSlotWidth(w)}`);
     // 3열 도구 카드: 패딩 20 을 빼고도 '레이저 레벨' 이 들어갈 폭
     assert.ok(toolCardWidth(w) >= 72, `tool card on ${w}pt: ${toolCardWidth(w)}`);
     // 3장이 한 줄에 반드시 들어간다 (테두리·패딩·간격 포함) — 안 들어가면 2열로 접혀 시트가 넘친다

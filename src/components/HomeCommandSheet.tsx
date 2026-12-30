@@ -58,10 +58,13 @@ const QUICK_ACTIONS: { id: QuickId | 'write'; label: string; icon: React.Compone
 ];
 
 const COMMUNITY_LABEL: Record<CommunityKind, string> = {
-  review: '작업후기',
-  tip: '기술공유',
-  market: '중고장터',
-  promo: '셀프홍보',
+  review: '현장톡',
+  pay: '단가·일당',
+  warn: '주의·미수금',
+  sos: '현장 SOS',
+  tip: '시공 노하우',
+  market: '장터·나눔',
+  promo: '팀·업체 홍보',
 };
 
 /** 녹음 최대 길이 — 넘으면 자동으로 멈추고 받아쓴다 */

@@ -12,7 +12,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
-import { tabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import type { LevelMetrics } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
@@ -125,7 +125,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenWit
         sheet && styles.contentSheet,
         sheet
           ? { paddingTop: 0, paddingBottom: 8 }
-          : { paddingTop: tabTopHeaderContentPadTop(8), paddingBottom: tabScrollPaddingBottom(insets.bottom) },
+          : { paddingTop: tabTopHeaderContentPadTop(8), paddingBottom: tabFabScrollPaddingBottom(insets.bottom) },
       ]}
       showsVerticalScrollIndicator={false}>
       <Text style={styles.title}>마이</Text>

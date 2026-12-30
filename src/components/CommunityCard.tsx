@@ -8,6 +8,7 @@ import { Avatar } from './Avatar';
 import { ProcessBadge } from './Badges';
 import { PressableScale } from './PressableScale';
 import { formatNumber } from '@/domain/format';
+import { COMMUNITY_KIND_LABEL } from '@/domain/community';
 import type { CommunityPost } from '@/domain/types';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
@@ -25,12 +26,15 @@ export function ago(ts: number): string {
 export function CommunityCard({
   post: p,
   mePhoto,
+  showKind,
   onToggleLike,
   onMore,
   onPress,
 }: {
   post: CommunityPost;
   mePhoto: string | null;
+  /** '전체·인기' 모아보기 피드처럼 카테고리를 섞어 보여 줄 때 — 메타 줄 앞에 카테고리 이름 */
+  showKind?: boolean;
   onToggleLike: () => void;
   /** ⋯ 버튼 — 신고 · 차단 시트 열기 */
   onMore?: () => void;
@@ -68,13 +72,19 @@ export function CommunityCard({
               <Text style={styles.author} numberOfLines={1}>
                 {p.author}
               </Text>
+              {p.anon ? (
+                <View style={styles.anonTag}>
+                  <Text style={styles.anonTagText}>익명</Text>
+                </View>
+              ) : null}
               {p.mine ? (
                 <View style={styles.mineTag}>
                   <Text style={styles.mineTagText}>내 글</Text>
                 </View>
               ) : null}
             </View>
-            <Text style={styles.meta}>
+            <Text style={styles.meta} numberOfLines={1}>
+              {showKind ? `${COMMUNITY_KIND_LABEL[p.kind]} · ` : ''}
               {meta ? `${meta} · ` : ''}
               {ago(p.createdAt)}
             </Text>
@@ -83,6 +93,11 @@ export function CommunityCard({
         {p.kind === 'market' && p.marketCategory ? (
           <View style={styles.marketTag}>
             <Text style={styles.marketTagText}>{p.marketCategory}</Text>
+          </View>
+        ) : null}
+        {p.kind === 'warn' ? (
+          <View style={styles.factTag}>
+            <Text style={styles.factTagText}>팩트체크 중</Text>
           </View>
         ) : null}
         {p.kind === 'promo' ? (
@@ -200,6 +215,24 @@ const styles = themedStyles(() => StyleSheet.create({
     borderColor: colors.cardAccent,
   },
   mineTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.limeInk },
+  anonTag: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.cardAccent,
+  },
+  anonTagText: { fontSize: 10.5, lineHeight: 14, fontWeight: '800', color: colors.limeInk },
+  factTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(242,227,166,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(242,227,166,0.45)',
+  },
+  factTagText: { ...type.small, color: colors.gold, fontWeight: '700' },
   marketTag: {
     paddingHorizontal: 8,
     paddingVertical: 3,
