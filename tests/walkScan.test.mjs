@@ -1705,6 +1705,15 @@ test('온디바이스 3D(빌드 28) — GPU 업로드 기본 끄기 · 실패 �
     '3.2만 삼각형 · 질감 86% · 12.4MB · 12.3초',
   );
   assert.equal(m.onDevice3dSummary({}), '');
+  // 빌드 29: 메시 치수(sizeM: [가로x, 높이y, 깊이z] m) — 1m 미만은 cm, 다층이면 높이가 합
+  assert.equal(
+    m.onDevice3dSummary({ triangles: 32000, coverage: 0.86, bytes: 12.4 * 1024 * 1024, sizeM: [4.02, 5.4, 3.01], durationMs: 12300 }),
+    '3.2만 삼각형 · 질감 86% · 12.4MB · 크기 4.0×5.4×3.0m · 12.3초',
+  );
+  assert.equal(m.formatOnDevice3dSize(0.42), '42cm');
+  assert.equal(m.formatOnDevice3dSize(4.02), '4.0');
+  assert.equal(m.formatOnDevice3dSize(0), '0');
+  assert.equal(m.onDevice3dSummary({ triangles: 1600, sizeM: [0, 0, 0] }), '1600개 삼각형');
 
   // 공유 링크 상한(60MB)
   assert.equal(m.walkOnDevice3dWithinShareLimit(1024), true);

@@ -75,7 +75,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "ship": "npx eas-cli build -p ios --profile production && npx eas-cli submit -p ios --latest && npm run sync-eas",
-    "sync-eas": "git add -A app.json && (git diff --cached --quiet || (git commit -qm \"chore: link EAS project\" && git push origin main))"
+    "sync-eas": "git add -A app.json && (git diff --cached --quiet || (git commit -qm \"chore: link EAS project\" && git push origin main))",
+    "check:contrast": "node scripts/check-contrast.mjs"
   },
   "private": true,
   "description": "라임(LAIM) v1 네이티브 앱 — Link. Architecture. Interior. Makers."

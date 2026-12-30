@@ -2077,12 +2077,13 @@ export function formatOnDevice3dSeconds(ms: number | null | undefined): string {
   return `${m}분 ${rest}초`;
 }
 
-/** 결과 요약 한 줄 — '3.2만 삼각형 · 질감 86% · 12.4MB · 12.3초' (값이 없으면 빼고) */
+/** 결과 요약 한 줄 — '3.2만 삼각형 · 질감 86% · 12.4MB · 크기 4.0×5.4×3.0m · 12.3초' (값이 없으면 빼고) */
 export function onDevice3dSummary(r: {
   triangles?: number;
   coverage?: number;
   bytes?: number;
   durationMs?: number;
+  sizeM?: number[];
 }): string {
   const parts: string[] = [];
   const tri = Number(r.triangles);
@@ -2093,9 +2094,21 @@ export function onDevice3dSummary(r: {
   if (Number.isFinite(cov) && cov > 0) parts.push(`질감 ${Math.round(Math.min(1, cov) * 100)}%`);
   const bytes = Number(r.bytes);
   if (Number.isFinite(bytes) && bytes > 0) parts.push(`${(bytes / (1024 * 1024)).toFixed(1)}MB`);
+  // 빌드 29: 메시 전체 치수 (가로 × 높이 × 깊이 m) — 다층이면 높이가 층 높이 합이 된다
+  const dims = Array.isArray(r.sizeM) ? r.sizeM.map(Number) : [];
+  if (dims.length === 3 && dims.every((v) => Number.isFinite(v) && v > 0) && Math.max(...dims) > 0.01) {
+    parts.push(`크기 ${formatOnDevice3dSize(dims[0])}×${formatOnDevice3dSize(dims[1])}×${formatOnDevice3dSize(dims[2])}m`);
+  }
   const sec = formatOnDevice3dSeconds(r.durationMs);
   if (sec) parts.push(sec);
   return parts.join(' · ');
+}
+
+/** 치수 한 값 — 1m 미만은 cm 로: 0.42 → '42cm', 4.02 → '4.0' */
+export function formatOnDevice3dSize(m: number): string {
+  if (!Number.isFinite(m) || m <= 0) return '0';
+  if (m < 1) return `${Math.round(m * 100)}cm`;
+  return m.toFixed(1);
 }
 
 /** 공유 링크 올리기 전 상한 확인 — 60MB 넘으면 false */

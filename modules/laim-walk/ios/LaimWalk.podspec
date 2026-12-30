@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.license        = package['license']
   s.author         = package['author']
   s.homepage       = package['homepage']
-  s.platforms      = { :ios => '17.0' }
+  s.platforms      = { :ios => '16.4' }
   s.swift_version  = '5.4'
   s.source         = { git: 'https://github.com/ironyporno-pixel/laim-app.git' }
   s.static_framework = true
@@ -21,7 +21,7 @@ Pod::Spec.new do |s|
     'DEFINES_MODULE' => 'YES'
   }
 
-  s.ios.deployment_target = '17.0'
+  s.ios.deployment_target = '16.4'
 
   # ARKit(월드 트래킹·raycast) + SceneKit(측정 점 표시) + AVFoundation(카메라 단독 폴백) + CoreImage(프레임 JPEG 저장)
   # + Vision(문서 스캔 글자 인식 OCR · 빌드 23) + QuickLook(앱 안 AR Quick Look · 빌드 25)

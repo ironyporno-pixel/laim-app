@@ -809,6 +809,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
             self.fallbackStarting = false
             self.attachPreviewLayer(session: session)
             self.applyZoom(self.zoomFactor)
+            // 빌드 29: 스캔 중 엔진이 카메라(0.5×·줌)로 바뀌었으면 노출·화밸을 고정한다
+            if self.walkRunning && self.mode == "walk" { self.lockCameraExposureAndWhiteBalance() }
             self.emitLens(force: true)
             self.onStatus(["state": "running", "mode": "camera", "lens": lens.rawValue, "zoom": Double(self.zoomFactor)])
             // 빌드 27: 스캔 도중 AR→카메라 엔진(초광각·줌)으로 바뀌면 자이로 방향 가이드를 새로 시작한다
@@ -906,9 +908,53 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         device.cancelVideoZoomRamp()
       }
       device.videoZoomFactor = target
+      // 빌드 29: 스캔 도중 배율을 바꾸면 노출이 다시 흔들린다 → 한 번 자동 노출로 맞춘 뒤 다시 고정한다
+      if walkRunning && WalkCaptureView.cameraScanLockEnabled {
+        if device.isExposureModeSupported(.autoExpose) { device.exposureMode = .autoExpose }
+        if device.isWhiteBalanceModeSupported(.locked) { device.whiteBalanceMode = .locked }
+      }
       device.unlockForConfiguration()
     } catch {
       // 잠금 실패는 무시 (크래시 방지) — 다음 기회에 다시 적용된다
+    }
+  }
+
+  // MARK: - 빌드 29: 카메라 엔진(0.5×·줌) 스캔 중 노출·화이트밸런스 고정 (AE/AWB lock)
+  //  프레임마다 노출·색온도가 흔들리면 3D 질감과 자동 로드뷰 이음매의 색이 달라진다.
+  //  스캔을 시작할 때 한 번 자동으로 맞춘 뒤 고정하고(exposureMode = .autoExpose 는 한 번 조절 뒤 스스로 .locked 가 된다 ·
+  //  whiteBalanceMode = .locked), 스캔이 끝나면 연속 자동으로 되돌린다. 지원하지 않는 기기·실패는 조용히 넘어간다.
+  //  ※ 아주 어두운 곳으로 옮겨 가면 고정 노출이라 화면이 어두울 수 있다 — 문제가 되면 cameraScanLockEnabled = false 로 끈다.
+  static let cameraScanLockEnabled = true
+
+  private func lockCameraExposureAndWhiteBalance() {
+    guard WalkCaptureView.cameraScanLockEnabled, usingFallback, let device = cameraDevice else { return }
+    do {
+      try device.lockForConfiguration()
+      if device.isExposureModeSupported(.autoExpose) {
+        device.exposureMode = .autoExpose
+      }
+      if device.isWhiteBalanceModeSupported(.locked) {
+        device.whiteBalanceMode = .locked
+      }
+      device.unlockForConfiguration()
+    } catch {
+      // 잠금 실패는 무시 (크래시 방지)
+    }
+  }
+
+  private func unlockCameraExposureAndWhiteBalance() {
+    guard usingFallback, let device = cameraDevice else { return }
+    do {
+      try device.lockForConfiguration()
+      if device.isExposureModeSupported(.continuousAutoExposure) {
+        device.exposureMode = .continuousAutoExposure
+      }
+      if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
+        device.whiteBalanceMode = .continuousAutoWhiteBalance
+      }
+      device.unlockForConfiguration()
+    } catch {
+      // 무시
     }
   }
 
@@ -1887,6 +1933,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     } else if usingFallback {
       // 빌드 27: 초광각·줌(카메라 엔진) — CoreMotion 자이로로 방향(360° 회전) 가이드를 시작
       startMotionGuide()
+      // 빌드 29: 스캔 동안 노출·화이트밸런스 고정 (프레임 간 색·명암 일관성)
+      lockCameraExposureAndWhiteBalance()
     }
 
     let walkMode = usingFallback ? "camera" : "ar"
@@ -1911,6 +1959,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       return
     }
     walkRunning = false
+    unlockCameraExposureAndWhiteBalance()
     stopMotionGuide()
     walkElapsed = walkStartTime > 0 ? max(0, CACurrentMediaTime() - walkStartTime) : 0
 

@@ -558,6 +558,12 @@ export interface BakeWalkScan3DResult {
   /** 사진 색을 얻은 꼭짓점 비율 (0~1) */
   coverage?: number;
   bytes?: number;
+  /** 빌드 29: 실제 사진 패치로 채운 면 수 */
+  texturedFaces?: number;
+  /** 빌드 29: 아틀라스에서 슬롯이 차지한 비율 (0~1) */
+  atlasFill?: number;
+  /** 빌드 29: 메시 바운딩 박스 [가로x, 높이y, 깊이z] m */
+  sizeM?: [number, number, number];
 }
 
 /** 이 바이너리(LaimWalk 빌드 28+)에 온디바이스 3D 텍스처 베이크가 들어 있는지 */
@@ -602,6 +608,12 @@ export async function bakeWalkScan3D(dir: string, maxSeconds?: number): Promise<
       texture: num(raw.texture),
       coverage: num(raw.coverage),
       bytes: num(raw.bytes),
+      texturedFaces: num(raw.texturedFaces),
+      atlasFill: num(raw.atlasFill),
+      sizeM:
+        Array.isArray(raw.sizeM) && raw.sizeM.length === 3 && raw.sizeM.every((v: any) => Number.isFinite(Number(v)))
+          ? ([Number(raw.sizeM[0]), Number(raw.sizeM[1]), Number(raw.sizeM[2])] as [number, number, number])
+          : undefined,
     };
   } catch {
     return { ok: false, reason: 'failed' };
