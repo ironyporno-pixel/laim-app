@@ -25,7 +25,8 @@ Pod::Spec.new do |s|
 
   # ARKit(월드 트래킹·raycast) + SceneKit(측정 점 표시) + AVFoundation(카메라 단독 폴백) + CoreImage(프레임 JPEG 저장)
   # + Vision(문서 스캔 글자 인식 OCR · 빌드 23) + QuickLook(앱 안 AR Quick Look · 빌드 25)
-  s.frameworks = 'ARKit', 'SceneKit', 'AVFoundation', 'CoreImage', 'Vision', 'QuickLook'
+  # + CoreMotion(0.5× 초광각·줌 방향 가이드 — deviceMotion 자이로·중력 · 빌드 27)
+  s.frameworks = 'ARKit', 'SceneKit', 'AVFoundation', 'CoreImage', 'Vision', 'QuickLook', 'CoreMotion'
 
   s.source_files = "**/*.{h,m,mm,swift,hpp,cpp}"
 end

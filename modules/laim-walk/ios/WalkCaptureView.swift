@@ -3,6 +3,7 @@ import UIKit
 import ARKit
 import SceneKit
 import AVFoundation
+import CoreMotion
 import CoreMedia
 import CoreImage
 import ImageIO
@@ -347,6 +348,26 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   private var pendingCoverageSector = -1
   private var lastCoveragePayload: [String: Any]?
 
+  // 빌드 27: 초광각(카메라 엔진) 방향 커버리지 가이드 — CoreMotion deviceMotion
+  private let motionManager = CMMotionManager()
+  private let motionQueue: OperationQueue = {
+    let q = OperationQueue()
+    q.name = "kr.co.laim.walk.motion"
+    q.maxConcurrentOperationCount = 1
+    q.qualityOfService = .userInteractive
+    return q
+  }()
+  private var motionGuideActive = false         // 카메라 모드 + 자이로 방향 추적 중 → onGuide 를 방향 가이드로 보낸다
+  private var motionRunning = false
+  private var motionLastStamp: TimeInterval = 0 // 마지막 deviceMotion.timestamp (dt 계산용)
+  private var motionYaw: Float = 0              // 스캔 시작 기준 시계방향 회전각 (도, 0~360)
+  private var motionPitch: Float = 0            // 카메라 기울기 (도, + 위) — 중력(gravity.z)으로 계산
+  private var motionHasSample = false
+  private var motionLastSampleTime: TimeInterval = 0
+  private var motionStartTime: TimeInterval = 0
+  private var guideTimer: Timer?
+  private static let motionCellKey = "motion"   // 초광각 방향 모드 — 위치가 없어 360° 한 칸(cell)으로만 센다
+
   /// computeGuide 결과 — 한 프레임에서 캡처 판정·이벤트·안내 문구를 모두 이걸로 만든다
   private struct GuideSnapshot {
     var hint: String
@@ -400,6 +421,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   }
 
   deinit {
+    guideTimer?.invalidate()
+    motionManager.stopDeviceMotionUpdates()
     arView.session.pause()
     if let session = avSession {
       avQueue.async { session.stopRunning() }
@@ -588,6 +611,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   // MARK: - AR 엔진
 
   private func startARSession(lens: WalkLens) {
+    // 빌드 27: AR 엔진으로 돌아오면 초광각 자이로 방향 가이드는 멈춘다 (AR 이 방위·위치를 맡는다)
+    stopMotionGuide()
     let config = ARWorldTrackingConfiguration()
     config.planeDetection = [.horizontal, .vertical]
     config.worldAlignment = .gravity
@@ -624,6 +649,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
 
   private func stopCapture() {
     walkRunning = false
+    stopMotionGuide()
     engineToken += 1
     arView.session.pause()
     arRunning = false
@@ -785,6 +811,11 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
             self.applyZoom(self.zoomFactor)
             self.emitLens(force: true)
             self.onStatus(["state": "running", "mode": "camera", "lens": lens.rawValue, "zoom": Double(self.zoomFactor)])
+            // 빌드 27: 스캔 도중 AR→카메라 엔진(초광각·줌)으로 바뀌면 자이로 방향 가이드를 새로 시작한다
+            if self.walkRunning && self.mode == "walk" && !self.motionRunning {
+              self.resetCoverage()
+              self.startMotionGuide()
+            }
           } else if attempt < 8 {
             // ARKit 이 카메라 하드웨어를 놓기까지 잠깐 걸릴 수 있다 → 0.2초 뒤 다시 시도
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
@@ -1274,11 +1305,14 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   private func emitGuide(now: TimeInterval, snapshot s: GuideSnapshot) {
     guard now - lastGuideEmit >= WalkCoverage.guideInterval else { return }
     lastGuideEmit = now
+    // 빌드 27: 카메라 엔진(초광각·줌)이면 자이로 기준 방위·기울기를, AR 이면 ARKit 자세를 싣는다
+    let motion = motionGuideActive
     var payload: [String: Any] = [
       "state": "guide",
       "ar": arRunning && !usingFallback,
+      "motion": motion,
       "hint": s.hint,
-      "yaw": Double(guideRelYaw),
+      "yaw": Double(motion ? motionYaw : guideRelYaw),
       "delta": Double(s.delta),
       "turnDeg": Double(abs(s.delta)),
       "targetSector": s.targetSector,
@@ -1292,11 +1326,15 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       "cellComplete": s.complete,
       "cellsVisited": s.cellsVisited,
       "cellsComplete": s.cellsComplete,
-      "doors": doorPlaneCountCache,
-      "level": guideLevel,
-      "pitch": Double(guidePitch),
-      "stairs": stairDetector.zoneCount,
+      "doors": motion ? 0 : doorPlaneCountCache,
+      "level": motion ? 0 : guideLevel,
+      "pitch": Double(motion ? motionPitch : guidePitch),
+      "stairs": motion ? 0 : stairDetector.zoneCount,
     ]
+    if motion {
+      // 노란 방향 막을 화면 가로에 매핑할 시야각(도) — 초광각은 1× 보다 넓다
+      payload["hfov"] = WalkCaptureView.guideHfovDegrees(for: selectedLens, zoom: zoomFactor)
+    }
     if let md = s.moveDeg {
       payload["moveDeg"] = Double(md)
     }
@@ -1308,6 +1346,181 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     }
     lastCoveragePayload = payload
     onGuide(payload)
+  }
+
+  // MARK: - 빌드 27: 초광각(카메라 엔진) 방향 가이드 — CoreMotion deviceMotion
+
+  /// 카메라 엔진(0.5× 초광각·망원·줌)에는 ARKit 위치 추적이 없다.
+  /// 대신 CoreMotion deviceMotion 의 자이로(rotationRate)·중력(gravity)으로 시작 방향 기준 yaw 와 기울기(pitch)를
+  /// 계산해, AR 모드와 같은 12방향(30°×12) 커버리지 규칙으로 방향 가이드를 보낸다.
+  ///  · yaw  : 세계 수직축(중력 반대) 방향 각속도 성분을 적분 — 오른쪽(시계 방향) +
+  ///  · pitch: gravity.z 로 바로 계산 — 카메라 앞(−z)이 수평이면 0°, 위를 보면 +
+  private func startMotionGuide() {
+    guard !motionRunning else { return }
+    guard motionManager.isDeviceMotionAvailable else { return }
+    motionYaw = 0
+    motionPitch = 0
+    motionHasSample = false
+    motionLastStamp = 0
+    motionLastSampleTime = 0
+    motionStartTime = CACurrentMediaTime()
+    captureLastYaw = nil
+    captureLastPitch = nil
+    motionRunning = true
+    motionGuideActive = true
+    motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+    let queue = motionQueue
+    motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: queue) { [weak self] motion, _ in
+      guard let motion = motion else { return }
+      DispatchQueue.main.async {
+        self?.applyMotion(motion)
+      }
+    }
+    startGuideTimer()
+  }
+
+  private func stopMotionGuide() {
+    guideTimer?.invalidate()
+    guideTimer = nil
+    if motionRunning {
+      motionManager.stopDeviceMotionUpdates()
+    }
+    motionRunning = false
+    motionGuideActive = false
+    motionHasSample = false
+    motionLastStamp = 0
+    motionLastSampleTime = 0
+    motionStartTime = 0
+  }
+
+  /// deviceMotion 한 샘플(메인 스레드) — 수직축 각속도를 적분해 yaw, 중력으로 pitch 를 갱신한다.
+  private func applyMotion(_ motion: CMDeviceMotion) {
+    guard motionRunning else { return }
+    let now = CACurrentMediaTime()
+    let g = motion.gravity
+    let mag = (g.x * g.x + g.y * g.y + g.z * g.z).squareRoot()
+    let dt: TimeInterval
+    if motionLastStamp > 0 {
+      dt = min(0.1, max(0.0, motion.timestamp - motionLastStamp))
+    } else {
+      dt = 0
+    }
+    motionLastStamp = motion.timestamp
+    if mag > 0.2 {
+      // 세계 위쪽(+up)을 기기 좌표로 나타낸 벡터 = −gravity. 폰을 위아래로 들지 않아도 이 축만 보면 방위 회전이 나온다.
+      let ux = -g.x / mag
+      let uy = -g.y / mag
+      let uz = -g.z / mag
+      let rr = motion.rotationRate
+      // ω·u : 세계 위축 기준 반시계(왼쪽) 회전이 + → 오른쪽(시계) yaw 는 빼서 더한다
+      let omegaUp = rr.x * ux + rr.y * uy + rr.z * uz
+      if dt > 0 {
+        motionYaw = WalkCoverage.normalize360(motionYaw - Float(omegaUp * dt) * 180 / Float.pi)
+      }
+      // 카메라 앞(−z)의 위쪽 성분 = gravity.z → 카메라가 수평이면 0°, 위를 보면 +
+      let gz = max(-1.0, min(1.0, g.z / mag))
+      motionPitch = Float(asin(gz) * 180 / Double.pi)
+    }
+    motionLastSampleTime = now
+    motionHasSample = true
+  }
+
+  private func startGuideTimer() {
+    guideTimer?.invalidate()
+    // emitGuide 가 0.1초 간격으로 솎아 내므로, 타이머는 그 절반 간격으로 돌려 정확히 10Hz 가 되게 한다
+    let timer = Timer(timeInterval: WalkCoverage.guideInterval / 2, repeats: true) { [weak self] _ in
+      self?.motionGuideTick()
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    guideTimer = timer
+  }
+
+  /// 10Hz — 초광각·줌(카메라 엔진) 모드에서도 방향 가이드 스냅샷을 onGuide 로 보낸다.
+  private func motionGuideTick() {
+    guard walkRunning, motionGuideActive, usingFallback, !fallbackStarting else { return }
+    let now = CACurrentMediaTime()
+    // 첫 샘플을 기다리는 1초 동안은 경고하지 않는다 — 샘플이 오다 멤추면(1.5초) motion_limited
+    let stale: Bool
+    if motionHasSample {
+      stale = now - motionLastSampleTime > 1.5
+    } else {
+      stale = now - motionStartTime > 1.0
+    }
+    let snap = computeMotionGuide(stale: stale)
+    emitGuide(now: now, snapshot: snap)
+  }
+
+  /// 초광각 방향 모드의 가이드 판정 — AR computeGuide 와 같은 12방향 섹터 규칙(위치 칸 대신 360° 한 칸).
+  private func computeMotionGuide(stale: Bool) -> GuideSnapshot {
+    let key = WalkCaptureView.motionCellKey
+    let cell = coverageCells[key] ?? WalkCoverageCell()
+    let filled = cell.filledCount
+    let complete = filled >= WalkCoverage.sectorCount
+    var hint = "ok"
+    var targetSector = -1
+    var targetYaw: Float = 0
+    var delta: Float = 0
+
+    if stale {
+      hint = "motion_limited"
+    } else if !complete {
+      // 가장 가까운 '덜 찬' 섹터 (같은 거리면 오른쪽 우선) — computeGuide 와 같은 규칙
+      var best = Float.greatestFiniteMagnitude
+      for i in 0..<WalkCoverage.sectorCount where cell.sectors[i] < WalkCoverage.sectorMinFrames {
+        let d = WalkCoverage.signedDelta(from: motionYaw, to: Float(i) * WalkCoverage.sectorDegrees)
+        let ads = abs(d)
+        let better = ads < best - 0.01 || (abs(ads - best) <= 0.01 && d > 0 && delta <= 0)
+        if better {
+          best = ads
+          targetSector = i
+          targetYaw = Float(i) * WalkCoverage.sectorDegrees
+          delta = d
+        }
+      }
+      if targetSector >= 0 {
+        if targetSector == WalkCoverage.sectorIndex(motionYaw) || abs(delta) <= WalkCoverage.holdToleranceDegrees {
+          hint = "hold_still"
+          delta = 0
+          targetYaw = motionYaw
+        } else if delta > 0 {
+          hint = "turn_right"
+        } else {
+          hint = "turn_left"
+        }
+      }
+    }
+
+    let visited = cell.frames > 0 ? 1 : 0
+    let completeCells = complete ? 1 : 0
+    let targetCount = targetSector >= 0 && targetSector < cell.sectors.count ? cell.sectors[targetSector] : 0
+    return GuideSnapshot(
+      hint: hint,
+      delta: delta,
+      targetSector: targetSector,
+      targetYaw: targetYaw,
+      moveDeg: nil,
+      sectors: cell.sectors,
+      filled: filled,
+      complete: complete,
+      targetCount: targetCount,
+      cellKey: key,
+      cellsVisited: visited,
+      cellsComplete: completeCells,
+      arrowDeg: complete ? 0 : delta,
+      hasArrow: !complete && targetSector >= 0
+    )
+  }
+
+  /// 초광각·줌 모드에서 노란 방향 막이 화면 가로에 매핑할 시야각(도) — 1× 기준(64°)을 광학 배율·줌으로 나눠 환산
+  private static func guideHfovDegrees(for lens: WalkLens, zoom: CGFloat) -> Double {
+    let base = 64.0
+    let opt = Double(WalkCaptureView.opticalFactor(for: lens))
+    var eff = opt * Double(zoom)
+    if !eff.isFinite || eff < 0.05 { eff = 1.0 }
+    let half = base / 2 * Double.pi / 180
+    let h = 2 * atan(tan(half) / eff) * 180 / Double.pi
+    if !h.isFinite || h <= 1 { return base }
+    return (h * 10).rounded() / 10
   }
 
   // MARK: - LiDAR 메시 앵커 (ARMeshAnchor)
@@ -1496,7 +1709,19 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     guard walkRunning, usingFallback, !fallbackStarting, !reachedFull, !saving, capturedCount < captureMaxFrames else { return }
     guard let current = avOutput, output === current else { return }
     let now = CACurrentMediaTime()
-    if now - captureLastTime < captureInterval { return }
+    let sinceLast = now - captureLastTime
+    // 빌드 27: 초광각·줌(카메라 엔진) 모드에서도 방향이 15°·기울기가 15° 바뀌면 AR 회전·기울기 캡처처럼 바로 한 장
+    var trigger = ""
+    if sinceLast >= captureInterval {
+      trigger = "walk"
+    } else if motionGuideActive, sinceLast >= WalkCoverage.rotationCaptureMinInterval {
+      if let ly = captureLastYaw, abs(WalkCoverage.signedDelta(from: ly, to: motionYaw)) >= WalkCoverage.yawCaptureStepDegrees {
+        trigger = "turn"
+      } else if let lp = captureLastPitch, abs(motionPitch - lp) >= WalkCoverage.pitchCaptureStepDegrees {
+        trigger = "pitch"
+      }
+    }
+    guard !trigger.isEmpty else { return }
     guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
     captureLastTime = now
     saving = true
@@ -1512,7 +1737,20 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     if let device = cameraDevice {
       entry["fov"] = Double(device.activeFormat.videoFieldOfView)
     }
-    captureFrameBuffer(pixelBuffer, index: index, entry: entry, hint: arPausedForLens ? "ar_paused" : "camera_mode")
+    if motionGuideActive {
+      // 빌드 27: 초광각 방향 가이드 — 자이로 기준 상대 방위·기울기와 12방향 섹터를 프레임 기록에도 남긴다
+      captureLastYaw = motionYaw
+      captureLastPitch = motionPitch
+      let sector = WalkCoverage.sectorIndex(motionYaw)
+      pendingCoverageKey = WalkCaptureView.motionCellKey
+      pendingCoverageSector = sector
+      entry["yaw"] = Double(motionYaw)
+      entry["pitch"] = Double(motionPitch)
+      entry["sector"] = sector
+      entry["capture"] = trigger
+    }
+    let hint = motionGuideActive ? "camera_mode" : (arPausedForLens ? "ar_paused" : "camera_mode")
+    captureFrameBuffer(pixelBuffer, index: index, entry: entry, hint: hint)
   }
 
   // MARK: - 프레임 저장
@@ -1550,7 +1788,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       emitWalk("progress", hint: hint, speed: speed, tracking: tracking)
       return
     }
-    if !isCamera, let key = covKey, covSector >= 0 {
+    // 빌드 27: 카메라(초광각) 프레임도 방향 섹터 커버리지에 센다
+    if let key = covKey, covSector >= 0 {
       applyCoverage(key: key, sector: covSector)
     }
     capturedCount += 1
@@ -1645,6 +1884,9 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       }
       let c = frame.camera.transform.columns.3
       guideStartPos = SIMD3<Float>(c.x, c.y, c.z)
+    } else if usingFallback {
+      // 빌드 27: 초광각·줌(카메라 엔진) — CoreMotion 자이로로 방향(360° 회전) 가이드를 시작
+      startMotionGuide()
     }
 
     let walkMode = usingFallback ? "camera" : "ar"
@@ -1669,6 +1911,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       return
     }
     walkRunning = false
+    stopMotionGuide()
     walkElapsed = walkStartTime > 0 ? max(0, CACurrentMediaTime() - walkStartTime) : 0
 
     let dir = captureDir

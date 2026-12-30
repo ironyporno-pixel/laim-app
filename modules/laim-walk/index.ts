@@ -89,7 +89,11 @@ export interface WalkGuideEvent {
   state: 'guide' | string;
   /** AR 추적이 돌고 있어 커버리지 안내가 유효한지 (카메라 폴백이면 false) */
   ar: boolean;
-  /** turn_right · turn_left · hold_still · move_door · move_next · move_stairs · slow_down · limited · ok */
+  /** 빌드 27+ · AR 추적 없이 CoreMotion 자이로로 방향(360° 회전) 가이드를 보내는 초광각·줌 카메라 모드인지 */
+  motion?: boolean;
+  /** 빌드 27+ · 초광각·줌 모드에서 노란 막이 화면 가로에 매핑할 시야각(도) — 없으면 1× 기준 64° */
+  hfov?: number;
+  /** turn_right · turn_left · hold_still · move_door · move_next · move_stairs · slow_down · limited · motion_limited · ok */
   hint: string;
   yaw: number;
   delta: number;

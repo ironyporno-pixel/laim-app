@@ -102,7 +102,9 @@ export const WALK_HINTS: Record<string, string> = {
   keep_moving: '멈춰 있어요 — 다음 공간(문·계단) 쪽으로 조금씩 이동해 주세요.',
   limited: '추적이 약해요 — 프레임은 계속 모으고 있어요. 벽·바닥을 조금씩 비춰 주세요.',
   camera_mode: '카메라 모드 — 천천히 걸으며 공간을 비춰 주세요.',
-  ar_paused: '초광각·줌 모드예요 — AR 추적은 잠시 멈추고 프레임만 모아요. 1×를 누르면 AR 추적을 다시 켜요.',
+  ar_paused: '초광각·줌 모드예요 — AR 추적 없이 프레임만 모아요. 1×를 누르면 AR 추적을 다시 켜요.',
+  // 빌드 27: 초광각·줌(카메라 엔진)의 자이로 방향 가이드(10Hz onGuide.motion)에서 동작 센서 샘플이 끊겼을 때
+  motion_limited: '방향 센서가 잠시 흔들려요 — 폰을 세워 잠깐 기다려 주세요.',
   // 하드 안전 상한(WALK_MAX_FRAMES)에 닿았을 때만 — 화면은 자동으로 스캔을 마무리한다
   full: '저장 한도에 닿았어요 — 스캔을 여기서 마무리할게요.',
   // 빌드 23 · 360° 가이드 (각도가 붙는 문구는 walkGuideText 가 만든다)
@@ -2000,15 +2002,18 @@ export function deserializeWalkSplatResults(raw: string | null | undefined): Wal
  * 평온한 한 줄만 보여 준다. 트래킹이 약할 때(limited · ar_paused)만 짧은 주의 문구로 바꾼다.
  */
 export const WALK_CALM_HINT = '천천히 걸으며 공간을 훑어 주세요';
+/** 빌드 27: 0.5× 초광각·줌(자이로 방향 가이드) 캡처 중 한 줄 — 위치·거리 안내 없이 방향만 안내한다 */
+export const WALK_MOTION_HINT = '초광각·줌 모드예요 — 방향만 안내해요';
 
-export function walkCaptureBannerText(hint: string | null | undefined): string {
-  if (hint === 'limited' || hint === 'ar_paused') return WALK_HINTS[hint];
+export function walkCaptureBannerText(hint: string | null | undefined, motion?: boolean): string {
+  if (hint === 'limited' || hint === 'ar_paused' || hint === 'motion_limited') return WALK_HINTS[hint];
+  if (motion) return WALK_MOTION_HINT;
   return WALK_CALM_HINT;
 }
 
 /** 캡처 중 주의 문구인지 (색·아이콘을 경고로 바꾼다) */
 export function walkCaptureWarning(hint: string | null | undefined): boolean {
-  return hint === 'limited' || hint === 'ar_paused';
+  return hint === 'limited' || hint === 'ar_paused' || hint === 'motion_limited';
 }
 
 /** 완성 시각 표기 — 방금 전 · N분 전 · N시간 전 · 그 밖에는 'M-D HH:mm' */

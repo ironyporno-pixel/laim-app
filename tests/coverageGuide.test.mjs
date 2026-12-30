@@ -122,3 +122,91 @@ test('표면 등급 — 단차·모서리·구멍은 detail, 평평한 천장은
     { detailPending: 1, normalPending: 0, detailTotal: 2, normalTotal: 0, skipTotal: 1 },
   );
 });
+
+/* ───────────── 빌드 27: 0.5× 초광각·줌 — 자이로 방향(360° 한 바퀴) 커버리지 가이드 ───────────── */
+
+function motionSample(over) {
+  return {
+    ar: false,
+    motion: true,
+    hint: 'ok',
+    yaw: 0,
+    delta: 0,
+    targetSector: -1,
+    arrowDeg: 0,
+    hasArrow: false,
+    sectors: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    minFrames: 2,
+    filled: 0,
+    total: 12,
+    cellComplete: false,
+    cellsVisited: 1,
+    cellsComplete: 0,
+    level: 0,
+    ...over,
+  };
+}
+
+test('빌드 27 초광각 방향 모드 — 오른쪽/왼쪽 회전 안내, 구역 이름은 360° 한 바퀴', () => {
+  const st = initialCoveragePromptState();
+  const r = judgeCoveragePrompt(
+    motionSample({ hint: 'turn_right', delta: 26, targetSector: 1, filled: 1, sectors: [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }),
+    2,
+    1000,
+    st,
+  );
+  assert.equal(r.prompt.kind, 'turn');
+  assert.equal(r.prompt.title, '오른쪽으로 25°');
+  assert.equal(r.prompt.arrow, 'right');
+  assert.equal(r.prompt.zoneLabel, '360° 한 바퀴');
+  assert.equal(r.prompt.remaining, 11);
+  const l = judgeCoveragePrompt(motionSample({ hint: 'turn_left', delta: -41, targetSector: 11, filled: 1 }), 2, 1000, st);
+  assert.equal(l.prompt.title, '왼쪽으로 40°');
+  assert.equal(l.prompt.arrow, 'left');
+});
+
+test('빌드 27 초광각 방향 모드 — 잠깐 멈추세요 → 찍었어요 → 한 바퀴 다 찍었어요', () => {
+  let st = initialCoveragePromptState();
+  const hold = motionSample({ hint: 'hold_still', targetSector: 0, filled: 0 });
+  let r = judgeCoveragePrompt(hold, 0, 1000, st);
+  assert.equal(r.prompt.kind, 'pause');
+  assert.equal(r.prompt.title, '잠깐 멈추세요');
+  st = r.state;
+  // 자동 촬영으로 장수가 늘면 '찍었어요' — 초광각 문구
+  r = judgeCoveragePrompt(hold, 1, 1300, st);
+  assert.equal(r.prompt.kind, 'captured');
+  assert.equal(r.prompt.title, '찍었어요');
+  assert.match(r.prompt.sub, /돌아보세요/);
+  st = r.state;
+  // 시간이 지나고 한 바퀴 다 채우면 '한 바퀴 다 찍었어요'
+  const done = motionSample({ cellComplete: true, filled: 12, sectors: [2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2], cellsComplete: 1 });
+  r = judgeCoveragePrompt(done, 24, 1300 + COVERAGE_CAPTURED_MS + 10, st);
+  assert.equal(r.prompt.kind, 'done');
+  assert.equal(r.prompt.title, '한 바퀴 다 찍었어요');
+  assert.equal(r.prompt.arrow, null);
+});
+
+test('빌드 27 초광각 방향 모드 — 위치·계단·디테일 안내는 나오지 않고, 센서가 끊기면 경고', () => {
+  let st = initialCoveragePromptState();
+  // AR 이 아니고 motion 도 아니면 예전처럼 안내 없음 (구 빌드·센서 없음)
+  let r = judgeCoveragePrompt(sample({ ar: false }), 3, 1000, st);
+  assert.equal(r.prompt, null);
+  // 방향 모드에서는 level 이 바뀌어도 계단 안내 금지
+  st = r.state;
+  r = judgeCoveragePrompt(motionSample({ hint: 'turn_left', delta: -20, targetSector: 11, filled: 1, level: 0 }), 3, 1000, st);
+  st = r.state;
+  r = judgeCoveragePrompt(motionSample({ hint: 'turn_left', delta: -20, targetSector: 11, filled: 1, level: 2 }), 3, 1300, st);
+  assert.notEqual(r.prompt?.kind, 'stairs');
+  // LiDAR 디테일 값이 있어도 방향 모드에서는 무시
+  r = judgeCoveragePrompt(
+    motionSample({ hint: 'turn_right', delta: 30, targetSector: 1, filled: 1, detailPending: 3, detailYaw: 5, detailPitch: 30 }),
+    3,
+    2000,
+    initialCoveragePromptState(),
+  );
+  assert.equal(r.prompt.kind, 'turn');
+  // 센서가 끊기면(motion_limited) 경고
+  r = judgeCoveragePrompt(motionSample({ hint: 'motion_limited' }), 3, 3000, initialCoveragePromptState());
+  assert.equal(r.prompt.kind, 'warning');
+  assert.match(r.prompt.sub, /방향 센서/);
+});

@@ -69,15 +69,17 @@ function WalkGuideOverlayImpl({ guide, prompt }: Props) {
   const total = guide.total > 0 ? guide.total : WALK_COVERAGE_SECTORS;
   const complete = !!guide.cellComplete;
   const yaw = normalizeAngle(guide.yaw);
+  // 빌드 27: 초광각·줌 방향 가이드 — 네이티브가 알려 준 가로 시야각(도)으로 띠 폭을 맞춘다 (없으면 1× 기준 64°)
+  const hfov = guide.hfov && Number.isFinite(guide.hfov) && guide.hfov > 1 ? guide.hfov : WALK_GUIDE_HFOV_DEG;
 
-  /** 30° 섹터 하나가 화면 가로에서 차지하는 폭 (가로 시야각 64° 기준 화면 폭의 약 47%) */
-  const bandWidth = (width * WALK_COVERAGE_SECTOR_DEG) / WALK_GUIDE_HFOV_DEG;
+  /** 30° 섹터 하나가 화면 가로에서 차지하는 폭 (가로 시야각 기준 — 1× 64° 면 화면 폭의 약 47%, 초광각은 더 좀다) */
+  const bandWidth = (width * WALK_COVERAGE_SECTOR_DEG) / hfov;
 
   // 지금 시야각에 걸치거나 곧 들어올 섹터만 — 보통 3~4개
   const spans = useMemo(() => {
     const list: { sector: number; x: number; filled: boolean; isTarget: boolean }[] = [];
     for (let i = 0; i < total; i += 1) {
-      const span = guideSectorSpan(i, yaw);
+      const span = guideSectorSpan(i, yaw, hfov);
       if (span.right <= -EDGE_MARGIN || span.left >= 1 + EDGE_MARGIN) continue;
       list.push({
         sector: span.sector,
@@ -87,7 +89,7 @@ function WalkGuideOverlayImpl({ guide, prompt }: Props) {
       });
     }
     return list;
-  }, [yaw, width, total, minFrames, sectors, complete, guide.targetSector]);
+  }, [yaw, width, total, minFrames, sectors, complete, guide.targetSector, hfov]);
 
   // 화살표 펄스 — 한 방향으로 살짝 밀렸다 돌아온다 (UI 스레드)
   const pulse = useRef(new Animated.Value(0)).current;
@@ -179,6 +181,7 @@ function WalkGuideOverlayImpl({ guide, prompt }: Props) {
               kind === 'captured' && styles.cardCaptured,
               kind === 'pause' && styles.cardPause,
               kind === 'warning' && styles.cardWarning,
+              kind === 'done' && styles.cardDone,
             ]}>
             <Text
               style={[
@@ -187,6 +190,7 @@ function WalkGuideOverlayImpl({ guide, prompt }: Props) {
                 kind === 'captured' && styles.titleCaptured,
                 kind === 'warning' && styles.titleWarning,
                 (kind === 'turn' || kind === 'move' || kind === 'detail' || kind === 'stairs') && styles.titleSoft,
+                kind === 'done' && styles.titleDone,
               ]}
               numberOfLines={2}>
               {prompt.title}
@@ -291,7 +295,8 @@ function sameGuide(a: Props, b: Props): boolean {
     g1.cellComplete !== g2.cellComplete ||
     g1.filled !== g2.filled ||
     g1.minFrames !== g2.minFrames ||
-    g1.total !== g2.total
+    g1.total !== g2.total ||
+    g1.hfov !== g2.hfov
   ) {
     return false;
   }
@@ -374,12 +379,15 @@ const styles = StyleSheet.create({
   },
   cardCaptured: { backgroundColor: LIME, borderColor: LIME },
   cardWarning: { borderColor: 'rgba(242,227,166,0.7)' },
+  // 초광각·줌 방향 모드 — 한 바퀴 다 찍었을 때 (라임 테두리 · 잠잠한 배경)
+  cardDone: { borderColor: LIME, backgroundColor: 'rgba(5,6,8,0.82)' },
 
   title: { color: '#FFFFFF', fontSize: 20, lineHeight: 26, fontWeight: '800', letterSpacing: -0.4, textAlign: 'center' },
   titlePause: { color: LIME, fontSize: 24, lineHeight: 30 },
   titleCaptured: { color: INK, fontSize: 22, lineHeight: 28 },
   titleWarning: { color: '#F2E3A6', fontSize: 18, lineHeight: 24 },
   titleSoft: { fontSize: 19, lineHeight: 25 },
+  titleDone: { color: LIME, fontSize: 19, lineHeight: 25 },
   sub: { marginTop: 3, color: 'rgba(255,255,255,0.82)', fontSize: 12.5, fontWeight: '600', textAlign: 'center', lineHeight: 17 },
   subCaptured: { color: 'rgba(5,6,8,0.85)', fontWeight: '700', fontSize: 13.5 },
 });

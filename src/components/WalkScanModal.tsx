@@ -517,13 +517,21 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
   const showFrameCap = walkFrameCapVisible(frameCount, frameCap);
   const tooFew = count < WALK_MIN_FRAMES;
   const serverAwake = serverStatus?.state === 'ready';
-  // 360° 가이드가 지금 이 화면에서 유효한지 (AR 추적이 돌고 + 가이드 켜짐 + 스캔 중 + 방위 옴)
-  const guideActive = guideOn && phase === 'capturing' && !!guide && guide.ar && progress?.mode === 'ar';
+  // 360° 가이드가 지금 이 화면에서 유효한지 (가이드 켜짐 + 스캔 중 + 지금 엔진과 같은 모드의 guide 이벤트)
+  //  · 1× AR 모드: guide.ar && AR 엔진
+  //  · 0.5× 초광각·줌(카메라 엔진, 빌드 27+): guide.motion(자이로 방향 커버리지) && 카메라 엔진
+  const engineName = lensEvent?.engine ?? null;
+  const guideActive =
+    guideOn &&
+    phase === 'capturing' &&
+    !!guide &&
+    ((guide.ar && (engineName ? engineName === 'ar' : progress?.mode === 'ar')) ||
+      (guide.motion === true && (engineName ? engineName === 'camera' : progress?.mode === 'camera')));
   guideActiveRef.current = guideActive;
-  // 자유 걷기 모드: 회전·이동 지시는 띄우지 않고 평온한 한 줄만 — 트래킹 경고(limited · ar_paused)일 때만 주의 문구
+  // 자유 걷기 모드: 회전·이동 지시는 띄우지 않고 평온한 한 줄만 — 트래킹 경고(limited · ar_paused · motion_limited)일 때만 주의 문구
   const captureHint = guideActive && guide ? guide.hint : progress?.hint;
   const captureWarning = walkCaptureWarning(captureHint);
-  const captureBanner = walkCaptureBannerText(captureHint);
+  const captureBanner = walkCaptureBannerText(captureHint, guideActive && guide?.motion === true);
 
   // '모은 프레임' 확인 화면 데이터 — 360° 커버리지 진행률 · 실제로 저장된 항목 칩 · 이어하기 배지 · 서버 상태 한 줄
   const cov = stopResult?.coverage;
@@ -661,7 +669,7 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
           <View style={styles.arPausedWrap} pointerEvents="none">
             <View style={styles.arPausedBox}>
               <Ionicons name="warning-outline" size={13} color={colors.gold} />
-              <Text style={styles.arPausedText}>AR 추적 일시 중지 · 프레임만 모아요 (1× 를 누르면 복귀)</Text>
+              <Text style={styles.arPausedText}>AR 추적 없이 프레임만 모아요 · 0.5× 초광각은 방향 가이드와 함께 (1× 를 누르면 복귀)</Text>
             </View>
           </View>
         ) : null}
@@ -736,12 +744,12 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
               {hasUltraWide ? (
                 <Text style={styles.lensHint}>
                   오른쪽 0.5× 를 누르면 초광각으로 더 넓게 담겨요. 두 손가락 핀치나 배율 막대로 줌을 조절해요. 1× 표준은 AR
-                  추적(위치·공간 지도)과 함께, 0.5×·2×·줌은 AR 추적 없이 프레임만 모아요.
+                  추적(위치·공간 지도)과 함께, 0.5× 초광각은 AR 추적 없이 방향(360° 회전) 가이드와 함께 프레임을 모아요.
                 </Text>
               ) : caps.lenses.length > 0 ? (
                 <Text style={styles.lensHint}>
-                  두 손가락 핀치나 배율 막대로 줌을 조절해요. 1× 표준은 AR 추적과 함께, 줌을 바꾸면 AR 추적 없이 프레임만
-                  모아요.
+                  두 손가락 핀치나 배율 막대로 줌을 조절해요. 1× 표준은 AR 추적과 함께, 줌을 바꾸면 AR 추적 없이 방향 가이드와
+                  함께 프레임을 모아요.
                 </Text>
               ) : null}
               <Text style={styles.label}>화질 (모으는 간격 · 해상도)</Text>

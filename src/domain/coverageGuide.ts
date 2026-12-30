@@ -8,10 +8,13 @@
  *  · 지금 바이너리(빌드 25)가 보내는 360° 가이드(위치 칸 2m × 12방향 섹터 × 2장)만으로 동작한다.
  *  · 빌드 26+ (LiDAR 표면 판정)이 onGuide 에 detailPending · detailYaw · detailPitch 를 함께 보내면
  *    그 값을 우선해 디테일 지점을 안내한다 (없으면 지금처럼 pose 커버리지로 폴백).
+ *  · 빌드 27+ · 0.5× 초광각·줌(카메라 엔진)은 AR 위치 추적이 없어 onGuide 에 motion:true 를 달고 온다.
+ *    이때는 위치·이동·계단 없이 12방향(30°×12) “한 바퀴” 방향 커버리지만 안내한다.
+ *    (잠깐 멈추세요 → 찍었어요 → 오른쪽/왼쪽으로 N° → 한 바퀴 다 찍었어요)
  *  · 순수 함수만 둔다 (RN 의존 없음) — 테스트하기 쉽게.
  */
 
-export type CoveragePromptKind = 'pause' | 'captured' | 'turn' | 'move' | 'detail' | 'stairs' | 'warning';
+export type CoveragePromptKind = 'pause' | 'captured' | 'turn' | 'move' | 'detail' | 'stairs' | 'warning' | 'done';
 
 export interface CoveragePrompt {
   kind: CoveragePromptKind;
@@ -35,6 +38,8 @@ export interface CoveragePrompt {
 
 export interface CoverageGuideSample {
   ar: boolean;
+  /** 빌드 27+ · 초광각·줌 카메라 모드의 자이로 방향 커버리지 (ar:false 와 함께 온다) */
+  motion?: boolean;
   hint: string;
   yaw: number;
   delta: number;
@@ -236,14 +241,16 @@ export function judgeCoveragePrompt(
 ): { prompt: CoveragePrompt | null; state: CoveragePromptState } {
   const total = sample.total > 0 ? sample.total : 12;
   const remaining = Math.max(0, total - (Number(sample.filled) || 0));
-  const zoneLabel = coverageZoneLabel(sample.level);
+  // 빌드 27: 초광각·줌 카메라 모드 — AR 위치 추적 대신 자이로 방향만으로 360° 한 칸을 채운다
+  const isMotion = !sample.ar && sample.motion === true;
+  const zoneLabel = isMotion ? '360° 한 바퀴' : coverageZoneLabel(sample.level);
   const next: CoveragePromptState = { ...prev };
 
-  // 층 구역 완료 세기 — 층이 바뀔 때 지난 층의 방문/완료 차이를 본다
+  // 층 구역 완료 세기 — 층이 바뀔 때 지난 층의 방문/완료 차이를 본다 (방향 모드는 층 정보가 없어 그대로 둔다)
   const floor = floorFromLevel(sample.level);
   const fv = Math.max(0, Number(sample.cellsVisited) || 0);
   const fc = Math.max(0, Number(sample.cellsComplete) || 0);
-  if (floor !== next.floor) {
+  if (!isMotion && floor !== next.floor) {
     // 지난 층에서의 방문/완료는 '이 층에 들어온 직전' 값까지 — 낸 값이거나 같으면 그 층은 다 찍은 구역
     const dv = Math.max(0, prev.lastVisited - next.floorBaseVisited);
     const dc = Math.max(0, prev.lastComplete - next.floorBaseComplete);
@@ -252,8 +259,10 @@ export function judgeCoveragePrompt(
     next.floorBaseVisited = prev.lastVisited;
     next.floorBaseComplete = prev.lastComplete;
   }
-  next.lastVisited = fv;
-  next.lastComplete = fc;
+  if (!isMotion) {
+    next.lastVisited = fv;
+    next.lastComplete = fc;
+  }
 
   // 자동 촬영 감지 — '잠깐 멈추세요' 상태에서 장수가 늘면 '찍었어요'
   const c = Math.max(0, Number(count) || 0);
@@ -262,24 +271,36 @@ export function judgeCoveragePrompt(
   }
   next.lastCount = c;
 
-  // 계단 — 높이 level 이 바뀌면 계단참 안내를 잠깐 띄운다
-  if (sample.level !== prev.lastLevel && (prev.lastCount > 0 || prev.lastLevel !== 0 || sample.level !== 0)) {
+  // 계단 — 높이 level 이 바뀌면 계단참 안내를 잠깐 띄운다 (방향 모드는 level 이 항상 0이라 건너뛴다)
+  if (!isMotion && sample.level !== prev.lastLevel && (prev.lastCount > 0 || prev.lastLevel !== 0 || sample.level !== 0)) {
     next.stairsUntil = now + COVERAGE_STAIRS_MS;
   }
-  next.lastLevel = sample.level;
+  if (!isMotion) next.lastLevel = sample.level;
 
   const cellId = `${sample.level}#${sample.cellsVisited}`;
   let cand: Candidate | null = null;
 
-  if (!sample.ar) {
+  if (!sample.ar && !isMotion) {
     cand = null;
   } else if (now < next.capturedUntil) {
-    cand = { kind: 'captured', title: '찍었어요', sub: '또 이동하세요', arrow: null, arrowDeg: 0, urgent: true };
-  } else if (sample.hint === 'limited' || sample.hint === 'ar_paused') {
+    cand = {
+      kind: 'captured',
+      title: '찍었어요',
+      sub: isMotion ? '좋아요 — 이어서 돌아보세요' : '또 이동하세요',
+      arrow: null,
+      arrowDeg: 0,
+      urgent: true,
+    };
+  } else if (sample.hint === 'limited' || sample.hint === 'ar_paused' || sample.hint === 'motion_limited') {
     cand = {
       kind: 'warning',
       title: '잠시만요',
-      sub: sample.hint === 'limited' ? '추적이 약해요 — 벽·바닥을 비춰 주세요' : '1× 로 돌아오면 AR 추적을 다시 켜요',
+      sub:
+        sample.hint === 'motion_limited'
+          ? '방향 센서가 잠시 흔들려요 — 폰을 세워 주세요'
+          : sample.hint === 'limited'
+            ? '추적이 약해요 — 벽·바닥을 비춰 주세요'
+            : '1× 로 돌아오면 AR 추적을 다시 켜요',
       arrow: null,
       arrowDeg: 0,
       urgent: true,
@@ -287,6 +308,7 @@ export function judgeCoveragePrompt(
   } else if (sample.hint === 'slow_down') {
     cand = { kind: 'warning', title: '천천히 걸어가요', sub: '조금 빠르면 사진이 흐려져요', arrow: null, arrowDeg: 0, urgent: true };
   } else if (
+    !isMotion &&
     typeof sample.detailPending === 'number' &&
     sample.detailPending > 0 &&
     typeof sample.detailYaw === 'number' &&
@@ -324,7 +346,7 @@ export function judgeCoveragePrompt(
       arrowDeg: 0,
       urgent: true,
     };
-  } else if (now < next.stairsUntil) {
+  } else if (!isMotion && now < next.stairsUntil) {
     cand = {
       kind: 'stairs',
       title: '계단이에요',
@@ -334,39 +356,51 @@ export function judgeCoveragePrompt(
       urgent: true,
     };
   } else if (sample.cellComplete) {
-    const canDetailPrompt = typeof sample.detailPending !== 'number';
-    if (canDetailPrompt && next.detailShownFor !== cellId) {
-      next.detailShownFor = cellId;
-      next.detailUntil = now + COVERAGE_DETAIL_MS;
-    }
-    if (canDetailPrompt && now < next.detailUntil) {
+    if (isMotion) {
+      // 초광각·줌 방향 모드 — 위치가 없으니 “한 바퀴 다 찍었다”로 방향 가이드를 마친다
       cand = {
-        kind: 'detail',
-        title: '천장·틈새는 한 번 더',
-        sub: '간접등·단차가 있는 곳만 위로 들고 가까이 (평평하면 넘어가요)',
-        arrow: 'up',
+        kind: 'done',
+        title: '한 바퀴 다 찍었어요',
+        sub: '초광각 방향 가이드 완료 — 이어서 찍어도 돼요',
+        arrow: null,
         arrowDeg: 0,
-        urgent: false,
-      };
-    } else if (typeof sample.moveDeg === 'number' && Number.isFinite(sample.moveDeg) && Math.abs(sample.moveDeg) > 12) {
-      const right = sample.moveDeg > 0;
-      cand = {
-        kind: 'move',
-        title: `${right ? '오른쪽' : '왼쪽'}으로 ${roundCoverageDeg(sample.moveDeg)}° 틀어`,
-        sub: '1~2m 이동해 이어서 찍어요',
-        arrow: right ? 'right' : 'left',
-        arrowDeg: sample.moveDeg,
         urgent: false,
       };
     } else {
-      cand = {
-        kind: 'move',
-        title: '앞으로 걸어가세요',
-        sub: (sample.doors ?? 0) > 0 ? '문 밖이나 다음 자리로 이동' : '다음 자리로 이동',
-        arrow: 'up',
-        arrowDeg: 0,
-        urgent: false,
-      };
+      const canDetailPrompt = typeof sample.detailPending !== 'number';
+      if (canDetailPrompt && next.detailShownFor !== cellId) {
+        next.detailShownFor = cellId;
+        next.detailUntil = now + COVERAGE_DETAIL_MS;
+      }
+      if (canDetailPrompt && now < next.detailUntil) {
+        cand = {
+          kind: 'detail',
+          title: '천장·틈새는 한 번 더',
+          sub: '간접등·단차가 있는 곳만 위로 들고 가까이 (평평하면 넘어가요)',
+          arrow: 'up',
+          arrowDeg: 0,
+          urgent: false,
+        };
+      } else if (typeof sample.moveDeg === 'number' && Number.isFinite(sample.moveDeg) && Math.abs(sample.moveDeg) > 12) {
+        const right = sample.moveDeg > 0;
+        cand = {
+          kind: 'move',
+          title: `${right ? '오른쪽' : '왼쪽'}으로 ${roundCoverageDeg(sample.moveDeg)}° 틀어`,
+          sub: '1~2m 이동해 이어서 찍어요',
+          arrow: right ? 'right' : 'left',
+          arrowDeg: sample.moveDeg,
+          urgent: false,
+        };
+      } else {
+        cand = {
+          kind: 'move',
+          title: '앞으로 걸어가세요',
+          sub: (sample.doors ?? 0) > 0 ? '문 밖이나 다음 자리로 이동' : '다음 자리로 이동',
+          arrow: 'up',
+          arrowDeg: 0,
+          urgent: false,
+        };
+      }
     }
   } else if (sample.hint === 'turn_left' || sample.hint === 'turn_right') {
     const right = sample.hint === 'turn_right';

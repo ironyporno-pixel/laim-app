@@ -64,6 +64,7 @@ import {
   torchModeLabel,
   viewerErrorText,
   WALK_CALM_HINT,
+  WALK_MOTION_HINT,
   WALK_SPLAT_DONE_BANNER_TEXT,
   WALK_SPLAT_JOB_MAX_AGE_MS,
   WALK_SPLAT_NOTICE_BODY,
@@ -1170,6 +1171,27 @@ test('자유 걷기 모드: 회전·머무름 지시는 띄우지 않고 평온�
   assert.equal(walkCaptureWarning('limited'), true);
   assert.equal(walkCaptureWarning('ar_paused'), true);
   assert.ok(!/도세요|머무르세요/.test(WALK_CALM_HINT));
+});
+
+test('빌드 27 초광각·줌 방향 모드 — 한 줄 안내·motion_limited 경고·넓은 화각 매핑', () => {
+  // 초광각 방향 가이드 중 한 줄 — 위치·거리 안내가 아니라는 걸 알려 준다
+  assert.equal(WALK_MOTION_HINT, '초광각·줌 모드예요 — 방향만 안내해요');
+  assert.equal(walkCaptureBannerText('turn_right', true), WALK_MOTION_HINT);
+  assert.equal(walkCaptureBannerText('hold_still', true), WALK_MOTION_HINT);
+  assert.equal(walkCaptureWarning('hold_still'), false);
+  // 센서 샘플이 끊겼을 때만 경고
+  assert.match(WALK_HINTS.motion_limited, /방향 센서/);
+  assert.equal(walkCaptureBannerText('motion_limited'), WALK_HINTS.motion_limited);
+  assert.equal(walkCaptureBannerText('motion_limited', true), WALK_HINTS.motion_limited);
+  assert.equal(walkCaptureWarning('motion_limited'), true);
+  // 기존 ar_paused 안내 — 초광각에서도 가이드가 돈다는 문구, AR 추적·1× 복귀 안내는 그대로
+  assert.match(WALK_HINTS.ar_paused, /초광각/);
+  assert.match(WALK_HINTS.ar_paused, /1×/);
+  // 초광각(motion) 가로 시야각 ≈ 103° 로 매핑하면 30° 섹터 띠가 1× 64° 보다 좁다
+  const wide = guideSectorSpan(1, 0, WALK_GUIDE_HFOV_DEG);
+  const ultra = guideSectorSpan(1, 0, 102.7);
+  assert.ok(ultra.right - ultra.left < wide.right - wide.left);
+  assert.ok(Math.abs(ultra.right - ultra.left - 30 / 102.7) < 1e-6);
 });
 
 /* ───────────── 업로드 안정화 · 파일 목록 · 오류 행동 (IMG_5142 수정 · 빌드 23 OTA · 2026-12-27) ───────────── */
