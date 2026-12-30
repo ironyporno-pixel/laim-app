@@ -218,9 +218,9 @@ export default function WelcomeScreen() {
       <LoginSheet
         visible={loginOpen}
         onClose={() => setLoginOpen(false)}
-        onDone={() => {
+        onDone={(isNew) => {
           setLoginOpen(false);
-          router.replace('/home');
+          router.replace(isNew ? '/profile?from=signup' : '/home');
         }}
       />
     </View>

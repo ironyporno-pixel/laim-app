@@ -392,9 +392,9 @@ export default function JobsScreen() {
         visible={loginOpen}
         aboveDock
         onClose={() => setLoginOpen(false)}
-        onDone={() => {
+        onDone={(isNew) => {
           setLoginOpen(false);
-          router.replace('/home' as never);
+          router.replace((isNew ? '/profile?from=signup' : '/home') as never);
         }}
       />
     </View>

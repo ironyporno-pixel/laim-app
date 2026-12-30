@@ -25,6 +25,7 @@ import type {
 } from '@/domain/siteMoney';
 import type { CommunityApiComment, CommunityApiPost } from '@/domain/community';
 import type {
+  AlertRule,
   AppNotice,
   Applicant,
   ChatRoom,
@@ -851,6 +852,33 @@ export function apiUnregisterPushToken(token: string, pushToken?: string): Promi
 
 export function apiReadNotices(token: string, opts: { id?: string; all?: boolean }): Promise<{ ok: true }> {
   return request('/notices/read', { method: 'POST', token, body: opts });
+}
+
+/* ───────────── 키워드·공정 알림 기준 (서버 저장 · 서버 매칭) ───────────── */
+
+export function apiGetAlerts(token: string): Promise<{ ok: true; alerts: AlertRule[] }> {
+  return request('/alerts', { token });
+}
+
+export interface NewAlertPayload {
+  scope: AlertRule['scope'];
+  keyword: string;
+  process: AlertRule['process'];
+  radiusKm: number;
+  withinDays: number;
+  enabled?: boolean;
+}
+
+export function apiCreateAlert(token: string, payload: NewAlertPayload): Promise<{ ok: true; alert: AlertRule }> {
+  return request('/alerts', { method: 'POST', token, body: payload });
+}
+
+export function apiPatchAlert(token: string, id: string, enabled: boolean): Promise<{ ok: true; alert: AlertRule }> {
+  return request(`/alerts/${encodeURIComponent(id)}`, { method: 'PATCH', token, body: { enabled } });
+}
+
+export function apiDeleteAlert(token: string, id: string): Promise<{ ok: true; deleted: string }> {
+  return request(`/alerts/${encodeURIComponent(id)}`, { method: 'DELETE', token });
 }
 
 /* ───────────── 실시간 채팅 (WebSocket) ───────────── */

@@ -318,9 +318,9 @@ export default function JobDetailScreen() {
       <LoginSheet
         visible={loginOpen}
         onClose={() => setLoginOpen(false)}
-        onDone={() => {
+        onDone={(isNew) => {
           setLoginOpen(false);
-          router.replace('/home');
+          router.replace(isNew ? '/profile?from=signup' : '/home');
         }}
       />
       <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />

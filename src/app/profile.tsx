@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -51,6 +51,13 @@ export default function ProfileEditScreen() {
   const insets = useSafeAreaInsets();
   const { state, updateProfile, notify } = useApp();
   const me = state.me;
+  // 가입 직후 이 화면으로 들어오면(from=signup) 저장·닫기 뒤 홈으로 보낸다 (뒤로 갈 화면이 없다)
+  const params = useLocalSearchParams<{ from?: string }>();
+  const fromSignup = params.from === 'signup';
+  const leaveProfile = () => {
+    if (fromSignup) router.replace('/home' as never);
+    else router.back();
+  };
 
   const [name, setName] = useState(me.name);
   const [dong, setDong] = useState(me.dong);
@@ -100,8 +107,8 @@ export default function ProfileEditScreen() {
       equipment: equipment.trim(),
       photoUri,
     });
-    notify('간편 지원 프로필을 저장했어요');
-    router.back();
+    notify(fromSignup ? '가입 완료! 프로필을 저장했어요' : '간편 지원 프로필을 저장했어요');
+    leaveProfile();
   };
 
   return (
@@ -109,7 +116,7 @@ export default function ProfileEditScreen() {
     <View style={styles.root}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-          <CircleIconButton icon="close" onPress={() => router.back()} accessibilityLabel="프로필 편집 닫기" size={40} />
+          <CircleIconButton icon="close" onPress={leaveProfile} accessibilityLabel="프로필 편집 닫기" size={40} />
           <Text style={styles.headerTitle}>간편 지원 프로필</Text>
           <View style={{ width: 40 }} />
         </View>
@@ -119,7 +126,9 @@ export default function ProfileEditScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled">
           <Text style={styles.lead}>
-            한 번 저장해 두면 공고에 지원할 때 이 프로필로 원탭 지원돼요. 지원할 때는 한마디와 가능 날짜만 확인해요.
+            {fromSignup
+              ? '가입을 환영해요! 내 동네·주력 공정·경력을 정하면 맞는 일과 구인을 먼저 보여 드려요.'
+              : '한 번 저장해 두면 공고에 지원할 때 이 프로필로 원탭 지원돼요. 지원할 때는 한마디와 가능 날짜만 확인해요.'}
           </Text>
 
           <View style={styles.summary}>

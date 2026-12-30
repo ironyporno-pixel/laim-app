@@ -884,17 +884,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (token: string) => {
       sessionEpochRef.current += 1;
       const epoch = sessionEpochRef.current;
-      const [data, communityRes, reportsRes] = await Promise.all([
+      const [data, communityRes, reportsRes, alertsResInit] = await Promise.all([
         api.apiSync(token),
         api.apiGetCommunity(token).catch(() => null),
         api.apiMyReports(token).catch(() => null),
+        api.apiGetAlerts(token).catch(() => null),
       ]);
+      // 서버에 알림 기준이 아직 없으면 이 기기에 저장돼 있던 기준을 서버로 올린다 (한 번 옮기기)
+      let alertsRes = alertsResInit;
+      if (alertsRes && alertsRes.alerts.length === 0) {
+        const localAlerts = stateRef.current.alerts;
+        if (localAlerts.length) {
+          const uploaded: AlertRule[] = [];
+          for (const a of localAlerts) {
+            try {
+              const r = await api.apiCreateAlert(token, {
+                scope: a.scope,
+                keyword: a.keyword,
+                process: a.process,
+                radiusKm: a.radiusKm,
+                withinDays: a.withinDays,
+                enabled: a.enabled,
+              });
+              uploaded.unshift(r.alert);
+            } catch {
+              /* 하나가 실패해도 나머지는 올린다 */
+            }
+          }
+          if (uploaded.length) alertsRes = { ok: true as const, alerts: uploaded };
+        }
+      }
       if (epoch !== sessionEpochRef.current) return;
       tokenRef.current = token;
       api.setStoredToken(token);
       setState((prev) => ({
         ...applySync(data, prev),
         community: communityRes ? (communityRes.posts ?? []).map(communityPostFromApi) : prev.community,
+        alerts: alertsRes ? alertsRes.alerts : prev.alerts,
       }));
       if (reportsRes) setMyReports(reportsRes.reports ?? []);
       setMode('live');
@@ -2792,6 +2818,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     fresh.forEach((id) => seen.add(id));
     saveLocal(LS_KEYS.seenAlerts, [...seen]);
 
+    // live 모드에서는 서버가 새 글 등록 때 알림 기준과 맞춰 알림함·푸시를 보낸다 — 여기서 또 만들지 않는다
+    if (modeRef.current === 'live') return;
     const rules = state.alerts.filter((a) => a.enabled);
     if (!rules.length) return;
 
@@ -2867,6 +2895,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveLocal(LS_KEYS.seenAlerts, [...cur]);
       setState((prev) => ({ ...prev, alerts: [rule, ...prev.alerts] }));
       notify('알림 기준을 저장했어요');
+      // live 모드에서는 서버에도 저장 — 새 글이 올라오면 서버가 맞춰 보고 알림을 보낸다
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        api
+          .apiCreateAlert(token, {
+            scope: rule.scope,
+            keyword: rule.keyword,
+            process: rule.process,
+            radiusKm: rule.radiusKm,
+            withinDays: rule.withinDays,
+            enabled: rule.enabled,
+          })
+          .then((res) => {
+            setState((prev) => ({ ...prev, alerts: prev.alerts.map((a) => (a.id === rule.id ? res.alert : a)) }));
+          })
+          .catch(() => {
+            setState((prev) => ({ ...prev, alerts: prev.alerts.filter((a) => a.id !== rule.id) }));
+            notify('알림 기준을 저장하지 못했어요');
+          });
+      }
       return rule;
     },
     [notify],
@@ -2874,14 +2922,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const removeAlert = useCallback((id: string) => {
     setState((prev) => ({ ...prev, alerts: prev.alerts.filter((a) => a.id !== id) }));
-  }, []);
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      api.apiDeleteAlert(token, id).catch(() => refresh());
+    }
+  }, [refresh]);
 
-  const toggleAlert = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      alerts: prev.alerts.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)),
-    }));
-  }, []);
+  const toggleAlert = useCallback(
+    (id: string) => {
+      const target = stateRef.current.alerts.find((a) => a.id === id);
+      const nextEnabled = target ? !target.enabled : true;
+      setState((prev) => ({
+        ...prev,
+        alerts: prev.alerts.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)),
+      }));
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        api.apiPatchAlert(token, id, nextEnabled).catch(() => {
+          setState((prev) => ({
+            ...prev,
+            alerts: prev.alerts.map((a) => (a.id === id ? { ...a, enabled: !a.enabled } : a)),
+          }));
+          notify('알림 기준을 바꾸지 못했어요');
+        });
+      }
+    },
+    [notify],
+  );
 
   const addRegular = useCallback(
     (input: { name: string; role: WorkerRole; process: Process; note?: string; temp?: number }) => {

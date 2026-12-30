@@ -47,7 +47,8 @@ export function LoginSheet({
 }: {
   visible: boolean;
   onClose: () => void;
-  onDone: () => void;
+  /** 로그인·가입 완료 — isNew=true 면 방금 가입한 새 회원 */
+  onDone: (isNew?: boolean) => void;
   /** 탭 화면(도크 위)에서 열릴 때 — 유리 판을 도크 바로 위로 띄운다 */
   aboveDock?: boolean;
 }) {
@@ -195,7 +196,7 @@ export function LoginSheet({
       setName('');
       setCodeSent(false);
       setCooldown(0);
-      onDone();
+      onDone(res.isNew === true);
     } catch (err) {
       setError(err instanceof Error ? err.message : '확인하지 못했어요. 잠시 후 다시 시도해 주세요.');
     } finally {

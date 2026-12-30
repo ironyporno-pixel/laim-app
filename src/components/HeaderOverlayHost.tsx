@@ -86,9 +86,9 @@ export function HeaderOverlayHost() {
         visible={loginOpen}
         aboveDock
         onClose={() => setLoginOpen(false)}
-        onDone={() => {
+        onDone={(isNew) => {
           setLoginOpen(false);
-          router.replace('/home');
+          router.replace((isNew ? '/profile?from=signup' : '/home') as never);
         }}
       />
       <WithdrawSheet
