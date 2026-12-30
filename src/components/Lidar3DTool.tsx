@@ -3,11 +3,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as Haptics from 'expo-haptics';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { OnDevice3dResultCard } from '@/components/OnDevice3dResultCard';
+import { OnDevice3DViewerModal, type Viewer3dTarget } from '@/components/OnDevice3DViewerModal';
 import { PressableScale } from '@/components/PressableScale';
+import { Saved3dList } from '@/components/Saved3dList';
 import { ToolGuideSheet, useToolGuide } from '@/components/ToolGuideSheet';
 import { WalkScanModal } from '@/components/WalkScanModal';
 import {
@@ -22,6 +24,8 @@ import {
   walkCaptureWarning,
   walkOnDevice3dErrorText,
 } from '@/domain/walkScan';
+import type { Saved3dScan } from '@/domain/lidar3dSaved';
+import { deleteSaved3dScan, loadSaved3dScans } from '@/domain/lidar3dSavedStorage';
 import {
   bakeWalkScan3D,
   getWalkCameraCapabilities,
@@ -35,14 +39,17 @@ import {
   type WalkStatusEvent,
   type WalkStopResult,
 } from '../../modules/laim-walk';
+import { useApp } from '@/store/AppStore';
 import { colors, radius, sp } from '@/theme/tokens';
 
 /**
- * Lidar3DTool — 「3D 라이다」 도구 (빌드 28 · 온디바이스 3D M3)
+ * Lidar3DTool — 「3D 라이다」 도구 (빌드 28 · 온디바이스 3D M3 · 빌드 30: 3D 뷰어·저장 목록)
  *
  *  · 걷기 스캔 카메라(ARKit 1× 표준 + LiDAR 메시 저장)로 방을 걸으며 프레임·메시를 모으고,
  *    [3D로 만들기] 를 누르면 **폰 안에서**(WalkOnDevice3D.swift · 서버 0원) LiDAR 메시 + 사진 텍스처 → 텍스처 USDZ 를 만든다.
- *  · 결과는 OnDevice3dResultCard — [AR로 보기](AR Quick Look) · [링크 공유](https://laim.co.kr/s/<token>, 60MB 상한).
+ *  · 결과는 OnDevice3dResultCard — [3D로 보기](앱 안 SceneKit 뷰어 · AR 아님) · [AR로 보기](AR Quick Look) · [링크 공유].
+ *  · 빌드 30: 「3D로 보기」 뷰어에서 [저장] → 「내 현장」(현장 노트 sites) 체크(또는 새 현장 이름) → 기기 문서 폴더
+ *    `laim-3d-saved/` 에 USDZ 사본·썸네일·요약을 남기고, 이 화면 아래쪽 「저장된 3D」 목록에 쌓인다(다시 누르면 뷰어로).
  *  · GPU(SaladCloud) 업로드는 어디에서도 하지 않는다 (WALK_GPU_3D_ENABLED = false).
  *  · LiDAR 없는 기기: “이 기기는 사진 모드로 스캔돼요” 안내 + 기존 걷기 스캔(360° 로드뷰)으로 이어 준다.
  *  · 처음 안내·? 설명서는 도구 공통 ToolGuideSheet(useToolGuide) — 다른 도구와 같은 톤.
@@ -58,6 +65,8 @@ const PANEL_TOP_GAP = 8;
 export function Lidar3DTool({ onClose }: { onClose: () => void }) {
   useKeepAwake();
   const guide = useToolGuide('lidar3d');
+  const { notify } = useApp();
+  const { height: winH } = useWindowDimensions();
   const CaptureView = useMemo(() => getWalkCaptureView(), []);
   const viewRef = useRef<WalkCaptureRef>(null);
 
@@ -76,6 +85,77 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
   const [errorText, setErrorText] = useState<string | null>(null);
   const [bakeElapsedMs, setBakeElapsedMs] = useState(0);
   const bakeStartRef = useRef(0);
+
+  /* ── 빌드 30: 저장된 3D 목록(기기 로컬) · 앱 안 3D 뷰어 ── */
+  const [savedScans, setSavedScans] = useState<Saved3dScan[]>([]);
+  const [viewerTarget, setViewerTarget] = useState<Viewer3dTarget | null>(null);
+  /** 방금 만든 결과를 저장했는지 — 결과 카드에 '저장됨' 안내 */
+  const [savedFreshId, setSavedFreshId] = useState<string | null>(null);
+
+  const refreshSaved = useCallback(async () => {
+    setSavedScans(await loadSaved3dScans());
+  }, []);
+
+  useEffect(() => {
+    void refreshSaved();
+  }, [refreshSaved]);
+
+  const openFreshViewer = useCallback(() => {
+    if (!bakeResult?.usdz) return;
+    setViewerTarget({
+      usdz: bakeResult.usdz,
+      fresh: {
+        summary: onDevice3dSummary(bakeResult),
+        sizeM: bakeResult.sizeM ?? null,
+        triangles: bakeResult.triangles ?? null,
+        vertices: bakeResult.vertices ?? null,
+        frames: bakeResult.frames ?? null,
+        durationMs: bakeResult.durationMs ?? null,
+        bytes: bakeResult.bytes ?? null,
+      },
+    });
+  }, [bakeResult]);
+
+  const openSavedViewer = useCallback((item: Saved3dScan) => {
+    setViewerTarget({ usdz: item.usdzUri, saved: item });
+  }, []);
+
+  const confirmDeleteSaved = useCallback(
+    (item: Saved3dScan) => {
+      Alert.alert('저장된 3D를 지울까요?', `「${item.name}」을 이 기기에서 지워요. 현장 노트에 연결한 것도 같이 풀려요.`, [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '지우기',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              await deleteSaved3dScan(item.id);
+              notify('저장된 3D를 지웠어요');
+              await refreshSaved();
+            })();
+          },
+        },
+      ]);
+    },
+    [notify, refreshSaved],
+  );
+
+  const handleViewerSaved = useCallback(
+    (item: Saved3dScan) => {
+      setSavedFreshId(item.id);
+      setViewerTarget((prev) => (prev ? { ...prev, saved: item } : prev));
+      void refreshSaved();
+    },
+    [refreshSaved],
+  );
+
+  const handleViewerUpdated = useCallback(
+    (item: Saved3dScan) => {
+      setViewerTarget((prev) => (prev ? { ...prev, saved: item } : prev));
+      void refreshSaved();
+    },
+    [refreshSaved],
+  );
 
   const showCamera = phase === 'camera' || phase === 'capturing' || phase === 'stopping';
 
@@ -163,6 +243,7 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
     setErrorText(null);
     setStatus(null);
     setProgress(null);
+    setSavedFreshId(null);
     setPhase('camera');
   }, []);
 
@@ -183,6 +264,7 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
       const res = await bakeWalkScan3D(stopResult.dir, WALK_ONDEVICE_3D_MAX_SECONDS);
       if (res.ok && res.usdz) {
         setBakeResult(res);
+        setSavedFreshId(null);
         setPhase('done');
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       } else {
@@ -329,26 +411,32 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
         </View>
       </SafeAreaView>
 
-      {/* 1) 시작 전 */}
+      {/* 1) 시작 전 — 아래쪽에 저장된 3D 목록을 같이 보여 준다 (빌드 30) */}
       {phase === 'camera' ? (
         <SafeAreaView style={styles.bottomWrap} edges={['bottom']} pointerEvents="box-none">
-          <View style={styles.sheet}>
-            <Text style={styles.sheetTitle}>시작 지점에 서서 [스캔 시작]</Text>
-            <Text style={styles.sheetText}>
-              천천히 걸으며 벽·바닥을 화면에 비춰 주세요. 1× 표준 렌즈로 AR 위치와 LiDAR 메시를 함께 모으고, 모은 사진을 메시에
-              입혀 폰 안에서 바로 3D(USDZ)로 만들어요. 요금은 없어요.
-            </Text>
-            {caps.lidarMeshSupported ? null : (
-              <Text style={styles.warnText}>이 기기에서는 LiDAR 메시를 저장할 수 없어 3D가 만들어지지 않아요.</Text>
-            )}
-            {status?.state === 'denied' || status?.state === 'failed' ? (
-              <Text style={styles.warnText}>{status.message ?? '카메라를 열지 못했어요.'}</Text>
-            ) : null}
-            {errorText ? <Text style={styles.warnText}>{errorText}</Text> : null}
-            <PressableScale onPress={startScan} style={styles.limeBtn} haptic="medium" accessibilityRole="button" accessibilityLabel="스캔 시작">
-              <Ionicons name="walk-outline" size={19} color={colors.onLime} />
-              <Text style={styles.limeBtnText}>스캔 시작</Text>
-            </PressableScale>
+          <View style={[styles.sheet, { maxHeight: Math.max(260, Math.round(winH * 0.62)) }]}>
+            <ScrollView
+              contentContainerStyle={styles.sheetScroll}
+              showsVerticalScrollIndicator={false}
+              bounces={false}>
+              <Text style={styles.sheetTitle}>시작 지점에 서서 [스캔 시작]</Text>
+              <Text style={styles.sheetText}>
+                천천히 걸으며 벽·바닥을 화면에 비춰 주세요. 1× 표준 렌즈로 AR 위치와 LiDAR 메시를 함께 모으고, 모은 사진을 메시에
+                입혀 폰 안에서 바로 3D(USDZ)로 만들어요. 요금은 없어요.
+              </Text>
+              {caps.lidarMeshSupported ? null : (
+                <Text style={styles.warnText}>이 기기에서는 LiDAR 메시를 저장할 수 없어 3D가 만들어지지 않아요.</Text>
+              )}
+              {status?.state === 'denied' || status?.state === 'failed' ? (
+                <Text style={styles.warnText}>{status.message ?? '카메라를 열지 못했어요.'}</Text>
+              ) : null}
+              {errorText ? <Text style={styles.warnText}>{errorText}</Text> : null}
+              <PressableScale onPress={startScan} style={styles.limeBtn} haptic="medium" accessibilityRole="button" accessibilityLabel="스캔 시작">
+                <Ionicons name="walk-outline" size={19} color={colors.onLime} />
+                <Text style={styles.limeBtnText}>스캔 시작</Text>
+              </PressableScale>
+              <Saved3dList items={savedScans} onOpen={openSavedViewer} onDelete={confirmDeleteSaved} />
+            </ScrollView>
           </View>
         </SafeAreaView>
       ) : null}
@@ -452,8 +540,18 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
                 summary={onDevice3dSummary(bakeResult)}
                 name="3D 라이다 스캔"
                 onRetake={retake}
+                onOpen3d={openFreshViewer}
+                saved={!!savedFreshId}
               />
             ) : null}
+
+            {/* 빌드 30: 저장된 3D 목록 — 항목을 누르면 「3D로 보기」 뷰어로 다시 연다 */}
+            <Saved3dList
+              items={savedScans}
+              onOpen={openSavedViewer}
+              onDelete={confirmDeleteSaved}
+              showEmpty={phase === 'done'}
+            />
           </ScrollView>
 
           {phase !== 'done' ? (
@@ -489,6 +587,15 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
       ) : null}
 
       {guideSheets}
+
+      {/* 빌드 30: 앱 안 3D 뷰어 (AR 없이 손으로 돌려 보기 · 저장 · 현장 연결) */}
+      <OnDevice3DViewerModal
+        target={viewerTarget}
+        onClose={() => setViewerTarget(null)}
+        onSaved={handleViewerSaved}
+        onUpdated={handleViewerUpdated}
+        onDeleted={() => void refreshSaved()}
+      />
     </View>
   );
 }
@@ -540,8 +647,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.12)',
     padding: 16,
-    gap: 10,
   },
+  sheetScroll: { gap: 10 },
   sheetTitle: { fontSize: 17, lineHeight: 23, fontWeight: '800', color: '#FFFFFF' },
   sheetText: { fontSize: 13.5, lineHeight: 20, fontWeight: '500', color: 'rgba(255,255,255,0.75)' },
   warnText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.gold },

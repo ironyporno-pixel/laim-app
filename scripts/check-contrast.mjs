@@ -210,9 +210,11 @@ for (const [fg, bg, min] of KNOWN_LOW) {
 // ───────────────────────── 2) 화면(.tsx) 검사 ─────────────────────────
 
 const DEFAULT_FILES = [
-  // 빌드 29 에서 바꾼 화면
+  // 빌드 30 에서 바꾼 화면 — 3D 뷰어(SceneKit 모달) · 저장 목록 · 결과 카드 · 3D 라이다 도구
   'src/components/Lidar3DTool.tsx',
   'src/components/OnDevice3dResultCard.tsx',
+  'src/components/OnDevice3DViewerModal.tsx',
+  'src/components/Saved3dList.tsx',
   'src/components/WalkScanModal.tsx',
 ];
 

@@ -2,7 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { ActivityIndicator, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -32,6 +32,8 @@ import {
   getStoredToken,
 } from '@/api/client';
 import { BottomSheet } from '@/components/BottomSheet';
+import { OnDevice3DViewerModal, type Viewer3dTarget } from '@/components/OnDevice3DViewerModal';
+import { Saved3dList } from '@/components/Saved3dList';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
 import {
@@ -127,6 +129,8 @@ import {
 import { useApp } from '@/store/AppStore';
 import { useWalkSplat } from '@/store/WalkSplatStore';
 import { GLASS } from '@/theme/spatial';
+import { saved3dScansForSite, type Saved3dScan } from '@/domain/lidar3dSaved';
+import { deleteSaved3dScan, loadSaved3dScans } from '@/domain/lidar3dSavedStorage';
 
 type SiteTab = 'overview' | 'schedule' | 'files' | 'money';
 
@@ -223,6 +227,42 @@ export default function SiteDetailScreen() {
   const [inviteBusy, setInviteBusy] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
 
+  /* ── 「3D 라이다」 저장분(기기 로컬 · 빌드 30) — 이 현장에 연결된 3D 를 여기서도 「3D로 보기」로 연다 ── */
+  const [localScans, setLocalScans] = useState<Saved3dScan[]>([]);
+  const [viewer3d, setViewer3d] = useState<Viewer3dTarget | null>(null);
+
+  const refreshLocalScans = useCallback(async () => {
+    try {
+      setLocalScans(await loadSaved3dScans());
+    } catch {
+      /* 로컬 목록을 못 읽어도 현장 노트는 그대로 */
+    }
+  }, []);
+
+  const openLocalScan = useCallback((item: Saved3dScan) => {
+    setViewer3d({ usdz: item.usdzUri, saved: item });
+  }, []);
+
+  const confirmDeleteLocalScan = useCallback(
+    (item: Saved3dScan) => {
+      Alert.alert('저장된 3D를 지울까요?', `「${item.name}」을 이 기기에서 지워요. 현장 노트에 연결한 것도 같이 풀려요.`, [
+        { text: '취소', style: 'cancel' },
+        {
+          text: '지우기',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              await deleteSaved3dScan(item.id);
+              notify('저장된 3D를 지웠어요');
+              await refreshLocalScans();
+            })();
+          },
+        },
+      ]);
+    },
+    [notify, refreshLocalScans],
+  );
+
   const loadSchedules = useCallback(async (token: string, siteId: string) => {
     try {
       const res = await apiListSiteSchedules(token, siteId);
@@ -294,7 +334,8 @@ export default function SiteDetailScreen() {
         if (paramTab === 'schedule' || paramTab === 'files' || paramTab === 'money') setTab(paramTab);
       }
       void load();
-    }, [load, paramTab]),
+      void refreshLocalScans();
+    }, [load, paramTab, refreshLocalScans]),
   );
 
   // 일정을 처음 불러왔을 때 — 오늘에 일정이 없으면 가장 가까운 일정 날짜로 달력을 옮긴다
@@ -966,23 +1007,35 @@ export default function SiteDetailScreen() {
   const attachedIds = new Set(detail.splats.map((s) => s.job_id));
   const recentResults = results.filter((r) => !attachedIds.has(r.jobId)).slice(0, 6);
   const pendingThisSite = !!scanSite && scanSite.siteId === detail.id && !!job;
+  /** 이 현장에 연결된 「3D 라이다」 저장분 (기기 로컬 · 빌드 30) */
+  const siteLocalScans = saved3dScansForSite(localScans, detail.id);
 
   const renderSplatList = () => (
     <View>
-      {detail.splats.length === 0 ? (
+      {detail.splats.length === 0 && siteLocalScans.length === 0 ? (
         <View style={styles.emptyInline}>
           <Text style={styles.emptyInlineText}>아직 붙인 3D 스캔이 없어요</Text>
         </View>
-      ) : (
-        detail.splats.map((s) => (
-          <SiteSplatRow
-            key={s.job_id}
-            splat={s}
-            onOpen={() => openViewer(s.job_id)}
-            onDetach={canAttach ? () => setDetachTarget(s) : undefined}
+      ) : null}
+      {detail.splats.map((s) => (
+        <SiteSplatRow
+          key={s.job_id}
+          splat={s}
+          onOpen={() => openViewer(s.job_id)}
+          onDetach={canAttach ? () => setDetachTarget(s) : undefined}
+        />
+      ))}
+      {/* 빌드 30: 「3D 라이다」에서 이 현장을 체크해 저장한 3D (기기 로컬) — 누르면 「3D로 보기」 뷰어 */}
+      {siteLocalScans.length > 0 ? (
+        <View style={{ marginTop: detail.splats.length > 0 ? 10 : 0 }}>
+          <Saved3dList
+            items={siteLocalScans}
+            onOpen={openLocalScan}
+            onDelete={canAttach ? confirmDeleteLocalScan : undefined}
+            heading={`3D 라이다 ${siteLocalScans.length}개 · 이 기기에 저장됨`}
           />
-        ))
-      )}
+        </View>
+      ) : null}
       {pendingThisSite ? (
         <View style={styles.pendingRow}>
           <ActivityIndicator size="small" color={GLASS.lime} />
@@ -1925,6 +1978,17 @@ export default function SiteDetailScreen() {
             ))}
           </View>
         </BottomSheet>
+
+        {/* 빌드 30: 앱 안 3D 뷰어 — 이 현장에 연결된 「3D 라이다」 저장분을 다시 연다 */}
+        <OnDevice3DViewerModal
+          target={viewer3d}
+          onClose={() => setViewer3d(null)}
+          onUpdated={(item) => {
+            setViewer3d((prev) => (prev ? { ...prev, saved: item } : prev));
+            void refreshLocalScans();
+          }}
+          onDeleted={() => void refreshLocalScans()}
+        />
       </View>
     </SwipeBack>
   );

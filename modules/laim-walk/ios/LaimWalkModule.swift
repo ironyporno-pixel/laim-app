@@ -238,11 +238,36 @@ public class LaimWalkModule: Module {
       return WalkOnDevice3D.supported()
     }
 
+    // 앱 안 3D 뷰어 (빌드 30) — AR 없이 손가락으로 USDZ 를 돌려 보는 SceneKit 뷰(Walk3DViewer) + 썸네일이 이 바이너리에 있는지
+    Function("is3DViewerAvailable") { () -> Bool in
+      return true
+    }
+
+    // USDZ 썸네일 JPEG 만들기 (빌드 30 · QuickLookThumbnailing) — 저장된 3D 목록의 작은 그림
+    //  → { ok: true, path } | { ok: false, reason: "bad_url" | "file_missing" | "thumbnail_failed" | "encode_failed" | "write_failed" }
+    AsyncFunction("makeUsdzThumbnail") { (url: String, outPath: String, maxEdge: Double?, promise: Promise) in
+      Laim3DThumbnail.make(urlString: url, outPath: outPath, maxEdge: maxEdge ?? 320, promise: promise)
+    }
+
     // 걷기 스캔 폴더(laim-walk/<id>)의 mesh.json + frames + path.json 으로 텍스처 USDZ 를 폰 안에서 만든다 (서버 0원)
     //  → { ok: true, usdz, durationMs, frames, triangles, vertices, texture, coverage, bytes }
     //  | { ok: false, reason: "bad_dir" | "no_mesh" | "mesh_parse_failed" | "no_frames" | "no_poses" | "path_parse_failed" | "timeout" | "texture_failed" | "usdz_failed", durationMs }
     AsyncFunction("bakeWalkScan3D") { (dir: String, maxSeconds: Double?) -> [String: Any] in
       return WalkOnDevice3D.bake(dirPath: dir, maxSeconds: maxSeconds)
+    }
+
+    // 앱 안 3D 뷰어 (빌드 30) — AR 없이 손가락으로 USDZ 를 돌려 보는 SceneKit 뷰
+    //  props: url(로컬 USDZ file://) · autoRotate(천천히 자동 회전) · event onState { state: loading|loaded|error, reason?, triangles?, sizeM? }
+    View(Walk3DViewer.self) {
+      ViewName("Walk3DViewer")
+      Events("onState")
+
+      Prop("url") { (view, value: String?) in
+        view.setURL(value)
+      }
+      Prop("autoRotate") { (view, value: Bool?) in
+        view.setAutoRotate(value ?? false)
+      }
     }
 
     View(WalkCaptureView.self) {

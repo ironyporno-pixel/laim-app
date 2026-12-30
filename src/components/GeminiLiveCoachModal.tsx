@@ -1885,7 +1885,12 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
               style={[styles.bottomWrap, { paddingBottom: Math.max(insets.bottom, 10) + 4 }]}
               pointerEvents="box-none"
             >
-              <View style={styles.card}>
+              {/* 키보드가 뜨면 남은 높이(화면 − 키보드) 안에서 카드가 줄어들고 안쪽이 스크롤된다 — 질문 입력칸이 키보드에 가리지 않게 */}
+              <ScrollView
+                style={styles.cardScroll}
+                contentContainerStyle={styles.card}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}>
                 <View style={styles.cardHead}>
                   <View style={styles.cardHeadLeft}>
                     <View style={[styles.dot, { backgroundColor: badge.color }]} />
@@ -2037,7 +2042,7 @@ function GeminiLiveCoachSession({ visible, context, onClose }: GeminiLiveCoachPr
                     </View>
                   </>
                 ) : null}
-              </View>
+              </ScrollView>
             </View>
           ) : (
             <View
@@ -2159,7 +2164,8 @@ const styles = themedStyles(() =>
     borderStyle: 'dashed',
     borderColor: 'rgba(255,255,255,0.38)',
   },
-  bottomWrap: { paddingHorizontal: 12 },
+  bottomWrap: { paddingHorizontal: 12, flexShrink: 1 },
+  cardScroll: { flexShrink: 1 },
   card: {
     paddingHorizontal: 12,
     paddingTop: 9,

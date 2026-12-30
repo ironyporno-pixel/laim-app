@@ -69,7 +69,11 @@ export default function SafetyScreen() {
     <SwipeBack>
       <View style={styles.root}>
         <SafeAreaView edges={['top']} style={styles.safe}>
-          <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets>
             <View style={styles.headRow}>
               <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" size={40} />
               <Text style={styles.title}>안전 · 신고 센터</Text>

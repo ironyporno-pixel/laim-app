@@ -12,8 +12,10 @@ import { ScanShareClientError, uploadScanShare } from '@/utils/scanShareApi';
 import { colors, radius } from '@/theme/tokens';
 
 /**
- * OnDevice3dResultCard — 온디바이스 3D(빌드 28 · M3) 결과 카드
+ * OnDevice3dResultCard — 온디바이스 3D(빌드 28 · M3) 결과 카드 (빌드 30: 「3D로 보기」 추가)
  *
+ *  · [3D로 보기] → 앱 안 3D 뷰어(SceneKit · OnDevice3DViewerModal) — AR 없이 손가락으로 돌리고·확대·이동한다.
+ *    (같은 화면에서 [저장] 을 누르면 기기 저장 목록 + 체크한 현장 노트에 붙는다 · 빌드 30)
  *  · [AR로 보기] → 기존 M1 presentQuickLook(url) — 앱 안 AR Quick Look 에서 실제 바닥에 1:1 로 선다.
  *    (카메라 권한이 없으면 설정 안내 · 실패는 공유 시트/파일 앱 폴백 안내)
  *  · [링크 공유] → 기존 M1 uploadScanShare(url) — /api/scans/shares 토큰 업로드(60MB 상한) → https://laim.co.kr/s/<token>
@@ -25,6 +27,8 @@ export function OnDevice3dResultCard({
   summary,
   name,
   onRetake,
+  onOpen3d,
+  saved,
 }: {
   /** 결과 USDZ file:// 주소 */
   usdz: string;
@@ -33,6 +37,10 @@ export function OnDevice3dResultCard({
   /** 공유 링크 라벨에 쓸 이름 (없으면 '3D 라이다 스캔') */
   name?: string;
   onRetake?: () => void;
+  /** [3D로 보기] — 앱 안 3D 뷰어 모달을 연다 (빌드 30). 없으면 AR로 보기로 대신한다 */
+  onOpen3d?: () => void;
+  /** 이 3D 를 이미 저장했는지 — 저장됨 안내 줄 */
+  saved?: boolean;
 }) {
   const [sharing, setSharing] = useState(false);
   const [shareText, setShareText] = useState('');
@@ -154,10 +162,29 @@ export function OnDevice3dResultCard({
         </Text>
       ) : null}
 
-      <PressableScale onPress={openQuickLook} style={styles.primary} haptic="medium" accessibilityRole="button" accessibilityLabel="AR로 보기">
-        <Ionicons name="cube-outline" size={19} color={colors.onLime} />
-        <Text style={styles.primaryText}>AR로 보기</Text>
+      <PressableScale
+        onPress={onOpen3d ?? openQuickLook}
+        style={styles.primary}
+        haptic="medium"
+        accessibilityRole="button"
+        accessibilityLabel="3D로 보기">
+        <Ionicons name="cube" size={19} color={colors.onLime} />
+        <Text style={styles.primaryText}>3D로 보기</Text>
       </PressableScale>
+
+      <PressableScale
+        onPress={openQuickLook}
+        style={styles.ghost}
+        haptic="light"
+        accessibilityRole="button"
+        accessibilityLabel="AR로 보기 (바닥에 세우기)">
+        <Ionicons name="phone-portrait-outline" size={16} color="#FFFFFF" />
+        <Text style={styles.ghostText}>AR로 보기 (바닥에 세우기)</Text>
+      </PressableScale>
+
+      {saved ? (
+        <Text style={styles.savedNote}>저장됨 · 「3D 라이다」 아래 「저장된 3D」에서 다시 볼 수 있어요</Text>
+      ) : null}
 
       {link ? (
         <View style={styles.linkBox}>
@@ -243,6 +270,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.lime,
   },
   primaryText: { fontSize: 17, fontWeight: '800', color: colors.onLime },
+  savedNote: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: colors.lime, textAlign: 'center' },
   ghost: {
     flexDirection: 'row',
     alignItems: 'center',

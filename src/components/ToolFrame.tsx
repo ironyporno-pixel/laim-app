@@ -179,7 +179,8 @@ export function ToolFrame({
             style={styles.body}
             contentContainerStyle={styles.bodyContent}
             showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled">
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets>
             {children}
           </ScrollView>
         ) : (

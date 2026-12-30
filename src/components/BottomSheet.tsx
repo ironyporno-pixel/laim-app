@@ -38,6 +38,7 @@ import {
   floatingSheetBottomMargin,
 } from '@/domain/plusMenuLayout';
 import { GLASS } from '@/theme/spatial';
+import { sheetMaxHeightWithKeyboard } from '@/domain/keyboardLayout';
 import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 interface BottomSheetProps {
@@ -269,6 +270,16 @@ export function BottomSheet({
   const glassBottom = aboveDock ? floatingSheetBottomMargin(insets.bottom) : Math.max(insets.bottom, 12);
   const glassMaxHeight = Math.max(300, winH - glassBottom - insets.top - 12);
 
+  /** 키보드가 올라온 높이 (iOS 는 Keyboard 이벤트, 웹은 visualViewport) — 시트를 이만큼 위로 올린다 */
+  const kbLift = Platform.OS === 'ios' ? kbHeight : kbInset;
+  /**
+   * 키보드가 떠 있을 때 시트가 차지할 수 있는 최고 높이 — 화면 높이 − 키보드 − 위쪽 여백(세이프 에어리어 + 12).
+   *  2026-12-31 대표님 지시: 키보드 높이만큼 시트를 통째로 올리면 긴 시트의 꼭대기(시트 제목·제목 입력칸)가
+   *  화면 밖으로 밀려 잘린다(새 현장 시트 실기기 스크린샷). 그래서 시트 높이를 이 값 안으로 제한하고
+   *  본문(ScrollView)이 안에서 스크롤되게 해 제목·첫 입력칸이 항상 화면 안에 남게 한다.
+   */
+  const keyboardMaxHeight = sheetMaxHeightWithKeyboard({ winH, kbHeight: kbLift, topInset: insets.top });
+
   const panel = (
     <>
       <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
@@ -279,7 +290,7 @@ export function BottomSheet({
         />
       </Animated.View>
 
-      {floating ? (
+      {floating && kbLift <= 0 ? (
         /* 떠 있는 판 아래 도크 자리(2026-12-30 대표님 지시) — 도크 탭을 누르면 이 판을 먼저 닫고 그 탭 화면으로 옮긴다.
            스크림 아래로 비치는 도크와 같은 자리·같은 6칸 너비(TabBar 도크와 같은 여백)라 눈에 보이는 도크를 그대로 누른다.
            ※ Modal 이 도크까지 덮고 있어 이 투명 층이 없으면 도크 대신 스크림만 눌려 닫히기만 한다 */
@@ -317,14 +328,26 @@ export function BottomSheet({
           floating && styles.panelFloating,
           glass && styles.panelGlass,
           floating
-            ? { marginBottom: floatBottom, paddingBottom: 12, maxHeight: floatMaxHeight }
+            ? {
+                marginBottom: floatBottom,
+                paddingBottom: 12,
+                // 키보드가 뜨면 떠 있는 판(＋ 메뉴 검색 등)도 키보드만큼 올리고 높이를 남은 공간 안으로 제한한다
+                maxHeight: kbLift > 0 ? Math.max(220, floatMaxHeight - kbLift) : floatMaxHeight,
+              }
             : glass
               ? {
-                  marginBottom: glassBottom,
+                  marginBottom: kbLift > 0 ? 8 : glassBottom,
                   paddingBottom: kbHeight > 0 ? 12 : 0,
-                  maxHeight: glassMaxHeight,
+                  // 키보드가 뜨면 글래스 판도 화면 − 키보드 안으로 높이를 제한한다 (예전에는 glassMaxHeight 그대로라 위가 잘렸다)
+                  maxHeight:
+                    kbLift > 0
+                      ? sheetMaxHeightWithKeyboard({ winH, kbHeight: kbLift, topInset: insets.top, gap: 8 + 12 })
+                      : glassMaxHeight,
                 }
-              : { paddingBottom: kbHeight > 0 ? 12 : Math.max(insets.bottom, 12) + 6 },
+              : {
+                  paddingBottom: kbHeight > 0 ? 12 : Math.max(insets.bottom, 12) + 6,
+                  ...(kbLift > 0 ? { maxHeight: keyboardMaxHeight } : null),
+                },
           panelStyle,
         ]}
         onLayout={(e) => {
@@ -447,8 +470,10 @@ export function BottomSheet({
       onShow={playEnter}
       statusBarTranslucent>
       {floating ? (
-        // 떠 있는 판(+ 메뉴): 도크 위에 뜨고 입력칸이 맨 위라 키보드가 올라와도 가리지 않는다 — 키보드만큼 올리지 않는다
-        <View style={styles.root}>{panel}</View>
+        // 떠 있는 판(＋ 메뉴 등): 키보드가 뜨면 판을 키보드만큼 올린다 (검색 결과가 키보드 뒤로 가리지 않게 · 2026-12-31)
+        <View style={[styles.flex, kbLift > 0 && { paddingBottom: kbLift }]}>
+          <View style={styles.root}>{panel}</View>
+        </View>
       ) : Platform.OS === 'ios' ? (
         // KeyboardAvoidingView 대신 직접 계산한 키보드 높이만큼 시트를 올린다 (입력칸·버튼이 가리지 않는다)
         <View style={[styles.flex, { paddingBottom: kbHeight }]}>

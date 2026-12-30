@@ -619,3 +619,93 @@ export async function bakeWalkScan3D(dir: string, maxSeconds?: number): Promise<
     return { ok: false, reason: 'failed' };
   }
 }
+
+/* ───────────────────────── 앱 안 3D 뷰어 (빌드 30) ───────────────────────── */
+
+/**
+ * Walk3DViewer — 앱 안 3D 뷰어(SceneKit SCNView · allowsCameraControl) 의 상태 이벤트
+ *  · loading → loaded (triangles · sizeM[가로,높이,깊이] m) | error (reason)
+ *  · reason: bad_url · not_usdz · file_missing · load_failed · no_geometry
+ */
+export interface Walk3DViewerStateEvent {
+  state: 'loading' | 'loaded' | 'error';
+  reason?: string;
+  triangles?: number;
+  sizeM?: [number, number, number];
+}
+
+export type Walk3DViewerProps = {
+  /** 로컬 USDZ file:// 주소 */
+  url?: string | null;
+  /** 천천히 자동 회전 (기본 false) */
+  autoRotate?: boolean;
+  onState?: (event: { nativeEvent: Walk3DViewerStateEvent }) => void;
+  style?: any;
+};
+
+/** 이 바이너리(LaimWalk 빌드 30+)에 앱 안 3D 뷰어(SceneKit)가 들어 있는지 */
+export function is3DViewerAvailable(): boolean {
+  try {
+    return !!(Native && typeof Native.is3DViewerAvailable === 'function' && Native.is3DViewerAvailable());
+  } catch {
+    return false;
+  }
+}
+
+let cached3DView: React.ComponentType<Walk3DViewerProps> | null = null;
+
+/**
+ * 앱 안 3D 뷰어 네이티브 뷰 (LaimWalk_Walk3DViewer). 빌드 30 이전 바이너리·웹에서는 null.
+ *  · 한 손가락: 돌리기 · 두 손가락: 이동 · 핀치: 확대/축소 (SceneKit built-in 카메라 컨트롤)
+ *  · 카메라 권한 없이(AR 아님) 로컬 USDZ 를 그대로 연다.
+ */
+export function get3DViewerView(): React.ComponentType<Walk3DViewerProps> | null {
+  if (!Native || !is3DViewerAvailable()) return null;
+  if (!cached3DView) {
+    try {
+      cached3DView = requireNativeViewManager('LaimWalk', 'Walk3DViewer') as React.ComponentType<Walk3DViewerProps>;
+    } catch {
+      cached3DView = null;
+    }
+  }
+  return cached3DView;
+}
+
+/** USDZ 썸네일 결과 — ok:false 사유: bad_url · file_missing · thumbnail_failed · encode_failed · write_failed · unsupported */
+export interface UsdzThumbnailResult {
+  ok: boolean;
+  path?: string;
+  reason?: string;
+}
+
+/** 이 바이너리(LaimWalk 빌드 30+)에 USDZ 썸네일 만들기(QuickLookThumbnailing)가 들어 있는지 */
+export function isUsdzThumbnailAvailable(): boolean {
+  try {
+    return !!(Native && typeof Native.makeUsdzThumbnail === 'function');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 로컬 USDZ 의 미리보기 썸네일(JPEG)을 outPath 에 만든다 (빌드 30+ · QuickLookThumbnailing).
+ *  · 실패해도 크래시 없이 { ok:false, reason } — 저장 목록은 썸네일 없이 아이콘으로 보여 준다.
+ *  · 빌드 30 이전 바이너리에서는 { ok:false, reason:'unsupported' }.
+ */
+export async function makeUsdzThumbnail(url: string, outPath: string, maxEdge: number = 320): Promise<UsdzThumbnailResult> {
+  if (!url || typeof url !== 'string' || !outPath) return { ok: false, reason: 'bad_url' };
+  if (!isUsdzThumbnailAvailable()) return { ok: false, reason: 'unsupported' };
+  try {
+    const raw = await Native.makeUsdzThumbnail(url, outPath, maxEdge);
+    if (raw && typeof raw === 'object') {
+      return {
+        ok: !!raw.ok,
+        path: typeof raw.path === 'string' ? raw.path : undefined,
+        reason: typeof raw.reason === 'string' ? raw.reason : undefined,
+      };
+    }
+    return { ok: false, reason: 'thumbnail_failed' };
+  } catch {
+    return { ok: false, reason: 'thumbnail_failed' };
+  }
+}
