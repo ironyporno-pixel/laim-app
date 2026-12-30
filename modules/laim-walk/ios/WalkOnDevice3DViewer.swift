@@ -19,8 +19,9 @@ import UniformTypeIdentifiers
  *
  *  ※ USDZ 안의 좌표는 ARKit 월드(Y 위 · 미터) 그대로다 — 우리 baker(buildUSDA)는 카메라/조명을 넣지 않으므로
  *    여기서 카메라·조명을 만든다. USDZ 안에 원래 카메라가 있으면 그건 무시하고 우리 카메라를 쓴다.
+ *  ※ SceneKit 의 SCNVector3 필드는 Float — 계산은 Float 로 하고 CGFloat 가 필요한 곳(카메라 설정·회전 액션)만 변환한다.
  */
-public final class Walk3DViewer: ExpoView {
+final class Walk3DViewer: ExpoView {
   let onState = EventDispatcher()
 
   private let sceneView = SCNView()
@@ -122,7 +123,7 @@ public final class Walk3DViewer: ExpoView {
         self.sendState([
           "state": "loaded",
           "triangles": built.triangles,
-          "sizeM": [built.size.x, built.size.y, built.size.z],
+          "sizeM": [built.sizeX, built.sizeY, built.sizeZ],
         ])
       }
     }
@@ -131,7 +132,9 @@ public final class Walk3DViewer: ExpoView {
   private struct BuiltScene {
     var nodes: Int
     var triangles: Int
-    var size: SCNVector3
+    var sizeX: Float
+    var sizeY: Float
+    var sizeZ: Float
   }
 
   /// 불러온 씬의 모델 노드를 우리 씬으로 옮기고, 바운딩 박스에 맞춘 카메라 + 조명을 만든다
@@ -146,78 +149,98 @@ public final class Walk3DViewer: ExpoView {
     scene.rootNode.addChildNode(modelNode)
 
     // ── 바운딩 박스 (노드 계층 전체 · 월드 좌표) ──
-    let finiteMax = CGFloat.greatestFiniteMagnitude
-    var minV = SCNVector3(x: finiteMax, y: finiteMax, z: finiteMax)
-    var maxV = SCNVector3(x: -finiteMax, y: -finiteMax, z: -finiteMax)
+    let big = Float.greatestFiniteMagnitude
+    var minX: Float = big
+    var minY: Float = big
+    var minZ: Float = big
+    var maxX: Float = -big
+    var maxY: Float = -big
+    var maxZ: Float = -big
     var nodes = 0
     var triangles = 0
 
     modelNode.enumerateChildNodes { node, _ in
       guard let geometry = node.geometry else { return }
       nodes += 1
-      let (bmin, bmax) = node.boundingBox
+      let box = node.boundingBox
+      let bmin = box.min
+      let bmax = box.max
       let corners: [SCNVector3] = [
-        SCNVector3(x: bmin.x, y: bmin.y, z: bmin.z), SCNVector3(x: bmax.x, y: bmin.y, z: bmin.z),
-        SCNVector3(x: bmin.x, y: bmax.y, z: bmin.z), SCNVector3(x: bmax.x, y: bmax.y, z: bmin.z),
-        SCNVector3(x: bmin.x, y: bmin.y, z: bmax.z), SCNVector3(x: bmax.x, y: bmin.y, z: bmax.z),
-        SCNVector3(x: bmin.x, y: bmax.y, z: bmax.z), SCNVector3(x: bmax.x, y: bmax.y, z: bmax.z),
+        SCNVector3(x: bmin.x, y: bmin.y, z: bmin.z),
+        SCNVector3(x: bmax.x, y: bmin.y, z: bmin.z),
+        SCNVector3(x: bmin.x, y: bmax.y, z: bmin.z),
+        SCNVector3(x: bmax.x, y: bmax.y, z: bmin.z),
+        SCNVector3(x: bmin.x, y: bmin.y, z: bmax.z),
+        SCNVector3(x: bmax.x, y: bmin.y, z: bmax.z),
+        SCNVector3(x: bmin.x, y: bmax.y, z: bmax.z),
+        SCNVector3(x: bmax.x, y: bmax.y, z: bmax.z),
       ]
-      for c in corners {
-        let w = node.convertPosition(c, to: nil)
-        minV = SCNVector3(x: min(minV.x, w.x), y: min(minV.y, w.y), z: min(minV.z, w.z))
-        maxV = SCNVector3(x: max(maxV.x, w.x), y: max(maxV.y, w.y), z: max(maxV.z, w.z))
+      for corner in corners {
+        let w = node.convertPosition(corner, to: nil)
+        minX = min(minX, w.x)
+        minY = min(minY, w.y)
+        minZ = min(minZ, w.z)
+        maxX = max(maxX, w.x)
+        maxY = max(maxY, w.y)
+        maxZ = max(maxZ, w.z)
       }
       for element in geometry.elements {
-        switch element.primitiveType {
-        case .triangles:
-          triangles += element.primitiveCount
-        case .triangleStrip:
-          triangles += max(0, element.primitiveCount)
-        case .polygon:
-          triangles += max(0, element.primitiveCount) * 2
-        default:
-          break
+        let type = element.primitiveType
+        let count = element.primitiveCount
+        if type == .triangles {
+          triangles += count
+        } else if type == .triangleStrip {
+          triangles += count
+        } else if type == .polygon {
+          triangles += count * 2
         }
       }
     }
 
     if nodes == 0 {
-      return BuiltScene(nodes: 0, triangles: 0, size: SCNVector3(x: 0, y: 0, z: 0))
+      return BuiltScene(nodes: 0, triangles: 0, sizeX: 0, sizeY: 0, sizeZ: 0)
     }
 
-    let dx = max(0, maxV.x - minV.x)
-    let dy = max(0, maxV.y - minV.y)
-    let dz = max(0, maxV.z - minV.z)
-    let center = SCNVector3(x: (minV.x + maxV.x) / 2, y: (minV.y + maxV.y) / 2, z: (minV.z + maxV.z) / 2)
-    let radius = max(0.1, 0.5 * sqrt(dx * dx + dy * dy + dz * dz))
+    let dx = max(Float(0), maxX - minX)
+    let dy = max(Float(0), maxY - minY)
+    let dz = max(Float(0), maxZ - minZ)
+    let centerX = (minX + maxX) / 2
+    let centerY = (minY + maxY) / 2
+    let centerZ = (minZ + maxZ) / 2
+    let diagonal = sqrt(dx * dx + dy * dy + dz * dz)
+    let radius: Float = max(Float(0.1), 0.5 * diagonal)
 
     // ── 카메라: 모델(바운딩 구)이 세로 화면 안에 다 들어오는 거리 계산 ──
     //   세로 화면은 가로 반각이 더 좁아서(min(halfV, halfH)) 그 쪽에 맞춰 거리를 잡는다.
-    //   ※ 호스트 검산(tests/native/walk3d · pxr): 이 합성 4.0×5.4×3.0m 모델의 8개 꼭지점이
-    //      화면(393×852 · fov 50° 세로) 안에 8/8 들어옴 (기존 고정 2.7r 은 세로 화면에서 가로가 잘렸다).
-    let aspect = (bounds.width > 0 && bounds.height > 0) ? Double(bounds.width / bounds.height) : (9.0 / 19.5)
-    let fovDeg = 50.0
-    let halfV = fovDeg * Double.pi / 360.0
-    let halfH = atan(tan(halfV) * aspect)
-    let halfMin = min(halfV, halfH)
-    let fitDist = Double(radius) / sin(halfMin) * 1.08
+    //   ※ 호스트 검산(tests/native/walk3d/checkViewerFraming.py · pxr): 합성 4.0×5.4×3.0m 모델의
+    //      8개 꼭지점이 화면(393×852 · fov 50° 세로) 안에 8/8 들어옴 (고정 2.7r 카메라는 4/8 — 가로가 잘렸다).
+    let widthPt = Double(bounds.width)
+    let heightPt = Double(bounds.height)
+    let aspect: Double = (widthPt > 0 && heightPt > 0) ? (widthPt / heightPt) : (9.0 / 19.5)
+    let fovDeg: Double = 50.0
+    let halfV: Double = fovDeg * Double.pi / 360.0
+    let halfH: Double = atan(tan(halfV) * aspect)
+    let halfMin: Double = min(halfV, halfH)
+    let fitDist: Double = Double(radius) / sin(halfMin) * 1.08
+    let dt: Float = Float(fitDist)
+
     let camNode = SCNNode()
     let cam = SCNCamera()
     cam.fieldOfView = CGFloat(fovDeg)
     cam.projectionDirection = .vertical
     cam.zNear = CGFloat(max(0.005, Double(radius) * 0.02))
-    cam.zFar = CGFloat(max(60, fitDist + Double(radius) * 20))
+    cam.zFar = CGFloat(max(60.0, fitDist + Double(radius) * 20.0))
     cam.wantsHDR = false
     cam.wantsExposureAdaptation = false
     cam.automaticallyAdjustsZRange = false
     camNode.camera = cam
     // (0.22, 0.42, 0.88) 은 길이 1 에 가까운 단위 방향 — 모델 가운데를 비스듬히 위에서 내려다본다
-    camNode.position = SCNVector3(
-      x: center.x + CGFloat(fitDist * 0.22),
-      y: center.y + CGFloat(fitDist * 0.42),
-      z: center.z + CGFloat(fitDist * 0.88)
-    )
-    camNode.look(at: center)
+    let camX: Float = centerX + dt * 0.22
+    let camY: Float = centerY + dt * 0.42
+    let camZ: Float = centerZ + dt * 0.88
+    camNode.position = SCNVector3(x: camX, y: camY, z: camZ)
+    let target = SCNVector3(x: centerX, y: centerY, z: centerZ)
+    camNode.look(at: target)
     scene.rootNode.addChildNode(camNode)
 
     // ── 조명: 환경광 + 방향광 2개 (PBR 재질이 어둡게 죽지 않게) ──
@@ -249,13 +272,9 @@ public final class Walk3DViewer: ExpoView {
 
     sceneView.scene = scene
     sceneView.pointOfView = camNode
-    sceneView.defaultCameraController.target = center
+    sceneView.defaultCameraController.target = target
 
-    return BuiltScene(
-      nodes: nodes,
-      triangles: triangles,
-      size: SCNVector3(x: dx, y: dy, z: dz)
-    )
+    return BuiltScene(nodes: nodes, triangles: triangles, sizeX: dx, sizeY: dy, sizeZ: dz)
   }
 
   private func applyAutoRotate() {
@@ -277,7 +296,7 @@ public final class Walk3DViewer: ExpoView {
  *  · 실패는 크래시 없이 { ok:false, reason } — 목록은 썸네일 없이 아이콘으로 보여 준다.
  *      reason: bad_url · file_missing · thumbnail_failed · encode_failed · write_failed
  */
-private enum Laim3DThumbnail {
+enum Laim3DThumbnail {
   static func result(ok: Bool, path: String? = nil, reason: String? = nil) -> [String: Any] {
     var out: [String: Any] = ["ok": ok]
     if let path = path { out["path"] = path }
@@ -309,7 +328,7 @@ private enum Laim3DThumbnail {
     } else {
       destURL = URL(fileURLWithPath: destTrim)
     }
-    let edge = CGFloat(min(1024, max(64, maxEdge > 0 ? maxEdge : 320)))
+    let edge: CGFloat = CGFloat(min(1024, max(64, maxEdge > 0 ? maxEdge : 320)))
     let request = QLThumbnailGenerator.Request(
       fileAt: url,
       size: CGSize(width: edge, height: edge),
