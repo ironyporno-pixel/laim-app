@@ -498,7 +498,7 @@ function WriteSheet({
       {needsProcess ? (
         <>
           <Text style={styles.fieldLabel}>공정 선택 (필수)</Text>
-          <ProcessGrid selected={process ? [process] : []} onToggle={(p) => setProcess(p as Process)} height={66} />
+          <ProcessGrid layout="row" selected={process ? [process] : []} onToggle={(p) => setProcess(p as Process)} />
         </>
       ) : null}
 

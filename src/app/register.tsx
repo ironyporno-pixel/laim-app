@@ -171,14 +171,14 @@ export default function RegisterScreen() {
           </View>
         ) : null}
 
-        {/* 공정 — 16개 4열 격자 */}
-        <FieldLabel label="공정" required hint="16개 중 골라 주세요" />
+        {/* 공정 — 글쓰기 화면에선 한 줄 가로 스크롤 칩으로 (화면을 길게 차지하지 않게) */}
+        <FieldLabel label="공정" required hint="좌우로 넘겨 골라 주세요" />
         <ProcessGrid
+          layout="row"
           selected={proc ? [proc] : []}
           onToggle={(p) => {
             if (p !== '전체') setProc(p);
           }}
-          height={68}
         />
 
         {/* 역할 — 5종, 여러 개 선택 가능 */}

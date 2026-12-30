@@ -88,7 +88,7 @@ export default function SeekerScreen() {
           </View>
 
           <Text style={styles.label}>주력 공정</Text>
-          <ProcessGrid selected={[process]} onToggle={(p) => p !== '전체' && setProcess(p)} />
+          <ProcessGrid layout="row" selected={[process]} onToggle={(p) => p !== '전체' && setProcess(p)} />
 
           <Text style={styles.label}>역할</Text>
           <View style={styles.chipRow}>
