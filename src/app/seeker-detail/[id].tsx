@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/Avatar';
 import { ProcessBadge, RoleBadge } from '@/components/Badges';
-import { CircleIconButton, PrimaryButton } from '@/components/Buttons';
+import { BottomSheet } from '@/components/BottomSheet';
+import { CircleIconButton, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { ago } from '@/components/CommunityCard';
 import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
@@ -24,11 +25,18 @@ export default function SeekerDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ id: string }>();
-  const { state, myReports, notify, removeSeekerPost, fetchSeekerPost } = useApp();
+  const { state, myReports, notify, removeSeekerPost, fetchSeekerPost, toggleSeekerFavorite, contactSeeker } = useApp();
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState(false);
+  // 「채팅으로 제안」 시트 — 제안 급여 · 가능일 · 한마디
+  const [proposeOpen, setProposeOpen] = useState(false);
+  const [proposePay, setProposePay] = useState('');
+  const [proposeAvailable, setProposeAvailable] = useState('');
+  const [proposeMessage, setProposeMessage] = useState('');
+  const [proposeBusy, setProposeBusy] = useState(false);
+  const [proposeError, setProposeError] = useState<string | null>(null);
 
   const post = state.seekerPosts.find((p) => p.id === params.id);
 
@@ -81,6 +89,41 @@ export default function SeekerDetailScreen() {
   const isMine = !!post.mine;
   const roleMeta = ROLE_META[post.role as keyof typeof ROLE_META];
   const payLabel = post.payType === '협의' ? '희망 급여 · 협의' : formatPay(post.payType, post.payAmount);
+  const isFavorite = state.seekerFavorites.includes(post.id);
+
+  const openPropose = () => {
+    setProposePay(post.payType === '협의' ? '' : String(post.payAmount || ''));
+    setProposeAvailable(post.available || '');
+    setProposeMessage('');
+    setProposeError(null);
+    setProposeOpen(true);
+  };
+
+  const submitPropose = async () => {
+    if (proposeBusy) return;
+    const payDigits = proposePay.replace(/[^0-9]/g, '');
+    const payNum = payDigits ? Number(payDigits) : undefined;
+    if (payNum !== undefined && (payNum < 10000 || payNum > 100_000_000)) {
+      setProposeError('제안 급여는 1만 원 ~ 1억 원 사이로 넣어 주세요.');
+      return;
+    }
+    setProposeBusy(true);
+    setProposeError(null);
+    try {
+      const roomId = await contactSeeker(post.id, {
+        message: proposeMessage.trim() || undefined,
+        proposedPay: payNum,
+        available: proposeAvailable.trim() || undefined,
+      });
+      setProposeOpen(false);
+      if (roomId) router.push(`/room/${roomId}` as never);
+      else notify('제안 채팅방을 열지 못했어요.');
+    } catch (err) {
+      setProposeError(err instanceof Error ? err.message : '제안을 보내지 못했어요.');
+    } finally {
+      setProposeBusy(false);
+    }
+  };
 
   const askRemove = () => setConfirmOpen(true);
   const confirmRemove = async () => {
@@ -242,23 +285,85 @@ export default function SeekerDetailScreen() {
           {isMine ? (
             <PrimaryButton label="구직글 내리기" icon="trash-outline" onPress={askRemove} style={{ flex: 1 }} />
           ) : (
-            <PressableScale
-              onPress={() =>
-                setReportTarget({
-                  id: post.id,
-                  author: post.name,
-                  targetType: 'seeker',
-                  label: post.title,
-                })
-              }
-              style={styles.reportBtn}
-              accessibilityRole="button"
-              accessibilityLabel="이 구직글 신고 또는 차단">
-              <Ionicons name="flag-outline" size={19} color={colors.ink2} />
-              <Text style={styles.reportBtnText}>신고 · 차단</Text>
-            </PressableScale>
+            <>
+              <PressableScale
+                onPress={() => toggleSeekerFavorite(post.id)}
+                haptic="selection"
+                style={[styles.favBtn, isFavorite && styles.favBtnOn]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: isFavorite }}
+                accessibilityLabel={isFavorite ? '구직자 찜 해제' : '구직자 찜하기'}>
+                <Ionicons name={isFavorite ? 'heart' : 'heart-outline'} size={23} color={isFavorite ? colors.limeInk : colors.ink2} />
+              </PressableScale>
+              <PrimaryButton
+                label="채팅으로 제안"
+                icon="chatbubble-ellipses-outline"
+                onPress={openPropose}
+                style={{ flex: 1 }}
+              />
+            </>
           )}
         </View>
+
+        {/* 채팅으로 제안 — 제안 급여 · 가능일 · 한마디 */}
+        <BottomSheet
+          visible={proposeOpen}
+          onClose={() => {
+            if (!proposeBusy) setProposeOpen(false);
+          }}
+          title="채팅으로 제안하기"
+          subtitle={`${post.name}님에게 보낼 제안이에요`}
+          scrollable
+          footer={
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <GhostButton label="취소" onPress={() => setProposeOpen(false)} disabled={proposeBusy} style={{ flex: 1 }} />
+              <PrimaryButton
+                label={proposeBusy ? '보내는 중…' : '제안 보내기'}
+                icon="paper-plane-outline"
+                onPress={() => void submitPropose()}
+                disabled={proposeBusy}
+                style={{ flex: 1.5 }}
+              />
+            </View>
+          }>
+          <View style={{ gap: 6 }}>
+            <Text style={styles.fieldLabel}>제안 급여 (원)</Text>
+            <TextInput
+              value={proposePay}
+              onChangeText={(t) => setProposePay(t.replace(/[^0-9]/g, '').slice(0, 9))}
+              keyboardType="number-pad"
+              placeholder={post.payType === '협의' ? '희망 급여 협의 — 적지 않아도 돼요' : '예: 180000'}
+              placeholderTextColor={colors.ink4}
+              style={styles.fieldInput}
+              accessibilityLabel="제안 급여"
+            />
+            <Text style={[styles.fieldLabel, { marginTop: 10 }]}>가능일</Text>
+            <TextInput
+              value={proposeAvailable}
+              onChangeText={setProposeAvailable}
+              placeholder="예: 내일부터, 이번 주"
+              placeholderTextColor={colors.ink4}
+              maxLength={40}
+              style={styles.fieldInput}
+              accessibilityLabel="가능일"
+            />
+            <Text style={[styles.fieldLabel, { marginTop: 10 }]}>한마디</Text>
+            <TextInput
+              value={proposeMessage}
+              onChangeText={setProposeMessage}
+              placeholder="예: 잠실 목공 현장, 내일부터 3일 가능하실까요?"
+              placeholderTextColor={colors.ink4}
+              multiline
+              maxLength={300}
+              style={[styles.fieldInput, { minHeight: 84, textAlignVertical: 'top' }]}
+              accessibilityLabel="제안 한마디"
+            />
+            {proposeError ? <Text style={styles.fieldError}>{proposeError}</Text> : null}
+            <Text style={styles.fieldHint}>
+              보내면 제안 전용 채팅방이 열리고, 상대가 알림으로 받아요.
+            </Text>
+          </View>
+        </BottomSheet>
 
         <ConfirmSheet
           visible={confirmOpen}
@@ -369,6 +474,31 @@ const styles = themedStyles(() =>
       paddingHorizontal: 14,
     },
     reportBtnText: { ...type.bodyBold, fontSize: 15.5, color: colors.ink2 },
+    favBtn: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      backgroundColor: colors.surface2,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    favBtnOn: { backgroundColor: colors.limeDim, borderColor: colors.cardAccent },
+    fieldLabel: { ...type.small, color: colors.ink3, fontWeight: '700' },
+    fieldInput: {
+      minHeight: 48,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      borderRadius: radius.md,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.line,
+      ...type.body,
+      color: colors.ink,
+    },
+    fieldError: { ...type.small, color: colors.danger, fontWeight: '700', marginTop: 6 },
+    fieldHint: { ...type.small, color: colors.ink3, lineHeight: 18, marginTop: 8 },
     notFound: { marginTop: 80, alignItems: 'center', gap: 8 },
     title: { ...type.screenTitle, fontSize: 22, lineHeight: 30, textAlign: 'center' },
   }),

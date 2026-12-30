@@ -179,6 +179,8 @@ export interface SyncResponse {
   seekerPosts: SeekerPost[];
   notices: AppNotice[];
   favorites: string[];
+  /** 내가 찜한 구직글 id */
+  seekerFavorites?: string[];
 }
 
 export interface PublicConfigResponse {
@@ -771,6 +773,32 @@ export function apiDeleteCommunityComment(
 
 export function apiToggleFavorite(token: string, jobId: string): Promise<{ favorite: boolean }> {
   return request(`/favorites/${encodeURIComponent(jobId)}`, { method: 'POST', token });
+}
+
+/** 구직글 찜 토글 */
+export function apiToggleSeekerFavorite(token: string, seekerId: string): Promise<{ ok: true; favorite: boolean }> {
+  return request(`/seekers/${encodeURIComponent(seekerId)}/favorite`, { method: 'POST', token });
+}
+
+/** POST /api/seekers/:id/contact — 구직자에게 채팅으로 일 제안 (제안 전용 방을 만들거나 기존 방에 이어 보낸다) */
+export interface ContactSeekerPayload {
+  message?: string;
+  proposedPay?: number;
+  payType?: '일당' | '도급';
+  available?: string;
+}
+
+export function apiContactSeeker(
+  token: string,
+  seekerId: string,
+  payload: ContactSeekerPayload,
+): Promise<{ ok: true; roomId: string; reused: boolean; room: ChatRoom }> {
+  return request(`/seekers/${encodeURIComponent(seekerId)}/contact`, {
+    method: 'POST',
+    token,
+    body: payload,
+    timeoutMs: 30000,
+  });
 }
 
 /** POST /api/reports — 안전 · 신고 센터에서 신고 접수 (실서버 로그인 필요) */

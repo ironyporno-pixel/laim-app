@@ -329,6 +329,8 @@ export interface AppState {
   /** 내가 올린 구직글 */
   seekerPosts: SeekerPost[];
   favorites: string[];
+  /** 내가 찜한 구직글 id */
+  seekerFavorites: string[];
   rooms: ChatRoom[];
   /** 커뮤니티 게시글 · 광고 */
   community: CommunityPost[];
@@ -358,6 +360,7 @@ export function createInitialState(): AppState {
     myApplications: buildSeedMyApplications(now),
     seekerPosts: buildSeedSeekerPosts(now),
     favorites: ['j6'],
+    seekerFavorites: [],
     rooms: buildSeedRooms(now),
     community: buildSeedCommunity(now),
     communityComments: buildSeedCommunityComments(now),
@@ -606,6 +609,10 @@ interface AppContextValue {
   setSortMode: (m: '추천순' | '가까운 순' | '날짜 순') => void;
   setQuery: (q: string) => void;
   toggleFavorite: (jobId: string) => void;
+  /** 구직글 찜 토글 (live 는 서버 저장) */
+  toggleSeekerFavorite: (seekerId: string) => void;
+  /** 구직자에게 채팅으로 일 제안 — 방 id 를 돌려준다 */
+  contactSeeker: (seekerId: string, input: { message?: string; proposedPay?: number; available?: string }) => Promise<string>;
   applyToJob: (jobId: string, input: ApplyInput) => Promise<string>;
   addJob: (input: NewJobInput) => Promise<Job>;
   /** 내 공고 수정 · 조기 마감/다시 모집 */
@@ -866,6 +873,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       myApplications: data.myApplications,
       seekerPosts: data.seekerPosts,
       favorites: data.favorites,
+      seekerFavorites: Array.isArray(data.seekerFavorites) ? data.seekerFavorites : prev.seekerFavorites,
       rooms: mergeServerRooms(prev.rooms, data.rooms),
       notices: data.notices,
     };
@@ -1377,6 +1385,101 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       api.apiToggleFavorite(token, jobId).catch(() => refresh());
     }
   }, [refresh]);
+
+  const toggleSeekerFavorite = useCallback((seekerId: string) => {
+    const flip = (list: string[]) => (list.includes(seekerId) ? list.filter((id) => id !== seekerId) : [seekerId, ...list]);
+    setState((prev) => ({ ...prev, seekerFavorites: flip(prev.seekerFavorites) }));
+    const token = tokenRef.current;
+    if (modeRef.current === 'live' && token) {
+      api.apiToggleSeekerFavorite(token, seekerId).catch(() => refresh());
+    }
+  }, [refresh]);
+
+  /** 구직 상세 → 「채팅으로 제안」 — 제안 전용 채팅방을 만들고(이미 있으면 이어 보냄) 방 id 를 돌려준다 */
+  const contactSeeker = useCallback(
+    async (
+      seekerId: string,
+      input: { message?: string; proposedPay?: number; available?: string },
+    ): Promise<string> => {
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        const res = await api.apiContactSeeker(token, seekerId, {
+          message: input.message,
+          proposedPay: input.proposedPay,
+          available: input.available,
+        });
+        await refresh();
+        return res.roomId;
+      }
+      // 체험(데모) 모드 — 상태에 제안 방을 만들어 채팅방으로 들어가게 한다
+      const current = stateRef.current;
+      const post = current.seekerPosts.find((p) => p.id === seekerId);
+      if (!post) return '';
+      const existing = current.rooms.find((r) => r.kind === 'proposal' && r.seekerPostId === seekerId);
+      const now = Date.now();
+      const proposedPay = input.proposedPay && input.proposedPay >= 10000 ? input.proposedPay : undefined;
+      const intro = input.message?.trim() || `안녕하세요, 「${post.title}」 구직글 보고 연락드렸어요.`;
+      const parts = [intro];
+      if (proposedPay) parts.push(`제안 급여 · ${formatNumber(proposedPay)}원`);
+      parts.push(`가능일 · ${input.available?.trim() || post.available || '날짜 협의'}`);
+      const text = parts.join('\n\n');
+      if (existing) {
+        setState((prev) => ({
+          ...prev,
+          rooms: prev.rooms.map((r) =>
+            r.id === existing.id
+              ? {
+                  ...r,
+                  updatedAt: now,
+                  messages: [
+                    ...r.messages,
+                    { id: uid('msg'), from: 'me', kind: 'text', text, time: clockLabel(new Date(now)), createdAt: now },
+                  ],
+                }
+              : r,
+          ),
+        }));
+        return existing.id;
+      }
+      const roomId = uid('room');
+      const room: ChatRoom = {
+        id: roomId,
+        jobId: '',
+        kind: 'proposal',
+        seekerPostId: post.id,
+        peerName: post.name,
+        peerInitial: post.initial,
+        peerTemp: post.temp ?? 36.5,
+        peerRole: 'applicant',
+        jobTitle: post.title,
+        payLabel: proposedPay ? formatPay('일당', proposedPay) : formatPay(post.payType, post.payAmount),
+        status: '채팅중',
+        unread: 0,
+        updatedAt: now,
+        messages: [
+          { id: uid('msg'), from: 'me', kind: 'text', text, time: clockLabel(new Date(now)), createdAt: now },
+        ],
+      };
+      setState((prev) => ({
+        ...prev,
+        rooms: [room, ...prev.rooms],
+        notices: [
+          {
+            id: uid('notice'),
+            kind: 'apply' as const,
+            title: '구직 제안을 보냈어요',
+            body: `${post.title} · ${post.name}`,
+            link: `/room/${roomId}`,
+            createdAt: now,
+            read: false,
+          },
+          ...prev.notices,
+        ],
+      }));
+      return roomId;
+    },
+    [refresh],
+  );
 
   const applyToJob = useCallback(
     async (jobId: string, input: ApplyInput): Promise<string> => {
@@ -2977,6 +3080,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSortMode,
       setQuery,
       toggleFavorite,
+      toggleSeekerFavorite,
+      contactSeeker,
       applyToJob,
       addJob,
       updateJob,
@@ -3056,6 +3161,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setSortMode,
       setQuery,
       toggleFavorite,
+      toggleSeekerFavorite,
+      contactSeeker,
       applyToJob,
       addJob,
       updateJob,
