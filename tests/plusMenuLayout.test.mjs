@@ -15,6 +15,7 @@ import {
   PLUS_MENU_TOOL_IDS,
   TAB_FAB_GAP,
   TAB_FAB_SIZE,
+  WRITE_MENU_METRICS,
   dockBottomSpace,
   dockTabSlotWidth,
   floatingSheetBottomMargin,
@@ -25,6 +26,7 @@ import {
   tabFabScrollPaddingBottom,
   tabScrollPaddingBottom,
   toolCardWidth,
+  writeMenuColumnHeight,
 } from '../src/domain/plusMenuLayout.ts';
 import { TOOL_CATALOG, getTool, isToolId, toolRoutePath } from '../src/domain/toolsCatalog.ts';
 
@@ -147,7 +149,21 @@ test('커뮤니티·구인구직 글쓰기 플로팅 버튼 — 도크 위로 �
     assert.ok(tabFabScrollPaddingBottom(safeBottom) >= tabFabBottom(safeBottom) + TAB_FAB_SIZE + 18);
     assert.equal(tabFabScrollPaddingBottom(safeBottom), tabScrollPaddingBottom(safeBottom) + TAB_FAB_GAP + TAB_FAB_SIZE);
   }
-  assert.equal(TAB_FAB_SIZE, 56);
+  // 2026-12-30 모션 A안 시안 — FAB 지름 48
+  assert.equal(TAB_FAB_SIZE, 48);
+});
+
+test('글쓰기 3줄 메뉴 — 모션 A안 시안: 폭 244 · 줄 58 · 간격 6 · 모서리 16 · 기둥 186', () => {
+  assert.equal(WRITE_MENU_METRICS.width, 244);
+  assert.equal(WRITE_MENU_METRICS.gapAboveFab, 12);
+  assert.equal(WRITE_MENU_METRICS.radius, 16);
+  assert.equal(WRITE_MENU_METRICS.rowHeight, 58);
+  assert.equal(WRITE_MENU_METRICS.rowGap, 6);
+  assert.equal(WRITE_MENU_METRICS.rowIcon, 36);
+  assert.equal(WRITE_MENU_METRICS.rowIconGlyph, 18);
+  assert.equal(writeMenuColumnHeight(), 3 * 58 + 2 * 6);
+  // 아이폰 세이프 에어리어 34 기준: 메뉴 바닥 = 110 + 48 + 12 = 170 (시안과 같은 높이)
+  assert.equal(tabFabBottom(34) + TAB_FAB_SIZE + WRITE_MENU_METRICS.gapAboveFab, 170);
 });
 
 test('+ 메뉴 등록 섹션은 3줄(구인 글 등록·구직 글 등록·커뮤니티 글쓰기)이고 부제 줄이 없다', () => {

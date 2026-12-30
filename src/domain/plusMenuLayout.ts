@@ -19,8 +19,8 @@ export const DOCK_PAD_BOTTOM_MIN = 10;
 /** + 메뉴 시트 판 바닥과 도크 윗선 사이의 여백 */
 export const DOCK_GAP_ABOVE = 12;
 
-/** 탭 화면 우하단에 뜨는 플로팅 글쓰기 버튼(커뮤니티·구인구직) 크기와 도크 윗선과의 간격 */
-export const TAB_FAB_SIZE = 56;
+/** 탭 화면 우하단에 뜨는 플로팅 글쓰기 버튼(커뮤니티·구인구직) 크기와 도크 윗선과의 간격 — 2026-12-30 모션 A안 시안에서 56→48 */
+export const TAB_FAB_SIZE = 48;
 export const TAB_FAB_GAP = 14;
 
 /**
@@ -56,16 +56,25 @@ export const DOCK_DOT_SIZE = 4;
 
 /**
  * 글쓰기 FAB 위 3줄 메뉴(홈·도구·채팅·마이에서 누를 때) — 도크 오른쪽 끝과 같은 선(DOCK_SIDE)에 맞춘다
+ * 2026-12-30 모션 A안 확정 시안(가벼운 팝): 줄 카드 모서리 16 · 줄 간격 6 · 머리말 칩이 줄1 위 2px 에 뜬다
  */
 export const WRITE_MENU_METRICS = {
   width: 244,
+  /** FAB 윗선과 맨 아래 줄 바닥 사이 간격 — 메뉴 바닥 = FAB 바닥 + 48 + 12 */
   gapAboveFab: 12,
-  radius: 20,
-  headerHeight: 38,
+  radius: 16,
+  /** 머리말 칩이 줄1 윗선에서 떠 있는 거리 */
+  headGap: 2,
   rowHeight: 58,
+  rowGap: 6,
   rowIcon: 36,
   rowIconGlyph: 18,
 } as const;
+
+/** 3줄 메뉴 기둥 높이 (줄 3개 + 줄 사이 간격 2개) — 3×58 + 2×6 = 186 */
+export function writeMenuColumnHeight(): number {
+  return WRITE_MENU_METRICS.rowHeight * 3 + WRITE_MENU_METRICS.rowGap * 2;
+}
 
 /** 도크에서 빠진 커뮤니티는 + 시트 '바로 가기' 한 줄로 이동한다 (탭 라우트 자체는 그대로 유지) */
 export const PLUS_MENU_SHORTCUTS = [
