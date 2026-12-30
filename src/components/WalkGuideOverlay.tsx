@@ -336,7 +336,7 @@ const styles = StyleSheet.create({
   },
   pillDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: LIME, marginRight: 7 },
   pillDotDone: { backgroundColor: '#FFFFFF' },
-  pillText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700', letterSpacing: -0.1 },
+  pillText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700', letterSpacing: -0.1 },
 
   arrowSide: { position: 'absolute', top: '42%' },
   arrowTop: { position: 'absolute', left: 0, right: 0, top: '33%', alignItems: 'center' },
@@ -375,13 +375,13 @@ const styles = StyleSheet.create({
   cardCaptured: { backgroundColor: LIME, borderColor: LIME },
   cardWarning: { borderColor: 'rgba(242,227,166,0.7)' },
 
-  title: { color: '#FFFFFF', fontSize: 24, fontWeight: '800', letterSpacing: -0.4, textAlign: 'center' },
-  titlePause: { color: LIME, fontSize: 30 },
-  titleCaptured: { color: INK, fontSize: 28 },
-  titleWarning: { color: '#F2E3A6', fontSize: 22 },
-  titleSoft: { fontSize: 23 },
-  sub: { marginTop: 4, color: 'rgba(255,255,255,0.82)', fontSize: 13.5, fontWeight: '600', textAlign: 'center', lineHeight: 18 },
-  subCaptured: { color: 'rgba(5,6,8,0.85)', fontWeight: '700', fontSize: 15 },
+  title: { color: '#FFFFFF', fontSize: 20, lineHeight: 26, fontWeight: '800', letterSpacing: -0.4, textAlign: 'center' },
+  titlePause: { color: LIME, fontSize: 24, lineHeight: 30 },
+  titleCaptured: { color: INK, fontSize: 22, lineHeight: 28 },
+  titleWarning: { color: '#F2E3A6', fontSize: 18, lineHeight: 24 },
+  titleSoft: { fontSize: 19, lineHeight: 25 },
+  sub: { marginTop: 3, color: 'rgba(255,255,255,0.82)', fontSize: 12.5, fontWeight: '600', textAlign: 'center', lineHeight: 17 },
+  subCaptured: { color: 'rgba(5,6,8,0.85)', fontWeight: '700', fontSize: 13.5 },
 });
 
 export const WalkGuideOverlay = memo(WalkGuideOverlayImpl, sameGuide);
