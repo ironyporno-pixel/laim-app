@@ -17,9 +17,11 @@ import { ConfirmSheet } from '@/components/ConfirmSheet';
 import { JobCard } from '@/components/JobCard';
 import { PressableScale } from '@/components/PressableScale';
 import { RegisterFab } from '@/components/RegisterFab';
+import { SeekerCard } from '@/components/SeekerCard';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { SwipeBack } from '@/components/SwipeBack';
 import { formatPay, shortPeriodLabel, startInLabel } from '@/domain/format';
+import { savedSeekerPosts, savedTotal } from '@/domain/seekerFavorites';
 import type { Job } from '@/domain/types';
 import { getJob, jobsWithDistance, myApplicationForJob, useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
@@ -29,7 +31,7 @@ type Segment = 'applied' | 'posted' | 'seeker' | 'saved';
 export default function WorkScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ seg?: string }>();
-  const { state, notify, toggleFavorite, removeSeekerPost, updateJob, deleteJob } = useApp();
+  const { state, notify, toggleFavorite, toggleSeekerFavorite, removeSeekerPost, updateJob, deleteJob } = useApp();
   const [seg, setSeg] = useState<Segment>(
     params.seg === 'posted' || params.seg === 'seeker' || params.seg === 'saved' ? params.seg : 'applied',
   );
@@ -70,6 +72,11 @@ export default function WorkScreen() {
     () => jobsWithDistance(state).filter((it) => state.favorites.includes(it.job.id)),
     [state],
   );
+  // 찜한 구직글 — 찜한 순서(최신 찜 먼저)대로. 내림·숨김으로 목록에 없는 글은 빠진다
+  const savedSeekers = useMemo(
+    () => savedSeekerPosts(state.seekerPosts, state.seekerFavorites),
+    [state.seekerPosts, state.seekerFavorites],
+  );
 
   const countFor = (jobId: string) =>
     state.applicants.filter((a) => a.jobId === jobId && a.status !== '다음에').length;
@@ -91,7 +98,7 @@ export default function WorkScreen() {
               { key: 'applied', label: `지원한 구인 ${applied.length}` },
               { key: 'posted', label: `올린 구인 ${posted.length}` },
               { key: 'seeker', label: `구직글 ${state.seekerPosts.filter((p) => p.mine).length}` },
-              { key: 'saved', label: `찜 ${savedItems.length}` },
+              { key: 'saved', label: `찜 ${savedTotal(savedItems.length, savedSeekers)}` },
             ]}
             value={seg}
             onChange={(k) => setSeg(k)}
@@ -231,28 +238,51 @@ export default function WorkScreen() {
             </View>
           ) : null}
 
-          {/* 찜 */}
+          {/* 찜 — 찜한 구직글 · 찜한 공고 */}
           {seg === 'saved' ? (
-            savedItems.length === 0 ? (
+            savedItems.length === 0 && savedSeekers.length === 0 ? (
               <EmptyBox
                 icon="heart-outline"
-                title="찜한 공고가 없어요"
-                text="작업 카드의 하트를 눌러 관심 공고를 모아 두세요."
-                actionLabel="홈에서 둘러보기"
-                onAction={() => router.navigate('/home')}
+                title="찜한 구직글·공고가 없어요"
+                text="구직자 상세와 작업 카드의 하트를 눌러 관심 있는 분과 공고를 모아 두세요."
+                actionLabel="구인구직 둘러보기"
+                onAction={() => router.navigate('/(tabs)/jobs' as never)}
               />
             ) : (
-              <View style={styles.list}>
-                {savedItems.map((item) => (
-                  <JobCard
-                    key={item.job.id}
-                    item={item}
-                    favorite
-                    applicationStatus={myApplicationForJob(state, item.job.id)?.status}
-                    onPress={() => router.push(`/job/${item.job.id}`)}
-                    onToggleFavorite={() => toggleFavorite(item.job.id)}
-                  />
-                ))}
+              <View style={{ gap: 18 }}>
+                {savedSeekers.length > 0 ? (
+                  <View style={{ gap: 10 }}>
+                    <Text style={styles.sectionLabel}>찜한 구직글 {savedSeekers.length}</Text>
+                    <View style={styles.list}>
+                      {savedSeekers.map((post) => (
+                        <SeekerCard
+                          key={post.id}
+                          post={post}
+                          favorite
+                          onToggleFavorite={() => toggleSeekerFavorite(post.id)}
+                          onPress={() => router.push(`/seeker-detail/${post.id}` as never)}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+                {savedItems.length > 0 ? (
+                  <View style={{ gap: 10 }}>
+                    <Text style={styles.sectionLabel}>찜한 공고 {savedItems.length}</Text>
+                    <View style={styles.list}>
+                      {savedItems.map((item) => (
+                        <JobCard
+                          key={item.job.id}
+                          item={item}
+                          favorite
+                          applicationStatus={myApplicationForJob(state, item.job.id)?.status}
+                          onPress={() => router.push(`/job/${item.job.id}`)}
+                          onToggleFavorite={() => toggleFavorite(item.job.id)}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
               </View>
             )
           ) : null}
@@ -432,6 +462,14 @@ const styles = themedStyles(() => StyleSheet.create({
   segmentTextOn: {
     color: colors.onLime,
     fontWeight: '700',
+  },
+  sectionLabel: {
+    ...type.sub,
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: '800',
+    color: colors.ink2,
+    marginLeft: 2,
   },
   list: { gap: 12 },
   card: {

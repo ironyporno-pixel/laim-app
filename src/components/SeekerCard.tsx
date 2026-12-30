@@ -21,7 +21,18 @@ function reliabilityLine(p: SeekerPost): string | null {
  * 구직 카드 — 이름 아래에 신뢰도·평판 줄과 공정·경력·지역 줄을 나눠 여유 있게 읽히게 한다.
  * (글자 13.5/19 · 색 대비 ink2~ink3 · 제목은 한글 어절 단위로 줄바꿈)
  */
-export function SeekerCard({ post: p, onPress }: { post: SeekerPost; onPress?: () => void }) {
+export function SeekerCard({
+  post: p,
+  onPress,
+  favorite,
+  onToggleFavorite,
+}: {
+  post: SeekerPost;
+  onPress?: () => void;
+  /** 찜 상태 — onToggleFavorite 를 넘길 때만 오른쪽 chevron 대신 하트 버튼이 보인다 */
+  favorite?: boolean;
+  onToggleFavorite?: () => void;
+}) {
   const line = reliabilityLine(p);
   return (
     <PressableScale
@@ -48,7 +59,20 @@ export function SeekerCard({ post: p, onPress }: { post: SeekerPost; onPress?: (
             {p.process} · {p.role} · 경력 {p.careerYears}년 · {p.dong}
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={20} color={colors.ink4} />
+        {onToggleFavorite ? (
+          <PressableScale
+            onPress={onToggleFavorite}
+            haptic="selection"
+            hitSlop={10}
+            style={styles.heart}
+            accessibilityRole="button"
+            accessibilityLabel={favorite ? '구직자 찜 해제' : '구직자 찜하기'}
+            accessibilityState={{ selected: !!favorite }}>
+            <Ionicons name={favorite ? 'heart' : 'heart-outline'} size={22} color={favorite ? colors.limeInk : colors.ink4} />
+          </PressableScale>
+        ) : (
+          <Ionicons name="chevron-forward" size={20} color={colors.ink4} />
+        )}
       </View>
       <Text
         style={styles.seekerTitle}
@@ -81,6 +105,14 @@ const styles = themedStyles(() => StyleSheet.create({
     gap: 10,
   },
   seekerHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heart: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: -4,
+  },
   headText: { flex: 1, minWidth: 0, gap: 3 },
   seekerName: { fontSize: 18, lineHeight: 24, fontWeight: '700', letterSpacing: -0.3, color: colors.ink },
   reliabilityRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
