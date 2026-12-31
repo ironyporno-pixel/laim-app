@@ -149,7 +149,7 @@ export function NotificationsPanel({ variant = 'screen', onBack, onOpenAlert, on
 }
 
 const styles = themedStyles(() => StyleSheet.create({
-  content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
+  content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120, width: '100%', maxWidth: 760, alignSelf: 'center' },
   contentSheet: { paddingHorizontal: 0, paddingTop: 0, paddingBottom: 8 },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   title: { ...type.screenTitle },

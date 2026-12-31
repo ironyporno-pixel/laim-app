@@ -128,6 +128,9 @@ const styles = themedStyles(() =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: 'rgba(0,0,0,0.62)', justifyContent: 'flex-end' },
     sheet: {
+      width: '100%',
+      maxWidth: 760,
+      alignSelf: 'center',
       backgroundColor: colors.surface,
       borderTopLeftRadius: radius.xxl,
       borderTopRightRadius: radius.xxl,

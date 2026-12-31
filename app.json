@@ -3,13 +3,13 @@
     "name": "라임 LAIM",
     "slug": "laim-app",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "laim",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#0E0F10",
     "ios": {
-      "supportsTablet": false,
+      "supportsTablet": true,
       "bundleIdentifier": "kr.co.laim.app",
       "usesAppleSignIn": true,
       "infoPlist": {

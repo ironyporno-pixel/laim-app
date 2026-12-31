@@ -22,6 +22,8 @@ import {
   tabHasWriteFab,
   type DockTabName,
 } from '@/domain/plusMenuLayout';
+import { RAIL_WIDTH } from '@/domain/layout';
+import { useLayout } from '@/hooks/useLayout';
 import { unreadTotal, useApp } from '@/store/AppStore';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
@@ -51,6 +53,7 @@ const TAB_META: Record<DockTabName, { icon: IoniconName; active: IoniconName }> 
  */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const router = useRouter();
+  const layout = useLayout();
   const { state: appState, mode } = useApp();
   const unread = unreadTotal(appState);
   const { routes } = state;
@@ -104,7 +107,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     );
   };
 
-  const renderTab = (name: DockTabName) => {
+  /** 탭 한 칸의 공통 정보 — 누르기 동작은 도크와 레일이 같다 */
+  const tabInfo = (name: DockTabName) => {
     const route = routes.find((r) => r.name === name);
     if (!route) return null;
     const focused = route.key === focusedKey;
@@ -124,6 +128,21 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         navigateToTab(route.key);
       }
     };
+    return { route, focused, meta, label, onPress };
+  };
+
+  /** 탭 뱃지(안 읽은 채팅 수) — 도크·레일 공용 */
+  const badge = (name: DockTabName) =>
+    name === 'chats' && unread > 0 ? (
+      <View style={styles.badge}>
+        <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
+      </View>
+    ) : null;
+
+  const renderTab = (name: DockTabName) => {
+    const info = tabInfo(name);
+    if (!info) return null;
+    const { route, focused, meta, label, onPress } = info;
     return (
       <PressableScale
         key={route.key}
@@ -140,11 +159,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
             size={DOCK_METRICS.iconSize}
             color={focused ? GLASS.lime : GLASS.text3}
           />
-          {name === 'chats' && unread > 0 ? (
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
-            </View>
-          ) : null}
+          {badge(name)}
         </View>
         <Text style={[styles.label, focused && styles.labelActive]} numberOfLines={1}>
           {label}
@@ -154,12 +169,56 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     );
   };
 
+  /**
+   * 넓은 화면(≥900 · 태블릿)의 왼쪽 세로 레일 — 하단 도크 대신 높은 화면을 살리는 내비게이션.
+   * 탭 화면들은 layout.navWidth 만큼 왼쪽을 비워 이 레일 아래에 내용을 그린다.
+   */
+  const renderRailTab = (name: DockTabName) => {
+    const info = tabInfo(name);
+    if (!info) return null;
+    const { route, focused, meta, label, onPress } = info;
+    return (
+      <PressableScale
+        key={route.key}
+        onPress={onPress}
+        haptic="selection"
+        pressedScale={0.95}
+        style={[styles.railTab, focused && styles.railTabActive]}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: focused }}
+        accessibilityLabel={label}>
+        <View>
+          <Ionicons name={focused ? meta.active : meta.icon} size={23} color={focused ? GLASS.lime : GLASS.text3} />
+          {badge(name)}
+        </View>
+        <Text style={[styles.railLabel, focused && styles.labelActive]} numberOfLines={1}>
+          {label}
+        </Text>
+        {focused ? <View testID="tabbar-indicator" style={styles.railDot} /> : null}
+      </PressableScale>
+    );
+  };
+
+  /** 왼쪽 레일 (넓은 화면) — 하단 도크는 그리지 않는다 */
+  const railEl = layout.rail ? (
+    <View
+      style={[
+        styles.rail,
+        { width: RAIL_WIDTH, paddingTop: insets.top + 14, paddingBottom: Math.max(insets.bottom, 12) },
+      ]}
+      pointerEvents="box-none">
+      <View style={styles.railTabs}>{DOCK_TAB_NAMES.map(renderRailTab)}</View>
+    </View>
+  ) : null;
+
   return (
     <>
+      {railEl}
+      {layout.rail ? null : (
       <View
         style={[styles.dockWrap, { paddingBottom: dockBottomSpace(insets.bottom) }]}
         pointerEvents="box-none">
-        <View style={styles.dock}>
+        <View style={[styles.dock, layout.dockMaxWidth > 0 && !layout.phone ? { maxWidth: layout.dockMaxWidth, width: '100%', alignSelf: 'center' } : null]}>
           {/* 유리 결은 둥근 필 모양(안쪽 클리핑 래퍼) 안에서만 비친다 — 도크 자체에 overflow:hidden 을 주면 iOS 라임 섀도우까지 잘리므로 래퍼에서 자른다 */}
           <View style={styles.dockSheen} pointerEvents="none">
             <LinearGradient
@@ -180,6 +239,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
           {DOCK_TAB_NAMES.map(renderTab)}
         </View>
       </View>
+      )}
 
       {/* 도크 위 오른쪽 글쓰기 FAB — 구인구직(구인/구직 글쓰기)·커뮤니티(커뮤니티 글쓰기) 탭에만 뜬다 */}
       {showWriteFab ? (
@@ -294,6 +354,69 @@ const styles = themedStyles(() =>
       lineHeight: 13,
       fontWeight: '700',
       color: colors.onLime,
+    },
+    /* ── 넓은 화면(≥900) 왼쪽 세로 레일 ── */
+    rail: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      zIndex: 10,
+      alignItems: 'center',
+      backgroundColor: 'rgba(8,12,10,0.94)',
+      borderRightWidth: 1,
+      borderRightColor: GLASS.border,
+    },
+    railBrand: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      marginBottom: 22,
+    },
+    railBrandText: {
+      fontSize: 23,
+      lineHeight: 29,
+      fontWeight: '900',
+      letterSpacing: -0.6,
+      color: '#FFFFFF',
+    },
+    railBrandDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      marginLeft: 2,
+      marginTop: 2,
+      backgroundColor: GLASS.lime,
+    },
+    railTabs: {
+      gap: 8,
+    },
+    railTab: {
+      width: RAIL_WIDTH - 20,
+      height: 66,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 3,
+    },
+    railTabActive: {
+      backgroundColor: GLASS.limeDim,
+      borderWidth: 1,
+      borderColor: GLASS.borderActive,
+    },
+    railLabel: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '700',
+      letterSpacing: -0.2,
+      color: GLASS.text3,
+    },
+    railDot: {
+      position: 'absolute',
+      bottom: 5,
+      width: 4,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: GLASS.lime,
     },
   }),
 );

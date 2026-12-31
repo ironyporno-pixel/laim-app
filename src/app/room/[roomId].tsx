@@ -60,10 +60,14 @@ const DELIVERY_POP = { damping: 11, stiffness: 380, mass: 0.5 };
 const ARRIVAL_MESSAGE = '✅ 현장 도착했어요. 지금 작업 시작합니다.';
 const COMPLETION_MESSAGE = '✅ 작업 완료했어요. 확인 부탁드려요.';
 
-export default function RoomScreen() {
+export default function RoomScreen(
+  { embedded = false, embeddedRoomId }: { embedded?: boolean; embeddedRoomId?: string } = {},
+) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ roomId: string }>();
+  /** 대화방 id — 태블릿 채팅 2단 화면(chats 탭)에서는 오른쪽 판이 embeddedRoomId 로 직접 넘긴다 */
+  const roomId = embeddedRoomId ?? params.roomId;
   const {
     state,
     mode,
@@ -84,7 +88,7 @@ export default function RoomScreen() {
     discardMessage,
   } = useApp();
 
-  const room = getRoom(state, params.roomId);
+  const room = getRoom(state, roomId);
   const job = room ? getJob(state, room.jobId) : undefined;
   // 앱 내 1:1 음성 통화 — 발신 버튼 · 놓친 벨 따라잡기(실시간 WS 가 끊져 있던 사이)
   const { startCall, syncRoomCall } = useCall();
@@ -158,38 +162,38 @@ export default function RoomScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      if (params.roomId) {
-        setActiveRoom(params.roomId);
+      if (roomId) {
+        setActiveRoom(roomId);
       }
       return () => setActiveRoom(null);
-    }, [params.roomId, setActiveRoom]),
+    }, [roomId, setActiveRoom]),
   );
 
   useEffect(() => {
-    if (params.roomId) markRoomRead(params.roomId);
-  }, [params.roomId, markRoomRead]);
+    if (roomId) markRoomRead(roomId);
+  }, [roomId, markRoomRead]);
 
   // 실서버 모드: 실시간(WebSocket) 연결 중이면 즉시 푸시로 받고,
   // 연결이 없을 때만 4초 폴링으로 폴백한다
   useEffect(() => {
-    if (mode !== 'live' || !params.roomId) return;
-    refreshRoom(params.roomId);
+    if (mode !== 'live' || !roomId) return;
+    refreshRoom(roomId);
     if (realtime === 'open') return;
-    const timer = setInterval(() => refreshRoom(params.roomId), 4000);
+    const timer = setInterval(() => refreshRoom(roomId), 4000);
     return () => clearInterval(timer);
-  }, [mode, params.roomId, refreshRoom, realtime]);
+  }, [mode, roomId, refreshRoom, realtime]);
 
   // 통화: 방에 들어오면 걸려 오는 통화가 있는지 한 번 확인한다 (푸시 탭으로 열었거나 WS 가 끊겨 있던 사이 놓친 벨)
   // 실시간 WS 가 없으면 4초마다 다시 확인한다 — 벨이 오면 CallOverlay 가 어느 화면에서든 뜬다
   useEffect(() => {
-    if (mode !== 'live' || !params.roomId) return;
-    void syncRoomCall(params.roomId);
+    if (mode !== 'live' || !roomId) return;
+    void syncRoomCall(roomId);
     if (realtime === 'open') return;
     const timer = setInterval(() => {
-      void syncRoomCall(params.roomId);
+      void syncRoomCall(roomId);
     }, 4000);
     return () => clearInterval(timer);
-  }, [mode, params.roomId, realtime, syncRoomCall]);
+  }, [mode, roomId, realtime, syncRoomCall]);
 
   // 보고 있는 방에 새 메시지가 쌓이면 바로 읽음 처리
   useEffect(() => {
@@ -355,13 +359,14 @@ export default function RoomScreen() {
     );
   };
 
-  return (
-    <SwipeBack>
+  const body = (
     <View style={styles.root}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {/* 헤더 */}
-        <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
-          <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" variant="plain" size={40} />
+        <View style={[styles.header, styles.column, { paddingTop: insets.top + 6 }]}>
+          {embedded ? null : (
+            <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" variant="plain" size={40} />
+          )}
           <View style={styles.headerName}>
             {/* 상대 이름·신뢰도 — 누르면 상대 공개 프로필(/user/:id) */}
             <PressableScale
@@ -437,7 +442,7 @@ export default function RoomScreen() {
         </View>
 
         {/* 고정 공고 배너 */}
-        <View style={styles.banner}>
+        <View style={[styles.banner, styles.column]}>
           <View style={styles.bannerAccent} />
           {canOpenJob ? (
             <PressableScale
@@ -480,7 +485,7 @@ export default function RoomScreen() {
         <ScrollView
           ref={scrollRef}
           style={{ flex: 1 }}
-          contentContainerStyle={styles.messages}
+          contentContainerStyle={[styles.messages, styles.column]}
           onContentSizeChange={() => scrollToLatest(true)}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
@@ -501,7 +506,7 @@ export default function RoomScreen() {
         </ScrollView>
 
         {/* 빠른 문구 · 현장 도착 / 완료 보고 체크 버튼 */}
-        <View style={styles.quickWrap}>
+        <View style={[styles.quickWrap, styles.column]}>
           {room.status !== '작업완료' ? (
             <View style={styles.checkRow}>
               <PressableScale
@@ -568,7 +573,7 @@ export default function RoomScreen() {
         ) : null}
 
         {/* 입력 바 — 왼쪽 사진 첨부 버튼 · 보내기 */}
-        <View style={[styles.inputBar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <View style={[styles.inputBar, styles.column, { paddingBottom: Math.max(insets.bottom, 10) }]}>
           <PressableScale
             onPress={openAttachMenu}
             disabled={picking || room.status === '작업완료'}
@@ -659,8 +664,9 @@ export default function RoomScreen() {
       {/* 신고 · 차단 시트 */}
       <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
     </View>
-    </SwipeBack>
   );
+  // 태블릿 채팅 2단의 오른쪽 판에서는 스와이프 뒤로가기를 두지 않는다
+  return embedded ? body : <SwipeBack>{body}</SwipeBack>;
 }
 
 /* ───────────────────────── 메시지 렌더링 ───────────────────────── */
@@ -1108,6 +1114,8 @@ function ReviewSheet({
 
 const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  /** 넓은 화면에서 대화 단이 화면 끝까지 늘지 않게 가운데 최대 760 (휴대폰 폭에서는 변화 없음) */
+  column: { width: '100%', maxWidth: 760, alignSelf: 'center' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

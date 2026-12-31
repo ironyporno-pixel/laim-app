@@ -525,6 +525,9 @@ const styles = themedStyles(() => StyleSheet.create({
   content: {
     paddingHorizontal: 16,
     paddingTop: 4,
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
   },
   lead: {
     ...type.sub,

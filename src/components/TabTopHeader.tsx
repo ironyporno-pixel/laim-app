@@ -6,6 +6,7 @@ import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { HeaderRightActions } from './HeaderRightActions';
 import { LocationSheet } from './LocationSheet';
 import { PressableScale } from './PressableScale';
+import { useLayout } from '@/hooks/useLayout';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { getDong, useApp } from '@/store/AppStore';
 import { SPATIAL } from '@/theme/spatial';
@@ -42,14 +43,18 @@ export function TabTopHeader({
   showProfile = true,
   showLocation = true,
   backdrop = false,
+  inPane = false,
 }: {
   topInset: number;
   brand?: boolean;
   showProfile?: boolean;
   showLocation?: boolean;
   backdrop?: boolean;
+  /** 태블릿 채팅 2단의 왼쪽 목록 판 안 — 레일 오프셋 없이 판 폭에 맞춘다 */
+  inPane?: boolean;
 }) {
   const reduceMotion = useReduceMotion();
+  const layout = useLayout();
   const { state } = useApp();
   const dong = getDong(state);
   const [locOpen, setLocOpen] = useState(false);
@@ -60,6 +65,9 @@ export function TabTopHeader({
         style={[
           styles.header,
           backdrop && styles.headerBackdrop,
+          // 넓은 화면: 왼쪽 레일 아래에서 시작해 화면 여백(layout.gutter)에 맞춘다
+          layout.navWidth > 0 && !inPane ? { left: layout.navWidth } : null,
+          { paddingLeft: inPane ? 16 : layout.gutter, paddingRight: inPane ? 16 : layout.gutter },
           { paddingTop: topInset + 2, height: tabTopHeaderHeight(topInset) },
         ]}
         pointerEvents="box-none">

@@ -631,7 +631,7 @@ const styles = themedStyles(() =>
       paddingBottom: 8,
     },
     headerTitle: { ...type.chip, flex: 1, textAlign: 'center', color: colors.ink2, fontSize: 15 },
-    content: { paddingHorizontal: 16, paddingTop: 6 },
+    content: { paddingHorizontal: 16, paddingTop: 6, width: '100%', maxWidth: 760, alignSelf: 'center' },
     card: {
       padding: 16,
       borderRadius: radius.lg,

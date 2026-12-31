@@ -108,7 +108,10 @@ export function BottomSheet({
 }: BottomSheetProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { height: winH } = useWindowDimensions();
+  const { width: winW, height: winH } = useWindowDimensions();
+  /** 넓은 화면(폴드 펼침·태블릿): 시트 판이 화면 끝까지 넓어지지 않게 가운데 최대 560 으로 묶는다 */
+  const wide = winW >= 600;
+  const widePanel = wide ? { alignSelf: 'center' as const, width: '100%' as const, maxWidth: 560 } : null;
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   /** 웹(iPhone 홈 화면 앱)에서는 키보드가 올라와도 창 높이가 그대로라 visualViewport 로 직접 올린다 */
   const [kbInset, setKbInset] = useState(0);
@@ -327,8 +330,11 @@ export function BottomSheet({
           styles.panel,
           floating && styles.panelFloating,
           glass && styles.panelGlass,
+          wide && styles.panelWide,
+          widePanel,
           floating
             ? {
+                ...(wide ? { marginHorizontal: 24 } : null),
                 marginBottom: floatBottom,
                 paddingBottom: 12,
                 // 키보드가 뜨면 떠 있는 판(＋ 메뉴 검색 등)도 키보드만큼 올리고 높이를 남은 공간 안으로 제한한다
@@ -541,6 +547,14 @@ const styles = themedStyles(() => StyleSheet.create({
     borderColor: 'rgba(200,255,62,0.24)',
     backgroundColor: 'rgba(10,16,12,0.97)',
     overflow: 'hidden',
+  },
+  /** 넓은 화면 시트 — 바닥에 붙지 않고 떠 있는 둥근 판처럼 위아래 둘레를 닫는다 */
+  panelWide: {
+    borderRadius: 26,
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+    borderBottomWidth: 1,
+    marginBottom: 22,
   },
   floatTop: {
     height: 46,

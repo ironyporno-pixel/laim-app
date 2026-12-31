@@ -179,7 +179,7 @@ const styles = themedStyles(() =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
     safe: { flex: 1 },
-    content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
+    content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120, width: '100%', maxWidth: 760, alignSelf: 'center' },
     headRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     title: { ...type.screenTitle },
     subtitle: { ...type.sub, color: colors.ink3, marginTop: 6, marginBottom: 12 },
