@@ -228,6 +228,9 @@ const DEFAULT_FILES = [
   'src/components/MaterialCounterTool.tsx',
   'src/components/BubbleLevelTool.tsx',
   'src/components/MetalDetectorTool.tsx',
+  // 2026-12-31 다른 회원 공개 프로필 (/user/:id)
+  'src/components/PublicProfileScreen.tsx',
+  'src/app/user/[id].tsx',
 ];
 
 /** 파일에서 스타일 규칙 { name: { backgroundColor: colors.X, color: colors.Y, fontSize: 26 ... } } 를 뽑는다 */

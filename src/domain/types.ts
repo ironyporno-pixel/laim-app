@@ -92,6 +92,8 @@ export type JobStatus = '모집중' | '마감' | '완료';
 
 export interface Job {
   id: string;
+  /** 올린 사람 계정 id (서버 DTO · 공개 프로필 /user/:id 로 들어갈 때 쓴다) */
+  ownerId?: string;
   urgent: boolean;
   process: Process;
   /** 모집 역할 (반장/팀 · 기공 · 준기공 · 조공 · 인부) — 여러 개면 쉼표로 이어 저장 */
@@ -196,6 +198,8 @@ export interface Applicant extends LevelMetrics {
 /** 내가 올린 구직글 — 구직자가 자기 소개와 희망 조건을 올려 구인하는 분들이 볼 수 있게 한다 */
 export interface SeekerPost {
   id: string;
+  /** 올린 사람 계정 id (서버 DTO · 공개 프로필 /user/:id 로 들어갈 때 쓴다) */
+  userId?: string;
   /** 올린 사람(구직자) 이름 · 이니셜 · 지역 · 경력 */
   name: string;
   initial: string;
@@ -293,6 +297,8 @@ export interface ChatRoom {
   kind?: 'job' | 'proposal';
   /** 구직 제안 방이면 연결된 구직글 id */
   seekerPostId?: string | null;
+  /** 상대 계정 id (서버 DTO · 채팅방 헤더에서 상대 공개 프로필 /user/:id 로 들어갈 때 쓴다) */
+  peerId?: string;
   /** 상대 이름 */
   peerName: string;
   peerInitial: string;

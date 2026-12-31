@@ -23,6 +23,7 @@ import { SlidingTabs } from '@/components/SlidingTabs';
 import { SwipeBack } from '@/components/SwipeBack';
 import { formatPay, shortPeriodLabel, startInLabel } from '@/domain/format';
 import { pickFavorites, savedTotal } from '@/domain/favorites';
+import { profileRouteForAuthor } from '@/domain/publicProfile';
 import type { Job } from '@/domain/types';
 import { getJob, jobsWithDistance, myApplicationForJob, useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
@@ -313,6 +314,11 @@ export default function WorkScreen() {
                           onToggleFavorite={() => toggleCommunityFavorite(post.id)}
                           onToggleLike={() => toggleCommunityLike(post.id)}
                           onPress={() => router.push(`/post/${post.id}` as never)}
+                          onPressAuthor={
+                            profileRouteForAuthor(post.authorId, post.anon)
+                              ? () => router.push(profileRouteForAuthor(post.authorId, post.anon) as never)
+                              : undefined
+                          }
                         />
                       ))}
                     </View>

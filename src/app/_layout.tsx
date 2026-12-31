@@ -70,6 +70,7 @@ function RootNavigator() {
         <Stack.Screen name="info" />
         <Stack.Screen name="work" />
         <Stack.Screen name="job/[id]" />
+        <Stack.Screen name="user/[id]" />
         <Stack.Screen name="seeker-detail/[id]" />
         <Stack.Screen name="post/[id]" />
         <Stack.Screen name="applicants/[jobId]" />

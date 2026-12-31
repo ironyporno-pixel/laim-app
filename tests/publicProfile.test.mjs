@@ -1,0 +1,152 @@
+// 실행: node --experimental-strip-types --test tests/publicProfile.test.mjs
+// 다른 회원 공개 프로필 — 진입 경로(익명 차단 포함) · 채팅하기 동선 · 표시 도우미
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+import {
+  careerLabel,
+  chatPlanForProfile,
+  chatRoomIdWithPeer,
+  defaultProfileTab,
+  normalizePublicProfile,
+  profileHref,
+  profileRoleLine,
+  profileRouteForAuthor,
+  profileRouteForComment,
+  profileRouteForJob,
+  profileRouteForRoom,
+  profileRouteForSeeker,
+  profileTabs,
+  verifiedBadges,
+} from '../src/domain/publicProfile.ts';
+
+test('프로필 경로 — /user/:id (특수문자는 인코딩)', () => {
+  assert.equal(profileHref('seed-u-21'), '/user/seed-u-21');
+  assert.equal(profileHref('u a/b'), '/user/u%20a%2Fb');
+});
+
+test('글 작성자 → 프로필 — 익명 글은 절대 연결하지 않는다', () => {
+  assert.equal(profileRouteForAuthor('seed-u-21', false), '/user/seed-u-21');
+  assert.equal(profileRouteForAuthor('seed-u-21', undefined), '/user/seed-u-21');
+  assert.equal(profileRouteForAuthor('seed-u-21', true), null); // 익명
+  assert.equal(profileRouteForAuthor(null, false), null); // 서버가 가린 익명 글(authorId null)
+  assert.equal(profileRouteForAuthor('', false), null);
+  assert.equal(profileRouteForAuthor('   ', undefined), null);
+  assert.equal(profileRouteForAuthor(undefined, undefined), null);
+});
+
+test('댓글 · 공고 · 구직글 · 채팅방 → 프로필', () => {
+  assert.equal(profileRouteForComment({ authorId: 'seed-u-24' }), '/user/seed-u-24');
+  assert.equal(profileRouteForComment({ authorId: '' }), null);
+  assert.equal(profileRouteForComment(null), null);
+  assert.equal(profileRouteForJob({ ownerId: 'seed-co-12' }), '/user/seed-co-12');
+  assert.equal(profileRouteForJob({ ownerId: undefined }), null);
+  assert.equal(profileRouteForSeeker({ userId: 'seed-u-21' }), '/user/seed-u-21');
+  assert.equal(profileRouteForSeeker({ userId: undefined }), null);
+  assert.equal(profileRouteForRoom({ peerId: 'seed-u-09' }), '/user/seed-u-09');
+  assert.equal(profileRouteForRoom({ peerId: undefined }), null);
+});
+
+test('[채팅하기] — 열린 방이 있으면 그 방, 없으면 공고 → 구직글 → 안내 없음', () => {
+  const rooms = [{ id: 'room_a', peerId: 'seed-u-30' }];
+  assert.equal(chatRoomIdWithPeer(rooms, 'seed-u-30'), 'room_a');
+  assert.equal(chatRoomIdWithPeer(rooms, 'seed-u-21'), null);
+  assert.deepEqual(chatPlanForProfile(rooms, 'seed-u-30', { jobs: [{ id: 'j1', status: '모집중' }] }), {
+    kind: 'room',
+    roomId: 'room_a',
+  });
+  // 모집 중 공고를 먼저 고른다
+  assert.deepEqual(
+    chatPlanForProfile([], 'seed-co-12', {
+      jobs: [
+        { id: 'j_closed', status: '마감' },
+        { id: 'j_open', status: '모집중' },
+      ],
+      seekerPosts: [{ id: 's1' }],
+    }),
+    { kind: 'job', jobId: 'j_open' },
+  );
+  // 공고가 없으면 구직글로 제안
+  assert.deepEqual(chatPlanForProfile([], 'seed-u-21', { jobs: [], seekerPosts: [{ id: 's1' }] }), {
+    kind: 'seeker',
+    seekerId: 's1',
+  });
+  // 둘 다 없으면 none
+  assert.deepEqual(chatPlanForProfile([], 'seed-u-21', {}), { kind: 'none' });
+});
+
+test('표시 도우미 — 회원 유형·역할, 경력, 인증 배지', () => {
+  assert.equal(profileRoleLine({ accountType: '작업자', role: '기공' }), '작업자 · 기공');
+  assert.equal(profileRoleLine({ accountType: '인테리어 업체', role: '반장/팀' }), '인테리어 업체 · 반장/팀');
+  assert.equal(profileRoleLine({ accountType: '디자이너', role: '디자이너' }), '디자이너');
+  assert.equal(profileRoleLine({ accountType: '', role: '' }), '작업자');
+  assert.equal(careerLabel(0), '신규');
+  assert.equal(careerLabel(8), '8년차');
+  assert.equal(careerLabel(-2), '신규');
+  assert.deepEqual(verifiedBadges({ verifiedBiz: true, verifiedPhone: true }), ['사업자 인증', '휴대폰 인증']);
+  assert.deepEqual(verifiedBadges({ verifiedBiz: false, verifiedPhone: true }), ['휴대폰 인증']);
+  assert.deepEqual(verifiedBadges({ verifiedBiz: false, verifiedPhone: false }), []);
+});
+
+test('활동 탭 4개 — 카운트 · 빈 안내 · 기본 탭', () => {
+  const counts = { jobs: 0, seekerPosts: 1, posts: 2, reviews: 0 };
+  const tabs = profileTabs(counts);
+  assert.deepEqual(
+    tabs.map((t) => [t.key, t.label, t.count]),
+    [
+      ['jobs', '공고', 0],
+      ['seekers', '구직글', 1],
+      ['posts', '커뮤니티', 2],
+      ['reviews', '받은 후기', 0],
+    ],
+  );
+  assert.equal(defaultProfileTab(counts), 'seekers');
+  assert.equal(defaultProfileTab({ jobs: 3, seekerPosts: 1, posts: 2, reviews: 0 }), 'jobs');
+  assert.equal(defaultProfileTab({ jobs: 0, seekerPosts: 0, posts: 0, reviews: 2 }), 'reviews');
+  assert.equal(defaultProfileTab({ jobs: 0, seekerPosts: 0, posts: 0, reviews: 0 }), 'jobs');
+});
+
+test('normalizePublicProfile — 빠진 배열·카운트를 안전하게 채운다', () => {
+  assert.equal(normalizePublicProfile(null), null);
+  assert.equal(normalizePublicProfile({ profile: {} }), null);
+  const res = normalizePublicProfile({
+    mine: false,
+    profile: { userId: 'seed-u-21', name: '김서윤' },
+    counts: { reviews: 1 },
+    reviews: [],
+  });
+  assert.ok(res);
+  assert.equal(res.mine, false);
+  assert.deepEqual(res.counts, { reviews: 1, jobs: 0, seekerPosts: 0, posts: 0 });
+  assert.deepEqual(res.jobs, []);
+  assert.deepEqual(res.seekerPosts, []);
+  assert.deepEqual(res.posts, []);
+});
+
+test('진입 연결 소스 확인 — 익명 글은 profileRouteForAuthor 를 거치고, 공개 프로필 라우트가 있다', () => {
+  const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+  const card = read('src/components/CommunityCard.tsx');
+  assert.ok(card.includes('onPressAuthor'));
+  const post = read('src/app/post/[id].tsx');
+  assert.ok(post.includes('profileRouteForAuthor(post.authorId, post.anon)'));
+  assert.ok(post.includes('profileRouteForComment(c)'));
+  const job = read('src/app/job/[id].tsx');
+  assert.ok(job.includes('profileRouteForJob(job)'));
+  const seeker = read('src/app/seeker-detail/[id].tsx');
+  assert.ok(seeker.includes('profileRouteForSeeker(post)'));
+  const room = read('src/app/room/[roomId].tsx');
+  assert.ok(room.includes('profileRouteForRoom(room)'));
+  const community = read('src/app/(tabs)/community.tsx');
+  assert.ok(community.includes('profileRouteForAuthor(p.authorId, p.anon)'));
+  // 익명 글이면 onPressAuthor 를 넘기지 않는다 (목록 카드)
+  assert.ok(/profileRouteForAuthor\(p\.authorId, p\.anon\)\s*\n?\s*\?/.test(community));
+  const route = read('src/app/user/[id].tsx');
+  assert.ok(route.includes('apiGetPublicProfile'));
+  assert.ok(route.includes('PublicProfileNotFound'));
+  const screen = read('src/components/PublicProfileScreen.tsx');
+  assert.ok(screen.includes('{mine ? null : (') || screen.includes('mine ? null :'));
+  assert.ok(screen.includes('채팅하기'));
+  assert.ok(screen.includes('찾을 수 없는 프로필이에요'));
+  assert.ok(screen.includes('export function PublicProfileNotFound'));
+});

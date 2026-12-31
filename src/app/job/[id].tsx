@@ -32,6 +32,7 @@ import {
   timeAgo,
 } from '@/domain/format';
 import { levelOf } from '@/domain/levels';
+import { profileRouteForJob } from '@/domain/publicProfile';
 import type { Job } from '@/domain/types';
 import { getDong, getJob, myApplicationForJob, useApp } from '@/store/AppStore';
 import { sharePost } from '@/utils/share';
@@ -102,6 +103,8 @@ export default function JobDetailScreen() {
   const contractorBiz = isMine ? state.me.verifiedBiz : job.contractorBiz;
   const contractorResponse = isMine ? state.me.responseRate : job.contractorResponseRate;
   const contractorLevel = levelOf({ temp: contractorTemp, completedJobs: 6, rehires: 0, tagsCount: 0 });
+  /** 발주자(공고 작성자) 공개 프로필 — 누르면 /user/:id */
+  const ownerProfileRoute = profileRouteForJob(job);
 
   return (
     <SwipeBack>
@@ -222,8 +225,14 @@ export default function JobDetailScreen() {
             </View>
           </View>
 
-          {/* 발주자 */}
-          <View style={styles.ownerRow}>
+          {/* 발주자 — 누르면 공개 프로필(/user/:id) */}
+          <PressableScale
+            onPress={ownerProfileRoute ? () => router.push(ownerProfileRoute as never) : undefined}
+            disabled={!ownerProfileRoute}
+            haptic="selection"
+            style={styles.ownerRow}
+            accessibilityRole={ownerProfileRoute ? 'button' : undefined}
+            accessibilityLabel={ownerProfileRoute ? `${job.contractor} 프로필 보기` : undefined}>
             <Avatar initial={isMine ? state.me.initial : job.contractor.charAt(0)} size={46} uri={isMine ? state.me.photoUri : null} />
             <View style={{ flex: 1 }}>
               <View style={styles.ownerNameRow}>
@@ -239,7 +248,8 @@ export default function JobDetailScreen() {
                 <LevelBadge level={contractorLevel} size="sm" />
               </View>
             </View>
-          </View>
+            {ownerProfileRoute ? <Ionicons name="chevron-forward" size={18} color={colors.ink4} /> : null}
+          </PressableScale>
 
           <View style={styles.divider} />
 

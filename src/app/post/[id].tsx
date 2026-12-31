@@ -28,6 +28,7 @@ import { formatNumber } from '@/domain/format';
 import { isReportedHidden } from '@/domain/reports';
 import { pickImages } from '@/utils/photoPicker';
 import { COMMUNITY_KIND_LABEL } from '@/domain/community';
+import { profileRouteForAuthor, profileRouteForComment } from '@/domain/publicProfile';
 import type { CommunityKind, CommunityPost, MarketCategory } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { sharePost } from '@/utils/share';
@@ -249,33 +250,49 @@ export default function CommunityPostDetailScreen() {
               pointerEvents="none"
             />
             <View style={styles.authorRow}>
-              <Avatar initial={post.initial} size={42} uri={post.mine ? state.me.photoUri ?? null : null} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={styles.author} numberOfLines={1}>
-                    {post.author}
+              {/* 작성자 — 익명 글은 프로필로 연결하지 않는다 (profileRouteForAuthor 가 null) */}
+              <PressableScale
+                onPress={
+                  profileRouteForAuthor(post.authorId, post.anon)
+                    ? () => router.push(profileRouteForAuthor(post.authorId, post.anon) as never)
+                    : undefined
+                }
+                disabled={!profileRouteForAuthor(post.authorId, post.anon)}
+                haptic="selection"
+                style={styles.authorTap}
+                accessibilityRole={profileRouteForAuthor(post.authorId, post.anon) ? 'button' : undefined}
+                accessibilityLabel={profileRouteForAuthor(post.authorId, post.anon) ? `${post.author} 프로필 보기` : undefined}>
+                <Avatar initial={post.initial} size={42} uri={post.mine ? state.me.photoUri ?? null : null} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={styles.author} numberOfLines={1}>
+                      {post.author}
+                    </Text>
+                    {post.anon ? (
+                      <View style={styles.mineTag}>
+                        <Text style={styles.mineTagText}>익명</Text>
+                      </View>
+                    ) : null}
+                    {post.mine ? (
+                      <View style={styles.mineTag}>
+                        <Text style={styles.mineTagText}>내 글</Text>
+                      </View>
+                    ) : null}
+                    {post.kind === 'market' && post.closed ? (
+                      <View style={styles.closedTag}>
+                        <Text style={styles.closedTagText}>거래완료</Text>
+                      </View>
+                    ) : null}
+                    {profileRouteForAuthor(post.authorId, post.anon) ? (
+                      <Ionicons name="chevron-forward" size={15} color={colors.ink4} />
+                    ) : null}
+                  </View>
+                  <Text style={styles.meta}>
+                    {meta ? `${meta} · ` : ''}
+                    {ago(post.createdAt)}
                   </Text>
-                  {post.anon ? (
-                    <View style={styles.mineTag}>
-                      <Text style={styles.mineTagText}>익명</Text>
-                    </View>
-                  ) : null}
-                  {post.mine ? (
-                    <View style={styles.mineTag}>
-                      <Text style={styles.mineTagText}>내 글</Text>
-                    </View>
-                  ) : null}
-                  {post.kind === 'market' && post.closed ? (
-                    <View style={styles.closedTag}>
-                      <Text style={styles.closedTagText}>거래완료</Text>
-                    </View>
-                  ) : null}
                 </View>
-                <Text style={styles.meta}>
-                  {meta ? `${meta} · ` : ''}
-                  {ago(post.createdAt)}
-                </Text>
-              </View>
+              </PressableScale>
               {post.kind === 'market' && post.marketCategory ? (
                 <View style={styles.catTag}>
                   <Text style={styles.catTagText}>{post.marketCategory}</Text>
@@ -381,12 +398,34 @@ export default function CommunityPostDetailScreen() {
             <View style={styles.commentList}>
               {comments.map((c, idx) => (
                 <View key={c.id} style={[styles.commentRow, idx > 0 && styles.commentRowDivider]}>
-                  <Avatar initial={c.initial} size={34} />
+                  <PressableScale
+                    onPress={
+                      profileRouteForComment(c)
+                        ? () => router.push(profileRouteForComment(c) as never)
+                        : undefined
+                    }
+                    disabled={!profileRouteForComment(c)}
+                    haptic="selection"
+                    accessibilityRole={profileRouteForComment(c) ? 'button' : undefined}
+                    accessibilityLabel={profileRouteForComment(c) ? `${c.author} 프로필 보기` : undefined}>
+                    <Avatar initial={c.initial} size={34} />
+                  </PressableScale>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <View style={styles.commentMetaRow}>
-                      <Text style={styles.commentAuthor} numberOfLines={1}>
-                        {c.author}
-                      </Text>
+                      <PressableScale
+                        onPress={
+                          profileRouteForComment(c)
+                            ? () => router.push(profileRouteForComment(c) as never)
+                            : undefined
+                        }
+                        disabled={!profileRouteForComment(c)}
+                        haptic="selection"
+                        accessibilityRole={profileRouteForComment(c) ? 'button' : undefined}
+                        accessibilityLabel={profileRouteForComment(c) ? `${c.author} 프로필 보기` : undefined}>
+                        <Text style={styles.commentAuthor} numberOfLines={1}>
+                          {c.author}
+                        </Text>
+                      </PressableScale>
                       {c.mine ? (
                         <View style={styles.mineTag}>
                           <Text style={styles.mineTagText}>내 댓글</Text>
@@ -604,6 +643,7 @@ const styles = themedStyles(() =>
     },
     rim: { position: 'absolute', top: 0, left: 18, right: 18, height: 1.5 },
     authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    authorTap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 },
     author: { ...type.cardTitle, fontSize: 16, flexShrink: 1 },
     meta: { ...type.small, color: colors.ink3, marginTop: 2 },
     mineTag: {

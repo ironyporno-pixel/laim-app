@@ -22,6 +22,7 @@ import {
   isCommunityKind,
   sortCommunityPopular,
 } from '@/domain/community';
+import { profileRouteForAuthor } from '@/domain/publicProfile';
 import { isReportedHidden } from '@/domain/reports';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
@@ -301,6 +302,11 @@ export default function CommunityScreen() {
                 mePhoto={state.me.photoUri ?? null}
                 showKind={tab === 'all'}
                 onPress={() => router.push(`/post/${p.id}` as never)}
+                onPressAuthor={
+                  profileRouteForAuthor(p.authorId, p.anon)
+                    ? () => router.push(profileRouteForAuthor(p.authorId, p.anon) as never)
+                    : undefined
+                }
                 onToggleLike={() => toggleCommunityLike(p.id)}
                 onMore={() => setReportTarget({ id: p.id, author: p.author, targetType: 'community', label: p.title })}
               />
