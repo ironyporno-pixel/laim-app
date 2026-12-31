@@ -1,0 +1,212 @@
+/**
+ * 하단 유리 도크 + 솟아오른 오브 퀵 액션 (2026-12-31 대표님 확정 — `IMG_5392`)
+ *
+ *  · 도크 5칸: `홈 · 구인구직 · [오브] · 채팅 · 마이`
+ *    - `커뮤니티`·`도구` 는 탭 라우트(`(tabs)/community` · `(tabs)/tools`)로는 남아 있고 도크에는 그리지 않는다.
+ *  · 활성 탭 표시는 풍선(알약 배경) 없이 **라임 아이콘·라임 라벨 + 아래 얇은 라임 언더라인 + 바닥 라임 글로우**만.
+ *  · 가운데 오브가 도크 윗선 위로 살짝 솟아 있고(ORB_METRICS.rise), 누르면 5줄 퀵 액션 메뉴가 아래→위로 올라온다.
+ *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/orbDock.test.mjs`.
+ */
+
+/** 도크 5칸 자리 (왼→오): 홈 · 구인구직 · [오브] · 채팅 · 마이 */
+export const DOCK_SLOTS = ['home', 'jobs', 'orb', 'chats', 'my'] as const;
+export type DockSlot = (typeof DOCK_SLOTS)[number];
+
+/** 도크에서 직접 누르는 탭 4개 */
+export const DOCK_TAB_NAMES = ['home', 'jobs', 'chats', 'my'] as const;
+export type DockTabName = (typeof DOCK_TAB_NAMES)[number];
+
+/** 도크에서는 빠지고 오브 메뉴로 들어가는 두 탭 — 라우트는 (tabs) 안에 그대로 있다 */
+export const ORB_ROUTE_TABS = ['community', 'tools'] as const;
+export type OrbRouteTab = (typeof ORB_ROUTE_TABS)[number];
+
+/** 탭 라우트 6개 이름 (도크 4 + 오브로 들어가는 2) */
+export const ALL_TAB_NAMES = ['home', 'jobs', 'community', 'tools', 'chats', 'my'] as const;
+export type LaimTabName = (typeof ALL_TAB_NAMES)[number];
+
+export const TAB_LABELS: Record<LaimTabName, string> = {
+  home: '홈',
+  jobs: '구인구직',
+  community: '커뮤니티',
+  tools: '도구',
+  chats: '채팅',
+  my: '마이',
+};
+
+/**
+ * 도크 4탭 크기 토큰 (`IMG_5392` — 5칸이 되며 탭 한 칸이 넓어져 아이콘·라벨을 키웠다)
+ *  · 아이콘 22 · 라벨 10.5 · 아이콘–라벨 간격 2
+ */
+export const DOCK_METRICS = {
+  labelSize: 10.5,
+  labelLineHeight: 13,
+  iconSize: 21,
+  iconGap: 2,
+} as const;
+
+/**
+ * 오브 · 언더라인 · 글로우 크기 (단위 pt)
+ *  · 오브 지름 58 · 도크 윗선 위로 12 솟는다 (도크 높이 62 기준)
+ *  · 스크롤로 도크가 줄면(compact 50) 오브는 48 로 줄며 6 만큼만 솟는다 — 48 미만으로는 줄이지 않는다
+ */
+export const ORB_METRICS = {
+  size: 58,
+  rise: 12,
+  miniSize: 48,
+  miniRise: 6,
+  /** 오브 자리(5칸 중 가운데) 너비 */
+  slotWidth: 68,
+  /** 활성 탭 아래 얇은 라임 언더라인 */
+  underlineWidth: 18,
+  underlineHeight: 3,
+  underlineBottom: 8,
+  /** 활성 탭 바닥에 은은하게 번지는 라임 글로우 */
+  glowWidth: 62,
+  glowHeight: 18,
+  glowBottom: 3,
+  /** 오브 둘레의 호흡 글로우 */
+  haloSize: 74,
+  /** 스크롤 축소: 도크 높이 62 → 50 (48 미만 금지) */
+  compactHeight: 50,
+  expandedHeight: 62,
+  minHeight: 48,
+} as const;
+
+/** 스크롤 축소/복원 문턱 — 아래로 30 넘게 내리면 줄이고, 10 아래로 올리면 되돌린다 */
+export const DOCK_SHRINK = {
+  shrinkAt: 30,
+  restoreAt: 10,
+} as const;
+
+/** 스크롤 위치 → 도크 축소 여부 (문턱에 걸치면 그대로 둔다 — 히스테리시스) */
+export function nextDockCompact(compact: boolean, y: number): boolean {
+  if (!compact && y > DOCK_SHRINK.shrinkAt) return true;
+  if (compact && y < DOCK_SHRINK.restoreAt) return false;
+  return compact;
+}
+
+/** 오브가 도크 윗선 위로 솟은 높이 */
+export function orbRise(compact: boolean): number {
+  return compact ? ORB_METRICS.miniRise : ORB_METRICS.rise;
+}
+
+/** 오브 지름 */
+export function orbSize(compact: boolean): number {
+  return compact ? ORB_METRICS.miniSize : ORB_METRICS.size;
+}
+
+/** 도크 높이 */
+export function dockHeight(compact: boolean): number {
+  return compact ? ORB_METRICS.compactHeight : ORB_METRICS.expandedHeight;
+}
+
+/** 도크 아래 여백(dockBottomSpace)을 아는 상태에서, 오브 아래 모서리가 화면 바닥에서 떠 있는 거리 */
+export function orbBottomOffset(bottomSpace: number, compact: boolean): number {
+  return bottomSpace + dockHeight(compact) - orbSize(compact) + orbRise(compact);
+}
+
+/** 퀵 액션 메뉴 판의 바닥(화면 바닥 기준) — 도크 위 14pt */
+export const ORB_MENU_GAP_ABOVE = 14;
+export function orbMenuBottom(bottomSpace: number): number {
+  return bottomSpace + ORB_METRICS.expandedHeight + ORB_MENU_GAP_ABOVE;
+}
+
+/** 오브 퀵 액션 5줄 — 위→아래 순서 (이동 2 · 쓰기 3) */
+export const ORB_QUICK_ACTIONS = [
+  {
+    key: 'community',
+    group: '이동',
+    label: '커뮤니티',
+    sub: '현장 이야기·질문 나누기',
+    icon: 'people-outline',
+    route: '/(tabs)/community',
+  },
+  {
+    key: 'tools',
+    group: '이동',
+    label: '도구',
+    sub: '현장 도구 열기',
+    icon: 'construct-outline',
+    route: '/(tabs)/tools',
+  },
+  {
+    key: 'register',
+    group: '쓰기',
+    label: '구인 등록',
+    sub: '일당 공고 올리기',
+    icon: 'briefcase-outline',
+    route: '/register',
+  },
+  {
+    key: 'seeker',
+    group: '쓰기',
+    label: '구직글 쓰기',
+    sub: '작업자 구직 등록',
+    icon: 'person-add-outline',
+    route: '/seeker',
+  },
+  {
+    key: 'site',
+    group: '쓰기',
+    label: '새 현장',
+    sub: '내 현장 노트 만들기',
+    icon: 'add-circle-outline',
+    route: '/site?new=1',
+  },
+] as const;
+export type OrbQuickKey = (typeof ORB_QUICK_ACTIONS)[number]['key'];
+
+/** 쓰기 3줄은 체험 모드에서 회원가입(LoginSheet)부터 — 탭 라우트 이동(커뮤니티·도구)은 누구나 */
+export const ORB_WRITE_KEYS: OrbQuickKey[] = ['register', 'seeker', 'site'];
+
+/** 퀵 액션 모션 — 줄은 아래→위 순서로 200ms 안에 떠오른다 (총 ~260ms) */
+export const ORB_MENU_MOTION = {
+  fromY: 24,
+  fromScale: 0.96,
+  durationMs: 200,
+  staggerMs: 14,
+  closeMs: 160,
+} as const;
+
+/** 위→아래 index 기준 지연 — 맨 아래 줄(4)이 0ms, 맨 위 줄(0)이 가장 늦다 */
+export function orbRowDelayMs(indexFromTop: number, count: number = ORB_QUICK_ACTIONS.length): number {
+  return (count - 1 - indexFromTop) * ORB_MENU_MOTION.staggerMs;
+}
+
+/** 메뉴가 다 올라오는 데 걸리는 시간 (가장 늦은 줄의 지연 + 줄 모션) */
+export function orbMenuTotalMs(count: number = ORB_QUICK_ACTIONS.length): number {
+  return (count - 1) * ORB_MENU_MOTION.staggerMs + ORB_MENU_MOTION.durationMs;
+}
+
+/** 퀵 액션 메뉴 판 크기 — 머리글(34) + 이동 2줄 + 쓰기 3줄(줄 52 + 그룹 머리 26) + 여백 */
+export const ORB_MENU_METRICS = {
+  rowHeight: 52,
+  rowGap: 4,
+  rowIcon: 34,
+  rowIconGlyph: 18,
+  groupHead: 26,
+  head: 38,
+  panelPadTop: 6,
+  panelPadBottom: 10,
+  panelGapAboveDock: ORB_MENU_GAP_ABOVE,
+  radius: 26,
+} as const;
+
+/** 퀵 액션 메뉴 판 전체 높이 (그룹 머리 2개 + 줄 5개) */
+export function orbMenuPanelHeight(): number {
+  const groups = new Set(ORB_QUICK_ACTIONS.map((a) => a.group)).size;
+  const rows = ORB_QUICK_ACTIONS.length;
+  return (
+    ORB_MENU_METRICS.head +
+    ORB_MENU_METRICS.panelPadTop +
+    ORB_MENU_METRICS.groupHead * groups +
+    ORB_MENU_METRICS.rowHeight * rows +
+    ORB_MENU_METRICS.rowGap * rows +
+    ORB_MENU_METRICS.panelPadBottom
+  );
+}
+
+/** 390×844 화면에서 메뉴 판 윗선이 화면 위(헤더 54 + 상태바 47) 아래로 들어오는지 */
+export function orbMenuFits(winH: number, bottomSpace: number, topSafe = 47): boolean {
+  return orbMenuBottom(bottomSpace) + orbMenuPanelHeight() <= winH - topSafe - 54;
+}

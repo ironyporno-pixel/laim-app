@@ -7,10 +7,13 @@ import { LaimTabBar } from '@/components/TabBar';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { colors, useThemeVersion } from '@/theme/tokens';
 
-/** 탭 전환 크로스페이드 — 짧고 가볍게 (구형 기기에서도 부담 없는 160ms timing · native driver) */
-const TAB_FADE_MS = 160;
+/** 탭 전환 크로스페이드 — 200ms timing (도크 인디케이터 슬라이드 210ms 와 같은 결) */
+const TAB_FADE_MS = 200;
 
-/** 하단 6탭 — 홈 · 구인구직 · 커뮤니티 · 도구 · 채팅 · 마이 (알림은 상단 종 → /notifications 스택 화면) */
+/**
+ * 하단 탭 라우트 6개 — 도크에는 `홈 · 구인구직 · [오브] · 채팅 · 마이` 4탭이 그려지고,
+ * `커뮤니티`·`도구` 는 라우트로 남아 중앙 오브 퀵 액션 메뉴에서 들어간다 (2026-12-31 — `@/domain/orbDock`).
+ */
 export default function TabsLayout() {
   useThemeVersion();
   const reduceMotion = useReduceMotion();

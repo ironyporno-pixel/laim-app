@@ -30,6 +30,7 @@ import { isBlockedAuthor } from '@/domain/blocking';
 import { timeAgo } from '@/domain/format';
 import { useLayout } from '@/hooks/useLayout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { reportDockScroll } from '@/store/DockScrollStore';
 import {
   walkSplatCardLines,
   walkSplatIsActive,
@@ -249,8 +250,11 @@ export default function HomeScreen() {
       Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
         useNativeDriver: NATIVE_DRIVER,
         listener: (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-          const next = e.nativeEvent.contentOffset.y > 26;
+          const y = e.nativeEvent.contentOffset.y;
+          const next = y > 26;
           setScrolled((prev) => (prev === next ? prev : next));
+          // 하단 유리 도크 — 스크롤을 내리면 62→50 으로 살짝 줄고 맨 위에서 펴진다
+          reportDockScroll(y);
         },
       }),
     [scrollY],

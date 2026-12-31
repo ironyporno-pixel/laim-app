@@ -1,73 +1,129 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { LoginSheet } from './LoginSheet';
+import { OrbDockButton } from './OrbDockButton';
+import { OrbQuickMenu } from './OrbQuickMenu';
 import { PressableScale } from './PressableScale';
-import { WriteFab } from './WriteFab';
 import type { IoniconName } from './Buttons';
 import {
-  DOCK_DOT_SIZE,
-  DOCK_HEIGHT,
   DOCK_METRICS,
-  DOCK_SIDE,
-  DOCK_TAB_LABELS,
+  DOCK_SLOTS,
   DOCK_TAB_NAMES,
-  DOCK_WRAP_PAD_TOP,
-  dockBottomSpace,
-  tabFabBottom,
-  tabHasWriteFab,
+  ORB_METRICS,
+  ORB_QUICK_ACTIONS,
+  TAB_LABELS,
   type DockTabName,
-} from '@/domain/plusMenuLayout';
+  type LaimTabName,
+  type OrbQuickKey,
+} from '@/domain/orbDock';
+import { DOCK_SIDE, DOCK_WRAP_PAD_TOP, dockBottomSpace } from '@/domain/plusMenuLayout';
 import { RAIL_WIDTH } from '@/domain/layout';
 import { useLayout } from '@/hooks/useLayout';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { unreadTotal, useApp } from '@/store/AppStore';
+import { resetDockScroll, useDockCompact } from '@/store/DockScrollStore';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
 import { GLASS } from '@/theme/spatial';
-import { colors, themedStyles } from '@/theme/tokens';
+import { colors, useThemedStyles } from '@/theme/tokens';
 
 const TAB_META: Record<DockTabName, { icon: IoniconName; active: IoniconName }> = {
   home: { icon: 'home-outline', active: 'home' },
   jobs: { icon: 'briefcase-outline', active: 'briefcase' },
-  community: { icon: 'people-outline', active: 'people' },
-  tools: { icon: 'construct-outline', active: 'construct' },
   chats: { icon: 'chatbubble-ellipses-outline', active: 'chatbubble-ellipses' },
   my: { icon: 'person-outline', active: 'person' },
 };
 
+/** 채팅 숫자 배지 — 새 메시지가 있으면 은은한 펄스(고리 퍼짐 + 살짝 커졌다 작아짐) */
+function ChatBadge({ count, reduceMotion }: { count: number; reduceMotion: boolean }) {
+  const styles = useThemedStyles(makeStyles);
+  const pulse = useSharedValue(0);
+  useEffect(() => {
+    if (reduceMotion || count <= 0) {
+      cancelAnimation(pulse);
+      pulse.value = 0;
+      return;
+    }
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: 1100, easing: Easing.out(Easing.quad) }),
+        withTiming(0, { duration: 1100, easing: Easing.in(Easing.quad) }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(pulse);
+  }, [count, reduceMotion, pulse]);
+
+  const ringStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(pulse.value, [0, 1], [0.5, 0]),
+    transform: [{ scale: interpolate(pulse.value, [0, 1], [1, 1.9]) }],
+  }));
+  const badgeStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(pulse.value, [0, 1], [1, 1.09]) }],
+  }));
+
+  return (
+    <View style={styles.badgeWrap} pointerEvents="none">
+      <Animated.View style={[styles.badgeRing, ringStyle]} />
+      <Animated.View style={[styles.badge, badgeStyle]}>
+        <Text style={styles.badgeText}>{count > 9 ? '9+' : count}</Text>
+      </Animated.View>
+    </View>
+  );
+}
+
 /**
- * 라임 하단 도크 (2026-12-30 개편 — 대표님 승인 시안 `laim-write-fab-mock-v2.png` · `laim-community-8tabs-mock.png`)
+ * 라임 하단 유리 도크 + 솟아오른 오브 (2026-12-31 대표님 확정 — `IMG_5392`)
  *
- *  · 6칸: 홈 · 구인구직 · 커뮤니티 · 도구 · 채팅 · 마이 — `+` 버튼은 도크에서 빠졌다
- *  · 크기: 아이콘 18 · 라벨 9.5pt · 아이콘–라벨 간격 1
- *  · 좌우 여백(DOCK_SIDE)을 두고 떠 있는 둥근 유리 필, 활성 탭만 라임 아이콘 · 라임 라벨 · 라임 점 (testID="tabbar-indicator")
- *  · 도크는 화면 위에 떠 있는 절대 위치(투명 래퍼) — 도크 아래·양옆이 막히지 않고 배경·스크롤 콘텐츠가 그대로 비친다
- *  · `+`가 하던 글쓰기는 도크 바로 위 오른쪽의 둥근 라임 글쓰기 FAB(WriteFab)로 옮겼다.
- *    단, 글쓰기 FAB 는 글을 쓰는 탭인 구인구직·커뮤니티에만 뜬다 (2026-12-30 대표님 지시).
- *    구인구직 탭 → 구인/구직 글쓰기, 커뮤니티 탭 → 커뮤니티 글쓰기.
- *    홈·도구·채팅·마이 탭에서는 그리지 않는다 (그 자리는 비워 둔다).
+ *  · 5칸: `홈 · 구인구직 · [오브] · 채팅 · 마이` — 커뮤니티·도구는 오브 퀵 액션 메뉴에서 들어간다
+ *    (라우트 `(tabs)/community` · `(tabs)/tools` 는 그대로 있고 딥링크·알림 링크도 그대로 동작)
+ *  · 풍선(알약 배경) 없음 — 활성 탭은 라임 아이콘·라임 라벨 + 아래 얇은 라임 언더라인 + 바닥 라임 글로우.
+ *    인디케이터는 누른 탭 자리까지 210ms 로 미끄러진다(`testID="tabbar-indicator"`).
+ *  · 가운데 오브가 도크 윗선 위로 12pt 솟아 있고, 누르면 5줄 퀵 액션 메뉴가 아래→위로 올라온다.
+ *  · 오른쪽에 떠 있던 글쓰기 FAB(WriteFab)은 없앴다 — 구인 등록·구직글 쓰기·새 현장은 오브 메뉴로 통일.
+ *  · 스크롤을 내리면 도크가 62→50 으로 살짝 줄고(48 미만 금지) 맨 위로 올리면 펴진다(`DockScrollStore`).
+ *  · 넓은 화면(≥900 · 태블릿)은 왼쪽 세로 레일 + 같은 오브 메뉴.
  */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
+  // 스킨(black-lime ↔ white-lime)이 바뀌면 도크 유리 바탕·글씨 색을 다시 그린다
+  // (React Compiler 가 JSX 를 메모해도 스타일이 스킨 버전에 묶여 다시 만들어진다)
+  const styles = useThemedStyles(makeStyles);
   const router = useRouter();
   const layout = useLayout();
   const { state: appState, mode } = useApp();
   const unread = unreadTotal(appState);
+  const reduceMotion = useReduceMotion();
+  const compact = useDockCompact();
   const { routes } = state;
   const focusedKey = routes[state.index]?.key;
-  const focusedName = (routes[state.index]?.name ?? 'home') as DockTabName;
-  // 글쓰기 FAB 는 구인구직·커뮤니티 탭에만 — 다른 탭에서는 아예 그리지 않는다 (자리를 비워 둔다)
-  const showWriteFab = tabHasWriteFab(focusedName);
+  const focusedName = (routes[state.index]?.name ?? 'home') as LaimTabName;
 
   /** 헤더 알림·마이 오버레이 — 탭을 옮길 때 닫는다 */
   const headerOverlay = useHeaderOverlay();
-  /** 「내 프로필 · 설정」 카드 — 탭을 옮길 때 닫는다 (2026-12-30) */
+  /** 「내 프로필 · 설정」 카드 — 탭을 옮길 때 닫는다 */
   const settingsOpen = useSettingsSheetOpen();
   const [loginOpen, setLoginOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [tabLayouts, setTabLayouts] = useState<Partial<Record<DockTabName, { x: number; w: number }>>>({});
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  /** 체험 모드에서 로그인을 마치면 이어서 열 화면 */
+  const pendingActionRef = useRef<(() => void) | null>(null);
 
   const afterClose = useCallback((fn: () => void, ms = 100) => {
     const t = setTimeout(() => {
@@ -84,28 +140,78 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     };
   }, []);
 
-  // 체험 모드에서는 등록·작성 대신 회원가입부터 이어지게 한다 (RegisterFab 과 같은 규칙)
-  const go = (path: '/register' | '/seeker') => {
-    if (mode !== 'live') {
-      afterClose(() => setLoginOpen(true));
-      return;
-    }
-    afterClose(() => router.push(path as never));
-  };
+  // 탭이 바뀌면 도크를 펴진 상태로 되돌린다 (스크롤 축소는 맨 위에서 시작)
+  useEffect(() => {
+    resetDockScroll();
+  }, [focusedName]);
 
-  // 커뮤니티 글쓰기 — 커뮤니티 탭으로 보내며 w nonce 로 글쓰기 시트를 바로 열게 한다
-  const openCommunityWrite = () => {
-    if (mode !== 'live') {
-      afterClose(() => setLoginOpen(true));
+  /* ── 도크 높이 62 ↔ 50 · 오브 58 ↔ 48 ── */
+  const compactSv = useSharedValue(0);
+  useEffect(() => {
+    if (reduceMotion) {
+      cancelAnimation(compactSv);
+      compactSv.value = compact ? 1 : 0;
       return;
     }
-    afterClose(() =>
-      router.navigate({
-        pathname: '/(tabs)/community',
-        params: { w: String(Date.now()) },
-      } as never),
-    );
-  };
+    compactSv.value = withTiming(compact ? 1 : 0, { duration: 180, easing: Easing.out(Easing.cubic) });
+  }, [compact, reduceMotion, compactSv]);
+  const dockAnimStyle = useAnimatedStyle(() => ({
+    height: interpolate(compactSv.value, [0, 1], [ORB_METRICS.expandedHeight, ORB_METRICS.compactHeight]),
+    borderRadius: interpolate(compactSv.value, [0, 1], [ORB_METRICS.expandedHeight / 2, ORB_METRICS.compactHeight / 2]),
+  }));
+
+  /* ── 활성 탭 인디케이터(언더라인 + 바닥 글로우) — 누른 탭 자리로 미끄러진다 ── */
+  const indX = useSharedValue(0);
+  const indW = useSharedValue<number>(ORB_METRICS.underlineWidth);
+  const indOpacity = useSharedValue(0);
+  const focusedLayout = (DOCK_TAB_NAMES as readonly string[]).includes(focusedName)
+    ? tabLayouts[focusedName as DockTabName]
+    : undefined;
+
+  useEffect(() => {
+    const l = focusedLayout;
+    if (!l) {
+      // 커뮤니티·도구(오브 메뉴로 들어간 화면)이거나 아직 측정 전 — 인디케이터를 숨긴다
+      indOpacity.value = reduceMotion ? 0 : withTiming(0, { duration: 140 });
+      return;
+    }
+    if (reduceMotion) {
+      cancelAnimation(indX);
+      cancelAnimation(indW);
+      indX.value = l.x;
+      indW.value = l.w;
+      indOpacity.value = 1;
+      return;
+    }
+    if (indOpacity.value < 0.05) {
+      // 처음 나타날 때는 애니메이션 없이 제자리에 놓고 페이드 인
+      indX.value = l.x;
+      indW.value = l.w;
+      indOpacity.value = withTiming(1, { duration: 200, easing: Easing.out(Easing.quad) });
+      return;
+    }
+    const ease = Easing.out(Easing.cubic);
+    indX.value = withTiming(l.x, { duration: 210, easing: ease });
+    indW.value = withTiming(l.w, { duration: 210, easing: ease });
+    indOpacity.value = withTiming(1, { duration: 160 });
+  }, [focusedLayout, reduceMotion, indX, indW, indOpacity]);
+
+  const indStyle = useAnimatedStyle(() => ({
+    width: indW.value,
+    opacity: indOpacity.value,
+    transform: [
+      { translateX: indX.value },
+      { translateY: interpolate(compactSv.value, [0, 1], [0, 3]) },
+    ],
+  }));
+
+  const onTabLayout = useCallback((name: DockTabName, x: number, w: number) => {
+    setTabLayouts((prev) => {
+      const cur = prev[name];
+      if (cur && Math.abs(cur.x - x) < 0.5 && Math.abs(cur.w - w) < 0.5) return prev;
+      return { ...prev, [name]: { x, w } };
+    });
+  }, []);
 
   /** 탭 한 칸의 공통 정보 — 누르기 동작은 도크와 레일이 같다 */
   const tabInfo = (name: DockTabName) => {
@@ -113,8 +219,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     if (!route) return null;
     const focused = route.key === focusedKey;
     const meta = TAB_META[name];
-    const label = DOCK_TAB_LABELS[name];
+    const label = TAB_LABELS[name];
     const onPress = () => {
+      if (menuOpen) setMenuOpen(false);
       // 헤더 알림 오버레이가 열려 있으면 닫고 탭을 옮긴다
       if (headerOverlay) setHeaderOverlay(null);
       // 설정 카드가 열려 있으면 닫고 탭을 옮긴다 — 카드가 다른 탭 위에 얹혀 남지 않게
@@ -131,48 +238,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     return { route, focused, meta, label, onPress };
   };
 
-  /** 탭 뱃지(안 읽은 채팅 수) — 도크·레일 공용 */
-  const badge = (name: DockTabName) =>
-    name === 'chats' && unread > 0 ? (
-      <View style={styles.badge}>
-        <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
-      </View>
-    ) : null;
-
-  const renderTab = (name: DockTabName) => {
-    const info = tabInfo(name);
-    if (!info) return null;
-    const { route, focused, meta, label, onPress } = info;
-    return (
-      <PressableScale
-        key={route.key}
-        onPress={onPress}
-        haptic="selection"
-        pressedScale={0.95}
-        style={styles.tab}
-        accessibilityRole="tab"
-        accessibilityState={{ selected: focused }}
-        accessibilityLabel={label}>
-        <View>
-          <Ionicons
-            name={focused ? meta.active : meta.icon}
-            size={DOCK_METRICS.iconSize}
-            color={focused ? GLASS.lime : GLASS.text3}
-          />
-          {badge(name)}
-        </View>
-        <Text style={[styles.label, focused && styles.labelActive]} numberOfLines={1}>
-          {label}
-        </Text>
-        {focused ? <View testID="tabbar-indicator" style={styles.activeDot} /> : <View style={styles.dotSpacer} />}
-      </PressableScale>
-    );
-  };
-
-  /**
-   * 넓은 화면(≥900 · 태블릿)의 왼쪽 세로 레일 — 하단 도크 대신 높은 화면을 살리는 내비게이션.
-   * 탭 화면들은 layout.navWidth 만큼 왼쪽을 비워 이 레일 아래에 내용을 그린다.
-   */
+  /** 넓은 화면(≥900 · 태블릿)의 왼쪽 세로 레일 한 칸 */
   const renderRailTab = (name: DockTabName) => {
     const info = tabInfo(name);
     if (!info) return null;
@@ -187,17 +253,53 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         accessibilityRole="tab"
         accessibilityState={{ selected: focused }}
         accessibilityLabel={label}>
-        <View>
-          <Ionicons name={focused ? meta.active : meta.icon} size={23} color={focused ? GLASS.lime : GLASS.text3} />
-          {badge(name)}
+        <View style={styles.iconWrap}>
+          <Ionicons name={focused ? meta.active : meta.icon} size={23} color={focused ? colors.limeInk : colors.ink3} />
+          {name === 'chats' && unread > 0 ? <ChatBadge count={unread} reduceMotion={reduceMotion} /> : null}
         </View>
         <Text style={[styles.railLabel, focused && styles.labelActive]} numberOfLines={1}>
           {label}
         </Text>
-        {focused ? <View testID="tabbar-indicator" style={styles.railDot} /> : null}
+        {focused ? <View testID="tabbar-indicator" style={styles.railUnderline} /> : null}
       </PressableScale>
     );
   };
+
+  /* ── 오브 퀵 액션 ── */
+  const pickOrbAction = useCallback(
+    (key: OrbQuickKey) => {
+      const action = ORB_QUICK_ACTIONS.find((a) => a.key === key);
+      if (!action) return;
+      setMenuOpen(false);
+      const run = () => {
+        if (headerOverlay) setHeaderOverlay(null);
+        if (settingsOpen) setSettingsSheetOpen(false);
+        if (key === 'community' || key === 'tools') {
+          // 탭 내비게이터의 탭을 그대로 바꾼다 — 도크 인디케이터·다른 탭과 같은 상태가 되어야 활성 표시가 어긋나지 않는다
+          const target = routes.find((r) => r.name === key);
+          if (!target) return;
+          const event = emitter.emit({ type: 'tabPress', target: target.key, canPreventDefault: true });
+          if (!event.defaultPrevented) navigateToTab(target.key);
+          return;
+        }
+        if (mode !== 'live') {
+          // 체험 모드 — 로그인(회원가입)부터 이어지게 한다 (RegisterFab·WriteFab 과 같은 규칙)
+          pendingActionRef.current = () => {
+            if (key === 'site') router.push({ pathname: '/site', params: { new: '1' } } as never);
+            else router.push(action.route as never);
+          };
+          setLoginOpen(true);
+          return;
+        }
+        if (key === 'site') router.push({ pathname: '/site', params: { new: '1' } } as never);
+        else router.push(action.route as never);
+      };
+      afterClose(run, 80);
+    },
+    [afterClose, emitter, headerOverlay, mode, navigateToTab, router, routes, settingsOpen],
+  );
+
+  const bottomSpace = dockBottomSpace(insets.bottom);
 
   /** 왼쪽 레일 (넓은 화면) — 하단 도크는 그리지 않는다 */
   const railEl = layout.rail ? (
@@ -208,6 +310,17 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       ]}
       pointerEvents="box-none">
       <View style={styles.railTabs}>{DOCK_TAB_NAMES.map(renderRailTab)}</View>
+      <View style={{ flex: 1 }} />
+      <PressableScale
+        onPress={() => setMenuOpen((v) => !v)}
+        haptic="medium"
+        pressedScale={0.94}
+        style={styles.railOrb}
+        accessibilityRole="button"
+        accessibilityLabel={menuOpen ? '빠른 실행 메뉴 닫기' : '빠른 실행 메뉴 열기'}>
+        <Ionicons name="add" size={26} color={colors.limeInk} />
+        <Text style={styles.railLabel}>빠른 실행</Text>
+      </PressableScale>
     </View>
   ) : null;
 
@@ -215,57 +328,113 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     <>
       {railEl}
       {layout.rail ? null : (
-      <View
-        style={[styles.dockWrap, { paddingBottom: dockBottomSpace(insets.bottom) }]}
-        pointerEvents="box-none">
-        <View style={[styles.dock, layout.dockMaxWidth > 0 && !layout.phone ? { maxWidth: layout.dockMaxWidth, width: '100%', alignSelf: 'center' } : null]}>
-          {/* 유리 결은 둥근 필 모양(안쪽 클리핑 래퍼) 안에서만 비친다 — 도크 자체에 overflow:hidden 을 주면 iOS 라임 섀도우까지 잘리므로 래퍼에서 자른다 */}
-          <View style={styles.dockSheen} pointerEvents="none">
+        <View style={[styles.dockWrap, { paddingBottom: bottomSpace }]} pointerEvents="box-none">
+          <Animated.View
+            testID="laim-dock"
+            style={[
+              styles.dock,
+              styles.dockShadow,
+              dockAnimStyle,
+              layout.dockMaxWidth > 0 && !layout.phone ? { maxWidth: layout.dockMaxWidth, width: '100%', alignSelf: 'center' } : null,
+            ]}>
+            {/* 유리 결은 둥근 알약(안쪽 클리핑 래퍼) 안에서만 비친다 */}
+            <View style={styles.dockSheen} pointerEvents="none">
+              <LinearGradient
+                colors={GLASS.sheen}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+            </View>
+            {/* 윗선 가운데 얇은 림 하이라이트 */}
             <LinearGradient
-              colors={GLASS.sheen}
+              colors={['rgba(200,255,62,0)', colors.dockRim, 'rgba(200,255,62,0)']}
+              locations={[0, 0.5, 1]}
               start={{ x: 0, y: 0 }}
-              end={{ x: 0, y: 1 }}
-              style={StyleSheet.absoluteFill}
+              end={{ x: 1, y: 0 }}
+              style={styles.dockRim}
+              pointerEvents="none"
             />
-          </View>
-          <LinearGradient
-            colors={GLASS.rim}
-            locations={[0, 0.5, 1]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.dockRim}
-            pointerEvents="none"
+
+            {/* 활성 탭 인디케이터 — 풍선 없이 아래 얇은 라임 언더라인 + 바닥 라임 글로우만 */}
+            <Animated.View pointerEvents="none" style={[styles.indicator, indStyle]}>
+              <View style={[styles.indicatorGlow, styles.indicatorGlowShadow]} />
+              <View testID="tabbar-indicator" style={styles.indicatorBar} />
+            </Animated.View>
+
+            {/* 도크 4탭 — 풍선(알약 배경) 없이 아이콘·라벨 색만 바뀐다 (활성 표시는 위 인디케이터가 한다) */}
+            {DOCK_SLOTS.map((slot) => {
+              if (slot === 'orb') return <View key="orb" style={styles.orbSlot} pointerEvents="none" />;
+              const info = tabInfo(slot);
+              if (!info) return null;
+              const { route, focused, meta, label, onPress } = info;
+              return (
+                <PressableScale
+                  key={route.key}
+                  onPress={onPress}
+                  onLayout={(e) => onTabLayout(slot, e.nativeEvent.layout.x, e.nativeEvent.layout.width)}
+                  haptic="selection"
+                  pressedScale={0.94}
+                  style={styles.tab}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: focused }}
+                  accessibilityLabel={label}>
+                  <View style={styles.iconWrap}>
+                    <Ionicons
+                      name={focused ? meta.active : meta.icon}
+                      size={DOCK_METRICS.iconSize}
+                      color={focused ? colors.limeInk : colors.ink3}
+                    />
+                    {slot === 'chats' && unread > 0 ? <ChatBadge count={unread} reduceMotion={reduceMotion} /> : null}
+                  </View>
+                  <Text style={[styles.label, focused && styles.labelActive]} numberOfLines={1}>
+                    {label}
+                  </Text>
+                </PressableScale>
+              );
+            })}
+          </Animated.View>
+
+          {/* 도크 윗선 위로 솟은 오브 — 누르면 퀵 액션 메뉴 */}
+          <OrbDockButton
+            compactSv={compactSv}
+            bottomSpace={bottomSpace}
+            reduceMotion={reduceMotion}
+            hot={menuOpen}
+            onPress={() => setMenuOpen((v) => !v)}
           />
-          {DOCK_TAB_NAMES.map(renderTab)}
         </View>
-      </View>
       )}
 
-      {/* 도크 위 오른쪽 글쓰기 FAB — 구인구직(구인/구직 글쓰기)·커뮤니티(커뮤니티 글쓰기) 탭에만 뜬다 */}
-      {showWriteFab ? (
-        <WriteFab
-          tabName={focusedName}
-          bottom={tabFabBottom(insets.bottom)}
-          onCommunityWrite={openCommunityWrite}
-          onRegister={() => go('/register')}
-          onSeeker={() => go('/seeker')}
-        />
-      ) : null}
+      {/* 중앙 오브 퀵 액션 메뉴 (아래에서 위로 5줄) */}
+      <OrbQuickMenu
+        open={menuOpen}
+        bottomSpace={bottomSpace}
+        reduceMotion={reduceMotion}
+        onClose={() => setMenuOpen(false)}
+        onPick={pickOrbAction}
+      />
 
       <LoginSheet
         visible={loginOpen}
         aboveDock
-        onClose={() => setLoginOpen(false)}
+        onClose={() => {
+          pendingActionRef.current = null;
+          setLoginOpen(false);
+        }}
         onDone={() => {
           setLoginOpen(false);
-          router.replace('/home');
+          const pending = pendingActionRef.current;
+          pendingActionRef.current = null;
+          if (pending) afterClose(pending, 220);
+          else router.replace('/home');
         }}
       />
     </>
   );
 }
 
-const styles = themedStyles(() =>
+const makeStyles = () =>
   StyleSheet.create({
     dockWrap: {
       position: 'absolute',
@@ -277,20 +446,24 @@ const styles = themedStyles(() =>
       paddingTop: DOCK_WRAP_PAD_TOP,
       backgroundColor: 'transparent',
     },
+    /** 유리 알약 — 높이·모서리는 dockAnimStyle 이 62↔50 으로 움직인다 */
     dock: {
-      height: DOCK_HEIGHT,
-      borderRadius: DOCK_HEIGHT / 2,
+      height: ORB_METRICS.expandedHeight,
+      borderRadius: ORB_METRICS.expandedHeight / 2,
       flexDirection: 'row',
       alignItems: 'center',
       paddingHorizontal: 4,
-      backgroundColor: GLASS.tabBar,
+      backgroundColor: colors.dockBg,
       borderWidth: 1,
-      borderColor: 'rgba(200,255,62,0.22)',
-      shadowColor: GLASS.lime,
-      shadowOpacity: 0.16,
-      shadowRadius: 18,
-      shadowOffset: { width: 0, height: 6 },
-      elevation: 12,
+      borderColor: colors.dockBorder,
+    },
+    /** 도크 아래쪽 부양감 — 그림자는 따로 둔다 (대비 검사기가 dock 바탕색을 읽게) */
+    dockShadow: {
+      shadowColor: '#000000',
+      shadowOpacity: 0.5,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 8 },
+      elevation: 14,
     },
     dockSheen: {
       position: 'absolute',
@@ -298,61 +471,106 @@ const styles = themedStyles(() =>
       left: 0,
       right: 0,
       bottom: 0,
-      borderRadius: DOCK_HEIGHT / 2,
+      borderRadius: ORB_METRICS.expandedHeight / 2,
       overflow: 'hidden',
     },
     dockRim: {
       position: 'absolute',
       top: 0,
-      left: 28,
-      right: 28,
+      left: 26,
+      right: 26,
       height: 1.5,
+    },
+    /** 인디케이터 기둥 — 활성 탭 한 칸 너비. 그 안에서 언더라인·글로우가 가운데 정렬된다 */
+    indicator: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      alignItems: 'center',
+    },
+    indicatorGlow: {
+      position: 'absolute',
+      bottom: ORB_METRICS.glowBottom,
+      width: ORB_METRICS.glowWidth,
+      height: ORB_METRICS.glowHeight,
+      borderRadius: ORB_METRICS.glowHeight / 2,
+      backgroundColor: colors.limeDim,
+    },
+    indicatorGlowShadow: {
+      shadowColor: colors.lime,
+      shadowOpacity: 0.55,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 0 },
+    },
+    indicatorBar: {
+      position: 'absolute',
+      bottom: ORB_METRICS.underlineBottom,
+      width: ORB_METRICS.underlineWidth,
+      height: ORB_METRICS.underlineHeight,
+      borderRadius: ORB_METRICS.underlineHeight / 2,
+      backgroundColor: colors.limeInk,
+    },
+    orbSlot: {
+      width: ORB_METRICS.slotWidth,
+      height: '100%',
     },
     tab: {
       flex: 1,
-      height: DOCK_HEIGHT - 8,
-      borderRadius: 24,
+      height: '100%',
       alignItems: 'center',
       justifyContent: 'center',
+      paddingBottom: 4,
       gap: DOCK_METRICS.iconGap,
+    },
+    iconWrap: {
+      width: DOCK_METRICS.iconSize + 10,
+      height: DOCK_METRICS.iconSize + 2,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     label: {
       fontSize: DOCK_METRICS.labelSize,
       lineHeight: DOCK_METRICS.labelLineHeight,
       fontWeight: '600',
-      letterSpacing: -0.3,
-      color: GLASS.text3,
+      letterSpacing: -0.25,
+      color: colors.ink3,
     },
     labelActive: {
-      color: GLASS.lime,
+      color: colors.limeInk,
       fontWeight: '800',
     },
-    activeDot: {
-      width: DOCK_DOT_SIZE,
-      height: DOCK_DOT_SIZE,
-      borderRadius: DOCK_DOT_SIZE / 2,
-      backgroundColor: GLASS.lime,
+    badgeWrap: {
+      position: 'absolute',
+      top: -6,
+      right: -8,
+      minWidth: 17,
+      height: 17,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
-    dotSpacer: {
-      width: DOCK_DOT_SIZE,
-      height: DOCK_DOT_SIZE,
+    badgeRing: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      top: 0,
+      bottom: 0,
+      borderRadius: 9,
+      backgroundColor: colors.lime,
     },
     badge: {
-      position: 'absolute',
-      top: -5,
-      right: -11,
       minWidth: 17,
       height: 17,
       paddingHorizontal: 4,
       borderRadius: 9,
-      backgroundColor: GLASS.lime,
+      backgroundColor: colors.lime,
       alignItems: 'center',
       justifyContent: 'center',
     },
     badgeText: {
       fontSize: 10.5,
       lineHeight: 13,
-      fontWeight: '700',
+      fontWeight: '800',
       color: colors.onLime,
     },
     /* ── 넓은 화면(≥900) 왼쪽 세로 레일 ── */
@@ -363,29 +581,9 @@ const styles = themedStyles(() =>
       bottom: 0,
       zIndex: 10,
       alignItems: 'center',
-      backgroundColor: 'rgba(8,12,10,0.94)',
+      backgroundColor: colors.dockBg,
       borderRightWidth: 1,
-      borderRightColor: GLASS.border,
-    },
-    railBrand: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      marginBottom: 22,
-    },
-    railBrandText: {
-      fontSize: 23,
-      lineHeight: 29,
-      fontWeight: '900',
-      letterSpacing: -0.6,
-      color: '#FFFFFF',
-    },
-    railBrandDot: {
-      width: 6,
-      height: 6,
-      borderRadius: 3,
-      marginLeft: 2,
-      marginTop: 2,
-      backgroundColor: GLASS.lime,
+      borderRightColor: colors.dockBorder,
     },
     railTabs: {
       gap: 8,
@@ -399,24 +597,34 @@ const styles = themedStyles(() =>
       gap: 3,
     },
     railTabActive: {
-      backgroundColor: GLASS.limeDim,
+      backgroundColor: colors.limeDim,
       borderWidth: 1,
-      borderColor: GLASS.borderActive,
+      borderColor: colors.dockBorder,
     },
     railLabel: {
       fontSize: 11,
       lineHeight: 14,
       fontWeight: '700',
       letterSpacing: -0.2,
-      color: GLASS.text3,
+      color: colors.ink3,
     },
-    railDot: {
+    railUnderline: {
       position: 'absolute',
       bottom: 5,
-      width: 4,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: GLASS.lime,
+      width: ORB_METRICS.underlineWidth,
+      height: ORB_METRICS.underlineHeight,
+      borderRadius: ORB_METRICS.underlineHeight / 2,
+      backgroundColor: colors.limeInk,
     },
-  }),
-);
+    railOrb: {
+      width: RAIL_WIDTH - 20,
+      height: 66,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 1,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.cardAccent,
+    },
+  });

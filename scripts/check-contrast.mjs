@@ -280,6 +280,19 @@ for (const [fg, bg, min] of KNOWN_LOW) {
 // ───────────────────────── 2) 화면(.tsx) 검사 ─────────────────────────
 
 const DEFAULT_FILES = [
+  // 2026-12-31 하단 유리 도크(IMG_5392) + 솟아오른 오브 퀵 액션
+  'src/components/TabBar.tsx',
+  'src/components/OrbDockButton.tsx',
+  'src/components/OrbQuickMenu.tsx',
+  // 2026-12-31 구인구직 상세 시트(구인 공고 · 구직글) — 공용 껍데기 RiseDetailSheet
+  'src/components/RiseDetailSheet.tsx',
+  'src/components/JobDetailSheet.tsx',
+  'src/components/JobDetailView.tsx',
+  'src/components/SeekerDetailSheet.tsx',
+  'src/components/SeekerDetailView.tsx',
+  'src/app/(tabs)/jobs.tsx',
+  'src/app/job/[id].tsx',
+  'src/app/seeker-detail/[id].tsx',
   // 2026-12-31 커뮤니티 목록 컴팩트 행(작은 썸네일) · 글 상세 시트
   'src/components/CommunityFeedRow.tsx',
   'src/components/PostDetailSheet.tsx',

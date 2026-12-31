@@ -7,6 +7,9 @@
  *  · React Native 를 쓰지 않는 순수 모듈.
  */
 
+import { DOCK_TAB_NAMES } from './orbDock.ts';
+import type { DockTabName } from './orbDock.ts';
+
 /** 시트 판과 하단 도크가 함께 쓰는 좌우 여백 */
 export const DOCK_SIDE = 16;
 
@@ -24,35 +27,12 @@ export const TAB_FAB_SIZE = 48;
 export const TAB_FAB_GAP = 14;
 
 /**
- * 도크에 표시하는 탭 이름 — 6칸 (2026-12-30 개편: `+`를 빼고 6칸으로 되돌림)
- *  홈 · 구인구직 · 커뮤니티 · 도구 · 채팅 · 마이
+ * 하단 도크에 그리는 탭 — 2026-12-31 개편(IMG_5392): 5칸 `홈 · 구인구직 · [오브] · 채팅 · 마이`.
+ *  도크에서 직접 누르는 탭은 4개(`DOCK_TAB_NAMES`)이고, `커뮤니티`·`도구` 는 오브 퀵 액션 메뉴로 들어간다.
+ *  값은 `@/domain/orbDock` 이 원본이다.
  */
-export const DOCK_TAB_NAMES = ['home', 'jobs', 'community', 'tools', 'chats', 'my'] as const;
-export type DockTabName = (typeof DOCK_TAB_NAMES)[number];
-
-/** 도크 탭 라벨 */
-export const DOCK_TAB_LABELS: Record<DockTabName, string> = {
-  home: '홈',
-  jobs: '구인구직',
-  community: '커뮤니티',
-  tools: '도구',
-  chats: '채팅',
-  my: '마이',
-};
-
-/**
- * 도크 6칸 크기 토큰 (2026-12-30 시안 v2 `laim-write-fab-mock-v2.png` 확정)
- *  · 아이콘 18 · 라벨 9.5 · 아이콘–라벨 간격 1
- */
-export const DOCK_METRICS = {
-  labelSize: 9.5,
-  labelLineHeight: 11.5,
-  iconSize: 18,
-  iconGap: 1,
-} as const;
-
-/** 활성 탭 점(탭바 인디케이터) 크기 — 비활성 탭도 같은 자리를 비워 둔다 */
-export const DOCK_DOT_SIZE = 4;
+export { DOCK_METRICS, DOCK_SLOTS, DOCK_TAB_NAMES, TAB_LABELS as DOCK_TAB_LABELS } from './orbDock.ts';
+export type { DockSlot, DockTabName } from './orbDock.ts';
 
 /**
  * 글쓰기 FAB 위 3줄 메뉴(홈·도구·채팅·마이에서 누를 때) — 도크 오른쪽 끝과 같은 선(DOCK_SIDE)에 맞춘다
@@ -188,11 +168,11 @@ export function tabFabBottom(safeBottom: number): number {
 }
 
 /**
- * 글쓰기 FAB(WriteFab)를 띄우는 탭 — 구인구직·커뮤니티에만 둔다 (2026-12-30 대표님 지시).
- * 홈·도구·채팅·마이에서는 그리지 않고 그 자리를 비워 둔다.
+ * 글쓰기 FAB(WriteFab) — 2026-12-31 오브 퀵 액션으로 통일하며 도크 위 FAB 은 없앴다.
+ *  (오른쪽에 떠 있던 FAB 이 오브 메뉴와 겹쳐 보이지 않게 — 구인 등록·구직글 쓰기·새 현장은 오브 메뉴 5줄)
  */
-export function tabHasWriteFab(tab: DockTabName): boolean {
-  return tab === 'jobs' || tab === 'community';
+export function tabHasWriteFab(_tab: DockTabName): boolean {
+  return false;
 }
 
 /**

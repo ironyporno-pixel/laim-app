@@ -55,18 +55,22 @@ test('CommunityFeedRow — 작은 썸네일(64×64)과 접근성 라벨, 사진 
 });
 
 test('PostDetailSheet — 아래에서 올라오는 모달 · 스와이프 닫기 · 바깥 탭 · 안드로이드 뒤로가기 · 닫기 버튼', () => {
+  // 2026-12-31 껍데기는 RiseDetailSheet 공용 래퍼로 뽑았다 (구인 공고·구직글 시트도 같은 껍데기)
+  const shell = read('src/components/RiseDetailSheet.tsx');
+  assert.ok(shell.includes('<Modal'));
+  assert.ok(shell.includes('transparent'));
+  assert.ok(shell.includes('onRequestClose={() => closeSheet(true)}'));
+  assert.ok(shell.includes('PanResponder.create'));
+  assert.ok(shell.includes('DISMISS_DISTANCE'));
+  // 화면을 대부분 채우되 위로 피드가 살짝 보인다
+  assert.ok(shell.includes('Math.round(winH * 0.92)'));
+
   const sheet = read('src/components/PostDetailSheet.tsx');
-  assert.ok(sheet.includes('<Modal'));
-  assert.ok(sheet.includes('transparent'));
-  assert.ok(sheet.includes('onRequestClose={() => closeSheet(true)}'));
-  assert.ok(sheet.includes('PanResponder.create'));
-  assert.ok(sheet.includes('DISMISS_DISTANCE'));
-  assert.ok(sheet.includes('accessibilityLabel="글 시트 닫기"'));
+  assert.ok(sheet.includes('<RiseDetailSheet'));
+  assert.ok(sheet.includes('closeLabel="글 시트 닫기"'));
   // 기존 글 상세 내용을 그대로 안에 넣는다
   assert.ok(sheet.includes('<PostDetailView'));
   assert.ok(sheet.includes('inSheet'));
-  // 화면을 대부분 채우되 위로 피드가 살짝 보인다
-  assert.ok(sheet.includes('Math.round(winH * 0.92)'));
   // 닫기(X) 버튼 — 시트 모드에서는 헤더 왼쪽이 닫기 버튼
   const view = read('src/components/PostDetailView.tsx');
   assert.ok(view.includes("icon={inSheet ? 'close' : 'chevron-back'}"));

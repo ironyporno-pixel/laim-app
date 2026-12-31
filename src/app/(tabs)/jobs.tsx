@@ -7,17 +7,20 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BrandFoot } from '@/components/BrandFoot';
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
+import { JobDetailSheet } from '@/components/JobDetailSheet';
 import { LocationSheet } from '@/components/LocationSheet';
 import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessBar } from '@/components/ProcessBar';
 import { SeekerCard } from '@/components/SeekerCard';
+import { SeekerDetailSheet } from '@/components/SeekerDetailSheet';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { formatRadiusLabel } from '@/domain/format';
 import { gridItemWidth } from '@/domain/layout';
 import { useLayout } from '@/hooks/useLayout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { reportDockScroll } from '@/store/DockScrollStore';
 import { setJobsBoard } from '@/store/JobsBoardStore';
 import {
   filteredJobItems,
@@ -68,6 +71,19 @@ export default function JobsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   // 공정 '전체' 타일을 눌러 '공정 선택' 패널이 펼쳐지는 상태 (2026-12-28: 등록 버튼은 하단 탭 바 중앙 + 로 옮겼다)
   const [, setProcessOpen] = useState(false);
+  /** 목록에서 누른 공고·구직글 — 페이지로 넘어가지 않고 아래에서 올라오는 시트로 보여 준다 (2026-12-31) */
+  const [sheetJobId, setSheetJobId] = useState<string | null>(null);
+  const [sheetSeekerId, setSheetSeekerId] = useState<string | null>(null);
+
+  // 시트에서 공개 프로필·지원자·채팅·수정 화면으로 넘어갈 때: 시트를 먼저 내린 뒤 화면을 넘긴다
+  const navigateFromSheet = useCallback(
+    (route: string) => {
+      setSheetJobId(null);
+      setSheetSeekerId(null);
+      setTimeout(() => router.push(route as never), 240);
+    },
+    [router],
+  );
 
   // 홈 '더보기' → /jobs?board=jobs|seekers 로 들어오면 그 보드로 연다 (t 는 같은 값으로 다시 눌러도 반영되게 하는 nonce)
   useEffect(() => {
@@ -160,6 +176,8 @@ export default function JobsScreen() {
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          scrollEventThrottle={16}
+          onScroll={(e) => reportDockScroll(e.nativeEvent.contentOffset.y)}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={colors.limeInk} />
           }>
@@ -324,7 +342,7 @@ export default function JobsScreen() {
                           item={item}
                           favorite={state.favorites.includes(item.job.id)}
                           applicationStatus={state.myApplications.find((a) => a.jobId === item.job.id)?.status}
-                          onPress={() => router.push(`/job/${item.job.id}`)}
+                          onPress={() => setSheetJobId(item.job.id)}
                           onToggleFavorite={() => toggleFavorite(item.job.id)}
                         />
                       </View>
@@ -388,7 +406,7 @@ export default function JobsScreen() {
                 <View style={grid ? styles.listGrid : styles.list}>
                   {seekerItems.map((p) => (
                     <View key={p.id} style={grid ? { width: cardW } : undefined}>
-                      <SeekerCard post={p} onPress={() => router.push(`/seeker-detail/${p.id}` as never)} />
+                      <SeekerCard post={p} onPress={() => setSheetSeekerId(p.id)} />
                     </View>
                   ))}
                 </View>
@@ -401,6 +419,16 @@ export default function JobsScreen() {
 
       {/* 빈 목록의 '위치 · 반경 바꾸기' 버튼이 여는 위치 시트 (헤더 칩은 TabTopHeader 안에 자기 시트를 따로 가진다) */}
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
+
+      {/* 공고 상세 시트 — 구인 보드에서 공고를 누르면 아래에서 올라온다 (딥링크 /job/[id] 는 그대로) */}
+      <JobDetailSheet jobId={sheetJobId} onClose={() => setSheetJobId(null)} onNavigate={navigateFromSheet} />
+
+      {/* 구직글 상세 시트 — 구직 보드에서 작업자 글을 누르면 아래에서 올라온다 (딥링크 /seeker-detail/[id] 는 그대로) */}
+      <SeekerDetailSheet
+        seekerId={sheetSeekerId}
+        onClose={() => setSheetSeekerId(null)}
+        onNavigate={navigateFromSheet}
+      />
 
       {/* 고정 상단 헤더 — 홈처럼 LAIM 워드마크·호흡 점 + 동네 칩 + 알림 종·마이 아이콘 (스크롤해도 제자리) */}
       <TabTopHeader topInset={insets.top} backdrop />

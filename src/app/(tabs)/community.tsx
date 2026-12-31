@@ -255,27 +255,40 @@ export default function CommunityScreen() {
             textStyle={styles.tabText}
           />
 
-          {/* 커뮤니티 검색 — 제목 · 내용 · 작성자 · 공정 (넓은 화면에서는 검색칸이 끝까지 늘지 않게 560 으로 묶는다) */}
-          <View style={[styles.searchRow, !layout.phone && styles.wideCap]}>
-            <Ionicons name="search" size={18} color={colors.ink3} />
-            <TextInput
-              value={query}
-              onChangeText={setQuery}
-              placeholder="제목 · 내용 · 작성자 · 공정 검색"
-              placeholderTextColor={colors.ink4}
-              style={styles.searchInput}
-              returnKeyType="search"
-              accessibilityLabel="커뮤니티 검색"
-            />
-            {query.length > 0 ? (
-              <PressableScale
-                onPress={() => setQuery('')}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel="커뮤니티 검색어 지우기">
-                <Ionicons name="close-circle" size={18} color={colors.ink3} />
-              </PressableScale>
-            ) : null}
+          {/* 커뮤니티 검색 + 글쓰기 — 2026-12-31 글쓰기 FAB 이 오브 퀵 액션으로 통일되며 글쓰기 입구를 이 줄 오른쪽에 두었다
+              (넓은 화면에서는 검색칸·버튼이 끝까지 늘지 않게 560 으로 묶는다) */}
+          <View style={[styles.searchRowWrap, !layout.phone && styles.wideCap]}>
+            <View style={styles.searchRow}>
+              <Ionicons name="search" size={18} color={colors.ink3} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="제목 · 내용 · 작성자 · 공정 검색"
+                placeholderTextColor={colors.ink4}
+                style={styles.searchInput}
+                returnKeyType="search"
+                accessibilityLabel="커뮤니티 검색"
+              />
+              {query.length > 0 ? (
+                <PressableScale
+                  onPress={() => setQuery('')}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="커뮤니티 검색어 지우기">
+                  <Ionicons name="close-circle" size={18} color={colors.ink3} />
+                </PressableScale>
+              ) : null}
+            </View>
+            <PressableScale
+              onPress={() => (mode === 'live' ? setWriteOpen(true) : setLoginOpen(true))}
+              haptic="selection"
+              pressedScale={0.95}
+              style={styles.writeBtn}
+              accessibilityRole="button"
+              accessibilityLabel="커뮤니티 글쓰기">
+              <Ionicons name="create-outline" size={17} color={colors.onLime} />
+              <Text style={styles.writeBtnText}>글쓰기</Text>
+            </PressableScale>
           </View>
 
           {/* 탭 안쪽 필터 */}
@@ -633,7 +646,14 @@ const styles = themedStyles(() => StyleSheet.create({
   tabBar: { marginBottom: 10 },
   tabItem: { minHeight: 38, paddingHorizontal: 12 },
   tabText: { fontSize: 13.5 },
+  searchRowWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
   searchRow: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -643,8 +663,18 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.cardBorder,
-    marginBottom: 10,
   },
+  /** 커뮤니티 글쓰기 — WriteSheet(8대 메뉴 글쓰기 시트)를 바로 연다 */
+  writeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 44,
+    paddingHorizontal: 14,
+    borderRadius: radius.pill,
+    backgroundColor: colors.lime,
+  },
+  writeBtnText: { ...type.chip, fontSize: 14, color: colors.onLime, fontWeight: '800' },
   searchInput: {
     flex: 1,
     ...type.body,

@@ -57,6 +57,14 @@ export interface Palette {
   naverInk: string;
   appleBg: string;
   appleInk: string;
+  /** 하단 유리 도크 (2026-12-31 IMG_5392) — 블랙은 어두운 유리 .84, 화이트는 밝은 유리 .90 */
+  dockBg: string;
+  dockBorder: string;
+  /** 도크 윗선 가운데의 얇은 림 하이라이트 */
+  dockRim: string;
+  /** 오브 퀵 액션 메뉴 판 바탕 · 테두리 */
+  dockPanel: string;
+  dockPanelBorder: string;
 }
 
 const BLACK_LIME: Palette = {
@@ -94,6 +102,11 @@ const BLACK_LIME: Palette = {
   naverInk: '#FFFFFF',
   appleBg: '#FFFFFF',
   appleInk: '#050608',
+  dockBg: 'rgba(8,13,10,0.84)',
+  dockBorder: 'rgba(200,255,62,0.22)',
+  dockRim: 'rgba(200,255,62,0.55)',
+  dockPanel: 'rgba(10,18,13,0.90)',
+  dockPanelBorder: 'rgba(200,255,62,0.20)',
 };
 
 const WHITE_LIME: Palette = {
@@ -133,6 +146,11 @@ const WHITE_LIME: Palette = {
   naverInk: '#FFFFFF',
   appleBg: '#FFFFFF',
   appleInk: '#1C1810',
+  dockBg: 'rgba(255,252,245,0.90)',
+  dockBorder: 'rgba(60,48,28,0.12)',
+  dockRim: 'rgba(255,255,255,0.95)',
+  dockPanel: 'rgba(255,255,255,0.94)',
+  dockPanelBorder: 'rgba(60,48,28,0.12)',
 };
 
 const LASER: Palette = {
@@ -171,6 +189,11 @@ const LASER: Palette = {
   naverInk: '#FFFFFF',
   appleBg: '#FFFFFF',
   appleInk: '#050608',
+  dockBg: 'rgba(8,9,10,0.86)',
+  dockBorder: 'rgba(200,255,62,0.20)',
+  dockRim: 'rgba(200,255,62,0.55)',
+  dockPanel: 'rgba(10,12,12,0.90)',
+  dockPanelBorder: 'rgba(200,255,62,0.20)',
 };
 
 /* ───────────── 테마 상태 (구독 가능한 작은 스토어) ───────────── */

@@ -199,10 +199,13 @@ test('진입 연결 소스 확인 — 익명 글은 profileRouteForAuthor 를 �
   assert.ok(post.includes('profileRouteForAuthor(post.authorId, post.anon)'));
   assert.ok(post.includes('profileRouteForComment(c)'));
   assert.ok(read('src/app/post/[id].tsx').includes('PostDetailView'));
-  const job = read('src/app/job/[id].tsx');
+  // 2026-12-31 구인구직 목록 시트·딥링크 화면이 함께 쓰는 JobDetailView · SeekerDetailView 로 옮겼다
+  const job = read('src/components/JobDetailView.tsx');
   assert.ok(job.includes('profileRouteForJob(job)'));
-  const seeker = read('src/app/seeker-detail/[id].tsx');
+  assert.ok(read('src/app/job/[id].tsx').includes('JobDetailView'));
+  const seeker = read('src/components/SeekerDetailView.tsx');
   assert.ok(seeker.includes('profileRouteForSeeker(post)'));
+  assert.ok(read('src/app/seeker-detail/[id].tsx').includes('SeekerDetailView'));
   const room = read('src/app/room/[roomId].tsx');
   assert.ok(room.includes('profileRouteForRoom(room)'));
   const community = read('src/app/(tabs)/community.tsx');

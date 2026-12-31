@@ -11,6 +11,7 @@ import { PressableScale } from '@/components/PressableScale';
 import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { clockLabel } from '@/domain/format';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { reportDockScroll } from '@/store/DockScrollStore';
 import { useLayout } from '@/hooks/useLayout';
 import type { ChatRoom } from '@/domain/types';
 import { sortedRooms, useApp } from '@/store/AppStore';
@@ -81,7 +82,9 @@ export default function ChatsScreen() {
               paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
             },
           ]}
-          showsVerticalScrollIndicator={false}>
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={(e) => reportDockScroll(e.nativeEvent.contentOffset.y)}>
           {rooms.length === 0 ? (
             <View style={styles.empty}>
               <Ionicons name="chatbubble-ellipses-outline" size={32} color={colors.ink4} />

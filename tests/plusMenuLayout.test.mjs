@@ -50,8 +50,9 @@ test('+ 메뉴 현장 도구 6칸은 모두 기존 toolsCatalog 도구다 (3×2 
   assert.ok(TOOL_CATALOG.length >= 6);
 });
 
-test('하단 도크는 6칸 — 홈 · 구인구직 · 커뮤니티 · 도구 · 채팅 · 마이 (2026-12-30 `+` 제거)', () => {
-  assert.deepEqual([...DOCK_TAB_NAMES], ['home', 'jobs', 'community', 'tools', 'chats', 'my']);
+test('하단 도크는 5칸(홈 · 구인구직 · [오브] · 채팅 · 마이) — 도크에 그리는 탭은 4개 (2026-12-31 IMG_5392)', () => {
+  assert.deepEqual([...DOCK_TAB_NAMES], ['home', 'jobs', 'chats', 'my']);
+  // 라벨은 6개 탭 라우트 모두 있다 (커뮤니티·도구는 오브 메뉴로 들어간다)
   assert.deepEqual(DOCK_TAB_LABELS, {
     home: '홈',
     jobs: '구인구직',
@@ -60,12 +61,12 @@ test('하단 도크는 6칸 — 홈 · 구인구직 · 커뮤니티 · 도구 ·
     chats: '채팅',
     my: '마이',
   });
-  // 도크 크기 토큰 — 시안 v2: 아이콘 18 · 라벨 9.5 · 아이콘–라벨 간격 1
+  // 도크 크기 토큰 — IMG_5392: 아이콘 21 · 라벨 10.5 · 아이콘–라벨 간격 2
   assert.deepEqual({ ...DOCK_METRICS }, {
-    labelSize: 9.5,
-    labelLineHeight: 11.5,
-    iconSize: 18,
-    iconGap: 1,
+    labelSize: 10.5,
+    labelLineHeight: 13,
+    iconSize: 21,
+    iconGap: 2,
   });
 });
 
@@ -111,7 +112,7 @@ test('+ 메뉴 시트 — 큰 화면(390×844)은 스크롤 없이 피트, 작�
 
 test('도크 한 칸 · 도구 카드 너비가 라벨을 담을 만큼 나온다', () => {
   for (const w of [320, 360, 375, 390, 430]) {
-    // 도크 6칸: '구인구직' 4글자(9.5pt ≈ 38pt) 가 들어갈 한 칸 폭
+    // 도크 5칸(탭 4 + 오브 자리): '구인구직' 4글자(10.5pt ≈ 42pt) 가 들어갈 한 칸 폭
     assert.ok(dockTabSlotWidth(w) >= 44, `tab slot on ${w}pt: ${dockTabSlotWidth(w)}`);
     // 3열 도구 카드: 패딩 20 을 빼고도 '레이저 레벨' 이 들어갈 폭
     assert.ok(toolCardWidth(w) >= 72, `tool card on ${w}pt: ${toolCardWidth(w)}`);
@@ -156,13 +157,13 @@ test('커뮤니티·구인구직 글쓰기 플로팅 버튼 — 도크 위로 �
   assert.equal(TAB_FAB_SIZE, 48);
 });
 
-test('글쓰기 FAB 는 구인구직·커뮤니티 탭에만 뜬다 (2026-12-30 대표님 지시)', () => {
+test('글쓰기 FAB 은 없앴다 — 구인 등록·구직글 쓰기·새 현장은 중앙 오브 퀵 액션으로 통일 (2026-12-31)', () => {
   assert.deepEqual(
     DOCK_TAB_NAMES.filter((name) => tabHasWriteFab(name)),
-    ['jobs', 'community'],
+    [],
   );
-  for (const name of ['home', 'tools', 'chats', 'my']) {
-    assert.equal(tabHasWriteFab(name), false, `${name} 탭에는 글쓰기 FAB 가 없어야 한다`);
+  for (const name of ['home', 'jobs', 'chats', 'my']) {
+    assert.equal(tabHasWriteFab(name), false, `${name} 탭에는 글쓰기 FAB 이 없어야 한다`);
   }
 });
 
