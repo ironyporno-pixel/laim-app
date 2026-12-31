@@ -35,6 +35,8 @@ import { levelOf } from '@/domain/levels';
 import type { Job } from '@/domain/types';
 import { getDong, getJob, myApplicationForJob, useApp } from '@/store/AppStore';
 import { sharePost } from '@/utils/share';
+import { sideInsetFor } from '@/domain/layout';
+import { useLayout } from '@/hooks/useLayout';
 import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
 
 const MESSAGE_EXAMPLES = ['내일 오전부터 바로 가능합니다', '팀 2인으로 출근 가능해요', '비슷한 현장 경험 많습니다'];
@@ -42,6 +44,7 @@ const MESSAGE_EXAMPLES = ['내일 오전부터 바로 가능합니다', '팀 2�
 export default function JobDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const layout = useLayout();
   const params = useLocalSearchParams<{ id: string }>();
   const { state, mode, notify, toggleFavorite, applyToJob, updateJob, deleteJob } = useApp();
   const [applyOpen, setApplyOpen] = useState(false);
@@ -107,7 +110,7 @@ export default function JobDetailScreen() {
     <SwipeBack>
     <View style={styles.root}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: 110 + insets.bottom }]}
+        contentContainerStyle={[styles.content, { paddingBottom: 110 + insets.bottom, width: '100%', maxWidth: layout.contentMax, alignSelf: 'center' }]}
         showsVerticalScrollIndicator={false}>
         {/* 현장 사진 */}
         <View style={styles.hero}>
@@ -277,7 +280,15 @@ export default function JobDetailScreen() {
       </ScrollView>
 
       {/* 하단 고정 바 */}
-      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+      <View
+        style={[
+          styles.bottomBar,
+          {
+            paddingBottom: Math.max(insets.bottom, 14),
+            left: sideInsetFor(layout.width, layout.contentMax),
+            right: sideInsetFor(layout.width, layout.contentMax),
+          },
+        ]}>
         <PressableScale
           onPress={() => toggleFavorite(job.id)}
           style={styles.heartBtn}

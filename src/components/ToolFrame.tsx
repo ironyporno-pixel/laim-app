@@ -275,7 +275,8 @@ const styles = themedStyles(() =>
     },
     manualText: { fontSize: 14, fontWeight: '800', color: colors.limeInk },
     body: { flex: 1 },
-    bodyContent: { paddingHorizontal: sp.lg, paddingTop: sp.xs, paddingBottom: sp.lg, gap: sp.md },
+    /** 스크롤 본문(계산기·기록 도구) — 넓은 화면에서 폼이 화면 끝까지 늘지 않게 가운데 760 (카메라 도구 본문은 body 라 영향 없음) */
+    bodyContent: { paddingHorizontal: sp.lg, paddingTop: sp.xs, paddingBottom: sp.lg, gap: sp.md, width: '100%', maxWidth: 760, alignSelf: 'center' },
     bottomBar: { alignItems: 'center', paddingTop: sp.sm, paddingBottom: sp.sm },
     powerBtn: {
       width: 60,

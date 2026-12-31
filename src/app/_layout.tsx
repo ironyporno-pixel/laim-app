@@ -11,6 +11,7 @@ import { LaserLevel } from '@/components/LaserLevel';
 import { WalkSplatOverlay } from '@/components/WalkSplatOverlay';
 import { CallOverlay } from '@/call/CallOverlay';
 import { CallProvider } from '@/call/CallProvider';
+import { useDeviceOrientationLock } from '@/hooks/useDeviceOrientationLock';
 import { AppProvider, useApp } from '@/store/AppStore';
 import { WalkSplatProvider } from '@/store/WalkSplatStore';
 import { colors, getThemeSkin, useThemeVersion } from '@/theme/tokens';
@@ -21,6 +22,8 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 export default function RootLayout() {
   // 도구 메뉴의 '실물 모양' 아이콘(ToolGlyph)이 쓰는 MaterialCommunityIcons 글꼴도 함께 준비한다
   const [loaded, error] = useFonts({ ...Ionicons.font, ...MaterialCommunityIcons.font });
+  // 휴대폰은 세로 고정, 접는 폰 펼침·태블릿은 자유 회전 (app.json orientation: default)
+  useDeviceOrientationLock();
 
   useEffect(() => {
     if (loaded || error) {

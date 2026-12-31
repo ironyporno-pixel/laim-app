@@ -440,6 +440,9 @@ const styles = themedStyles(() => StyleSheet.create({
   content: {
     paddingHorizontal: 16,
     paddingBottom: 60,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
   },
   bigTitle: {
     ...type.screenTitle,

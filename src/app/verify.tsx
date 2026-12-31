@@ -660,7 +660,7 @@ export default function VerifyScreen() {
 const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingBottom: 48, gap: 12 },
+  content: { paddingHorizontal: 16, paddingBottom: 48, gap: 12, width: '100%', maxWidth: 760, alignSelf: 'center' },
   headRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -454,7 +454,7 @@ function SiteListCard({ site, now, onPress }: { site: SiteSummary; now: number; 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: GLASS.bg },
   safe: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 8 },
+  content: { paddingHorizontal: 16, paddingTop: 8, width: '100%', maxWidth: 760, alignSelf: 'center' },
 
   bar: {
     flexDirection: 'row',

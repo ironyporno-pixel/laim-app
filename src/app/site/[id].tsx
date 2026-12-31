@@ -2036,7 +2036,7 @@ function MenuRow({
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: GLASS.bg },
   safe: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingTop: 8 },
+  content: { paddingHorizontal: 16, paddingTop: 8, width: '100%', maxWidth: 900, alignSelf: 'center' },
 
   centerWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   centerText: { fontSize: 14, fontWeight: '600', color: GLASS.text3 },

@@ -146,6 +146,9 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 8,
     paddingBottom: 48,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
   },
   headRow: {
     flexDirection: 'row',

@@ -23,7 +23,9 @@ import {
   sortCommunityPopular,
 } from '@/domain/community';
 import { isReportedHidden } from '@/domain/reports';
+import { gridItemWidth } from '@/domain/layout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { useLayout } from '@/hooks/useLayout';
 import { useApp, type NewCommunityInput } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 import { pickImages } from '@/utils/photoPicker';
@@ -119,6 +121,10 @@ function isFeedTab(v: unknown): v is FeedTab {
 export default function CommunityScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const layout = useLayout();
+  /** 2열 이상(폴드 펼침·태블릿)이면 피드를 그리드로 — 휴대폰은 지금 그대로 한 줄 피드 */
+  const grid = layout.columns > 1;
+  const cardW = gridItemWidth(layout, 12);
   const params = useLocalSearchParams<{ tab?: string; t?: string; w?: string }>();
   const { state, mode, blocked, myReports, notify, refreshCommunity, toggleCommunityLike, addCommunityPost } = useApp();
   const [tab, setTab] = useState<FeedTab>(isFeedTab(params.tab) ? params.tab : 'all');
@@ -208,12 +214,16 @@ export default function CommunityScreen() {
   const initialWriteKind: CommunityKind = tab === 'all' ? 'review' : tab;
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
           contentContainerStyle={[
             styles.content,
             {
+              width: '100%',
+              maxWidth: layout.gridMax,
+              alignSelf: 'center',
+              paddingHorizontal: layout.gutter,
               paddingTop: tabTopHeaderContentPadTop(6),
               paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
             },
@@ -231,8 +241,8 @@ export default function CommunityScreen() {
             textStyle={styles.tabText}
           />
 
-          {/* 커뮤니티 검색 — 제목 · 내용 · 작성자 · 공정 */}
-          <View style={styles.searchRow}>
+          {/* 커뮤니티 검색 — 제목 · 내용 · 작성자 · 공정 (넓은 화면에서는 검색칸이 끝까지 늘지 않게 560 으로 묶는다) */}
+          <View style={[styles.searchRow, !layout.phone && styles.wideCap]}>
             <Ionicons name="search" size={18} color={colors.ink3} />
             <TextInput
               value={query}
@@ -293,17 +303,18 @@ export default function CommunityScreen() {
             </View>
           ) : null}
 
-          <View style={{ gap: 12, marginTop: 12 }}>
+          <View style={[grid ? styles.feedGrid : styles.feedList, { marginTop: 12 }]}>
             {posts.map((p) => (
-              <CommunityCard
-                key={p.id}
-                post={p}
-                mePhoto={state.me.photoUri ?? null}
-                showKind={tab === 'all'}
-                onPress={() => router.push(`/post/${p.id}` as never)}
-                onToggleLike={() => toggleCommunityLike(p.id)}
-                onMore={() => setReportTarget({ id: p.id, author: p.author, targetType: 'community', label: p.title })}
-              />
+              <View key={p.id} style={grid ? { width: cardW } : undefined}>
+                <CommunityCard
+                  post={p}
+                  mePhoto={state.me.photoUri ?? null}
+                  showKind={tab === 'all'}
+                  onPress={() => router.push(`/post/${p.id}` as never)}
+                  onToggleLike={() => toggleCommunityLike(p.id)}
+                  onMore={() => setReportTarget({ id: p.id, author: p.author, targetType: 'community', label: p.title })}
+                />
+              </View>
             ))}
           </View>
 
@@ -584,6 +595,11 @@ const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
+  /** 넓은 화면에서 검색칸이 화면 끝까지 늘지 않게 하는 최대 폭 */
+  wideCap: { maxWidth: 560 },
+  feedList: { gap: 12 },
+  /** 폴드 펼침·태블릿 피드 — 2열/3열 카드 그리드 (카드 폭은 화면 폭에서 계산해 넣는다) */
+  feedGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' },
   tabBar: { marginBottom: 10 },
   tabItem: { minHeight: 38, paddingHorizontal: 12 },
   tabText: { fontSize: 13.5 },

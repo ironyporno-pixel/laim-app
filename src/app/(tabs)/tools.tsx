@@ -9,7 +9,6 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -18,12 +17,13 @@ import { PressableScale } from '@/components/PressableScale';
 import { TabTopHeader, TAB_HEADER_BAR } from '@/components/TabTopHeader';
 import { ToolGlyph } from '@/components/ToolGlyph';
 import { formatScanDate, scanSpecPieces, type StoredScan } from '@/domain/scanStore';
+import { toolBoxWidth } from '@/domain/layout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { useLayout } from '@/hooks/useLayout';
 import { toolMotion } from '@/domain/toolMotion';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { loadStoredScans } from '@/domain/scanStorage';
 import {
-  TOOL_GRID_COLUMNS,
   getTool,
   groupedToolRows,
   isToolId,
@@ -121,14 +121,15 @@ export default function ToolsScreen() {
   useThemeVersion();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { width: winW } = useWindowDimensions();
+  const layout = useLayout();
   const params = useLocalSearchParams<{ tool?: string; t?: string }>();
   const handledNavRef = useRef<string | null>(null);
   const [savedScans, setSavedScans] = useState<StoredScan[]>([]);
   const reduceMotion = useReduceMotion();
 
-  const boxW = Math.floor((Math.min(winW, 560) - sp.lg * 2 - GRID_GAP * (TOOL_GRID_COLUMNS - 1)) / TOOL_GRID_COLUMNS);
-  const groups = groupedToolRows(TOOL_GRID_COLUMNS);
+  // 휴대폰: 지금처럼 2열(최대 폭 560) · 접는 폰 펼침: 3열 · 태블릿: 4열 · 넓은 가로: 5열
+  const boxW = toolBoxWidth(layout, GRID_GAP);
+  const groups = groupedToolRows(layout.toolColumns);
 
   const openTool = (id: ToolId) => {
     const item = getTool(id);
@@ -168,15 +169,24 @@ export default function ToolsScreen() {
   const latestScan = savedScans[0] ?? null;
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
       <SafeAreaView style={styles.safe} edges={['top']}>
         {/* 제목은 그대로 — 고정 LAIM 헤더 아래로 내려 준다 */}
-        <View style={[styles.header, { paddingTop: TAB_HEADER_BAR + 4 }]}>
+        <View style={[styles.header, { paddingTop: TAB_HEADER_BAR + 4, paddingHorizontal: layout.gutter }]}>
           <Text style={styles.title}>현장 도구</Text>
         </View>
 
         <ScrollView
-          contentContainerStyle={[styles.body, { paddingBottom: tabFabScrollPaddingBottom(insets.bottom) }]}
+          contentContainerStyle={[
+            styles.body,
+            {
+              width: '100%',
+              maxWidth: layout.gridMax,
+              alignSelf: 'center',
+              paddingHorizontal: layout.gutter,
+              paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
+            },
+          ]}
           showsVerticalScrollIndicator={false}>
         {groups.map((group, gi) => (
           <View key={group.id} style={gi > 0 ? styles.groupNext : undefined}>

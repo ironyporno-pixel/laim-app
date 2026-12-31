@@ -14,6 +14,7 @@ import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
 import { MY_ACTIVITY_TILES, myActivityTileSub } from '@/domain/mySettings';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { useLayout } from '@/hooks/useLayout';
 import type { LevelMetrics } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
@@ -41,6 +42,7 @@ export interface MyPanelProps {
 export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSettings }: MyPanelProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const layout = useLayout();
   const { state, mode, regulars, notify } = useApp();
   const me = state.me;
   const sheet = variant === 'sheet';
@@ -114,6 +116,13 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
       contentContainerStyle={[
         styles.content,
         sheet && styles.contentSheet,
+        // 넓은 화면(탭 화면): 내용을 760 읽기 단에 가운데로 모으고 여백을 넓힌다 (휴대폰·시트 안은 그대로)
+        !sheet && {
+          width: '100%',
+          maxWidth: layout.contentMax,
+          alignSelf: 'center',
+          paddingHorizontal: layout.gutter,
+        },
         sheet
           ? { paddingTop: 0, paddingBottom: 8 }
           : { paddingTop: tabTopHeaderContentPadTop(8), paddingBottom: tabFabScrollPaddingBottom(insets.bottom) },
@@ -358,7 +367,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
               key={tile.key}
               onPress={() => navigate(() => router.push(tile.route as never))}
               haptic="light"
-              style={styles.activityTile}
+              style={[styles.activityTile, layout.tablet && styles.activityTileWide]}
               accessibilityRole="button"
               accessibilityLabel={tile.label}>
               <View style={styles.activityIconBox}>
@@ -814,6 +823,10 @@ const styles = themedStyles(() => StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 10,
+  },
+  /** 태블릿: 활동 타일을 3열로 (휴대폰·폴드 펼침은 2열 유지) */
+  activityTileWide: {
+    flexBasis: '30%',
   },
   activityTile: {
     flexBasis: '47%',

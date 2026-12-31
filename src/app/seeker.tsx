@@ -166,7 +166,7 @@ export default function SeekerScreen() {
 const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
-  content: { paddingHorizontal: 16, paddingBottom: 24, gap: 8 },
+  content: { paddingHorizontal: 16, paddingBottom: 24, gap: 8, width: '100%', maxWidth: 640, alignSelf: 'center' },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8, marginBottom: 8 },
   title: { ...type.screenTitle },
   label: { ...type.small, color: colors.ink3, fontWeight: '700', marginTop: 10 },

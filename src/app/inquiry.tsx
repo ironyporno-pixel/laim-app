@@ -409,7 +409,7 @@ const styles = themedStyles(() =>
     root: { flex: 1, backgroundColor: colors.bg },
     safe: { flex: 1 },
     flex: { flex: 1 },
-    content: { paddingHorizontal: sp.lg, paddingTop: sp.sm, paddingBottom: 48 },
+    content: { paddingHorizontal: sp.lg, paddingTop: sp.sm, paddingBottom: 48, width: '100%', maxWidth: 760, alignSelf: 'center' },
     headRow: { flexDirection: 'row', alignItems: 'center', gap: sp.sm, marginBottom: sp.md },
     title: { ...type.screenTitle },
     subTitle: { ...type.sub, color: colors.ink3, marginTop: 2 },

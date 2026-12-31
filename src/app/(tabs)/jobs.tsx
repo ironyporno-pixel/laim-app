@@ -15,6 +15,8 @@ import { SeekerCard } from '@/components/SeekerCard';
 import { SlidingTabs } from '@/components/SlidingTabs';
 import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { formatRadiusLabel } from '@/domain/format';
+import { gridItemWidth } from '@/domain/layout';
+import { useLayout } from '@/hooks/useLayout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { setJobsBoard } from '@/store/JobsBoardStore';
 import {
@@ -38,6 +40,10 @@ const SEEKER_SORTS: { key: SeekerSortMode; icon: 'sparkles-outline' | 'speedomet
 export default function JobsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const layout = useLayout();
+  /** 2열 이상(폴드 펼침·태블릿)이면 목록을 그리드로 — 휴대폰은 지금 그대로 한 줄 목록 */
+  const grid = layout.columns > 1;
+  const cardW = gridItemWidth(layout, 12);
   const params = useLocalSearchParams<{ board?: string; t?: string }>();
   const {
     state,
@@ -138,12 +144,16 @@ export default function JobsScreen() {
   const dongFilterLabel = state.dongFilter.join(' · ');
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
           contentContainerStyle={[
             styles.content,
             {
+              width: '100%',
+              maxWidth: layout.gridMax,
+              alignSelf: 'center',
+              paddingHorizontal: layout.gutter,
               paddingTop: tabTopHeaderContentPadTop(6),
               paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
             },
@@ -232,8 +242,8 @@ export default function JobsScreen() {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                style={styles.filterScroll}
-                contentContainerStyle={styles.filterRow}
+                style={[styles.filterScroll, { marginHorizontal: -layout.gutter }]}
+                contentContainerStyle={[styles.filterRow, { paddingLeft: layout.gutter }]}
                 keyboardShouldPersistTaps="handled">
                 {state.dongFilter.length > 0 ? (
                   <FilterChip
@@ -306,19 +316,22 @@ export default function JobsScreen() {
                   </View>
                 </View>
               ) : (
-                <View style={styles.list}>
-                  {items.map((item) => (
-                    <JobCard
-                      key={item.job.id}
-                      item={item}
-                      favorite={state.favorites.includes(item.job.id)}
-                      applicationStatus={state.myApplications.find((a) => a.jobId === item.job.id)?.status}
-                      onPress={() => router.push(`/job/${item.job.id}`)}
-                      onToggleFavorite={() => toggleFavorite(item.job.id)}
-                    />
-                  ))}
+                <>
+                  <View style={grid ? styles.listGrid : styles.list}>
+                    {items.map((item) => (
+                      <View key={item.job.id} style={grid ? { width: cardW } : undefined}>
+                        <JobCard
+                          item={item}
+                          favorite={state.favorites.includes(item.job.id)}
+                          applicationStatus={state.myApplications.find((a) => a.jobId === item.job.id)?.status}
+                          onPress={() => router.push(`/job/${item.job.id}`)}
+                          onToggleFavorite={() => toggleFavorite(item.job.id)}
+                        />
+                      </View>
+                    ))}
+                  </View>
                   <BrandFoot />
-                </View>
+                </>
               )}
             </>
           ) : (
@@ -327,8 +340,8 @@ export default function JobsScreen() {
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                style={styles.filterScroll}
-                contentContainerStyle={styles.filterRow}
+                style={[styles.filterScroll, { marginHorizontal: -layout.gutter }]}
+                contentContainerStyle={[styles.filterRow, { paddingLeft: layout.gutter }]}
                 keyboardShouldPersistTaps="handled">
                 {state.dongFilter.length > 0 ? (
                   <FilterChip
@@ -372,9 +385,13 @@ export default function JobsScreen() {
                     <Text style={styles.emptyText}>다른 공정을 골라 다시 찾아보세요.</Text>
                   </View>
                 ) : null}
-                {seekerItems.map((p) => (
-                  <SeekerCard key={p.id} post={p} onPress={() => router.push(`/seeker-detail/${p.id}` as never)} />
-                ))}
+                <View style={grid ? styles.listGrid : styles.list}>
+                  {seekerItems.map((p) => (
+                    <View key={p.id} style={grid ? { width: cardW } : undefined}>
+                      <SeekerCard post={p} onPress={() => router.push(`/seeker-detail/${p.id}` as never)} />
+                    </View>
+                  ))}
+                </View>
                 <BrandFoot />
               </View>
             </>
@@ -504,6 +521,13 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   list: {
     gap: 10,
+  },
+  /** 폴드 펼침·태블릿 — 2열/3열 카드 그리드 (카드 폭은 화면 폭에서 계산해 넣는다) */
+  listGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+    alignItems: 'stretch',
   },
   empty: {
     alignItems: 'center',

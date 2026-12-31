@@ -8,6 +8,7 @@ import { MyPanel } from '@/components/MyPanel';
 import { TabTopHeader } from '@/components/TabTopHeader';
 import { setSettingsSheetOpen } from '@/store/SettingsSheetStore';
 import { colors, themedStyles } from '@/theme/tokens';
+import { useLayout } from '@/hooks/useLayout';
 
 /**
  * 마이 탭 — 헤더 고정(라임 + 알림 종만, 프로필·동네 칩 없음). 내용은 MyPanel 로 분리돼
@@ -18,10 +19,11 @@ import { colors, themedStyles } from '@/theme/tokens';
 export default function MyScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const layout = useLayout();
   const [loginOpen, setLoginOpen] = useState(false);
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <MyPanel
           variant="screen"

@@ -27,6 +27,7 @@ import { HeaderRightActions } from '@/components/HeaderRightActions';
 import { PressableScale } from '@/components/PressableScale';
 import { SpatialHero } from '@/components/SpatialHero';
 import { timeAgo } from '@/domain/format';
+import { useLayout } from '@/hooks/useLayout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import {
   walkSplatCardLines,
@@ -82,6 +83,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
+  const layout = useLayout();
   const {
     state,
     mode,
@@ -234,7 +236,10 @@ export default function HomeScreen() {
   const headerPadTop = insets.top + 2;
   const headerH = insets.top + 54;
   // 히어로 카피 영역 높이 — 화면 높이의 70% (작은 기기 500, 큰 기기 660 상한)
-  const heroH = Math.round(Math.min(Math.max(winH * 0.7, 500), 660));
+  // 태블릿은 히어로 문구가 커진 만큼 히어로를 조금 더 길게 (덱과 겹치지 않게)
+  const heroH = layout.tablet
+    ? Math.round(Math.min(Math.max(winH * 0.62, 560), 760))
+    : Math.round(Math.min(Math.max(winH * 0.7, 500), 660));
 
   // 스크롤 값 추적 — 네이티브 드라이버로 scrollY(Animated.Value)를 갱신하고,
   // 리스너에서는 헤더 상태(scrolled)만 가볍게 바꾼다.
@@ -258,15 +263,81 @@ export default function HomeScreen() {
     [scrollY],
   );
 
+  /* 실전 덱 조각들 — 휴대폰은 한 줄로, 태블릿은 두 단으로 같은 조각을 배치한다 */
+  const jobsDeckEl = (
+    <Reveal enabled={motion} index={0}>
+      <JobsDeck
+        jobCount={jobItems.length}
+        maxDailyPay={maxDailyPay}
+        rows={deckRows}
+        onMore={() => goJobs('jobs')}
+        onMoreSeekers={() => goJobs('seekers')}
+        onOpenRow={(row) => {
+          if (row.kind === 'job') router.push(`/job/${row.job.id}` as never);
+          else goJobs('seekers');
+        }}
+      />
+    </Reveal>
+  );
+
+  const scanDeckEl = (
+    <Reveal enabled={motion} index={1}>
+      <ScanDeck
+        hydrated={splatHydrated}
+        job={splatJob}
+        results={splatResults}
+        now={splatNow}
+        onMore={() => goTools('scan')}
+        onStartScan={() => goTools('scan')}
+        onOpenJob={() => {
+          if (
+            splatJob &&
+            splatJob.jobId &&
+            !walkSplatIsActive(splatJob.phase) &&
+            splatJob.phase !== 'error'
+          ) {
+            openViewer(splatJob.jobId, splatJob.dims);
+          } else {
+            // 서버가 처리 중인 잡 · 오류로 멈춘 잡은 3D 스캔 도구 화면에서 이어서 본다
+            goTools('scan');
+          }
+        }}
+        onOpenResult={(r) => openResultViewer(r)}
+      />
+    </Reveal>
+  );
+
+  const toolsQuickEl = (
+    <Reveal enabled={motion} index={2}>
+      <ToolsQuick onOpen={goTools} onMore={() => goTools()} />
+    </Reveal>
+  );
+
+  const newsEl = infoItems[0] ? (
+    <Reveal enabled={motion} index={3}>
+      <NewsThin title={infoItems[0].title} onPress={() => router.push('/info' as never)} />
+    </Reveal>
+  ) : null;
+
+  const communityEl = (
+    <Reveal enabled={motion} index={4}>
+      <CommunityLight
+        posts={latestPosts.slice(0, 2)}
+        onMore={() => goCommunity()}
+        onOpenPost={(kind) => goCommunity(kind)}
+      />
+    </Reveal>
+  );
+
   return (
     <View style={styles.root}>
       {/* 배경 — 화면 전체에 고정된 브랜드 3D 루프 필름 (스크롤과 무관하게 제자리에서 재생, 스크롤하면 딤이 차오른다) */}
-      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <View style={[StyleSheet.absoluteFill, layout.navWidth > 0 && { left: layout.navWidth }]} pointerEvents="none">
         <SpatialHero motion={motion} scrollY={scrollY} />
       </View>
 
       <Animated.ScrollView
-        style={styles.flex}
+        style={[styles.flex, layout.navWidth > 0 && { marginLeft: layout.navWidth }]}
         contentContainerStyle={{
           paddingTop: 0,
           paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
@@ -287,71 +358,37 @@ export default function HomeScreen() {
         {/* ── 첫 화면: Spatial Canvas ── */}
         <View style={[styles.hero, { height: heroH }]}>
           <View style={styles.heroCopy} pointerEvents="none">
-            <Text style={styles.headline}>{'현장을 스캔하고,\n바로 연결하세요.'}</Text>
-            <Text style={styles.subline} numberOfLines={1}>
+            <Text style={[styles.headline, layout.tablet && styles.headlineWide]}>{'현장을 스캔하고,\n바로 연결하세요.'}</Text>
+            <Text style={[styles.subline, layout.tablet && styles.sublineWide]} numberOfLines={1}>
               {subline}
             </Text>
           </View>
         </View>
 
         {/* ── 살짝 아래로 스크롤하면 올라오는 실전 덱 ── */}
-        <View style={styles.deck}>
-          <Reveal enabled={motion} index={0}>
-            <JobsDeck
-              jobCount={jobItems.length}
-              maxDailyPay={maxDailyPay}
-              rows={deckRows}
-              onMore={() => goJobs('jobs')}
-              onMoreSeekers={() => goJobs('seekers')}
-              onOpenRow={(row) => {
-                if (row.kind === 'job') router.push(`/job/${row.job.id}` as never);
-                else goJobs('seekers');
-              }}
-            />
-          </Reveal>
-
-          <Reveal enabled={motion} index={1}>
-            <ScanDeck
-              hydrated={splatHydrated}
-              job={splatJob}
-              results={splatResults}
-              now={splatNow}
-              onMore={() => goTools('scan')}
-              onStartScan={() => goTools('scan')}
-              onOpenJob={() => {
-                if (
-                  splatJob &&
-                  splatJob.jobId &&
-                  !walkSplatIsActive(splatJob.phase) &&
-                  splatJob.phase !== 'error'
-                ) {
-                  openViewer(splatJob.jobId, splatJob.dims);
-                } else {
-                  // 서버가 처리 중인 잡 · 오류로 멈춘 잡은 3D 스캔 도구 화면에서 이어서 본다
-                  goTools('scan');
-                }
-              }}
-              onOpenResult={(r) => openResultViewer(r)}
-            />
-          </Reveal>
-
-          <Reveal enabled={motion} index={2}>
-            <ToolsQuick onOpen={goTools} onMore={() => goTools()} />
-          </Reveal>
-
-          {infoItems[0] ? (
-            <Reveal enabled={motion} index={3}>
-              <NewsThin title={infoItems[0].title} onPress={() => router.push('/info' as never)} />
-            </Reveal>
-          ) : null}
-
-          <Reveal enabled={motion} index={4}>
-            <CommunityLight
-              posts={latestPosts.slice(0, 2)}
-              onMore={() => goCommunity()}
-              onOpenPost={(kind) => goCommunity(kind)}
-            />
-          </Reveal>
+        {/*  휴대폰: 지금처럼 한 줄 덱 (최대 560) · 태블릿(≥740): 두 단으로 나눠 옆을 비우지 않는다 */}
+        <View style={[styles.deck, layout.tablet && styles.deckWide]}>
+          {layout.tablet ? (
+            <View style={styles.deckCols}>
+              <View style={styles.deckCol}>
+                {jobsDeckEl}
+                {communityEl}
+              </View>
+              <View style={styles.deckCol}>
+                {scanDeckEl}
+                {toolsQuickEl}
+                {newsEl}
+              </View>
+            </View>
+          ) : (
+            <>
+              {jobsDeckEl}
+              {scanDeckEl}
+              {toolsQuickEl}
+              {newsEl}
+              {communityEl}
+            </>
+          )}
 
           <BrandFoot tone="dark" />
         </View>
@@ -359,7 +396,7 @@ export default function HomeScreen() {
 
       {/* ── 상단 헤더 스크롬 — 스크롤하면 헤더 뒤로 어두운 그라데이션이 깔려 글자가 영상에 묻히지 않는다 ── */}
       <Animated.View
-        style={[styles.headerScrim, { height: headerH + 28, opacity: headerScrimOpacity }]}
+        style={[styles.headerScrim, layout.navWidth > 0 && { left: layout.navWidth }, { height: headerH + 28, opacity: headerScrimOpacity }]}
         pointerEvents="none">
         <LinearGradient
           colors={['rgba(5,6,8,0.96)', 'rgba(5,6,8,0.82)', 'rgba(5,6,8,0)']}
@@ -372,7 +409,8 @@ export default function HomeScreen() {
       <View
         style={[
           styles.header,
-          { paddingTop: headerPadTop, height: headerH },
+          layout.navWidth > 0 && { left: layout.navWidth },
+          { paddingTop: headerPadTop, height: headerH, paddingHorizontal: layout.gutter },
           scrolled && styles.headerSolid,
         ]}
         pointerEvents="box-none">
@@ -1014,6 +1052,18 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
   },
 
+  /** 태블릿(≥740): 히어로 문구를 키운다 */
+  headlineWide: {
+    fontSize: 36,
+    lineHeight: 48,
+    letterSpacing: -1.2,
+  },
+  sublineWide: {
+    fontSize: 15.5,
+    lineHeight: 22,
+    marginTop: 14,
+  },
+
   /* 실전 덱 */
   deck: {
     width: '100%',
@@ -1021,6 +1071,21 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 16,
     paddingTop: 18,
+    gap: 24,
+  },
+  /** 태블릿(≥740) — 두 단 덱 (남는 가로 폭을 두 카드 단으로 나눠 쓴다) */
+  deckWide: {
+    maxWidth: 1040,
+    paddingHorizontal: 24,
+  },
+  deckCols: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 20,
+  },
+  deckCol: {
+    flex: 1,
+    minWidth: 0,
     gap: 24,
   },
   secHead: {

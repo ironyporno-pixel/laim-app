@@ -383,7 +383,7 @@ export default function SeekerDetailScreen() {
 const styles = themedStyles(() =>
   StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
-    content: {},
+    content: { width: '100%', maxWidth: 760, alignSelf: 'center' },
     hero: {
       paddingHorizontal: 16,
       paddingBottom: 18,

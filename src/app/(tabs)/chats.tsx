@@ -1,15 +1,17 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import RoomScreen from '@/app/room/[roomId]';
 import { Avatar } from '@/components/Avatar';
 import { BrandFoot } from '@/components/BrandFoot';
 import { PressableScale } from '@/components/PressableScale';
 import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { clockLabel } from '@/domain/format';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { useLayout } from '@/hooks/useLayout';
 import type { ChatRoom } from '@/domain/types';
 import { sortedRooms, useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
@@ -38,8 +40,13 @@ function previewOf(room: ChatRoom): string {
 export default function ChatsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const layout = useLayout();
   const { state, mode, realtime, refresh } = useApp();
   const rooms = useMemo(() => sortedRooms(state), [state]);
+  /** 태블릿(레일 내비 ≥900): 왼쪽 대화 목록 + 오른쪽 대화 판 2단 */
+  const twoPane = layout.rail;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const activeId = selectedId && rooms.some((r) => r.id === selectedId) ? selectedId : (rooms[0]?.id ?? null);
 
   // 실서버 모드: 실시간(WebSocket) 연결 중이면 푸시로 즉시 갱신,
   // 연결이 없을 때만 8초 폴링으로 폴백한다
@@ -54,12 +61,22 @@ export default function ChatsScreen() {
   );
 
   return (
-    <View style={styles.root}>
+    <View
+      style={[
+        styles.root,
+        layout.navWidth > 0 && { paddingLeft: layout.navWidth },
+        twoPane && styles.rootRow,
+      ]}>
+      <View style={twoPane ? styles.listPane : styles.paneFlex}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
           contentContainerStyle={[
             styles.content,
             {
+              width: '100%',
+              maxWidth: twoPane ? undefined : layout.tablet ? 760 : layout.gridMax,
+              alignSelf: 'center',
+              paddingHorizontal: layout.gutter,
               paddingTop: tabTopHeaderContentPadTop(10),
               paddingBottom: tabFabScrollPaddingBottom(insets.bottom),
             },
@@ -78,8 +95,8 @@ export default function ChatsScreen() {
               {rooms.map((room) => (
                 <PressableScale
                   key={room.id}
-                  onPress={() => router.push(`/room/${room.id}`)}
-                  style={styles.row}
+                  onPress={() => (twoPane ? setSelectedId(room.id) : router.push(`/room/${room.id}`))}
+                  style={[styles.row, twoPane && activeId === room.id && styles.rowActive]}
                   pressedScale={0.985}
                   accessibilityRole="button"
                   accessibilityLabel={`${room.peerName}님과의 채팅방`}>
@@ -114,13 +131,53 @@ export default function ChatsScreen() {
       </SafeAreaView>
 
       {/* 고정 상단 헤더 — 홈처럼 라임 워드마크·호흡 점 + 알림 종·마이 아이콘 (큰 제목 없이 목록이 바로 이어진다) */}
-      <TabTopHeader topInset={insets.top} backdrop />
+      <TabTopHeader topInset={insets.top} backdrop inPane={twoPane} />
+      </View>
+
+      {/* 태블릿 2단: 고른 대화방을 오른쪽 판에서 바로 연다 */}
+      {twoPane ? (
+        <View style={styles.chatPane}>
+          {activeId ? (
+            <RoomScreen key={activeId} embedded embeddedRoomId={activeId} />
+          ) : (
+            <View style={styles.emptyPane}>
+              <Ionicons name="chatbubble-ellipses-outline" size={30} color={colors.ink4} />
+              <Text style={styles.emptyText}>왼쪽에서 대화방을 골라 주세요</Text>
+            </View>
+          )}
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
+  rootRow: { flexDirection: 'row' },
+  paneFlex: { flex: 1 },
+  /** 태블릿 2단 — 왼쪽 대화 목록 판 */
+  listPane: {
+    width: 340,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: colors.cardBorder2,
+  },
+  /** 태블릿 2단 — 오른쪽 대화 판 */
+  chatPane: {
+    flex: 1,
+    minWidth: 0,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: colors.cardBorder2,
+  },
+  emptyPane: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  rowActive: {
+    borderColor: colors.cardAccent,
+    backgroundColor: colors.surface2,
+  },
   safe: { flex: 1 },
   content: {
     paddingHorizontal: 16,
