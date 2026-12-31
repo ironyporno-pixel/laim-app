@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
+import { AppImage } from '@/components/AppImage';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -588,7 +588,7 @@ function WriteSheet({
       <View style={styles.photoRow}>
         {photos.map((uri, i) => (
           <View key={`${i}-${uri.slice(-12)}`} style={styles.photoWrap}>
-            <Image source={{ uri }} style={styles.photoThumb} contentFit="cover" transition={100} />
+            <AppImage source={uri} tier="thumb" style={styles.photoThumb} transition={100} />
             <PressableScale
               onPress={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))}
               style={styles.photoRemove}

@@ -222,13 +222,13 @@ export default function VerifyScreen() {
     }, 900);
   };
 
-  /** 서류 사진 고르기 — 카메라 촬영 / 사진 보관함 (1280px 이하 JPEG 데이터 URL 로 줄여 돌려받는다) */
+  /** 서류 사진 고르기 — 카메라 촬영 / 사진 보관함 (인증 서류 프리셋 · 1280px 이하 JPEG 데이터 URL 로 줄여 돌려받는다) */
   const pickDoc = async () => {
     if (docPicking || submitting) return;
     setDocPicking(true);
     setSubmitError('');
     try {
-      const urls = await pickImages(1);
+      const urls = await pickImages(1, 'doc');
       const url = urls[0];
       if (url) {
         if (url.length > MAX_DOC_CHARS) {

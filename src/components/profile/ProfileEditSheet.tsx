@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 
+import { AppImage } from '@/components/AppImage';
 import { BottomSheet } from '@/components/BottomSheet';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
@@ -211,7 +211,7 @@ export function ProfileEditSheet({
       <Text style={styles.label}>커버 사진</Text>
       <View style={styles.coverPreview}>
         {coverUrl ? (
-          <Image source={{ uri: coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} />
+          <AppImage source={coverUrl} tier="full" style={StyleSheet.absoluteFill} transition={120} />
         ) : (
           <LinearGradient colors={[...PROFILE_COVER_GRADIENT]} style={StyleSheet.absoluteFill}>
             <View style={styles.coverDefaultHint}>
@@ -303,7 +303,7 @@ export function ProfileEditSheet({
           const confirming = confirmId === it.id;
           return (
             <View key={it.id} style={styles.itemRow}>
-              <Image source={{ uri: it.imageUrl }} style={styles.itemThumb} contentFit="cover" contentPosition="center" />
+              <AppImage source={it.imageUrl} tier="thumb" style={styles.itemThumb} contentPosition="center" />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <TextInput
                   value={captions[it.id] ?? it.caption}

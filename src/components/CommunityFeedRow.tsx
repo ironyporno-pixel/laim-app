@@ -1,8 +1,8 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { AppImage } from './AppImage';
 import { PressableScale } from './PressableScale';
 import { ago } from './CommunityCard';
 import { formatNumber } from '@/domain/format';
@@ -140,7 +140,7 @@ export function CommunityFeedRow({
 
         {thumb ? (
           <View style={styles.thumbWrap}>
-            <Image source={{ uri: thumb }} style={styles.thumb} contentFit="cover" transition={120} />
+            <AppImage source={{ uri: thumb, thumb: p.photoThumbs?.[0] }} tier="thumb" style={styles.thumb} transition={120} />
             {morePhotos > 0 ? (
               <View style={styles.thumbMore}>
                 <Text style={styles.thumbMoreText}>+{morePhotos}</Text>

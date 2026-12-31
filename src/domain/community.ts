@@ -19,6 +19,8 @@ export interface CommunityApiPost {
   title: string;
   body: string;
   images?: string[];
+  /** images 와 같은 순서의 목록용 썸네일 주소 (서버 확장 예정 · 없으면 앱이 원본으로 폴백) */
+  photoThumbs?: string[] | null;
   likes?: number;
   /** 내가 좋아요 눌렀는지 (서버 저장) */
   liked?: boolean;
@@ -117,6 +119,9 @@ function asMarketCategory(v: unknown): MarketCategory | undefined {
 export function communityPostFromApi(dto: CommunityApiPost): CommunityPost {
   const kind: CommunityKind = isCommunityKind(dto.cat) ? dto.cat : 'review';
   const images = Array.isArray(dto.images) ? dto.images.filter((s) => typeof s === 'string' && s.length > 0) : [];
+  const thumbs = Array.isArray(dto.photoThumbs)
+    ? dto.photoThumbs.filter((s): s is string => typeof s === 'string' && s.length > 0)
+    : [];
   const p: CommunityPost = {
     id: dto.id,
     kind,
@@ -135,6 +140,7 @@ export function communityPostFromApi(dto: CommunityApiPost): CommunityPost {
     mine: !!dto.mine,
     anon: dto.anon === true,
     photos: images.length ? images : undefined,
+    photoThumbs: thumbs.length ? thumbs : undefined,
     price: kind === 'market' && typeof dto.price === 'number' ? dto.price : undefined,
     sponsor: kind === 'promo' ? dto.authorName : undefined,
     closed: kind === 'market' && dto.closed === true ? true : undefined,

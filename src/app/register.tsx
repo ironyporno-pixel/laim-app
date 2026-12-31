@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppImage } from '@/components/AppImage';
 import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
 import { LocationSheet } from '@/components/LocationSheet';
@@ -241,7 +241,7 @@ export default function RegisterScreen() {
         <View style={styles.photoRow}>
           {photos.map((uri, i) => (
             <View key={`${i}-${uri.slice(-12)}`} style={styles.photoWrap}>
-              <Image source={{ uri }} style={styles.photoThumb} contentFit="cover" transition={100} />
+              <AppImage source={uri} tier="thumb" style={styles.photoThumb} transition={100} />
               {i === 0 ? (
                 <View style={styles.photoMainTag}>
                   <Text style={styles.photoMainTagText}>대표</Text>

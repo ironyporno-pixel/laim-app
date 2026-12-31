@@ -1,9 +1,9 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { AppImage } from './AppImage';
 import { Avatar } from './Avatar';
 import { ProcessBadge } from './Badges';
 import { PressableScale } from './PressableScale';
@@ -160,15 +160,20 @@ export function CommunityCard({
         <Text style={styles.postBody}>{p.body}</Text>
         {p.photos && p.photos.length ? (
           <View style={styles.postPhotos}>
-            <Image source={{ uri: p.photos[0] }} style={styles.postPhotoMain} contentFit="cover" transition={120} />
+            <AppImage
+              source={{ uri: p.photos[0], thumb: p.photoThumbs?.[0] }}
+              tier="thumb"
+              style={styles.postPhotoMain}
+              transition={120}
+            />
             {p.photos.length > 1 ? (
               <View style={styles.postPhotoRow}>
                 {p.photos.slice(1).map((uri, i) => (
-                  <Image
+                  <AppImage
                     key={`${i}-${uri.slice(-12)}`}
-                    source={{ uri }}
+                    source={{ uri, thumb: p.photoThumbs?.[i + 1] }}
+                    tier="thumb"
                     style={styles.postPhoto}
-                    contentFit="cover"
                     transition={120}
                   />
                 ))}

@@ -1,9 +1,9 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { Modal, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppImage } from '@/components/AppImage';
 import { PressableScale } from '@/components/PressableScale';
 import { portfolioCaption } from '@/domain/profileVariant';
 import type { PublicPortfolioItem } from '@/domain/publicProfile';
@@ -125,7 +125,7 @@ export function PortfolioViewer({
                     const confirming = confirmId === it.id;
                     return (
                       <View key={it.id} style={{ width: itemW }}>
-                        <Image source={{ uri: it.imageUrl }} style={[styles.img, { width: itemW, height: itemW }]} contentFit="cover" transition={120} />
+                        <AppImage source={it.imageUrl} sizeHint={itemW} style={[styles.img, { width: itemW, height: itemW }]} transition={120} />
                         {cap ? (
                           <Text style={styles.caption} numberOfLines={2} lineBreakStrategyIOS="hangul-word">
                             {cap}

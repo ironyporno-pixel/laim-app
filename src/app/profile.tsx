@@ -149,7 +149,8 @@ export default function ProfileEditScreen() {
             <Avatar initial={name.trim().charAt(0) || me.initial} size={68} highlight uri={photoUri} />
             <PressableScale
               onPress={async () => {
-                const urls = await pickImages(1);
+                // 프로필 사진 — 아바타로만 보이므로 400px 썸네일(avatar 프리셋)로 올린다
+                const urls = await pickImages(1, 'avatar');
                 if (urls[0]) setPhotoUri(urls[0]);
               }}
               style={styles.photoBtn}

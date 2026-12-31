@@ -1,9 +1,9 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { AppImage } from './AppImage';
 import { BorderBeam } from './BorderBeam';
 import { PressableScale } from './PressableScale';
 import { processIcon, processTint } from './ProcessIcon';
@@ -71,10 +71,10 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
           style={styles.rimGlow}
         />
         {job.photos?.[0] || job.imageKey ? (
-          <Image
-            source={job.photos?.[0] ? { uri: job.photos[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
+          <AppImage
+            source={job.photos?.[0] ? { uri: job.photos[0], thumb: job.photoThumbs?.[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
+            tier="thumb"
             style={styles.thumb}
-            contentFit="cover"
             transition={120}
           />
         ) : (

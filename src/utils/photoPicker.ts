@@ -3,10 +3,22 @@ import * as ImagePicker from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 
 import { CHAT_MAX_PHOTOS, CHAT_PHOTO_STEPS, CHAT_VIDEO_MAX_MS, fitsChatPhoto } from '@/domain/chatMedia';
+import {
+  fitsUploadStep,
+  presetFor,
+  resizeActionFor,
+  shouldTryNextStep,
+  type UploadPresetName,
+} from '@/domain/imageUpload';
 import type { PendingChatVideo } from '@/domain/types';
 
-/** 고른 이미지 파일을 줄여서 데이터 URL로 바꾠다 (체험용 저장) */
-function fileToDataUrl(file: File, maxSide = 1280): Promise<string> {
+/** 업로드 종류별 프리셋 — 프로필(avatar 400px) · 구인·커뮤니티(post 1080px) · 인증 서류(doc 1280px) */
+
+export type { UploadPresetName } from '@/domain/imageUpload';
+
+/** 고른 이미지 파일을 프리셋 단계대로 줄여서 데이터 URL로 바꾠다 (체험용 저장) */
+function fileToDataUrl(file: File, presetName: UploadPresetName): Promise<string> {
+  const preset = presetFor(presetName);
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('read failed'));
@@ -26,10 +38,13 @@ function fileToDataUrl(file: File, maxSide = 1280): Promise<string> {
           ctx.drawImage(img, 0, 0, w, h);
           return canvas.toDataURL('image/jpeg', quality);
         };
-        // 앱에서 보여 주기만 하면 되니 용량이 크면 화질을 조금 더 낮춰 다시 줄인다 (대략 500KB 이하 목표)
-        let out = draw(maxSide, 0.72);
-        if (out.length > 700_000) out = draw(maxSide, 0.58);
-        if (out.length > 700_000) out = draw(900, 0.55);
+        // 단계(해상도·품질)를 차례로 시도 — data URL 길이가 그 단계 한도 안에 들면 멈춘다
+        let out = draw(preset.steps[0].maxSide, preset.steps[0].quality);
+        for (let i = 0; i < preset.steps.length; i += 1) {
+          const step = preset.steps[i];
+          out = draw(step.maxSide, step.quality);
+          if (fitsUploadStep(out.length, step)) break;
+        }
         resolve(out);
       };
       img.src = String(reader.result);
@@ -38,24 +53,33 @@ function fileToDataUrl(file: File, maxSide = 1280): Promise<string> {
   });
 }
 
-/** 고른 사진 파일들을 1280px 이하 JPEG 데이터 URL로 줄여 돌려준다 */
-async function shrinkAssets(assets: ImagePicker.ImagePickerAsset[], max: number): Promise<string[]> {
+/** 고른 사진 파일들을 프리셋(avatar 400px · post 1080px · doc 1280px)대로 줄여 JPEG 데이터 URL로 돌려준다 */
+async function shrinkAssets(
+  assets: ImagePicker.ImagePickerAsset[],
+  max: number,
+  presetName: UploadPresetName,
+): Promise<string[]> {
+  const preset = presetFor(presetName);
   const out: string[] = [];
   for (const a of assets.slice(0, max)) {
     try {
       const width = a.width ?? 0;
       const height = a.height ?? 0;
-      const longest = Math.max(width, height);
-      // 긴 쪽을 1280px 이하로 — 가로 사진 폭을, 세로 사진 높이를 줄인다
-      const actions = longest > 1280
-        ? (width >= height ? [{ resize: { width: 1280 } }] : [{ resize: { height: 1280 } }])
-        : [];
-      let m = await manipulateAsync(a.uri, actions, { compress: 0.65, format: SaveFormat.JPEG, base64: true });
-      // 여전히 크면 더 낮춰 다시 압축 (앱 화면용이라 화질을 크게 손해 보지 않는 선)
-      if (m.base64 && m.base64.length > 900_000) {
-        m = await manipulateAsync(a.uri, actions, { compress: 0.45, format: SaveFormat.JPEG, base64: true });
+      let best: string | null = null;
+      // 단계(해상도·품질)를 차례로 시도 — 긴 변을 maxSide 이하로 줄이고, 한도를 넘으면 더 낮춰 다시 압축
+      for (let i = 0; i < preset.steps.length; i += 1) {
+        const step = preset.steps[i];
+        const action = resizeActionFor(width, height, step.maxSide);
+        const m = await manipulateAsync(a.uri, action ? [action] : [], {
+          compress: step.quality,
+          format: SaveFormat.JPEG,
+          base64: true,
+        });
+        if (!m.base64) continue;
+        best = `data:image/jpeg;base64,${m.base64}`;
+        if (!shouldTryNextStep(best.length, i, preset.steps)) break;
       }
-      if (m.base64) out.push(`data:image/jpeg;base64,${m.base64}`);
+      if (best) out.push(best);
     } catch {
       // 건너뛴다
     }
@@ -64,7 +88,7 @@ async function shrinkAssets(assets: ImagePicker.ImagePickerAsset[], max: number)
 }
 
 /** 앱(아이폰) 사진 보관함에서 고르기 */
-async function pickFromLibrary(max: number): Promise<string[]> {
+async function pickFromLibrary(max: number, presetName: UploadPresetName): Promise<string[]> {
   const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!perm.granted) return [];
   const res = await ImagePicker.launchImageLibraryAsync({
@@ -74,24 +98,24 @@ async function pickFromLibrary(max: number): Promise<string[]> {
     quality: 1,
   });
   if (res.canceled) return [];
-  return shrinkAssets(res.assets, max);
+  return shrinkAssets(res.assets, max, presetName);
 }
 
 /** 앱(아이폰) 카메라로 촬영하기 — 한 장씩 찍는다 */
-async function pickFromCamera(max: number): Promise<string[]> {
+async function pickFromCamera(max: number, presetName: UploadPresetName): Promise<string[]> {
   const perm = await ImagePicker.requestCameraPermissionsAsync();
   if (!perm.granted) return [];
   const res = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
   if (res.canceled) return [];
-  return shrinkAssets(res.assets, Math.max(1, max));
+  return shrinkAssets(res.assets, Math.max(1, max), presetName);
 }
 
 /** 앱에서는 카메라 촬영 / 보관함 선택을 먼저 묻는다 */
-function askNativeSource(max: number): Promise<string[]> {
+function askNativeSource(max: number, presetName: UploadPresetName): Promise<string[]> {
   return new Promise((resolve) => {
     Alert.alert('사진 추가', '현장 사진을 카메라로 찍을까요, 보관함에서 고를까요?', [
-      { text: '카메라로 촬영', onPress: () => resolve(pickFromCamera(max)) },
-      { text: '보관함에서 선택', onPress: () => resolve(pickFromLibrary(max)) },
+      { text: '카메라로 촬영', onPress: () => resolve(pickFromCamera(max, presetName)) },
+      { text: '보관함에서 선택', onPress: () => resolve(pickFromLibrary(max, presetName)) },
       { text: '취소', style: 'cancel', onPress: () => resolve([]) },
     ], { cancelable: true, onDismiss: () => resolve([]) });
   });
@@ -99,9 +123,10 @@ function askNativeSource(max: number): Promise<string[]> {
 
 /**
  * 사진 고르기 — 웹에서는 파일 선택 창, 앱에서는 카메라 촬영/보관함 선택, 최대 `max`장.
+ *  · preset: 'avatar'(프로필 400px) · 'post'(구인·구직·커뮤니티 1080px, 기본값) · 'doc'(인증 서류 1280px)
  */
-export async function pickImages(max: number): Promise<string[]> {
-  if (Platform.OS !== 'web') return askNativeSource(max);
+export async function pickImages(max: number, preset: UploadPresetName = 'post'): Promise<string[]> {
+  if (Platform.OS !== 'web') return askNativeSource(max, preset);
   if (typeof document === 'undefined') return [];
 
   return new Promise((resolve) => {
@@ -120,7 +145,7 @@ export async function pickImages(max: number): Promise<string[]> {
       const urls: string[] = [];
       for (const f of files) {
         try {
-          urls.push(await fileToDataUrl(f));
+          urls.push(await fileToDataUrl(f, preset));
         } catch {
           // 건너뛴다
         }

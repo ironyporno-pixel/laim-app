@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import {
   ActivityIndicator,
@@ -15,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { absoluteMediaUrl } from '@/api/client';
+import { AppImage } from '@/components/AppImage';
 import { formatVideoDuration } from '@/domain/chatMedia';
 import type { ChatVideo } from '@/domain/types';
 import { colors } from '@/theme/tokens';
@@ -95,8 +95,9 @@ function PhotoSlide({ uri, width, height }: { uri: string; width: number; height
   const [failed, setFailed] = useState(false);
   return (
     <View style={{ width, height, alignItems: 'center', justifyContent: 'center' }}>
-      <Image
-        source={{ uri }}
+      <AppImage
+        source={uri}
+        tier="full"
         style={{ width, height }}
         contentFit="contain"
         transition={120}

@@ -127,6 +127,8 @@ export interface Job {
   imageKey?: JobImageKey | null;
   /** 사용자가 올린 현장 사진 (최대 10장, 데이터 URL) */
   photos?: string[];
+  /** photos 와 같은 순서의 목록용 썸네일 주소 — 서버가 아직 안 내려주면 없음(AppImage 가 원본으로 폴백) */
+  photoThumbs?: string[];
   memo: string;
   mine?: boolean;
   status: JobStatus;
@@ -386,6 +388,8 @@ export interface CommunityPost {
   price?: number;
   /** 올린 사진 (최대 10장, 데이터 URL) */
   photos?: string[];
+  /** photos 와 같은 순서의 목록용 썸네일 주소 — 서버가 아직 안 내려주면 없음(AppImage 가 원본으로 폴백) */
+  photoThumbs?: string[];
   /** 장터·나눔 글 거래완료 표시 (서버 closed_at) */
   closed?: boolean;
   /** 내가 직접 올린 글 */

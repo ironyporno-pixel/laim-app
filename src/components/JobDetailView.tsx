@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -8,6 +7,7 @@ import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-n
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApplicationStatusChip, BizBadge, LevelBadge, ProcessBadge, RoleBadges, UrgentBadge } from '@/components/Badges';
+import { AppImage } from '@/components/AppImage';
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
 import { LoginSheet } from '@/components/LoginSheet';
@@ -149,10 +149,10 @@ export function JobDetailView({
         {/* 현장 사진 */}
         <View style={styles.hero}>
           {job.photos?.[0] || job.imageKey ? (
-            <Image
-              source={job.photos?.[0] ? { uri: job.photos[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
+            <AppImage
+              source={job.photos?.[0] ? { uri: job.photos[0], thumb: job.photoThumbs?.[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
+              tier="full"
               style={StyleSheet.absoluteFill}
-              contentFit="cover"
               transition={150}
             />
           ) : (

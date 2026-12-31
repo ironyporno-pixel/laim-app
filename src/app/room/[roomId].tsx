@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { Image } from 'expo-image';
 import {
   ActivityIndicator,
   Alert,
@@ -23,6 +22,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppImage } from '@/components/AppImage';
 import { LevelBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
 import { CircleIconButton, FilterChip, GhostButton, PrimaryButton } from '@/components/Buttons';
@@ -577,7 +577,7 @@ export default function RoomScreen(
           <View style={styles.pendingRow}>
             {pendingImages.map((uri, i) => (
               <View key={`${i}-${uri.slice(-16)}`} style={styles.pendingThumbWrap}>
-                <Image source={{ uri }} style={styles.pendingThumb} contentFit="cover" transition={80} />
+                <AppImage source={uri} tier="thumb" style={styles.pendingThumb} transition={80} />
                 <PressableScale
                   onPress={() => setPendingImages((prev) => prev.filter((_, idx) => idx !== i))}
                   style={styles.pendingRemove}
@@ -901,15 +901,15 @@ function ChatPhotoGrid({ images, onOpen }: { images: string[]; onOpen: (index: n
   );
 }
 
-/** 사진 한 장 — 불러오는 동안 스피너 (expo-image) */
+/** 사진 한 장 — 불러오는 동안 스피너 (AppImage · memory-disk 캐시) */
 function ChatPhoto({ uri }: { uri: string }) {
   const [loading, setLoading] = useState(true);
   return (
     <View style={styles.photoBg}>
-      <Image
-        source={{ uri }}
+      <AppImage
+        source={uri}
+        tier="thumb"
         style={styles.photoImg}
-        contentFit="cover"
         transition={120}
         onLoadStart={() => setLoading(true)}
         onLoadEnd={() => setLoading(false)}

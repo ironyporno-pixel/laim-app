@@ -1,10 +1,10 @@
 import React from 'react';
-import { Image } from 'expo-image';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { AppImage } from './AppImage';
 import { colors, themedStyles } from '@/theme/tokens';
 
-/** 이름 첫 글자 아바타 */
+/** 이름 첫 글자 아바타 — 사진이 있으면 AppImage 가 avatar 티어(200px 썸네일 · memory-disk 캐시 · recyclingKey)로 그린다 */
 export function Avatar({
   initial,
   size = 44,
@@ -29,7 +29,13 @@ export function Avatar({
         },
       ]}>
       {uri ? (
-        <Image source={{ uri }} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" />
+        <AppImage
+          source={uri}
+          tier="avatar"
+          sizeHint={size}
+          style={{ width: size, height: size, borderRadius: size / 2 }}
+          contentFit="cover"
+        />
       ) : (
         <Text style={[styles.text, { fontSize: Math.round(size * 0.42), color: highlight ? colors.limeInk : colors.ink }]}>
           {initial}

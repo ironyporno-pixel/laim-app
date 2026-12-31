@@ -1,9 +1,9 @@
 import React, { useCallback, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 
+import { AppImage } from '@/components/AppImage';
 import { ago } from '@/components/CommunityCard';
 import { PressableScale } from '@/components/PressableScale';
 import { COMMUNITY_KIND_LABEL } from '@/domain/community';
@@ -186,10 +186,10 @@ export function PortfolioCard({
                     style={[styles.cell, { width: itemW }]}
                     accessibilityRole="button"
                     accessibilityLabel={cap ? `${title} 사진 — ${cap}` : `${title} 사진 ${i + 1}`}>
-                    <Image
-                      source={{ uri: it.imageUrl }}
+                    <AppImage
+                      source={it.imageUrl}
+                      sizeHint={itemW}
                       style={[styles.cellImg, { width: itemW, height: itemW }]}
-                      contentFit="cover"
                       transition={120}
                     />
                   </PressableScale>

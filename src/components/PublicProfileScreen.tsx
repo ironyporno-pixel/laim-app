@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { Animated, Platform, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppImage } from '@/components/AppImage';
 import { BottomSheet } from '@/components/BottomSheet';
 import { GhostButton, PrimaryButton } from '@/components/Buttons';
 import { PressableScale } from '@/components/PressableScale';
@@ -278,7 +278,7 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
         <View style={StyleSheet.absoluteFill} pointerEvents="none">
           <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: bgTranslateY }, { scale: bgScale }] }]}>
             {snap.coverUrl ? (
-              <Image source={{ uri: snap.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+              <AppImage source={snap.coverUrl} tier="full" style={StyleSheet.absoluteFill} transition={200} />
             ) : (
               <LinearGradient colors={[...PROFILE_COVER_GRADIENT]} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill}>
                 <LinearGradient colors={[PROFILE_COVER_GLOW, 'rgba(0,0,0,0)']} start={{ x: 0, y: 0 }} end={{ x: 0.8, y: 0.7 }} style={StyleSheet.absoluteFill} />
@@ -475,7 +475,7 @@ function HeroAvatar({ uri, initial, size }: { uri: string | null; initial: strin
     <View style={[styles.avatarRing, { width: size + 10, height: size + 10, borderRadius: radius + 5 }]}>
       <View style={[styles.avatarInner, { width: size, height: size, borderRadius: radius }]}>
         {uri ? (
-          <Image source={{ uri }} style={{ width: size, height: size, borderRadius: radius }} contentFit="cover" transition={150} />
+          <AppImage source={uri} tier="avatar" sizeHint={size} style={{ width: size, height: size, borderRadius: radius }} transition={150} />
         ) : (
           <Text style={styles.avatarInitial}>{initial}</Text>
         )}

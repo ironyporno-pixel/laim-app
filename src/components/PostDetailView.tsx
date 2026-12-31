@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AppImage } from '@/components/AppImage';
 import { Avatar } from '@/components/Avatar';
 import { ProcessBadge } from '@/components/Badges';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -349,15 +349,20 @@ export function PostDetailView({
 
             {post.photos && post.photos.length ? (
               <View style={styles.photos}>
-                <Image source={{ uri: post.photos[0] }} style={styles.photoMain} contentFit="cover" transition={140} />
+                <AppImage
+                  source={{ uri: post.photos[0], thumb: post.photoThumbs?.[0] }}
+                  tier="full"
+                  style={styles.photoMain}
+                  transition={140}
+                />
                 {post.photos.length > 1 ? (
                   <View style={styles.photoRow}>
                     {post.photos.slice(1).map((uri, i) => (
-                      <Image
+                      <AppImage
                         key={`${i}-${uri.slice(-12)}`}
-                        source={{ uri }}
+                        source={{ uri, thumb: post.photoThumbs?.[i + 1] }}
+                        tier="full"
                         style={styles.photo}
-                        contentFit="cover"
                         transition={140}
                       />
                     ))}
@@ -617,7 +622,7 @@ function MarketEditSheet({
       <View style={styles.editPhotoRow}>
         {photos.map((uri, i) => (
           <View key={`${i}-${uri.slice(-12)}`} style={styles.editPhotoWrap}>
-            <Image source={{ uri }} style={styles.editPhotoThumb} contentFit="cover" transition={100} />
+            <AppImage source={uri} tier="thumb" style={styles.editPhotoThumb} transition={100} />
             <PressableScale
               onPress={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))}
               style={styles.editPhotoRemove}
