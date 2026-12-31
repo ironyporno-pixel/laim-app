@@ -59,7 +59,8 @@ export const ORB_METRICS = {
   slotWidth: 72,
   /** 활성 탭 아래 작은 라임 점 (지름 5 · 막대·알약 풍선 없음 — 2026-12-31 대표님 "원래있던 점이 더 예뻐") */
   dotSize: 5,
-  dotBottom: 9,
+  /** 도크 안쪽(테두리 제외) 바닥에서 점 아래 모서리까지 — 라벨 아래 6pt 자리(dotSlot)의 가운데에 온다 */
+  dotBottom: 7.5,
   /** 오브 둘레의 호흡 글로우 — 방사형 그라디언트 PNG 지름 (가장자리 alpha 0) */
   haloSize: 108,
   /** 스크롤 축소: 도크 높이 62 → 50 (48 미만 금지) */
@@ -73,6 +74,43 @@ export const DOCK_SHRINK = {
   shrinkAt: 30,
   restoreAt: 10,
 } as const;
+
+/**
+ * 도크 탭 세로 구성 — [아이콘][간격][라벨][간격][점 자리].
+ *  활성 라임 점은 이 '점 자리' 가운데에 와야 라벨이나 도크 테두리에 겹치지 않는다 (2026-12-31 `IMG_5401`).
+ */
+export const DOCK_TAB_CELL = {
+  iconWrapH: DOCK_METRICS.iconSize + 2,
+  gap: DOCK_METRICS.iconGap,
+  labelH: DOCK_METRICS.labelLineHeight,
+  /** 라벨 아래 활성 점이 들어가는 자리 높이 */
+  dotSlotH: 6,
+  /** 도크가 50 으로 줄 때 점이 함께 올라오는 거리 (점 자리 중심 유지) */
+  dotLiftCompact: 6,
+  /** 도크 테두리 두께 */
+  border: 1,
+  /** 활성 점 받침 지름 — 도크 바탕색 원 위에 5×5 점이 얹힌다 */
+  backingSize: 9,
+} as const;
+
+/** 도크 안쪽(테두리 제외) 높이 */
+export function dockInnerHeight(compact: boolean): number {
+  return dockHeight(compact) - DOCK_TAB_CELL.border * 2;
+}
+
+/** 점 자리(아이콘·라벨 아래 6pt)의 세로 중심 — 도크 안쪽 좌표 */
+export function dockDotSlotCenterY(compact: boolean): number {
+  const c = DOCK_TAB_CELL;
+  const contentH = c.iconWrapH + c.gap + c.labelH + c.gap + c.dotSlotH;
+  const top = (dockInnerHeight(compact) - contentH) / 2;
+  return top + c.iconWrapH + c.gap + c.labelH + c.gap + c.dotSlotH / 2;
+}
+
+/** 활성 점의 세로 중심 — 도크 안쪽 바닥에서 dotBottom 만큼 띄운 위치 (축소 시 dotLiftCompact 만큼 내려온다) */
+export function dockDotCenterY(compact: boolean): number {
+  const lift = compact ? DOCK_TAB_CELL.dotLiftCompact : 0;
+  return dockInnerHeight(compact) - (ORB_METRICS.dotBottom - lift) - ORB_METRICS.dotSize / 2;
+}
 
 /** 스크롤 위치 → 도크 축소 여부 (문턱에 걸치면 그대로 둔다 — 히스테리시스) */
 export function nextDockCompact(compact: boolean, y: number): boolean {

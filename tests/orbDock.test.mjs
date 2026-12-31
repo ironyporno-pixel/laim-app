@@ -10,6 +10,7 @@ import {
   DOCK_METRICS,
   DOCK_SHRINK,
   DOCK_SLOTS,
+  DOCK_TAB_CELL,
   DOCK_TAB_NAMES,
   ORB_MENU_METRICS,
   ORB_MENU_MOTION,
@@ -19,6 +20,8 @@ import {
   ORB_WRITE_KEYS,
   TAB_LABELS,
   dockCenterX,
+  dockDotCenterY,
+  dockDotSlotCenterY,
   dockHeight,
   nextDockCompact,
   orbBottomOffset,
@@ -162,6 +165,33 @@ test('오브 위치 — 도크 윗선 위로 rise 만큼 솟는다 (펴짐·축�
   assert.equal(orbMenuBottom(10), 10 + 62 + 14); // 세이프 에어리어가 없을 때의 최소 아래 여백 10
 });
 
+test('활성 탭 라임 점 — 라벨 아래 점 자리(dotSlot) 가운데에 오고 펴짐·축소 모두 라벨·테두리와 안 겹친다', () => {
+  for (const compact of [false, true]) {
+    const slot = dockDotSlotCenterY(compact);
+    const dot = dockDotCenterY(compact);
+    assert.ok(Math.abs(dot - slot) <= 0.5, `compact=${compact} dot ${dot} vs slot ${slot}`);
+    const innerH = dockHeight(compact) - DOCK_TAB_CELL.border * 2;
+    // 점 전체(위·아래 모서리)가 도크 안쪽에 들어온다 — 테두리에 닿지 않는다
+    assert.ok(dot - ORB_METRICS.dotSize / 2 >= 0 && dot + ORB_METRICS.dotSize / 2 <= innerH, `compact=${compact}`);
+    // 라벨 아래끝보다 아래에 있다 (라벨을 침범하지 않는다)
+    const contentH = DOCK_TAB_CELL.iconWrapH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.labelH;
+    const labelBottom = (innerH - (contentH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.dotSlotH)) / 2 + contentH;
+    assert.ok(dot - ORB_METRICS.dotSize / 2 >= labelBottom, `compact=${compact} dotTop ${dot - ORB_METRICS.dotSize / 2} labelBottom ${labelBottom}`);
+  }
+  // 펴짐: 60 - 7.5 - 2.5 = 50 · 축소: 48 - (7.5-6) - 2.5 = 44
+  assert.equal(dockDotCenterY(false), 50);
+  assert.equal(dockDotCenterY(true), 44);
+  assert.equal(dockDotSlotCenterY(false), 50);
+  assert.equal(dockDotSlotCenterY(true), 44);
+
+  const tab = read('src/components/TabBar.tsx');
+  assert.ok(tab.includes('styles.dotSlot'), '탭마다 점 자리를 비워 둔다');
+  assert.ok(tab.includes('styles.indicatorBacking'), '유리 테두리·광택과 분리되는 도크 바탕색 받침 위에 점');
+  assert.ok(tab.includes('backgroundColor: colors.dockBg') , '받침은 도크 바탕색');
+  assert.ok(tab.includes('[0, DOCK_TAB_CELL.dotLiftCompact]'), '축소 시 점이 함께 올라와 점 자리 중심 유지');
+  assert.ok(tab.includes('shadowOpacity: 0.85'), '점 번짐을 진하게');
+});
+
 test('퀵 액션 5줄 — 이동(커뮤니티·도구) 2줄 + 쓰기(구인 등록·구직글 쓰기·새 현장) 3줄', () => {
   assert.equal(ORB_QUICK_ACTIONS.length, 5);
   assert.deepEqual(
@@ -277,7 +307,7 @@ test('OrbQuickMenu — 스크림 · 바깥 탭·X·뒤로가기·오브 다시 �
   assert.ok(menu.includes("from 'expo-linear-gradient'"));
 });
 
-test('OrbDockButton — 입체 액체 물결 유리 구슬 PNG(384×384 투명) + 출렁이는 물결 레이어, 새 네이티브 패키지 없음', () => {
+test('OrbDockButton — 1번 물결 유리 구슬 PNG(384×384 투명) + 확실히 살아 움직이는 물결·빛줄기 + hot × 모핑', () => {
   const orb = read('src/components/OrbDockButton.tsx');
   assert.ok(orb.includes('testID="orb-dock-button"'));
   assert.ok(orb.includes('accessibilityState={{ expanded: hot }}'));
@@ -290,16 +320,46 @@ test('OrbDockButton — 입체 액체 물결 유리 구슬 PNG(384×384 투명) 
   assert.ok(!orb.includes("left: '50%'"));
   assert.ok(!orb.includes('marginLeft: -ORB_METRICS.size / 2'));
   assert.ok(orb.includes('left: 0') && orb.includes('right: 0') && orb.includes("alignItems: 'center'"));
-  // 새 에셋 4장을 그대로 쓴다
+  // 대표님 1번 확정 — 1번 물결 유리 구슬 에셋 그대로 (9번 무광 세라믹으로 바꾸지 않는다)
   for (const name of ['orb-liquid-dark.png', 'orb-liquid-light.png', 'orb-wave-front.png', 'orb-wave-front-light.png']) {
     assert.ok(orb.includes(`assets/orb/${name}`), name);
   }
+  assert.ok(!orb.includes('orb-ceramic'), '9번 세라믹 에셋으로 바꾸지 않는다');
+  assert.equal(fs.existsSync(new URL('../assets/orb/orb-ceramic-dark.png', import.meta.url)), false);
+  assert.equal(fs.existsSync(new URL('../assets/orb/orb-ceramic-light.png', import.meta.url)), false);
   assert.ok(orb.includes('AnimatedImage'), '앞·뒤 물결 레이어가 Reanimated 로 출렁인다');
   assert.ok(orb.includes('scaleX: -1'), '뒤 물결은 좌우 반전해 반대 위상');
-  // 예전 직선 타원 물결(borderWidth 타원 2줄) · 알약 glare · LinearGradient 제거
+  // 왜 '안 움직여' 보였는지 수정 — 0.5 에서 시작한 반쪽 범위를 0→1 전체 왕복으로
+  assert.ok(orb.includes('waveA.value = 0;'), '앞 물결은 0 에서 출발해 1 까지 전체 범위를 왕복');
+  assert.ok(orb.includes('waveB.value = 0;'), '뒤 물결도 0 에서 출발');
+  assert.ok(!orb.includes('waveA = useSharedValue(0.5)') && !orb.includes('waveB = useSharedValue(0.5)'), '초기값 0.5 반쪽 범위 제거');
+  // 진폭이 한눈에 보이게 — 좌우 ±12pt · 위아래 ±2.5pt · 회전 ±2.8°, 주기 2.4s/3.8s
+  assert.ok(orb.includes('const WAVE_FRONT_X = 12;'));
+  assert.ok(orb.includes('const WAVE_FRONT_Y = 2.5;'));
+  assert.ok(orb.includes('const WAVE_FRONT_ROT = 2.8;'));
+  assert.ok(orb.includes('const WAVE_BACK_X = 11;'));
+  assert.ok(orb.includes('const WAVE_FRONT_MS = 2400;'));
+  assert.ok(orb.includes('const WAVE_BACK_MS = 3800;'));
+  assert.ok(orb.includes('[-WAVE_FRONT_X, WAVE_FRONT_X]'));
+  assert.ok(orb.includes('[WAVE_FRONT_Y, -WAVE_FRONT_Y]'));
+  assert.ok(orb.includes('[WAVE_BACK_X, -WAVE_BACK_X]'));
+  assert.ok(orb.includes('interpolate(waveA.value, [0, 1], [0.8, 1])'), '앞 물결 밝기 호흡');
+  // 유리 표면 빛줄기 스캔 (LinearGradient) — 왼쪽 밖 → 오른쪽 밖으로 쓸고 지나간다
+  assert.ok(orb.includes('LinearGradient'));
+  assert.ok(orb.includes('from \'expo-linear-gradient\''));
+  assert.ok(orb.includes('sheenTilt') && orb.includes('sheenSweep'));
+  assert.ok(orb.includes('const SHEEN_FROM = -34;') && orb.includes('const SHEEN_TO = 78;'));
+  // hot → × 닫기 버튼 모핑 — 220ms ease-out scale + rotate (±45° 로 두 줄이 갈라진다)
+  assert.ok(orb.includes('const MORPH_MS = 220;'));
+  assert.ok(orb.includes('withTiming(hot ? 1 : 0, { duration: MORPH_MS, easing: Easing.out(Easing.cubic) })'));
+  assert.ok(orb.includes('testID="orb-close-x"'));
+  assert.ok(orb.includes('interpolate(morph.value, [0, 1], [0, 45])'));
+  assert.ok(orb.includes('interpolate(morph.value, [0, 1], [0, -45])'));
+  assert.ok(orb.includes('interpolate(morph.value, [0, 1], [0.5, 1])'));
+  assert.ok(orb.includes('1 - morph.value * 0.78'), 'hot 이면 물결이 은은하게 잦아든다');
+  // 예전 직선 타원 물결(borderWidth 타원 2줄) · 알약 glare 제거
   assert.ok(!orb.includes('styles.wave2'));
   assert.ok(!orb.includes('glare'));
-  assert.ok(!orb.includes('LinearGradient'));
   assert.ok(!orb.includes('borderRadius: 54'));
   // 호흡 글로우 + hot 상태
   assert.ok(orb.includes('styles.halo'));
@@ -372,11 +432,15 @@ test('오브 halo — 방사형 글로우 PNG로 교체 · 가장자리 alpha 0 
   }
 });
 
-test('오브 메뉴 맨 위 검색 — 구인구직 탭 실제 검색줄을 연다 · 기존 5줄 유지 · 390×844/작은 화면 피트', () => {
+test('오브 메뉴 맨 위 AI 검색 — 기존 HomeCommandSheet(규칙 파서 + AI 해석 + 음성) 를 연다 · 기존 5줄 유지 · 390×844/작은 화면 피트', () => {
   const menu = read('src/components/OrbQuickMenu.tsx');
   assert.ok(menu.includes('testID="orb-menu-search"'));
   assert.ok(menu.includes('onSearch'));
-  assert.ok(menu.includes('검색 — 구인구직 검색 열기'));
+  // 스파클(반짝이) + '무엇이든 말하거나 검색...' + 마이크 — 기존 AI 커맨드 시트와 같은 느낌
+  assert.ok(menu.includes('name="sparkles"'));
+  assert.ok(menu.includes('무엇이든 말하거나 검색...'));
+  assert.ok(menu.includes('name="mic"'));
+  assert.ok(menu.includes('accessibilityLabel="AI 검색 — 무엇이든 말하거나 검색"'));
   // 검색 바(head)가 그룹보다 먼저(맨 위)에 온다
   assert.ok(menu.indexOf('orb-menu-search') < menu.indexOf('groups.map'));
   // 기존 5줄 그대로
@@ -388,19 +452,33 @@ test('오브 메뉴 맨 위 검색 — 구인구직 탭 실제 검색줄을 연�
   assert.ok(h >= ORB_MENU_METRICS.head + 5 * ORB_MENU_METRICS.rowHeight, `panel ${h}`);
   assert.equal(orbMenuFits(844, 34), true);
   assert.equal(orbMenuFits(568, 0), true);
-  // TabBar 가 검색을 구인구직 탭 검색줄로 연결
+  // TabBar — 오브 메뉴 검색 → 메뉴를 닫고 HomeCommandSheet 를 TabBar 레벨에서 띄운다 (어느 탭에서든)
   const tab = read('src/components/TabBar.tsx');
   assert.ok(tab.includes('onSearch={openOrbSearch}'));
-  assert.ok(tab.includes("pathname: '/(tabs)/jobs'"));
-  assert.ok(tab.includes("search: '1'"));
-  // jobs.tsx — search=1 로 들어오면 구인 보드의 실제 검색줄을 연다
+  assert.ok(tab.includes("import { HomeCommandSheet } from './HomeCommandSheet'"));
+  assert.ok(tab.includes('useHomeCommandFlow'));
+  assert.ok(tab.includes('<HomeCommandSheet visible={commandOpen}'));
+  assert.ok(tab.includes('{...commandFlow}'));
+  assert.ok(tab.includes('setCommandOpen(true)'));
+  assert.ok(tab.includes('afterClose(() => setCommandOpen(true), 180)'), '메뉴 모달이 내려간 뒤 커맨드 시트');
+  assert.ok(!tab.includes("search: '1'"), '구인구직 인라인 검색 대신 기존 AI 검색 시트로');
+  // HomeCommandSheet · useHomeCommandFlow 는 기존 AI 흐름 그대로 (규칙 파서 · apiHomeCommand · 음성)
+  const sheet = read('src/components/HomeCommandSheet.tsx');
+  assert.ok(sheet.includes('parseHomeCommand'));
+  assert.ok(sheet.includes('apiHomeCommand'));
+  assert.ok(sheet.includes('apiHomeTranscribe'));
+  assert.ok(sheet.includes('무엇이든 말하거나 검색...'));
+  const flow = read('src/hooks/useHomeCommandFlow.ts');
+  assert.ok(flow.includes('onApplyJobFilter'));
+  assert.ok(flow.includes('onOpenDraftJob'));
+  assert.ok(flow.includes('onOpenTab'));
+  // jobs.tsx 의 기존 search=1 처리도 그대로 남아 있다 (다른 곳에서 링크할 수 있으니)
   const jobs = read('src/app/(tabs)/jobs.tsx');
   assert.ok(jobs.includes("params.search !== '1'"));
   assert.ok(jobs.includes('setSearchOpen(true)'));
-  assert.ok(jobs.includes('setBoard(\'jobs\')'));
 });
 
-test('공정 필터 — 한 줄 유리 캡슐 바 · 1px 세로 구분선 · 전체 ⌄ 회전(200ms) · 패널 펼침/접힘(220ms) · withTiming 글로우', () => {
+test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정 · 1px 세로 구분선 · 회전(200ms) · 패널 펼침/접힘(220ms) · withTiming 글로우', () => {
   const bar = read('src/components/ProcessBar.tsx');
   assert.ok(bar.includes('const CAP_H = 60'));
   assert.ok(bar.includes('const DIV_W = 1'));
@@ -419,12 +497,27 @@ test('공정 필터 — 한 줄 유리 캡슐 바 · 1px 세로 구분선 · 전
   assert.ok(bar.includes('testID="process-more-panel"'));
   // 세로 구분선 + 하나의 캡슐 + reduceMotion
   assert.ok(bar.includes('styles.divider'));
+  assert.ok(bar.includes('styles.allDivider'));
   assert.ok(bar.includes('styles.capsule'));
   assert.ok(bar.includes('reduceMotion'));
+  // 전체 ⌄ 는 캡슐 왼쪽 고정 칸(스크롤 밖) — 가로로 넘겨도 사라지지 않는다 (IMG_5401)
+  assert.ok(bar.includes('const ALL_W = 66;'));
+  assert.ok(bar.includes('REST_FILTERS = PROCESS_FILTERS.filter((p) => p !== \'전체\')'));
+  assert.ok(bar.includes('testID="process-all"'));
+  assert.ok(bar.includes('styles.allCell') && bar.includes('styles.allGlow') && bar.includes('styles.allBtn'));
+  assert.ok(bar.indexOf('testID="process-all"') < bar.indexOf('<ScrollView\n'), '전체 칸이 ScrollView 바깥(왼쪽 고정)');
+  assert.ok(bar.includes('REST_FILTERS.map'), '스크롤 영역은 나머지 공정만 그린다');
+  assert.ok(bar.includes('opacity: anyOn ? 1 : 0'), '전체 선택 시 스크롤 영역 글로우는 숨김');
+  assert.ok(bar.includes('PROCESS_FILTERS.indexOf(value) - 1'), '전체가 빠진 만큼 선택 인덱스 보정');
   // 구인·구직 공통 — jobs.tsx 의 두 보드가 같은 ProcessBar(key={board}) 를 쓴다
   const jobs = read('src/app/(tabs)/jobs.tsx');
   assert.equal((jobs.match(/<ProcessBar/g) || []).length, 1);
   assert.ok(jobs.includes('key={board}'));
+  // 브랜드 문구 도크 겹침 (IMG_5401) — 짧은 목록에서도 도크 위로 올라오게 flexGrow + marginTop auto
+  assert.ok(jobs.includes('flexGrow: 1'));
+  assert.ok(jobs.includes("marginTop: 'auto'"));
+  assert.ok(jobs.includes('styles.footWrap'));
+  assert.equal((jobs.match(/<View style=\{styles\.footWrap\}>/g) || []).length, 2, '구인·구직 둘 다 footWrap');
 });
 
 test('카드 스타일 — 구인·구직 모두 얇은 반투명 유리 테두리 + 하단 라임 림 글로우 · 배경 빛줄기 없음', () => {

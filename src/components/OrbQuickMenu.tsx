@@ -121,7 +121,7 @@ export function OrbQuickMenu({
   reduceMotion: boolean;
   onClose: () => void;
   onPick: (key: OrbQuickKey) => void;
-  /** 맨 위 검색 바 — 구인구직 탭의 실제 검색줄을 연다 */
+  /** 맨 위 AI 검색 바 — 기존 홈 커맨드 시트(HomeCommandSheet: 규칙 파서 + AI 해석 + 음성 마이크)를 연다 */
   onSearch: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
@@ -205,7 +205,7 @@ export function OrbQuickMenu({
             wide && { left: Math.max(16, Math.round((winW - 420) / 2)), right: Math.max(16, Math.round((winW - 420) / 2)) },
             panelStyle,
           ]}>
-          {/* 맨 위 검색 바 — 누르면 구인구직 탭의 실제 검색줄이 열린다 (가짜 버튼 아님) */}
+          {/* 맨 위 AI 검색 바 — 누르면 기존 AI 검색·음성 시트(HomeCommandSheet)가 바로 올라온다 */}
           <View style={styles.head}>
             <PressableScale
               onPress={onSearch}
@@ -214,13 +214,14 @@ export function OrbQuickMenu({
               style={styles.searchPill}
               testID="orb-menu-search"
               accessibilityRole="button"
-              accessibilityLabel="검색 — 구인구직 검색 열기">
-              <Ionicons name="search" size={16} color={colors.limeInk} />
+              accessibilityLabel="AI 검색 — 무엇이든 말하거나 검색">
+              <Ionicons name="sparkles" size={16} color={colors.limeInk} />
               <Text style={styles.searchText} numberOfLines={1}>
-                공고 · 구직 · 동네 검색
+                무엇이든 말하거나 검색...
               </Text>
               <View style={styles.searchGo}>
-                <Text style={styles.searchGoText}>검색</Text>
+                <Ionicons name="mic" size={13} color={colors.limeInk} />
+                <Text style={styles.searchGoText}>AI</Text>
               </View>
             </PressableScale>
             <PressableScale
@@ -332,10 +333,12 @@ const makeStyles = () =>
     },
     searchGo: {
       height: 26,
-      paddingHorizontal: 10,
+      paddingHorizontal: 9,
       borderRadius: 13,
+      flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
+      gap: 3,
       backgroundColor: colors.limeDim,
       borderWidth: 1,
       borderColor: colors.cardAccent,

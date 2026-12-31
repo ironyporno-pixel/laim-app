@@ -15,6 +15,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { HomeCommandSheet } from './HomeCommandSheet';
 import { LoginSheet } from './LoginSheet';
 import { OrbDockButton } from './OrbDockButton';
 import { OrbQuickMenu } from './OrbQuickMenu';
@@ -23,6 +24,7 @@ import type { IoniconName } from './Buttons';
 import {
   DOCK_METRICS,
   DOCK_SLOTS,
+  DOCK_TAB_CELL,
   DOCK_TAB_NAMES,
   ORB_METRICS,
   ORB_QUICK_ACTIONS,
@@ -33,6 +35,7 @@ import {
 } from '@/domain/orbDock';
 import { DOCK_SIDE, DOCK_WRAP_PAD_TOP, dockBottomSpace } from '@/domain/plusMenuLayout';
 import { RAIL_WIDTH } from '@/domain/layout';
+import { useHomeCommandFlow } from '@/hooks/useHomeCommandFlow';
 import { useLayout } from '@/hooks/useLayout';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { unreadTotal, useApp } from '@/store/AppStore';
@@ -121,6 +124,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const settingsOpen = useSettingsSheetOpen();
   const [loginOpen, setLoginOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  /** 오브 메뉴 맨 위 AI 검색 → 기존 HomeCommandSheet(규칙 파서 + AI 해석 + 음성 마이크) */
+  const [commandOpen, setCommandOpen] = useState(false);
+  const commandFlow = useHomeCommandFlow();
   const [tabLayouts, setTabLayouts] = useState<Partial<Record<DockTabName, { x: number; w: number }>>>({});
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   /** 체험 모드에서 로그인을 마치면 이어서 열 화면 */
@@ -202,7 +208,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     opacity: indOpacity.value,
     transform: [
       { translateX: indX.value },
-      { translateY: interpolate(compactSv.value, [0, 1], [0, 3]) },
+      // 도크가 62→50 으로 줄면 점도 함께 올라와 라벨·테두리와 겹치지 않는다 (점 자리 중심 유지)
+      { translateY: interpolate(compactSv.value, [0, 1], [0, DOCK_TAB_CELL.dotLiftCompact]) },
     ],
   }));
 
@@ -300,18 +307,14 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     [afterClose, emitter, headerOverlay, mode, navigateToTab, router, routes, settingsOpen],
   );
 
-  /** 오브 메뉴 맨 위 검색 바 — 구인구직 탭으로 옮겨 실제 검색줄을 연다 (`/jobs?board=jobs&search=1`) */
+  /** 오브 메뉴 맨 위 AI 검색 바 — 메뉴를 닫고 기존 AI 검색·음성 시트(HomeCommandSheet)를 올린다 */
   const openOrbSearch = useCallback(() => {
     setMenuOpen(false);
     if (headerOverlay) setHeaderOverlay(null);
     if (settingsOpen) setSettingsSheetOpen(false);
-    afterClose(() => {
-      router.navigate({
-        pathname: '/(tabs)/jobs',
-        params: { board: 'jobs', search: '1', t: String(Date.now()) },
-      } as never);
-    }, 80);
-  }, [afterClose, headerOverlay, router, settingsOpen]);
+    // 메뉴 모달이 완전히 내려간 뒤 AI 커맨드 시트를 띄운다 (iOS 에서 두 Modal 이 겹치지 않게)
+    afterClose(() => setCommandOpen(true), 180);
+  }, [afterClose, headerOverlay, settingsOpen]);
 
   const bottomSpace = dockBottomSpace(insets.bottom);
 
@@ -372,7 +375,10 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
 
             {/* 활성 탭 인디케이터 — 풍선·막대 없이 작은 라임 점 하나만 (탭 칸 가운데 정렬로 점이 탭 중심을 따라간다) */}
             <Animated.View pointerEvents="none" style={[styles.indicator, indStyle]}>
-              <View testID="tabbar-indicator" style={styles.indicatorDot} />
+              {/* 유리 테두리·광택과 분리되도록 도크 바탕색의 작은 받침 위에 점을 얹는다 */}
+              <View style={styles.indicatorBacking}>
+                <View testID="tabbar-indicator" style={styles.indicatorDot} />
+              </View>
             </Animated.View>
 
             {/* 도크 4탭 — 풍선(알약 배경) 없이 아이콘·라벨 색만 바뀐다 (활성 표시는 위 인디케이터가 한다) */}
@@ -403,6 +409,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
                   <Text style={[styles.label, focused && styles.labelActive]} numberOfLines={1}>
                     {label}
                   </Text>
+                  {/* 점 자리 — 활성 점이 라벨·테두리와 겹치지 않게 항상 같은 높이를 비워 둔다 (펴짐·축소 모두) */}
+                  <View pointerEvents="none" style={styles.dotSlot} />
                 </PressableScale>
               );
             })}
@@ -428,6 +436,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         onPick={pickOrbAction}
         onSearch={openOrbSearch}
       />
+
+      {/* 오브 메뉴 맨 위 AI 검색 → 기존 홈 커맨드 시트 — 어느 탭에서 오브를 열어도 그대로 동작한다 */}
+      <HomeCommandSheet visible={commandOpen} onClose={() => setCommandOpen(false)} {...commandFlow} />
 
       <LoginSheet
         visible={loginOpen}
@@ -503,18 +514,28 @@ const makeStyles = () =>
       bottom: 0,
       alignItems: 'center',
     },
-    /** 활성 탭 아래 작은 라임 점 5×5 — 은은한 라임 번짐만 살짝, 둥근 배경 박스 없음 */
-    indicatorDot: {
+    /** 활성 점 받침 — 유리 테두리·광택과 분리되도록 도크 바탕색의 작은 원(9×9) 위에 점을 얹는다 */
+    indicatorBacking: {
       position: 'absolute',
-      bottom: ORB_METRICS.dotBottom,
+      bottom: ORB_METRICS.dotBottom - (DOCK_TAB_CELL.backingSize - ORB_METRICS.dotSize) / 2,
+      width: DOCK_TAB_CELL.backingSize,
+      height: DOCK_TAB_CELL.backingSize,
+      borderRadius: 99,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.dockBg,
+    },
+    /** 활성 탭 아래 작은 라임 점 5×5 — 진한 받침 위에 또렷한 라임 + 번짐 */
+    indicatorDot: {
       width: ORB_METRICS.dotSize,
       height: ORB_METRICS.dotSize,
       borderRadius: 99,
       backgroundColor: colors.limeInk,
       shadowColor: colors.lime,
-      shadowOpacity: 0.5,
-      shadowRadius: 6,
+      shadowOpacity: 0.85,
+      shadowRadius: 5,
       shadowOffset: { width: 0, height: 0 },
+      elevation: 4,
     },
     orbSlot: {
       width: ORB_METRICS.slotWidth,
@@ -525,8 +546,11 @@ const makeStyles = () =>
       height: '100%',
       alignItems: 'center',
       justifyContent: 'center',
-      paddingBottom: 4,
       gap: DOCK_METRICS.iconGap,
+    },
+    /** 라벨 아래 활성 점이 들어갈 자리 (6pt) — 아이콘·라벨·점 세 줄이 도크 높이 50 에서도 겹치지 않는다 */
+    dotSlot: {
+      height: DOCK_TAB_CELL.dotSlotH,
     },
     iconWrap: {
       width: DOCK_METRICS.iconSize + 10,

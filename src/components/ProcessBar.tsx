@@ -28,6 +28,10 @@ const IND_W = 58;
 const IND_H = 46;
 /** 스크롤 내용 좌우 여백 2 + 칸 안에서 글로우를 가운데 맞추는 3 */
 const IND_INSET = 2 + (ITEM_W - IND_W) / 2;
+/** 왼쪽 고정 `전체 ⌄` 칸 너비 — 가로 스크롤해도 화면 밖으로 사라지지 않는다 */
+const ALL_W = 66;
+/** 스크롤 영역에 그리는 공정 — 맨 앞 `전체` 는 왼쪽 고정 칸에 따로 그린다 */
+const REST_FILTERS = PROCESS_FILTERS.filter((p) => p !== '전체');
 /** 전체 ⌄ 화살표 회전 200ms · 패널 펼침 220ms / 접힘 160ms (ease-out) */
 const ARROW_MS = 200;
 const PANEL_MS = 220;
@@ -45,6 +49,8 @@ interface ProcessBarProps {
  *
  * · 네모 타일 24개 대신 **하나의 둥근 유리 캡슐** 안에 `전체 ⌄ | 목공 | 전기 | 타일 | 도배 | …` 를
  *   1px 세로 구분선으로 나눠 담고, 가로로 넘기며 고른다 (공정 24개 전부 그대로).
+ * · **`전체 ⌄` 는 캡슐 왼쪽에 고정**(오른쪽 1px 세로 구분선) — 나머지 공정만 오른쪽 스크롤 영역에서
+ *   가로로 넘긴다. 도배를 골라 스크롤이 밀려도 `전체 ⌄` 는 화면 왼쪽에 그대로 남아 있다 (2026-12-31 실기기 `IMG_5401`).
  * · 고른 공정 칸 뒤에서 **라임 글로우 캡슐**(은은한 라임 바탕 + 하단 라임 언더라인 + 번짐)이
  *   `withTiming` 220ms 로 부드럽게 따라간다. 캡슐 바닥에는 얇은 라임 림 글로우.
  * · 맨 앞 `전체 ⌄` 를 누르면 화살표가 0°↔180° (200ms ease-out) 돌고, 아래 `공정 선택` 패널이
@@ -64,7 +70,7 @@ export function ProcessBar({ value, onChange, onExpandedChange }: ProcessBarProp
   const [scrollX, setScrollX] = useState(0);
   const [layoutW, setLayoutW] = useState(0);
 
-  const selectedIdx = Math.max(0, PROCESS_FILTERS.indexOf(value));
+  const selectedIdx = Math.max(0, PROCESS_FILTERS.indexOf(value) - 1);
   const indicatorX = useSharedValue(IND_INSET + selectedIdx * STEP);
   const arrow = useSharedValue(0);
   const panel = useSharedValue(0);
@@ -154,7 +160,7 @@ export function ProcessBar({ value, onChange, onExpandedChange }: ProcessBarProp
 
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: indicatorX.value }],
-    opacity: anyOn || allOn ? 1 : 0,
+    opacity: anyOn ? 1 : 0,
   }));
   const arrowStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${interpolate(arrow.value, [0, 1], [0, 180])}deg` }],
@@ -175,8 +181,9 @@ export function ProcessBar({ value, onChange, onExpandedChange }: ProcessBarProp
       scrollRef.current?.scrollTo({ x: 0, animated: !reduceMotion });
       return;
     }
+    // 스크롤 영역에서는 `전체` 가 빠져 있어 한 칸씩 당겨진다
     scrollRef.current?.scrollTo({
-      x: Math.max(0, idx * STEP - ITEM_W * 1.5),
+      x: Math.max(0, (idx - 1) * STEP - ITEM_W * 1.5),
       animated: !reduceMotion,
     });
   }, [value, expanded, reduceMotion]);
@@ -210,6 +217,37 @@ export function ProcessBar({ value, onChange, onExpandedChange }: ProcessBarProp
           end={{ x: 1, y: 0 }}
           style={styles.capsuleRim}
         />
+        {/* ── 왼쪽 고정 `전체 ⌄` — 가로 스크롤해도 화면 밖으로 사라지지 않는다 ── */}
+        <View style={styles.allCell}>
+          {allOn || expanded ? (
+            <View pointerEvents="none" style={styles.allGlow}>
+              <View style={styles.indicatorBar} />
+            </View>
+          ) : null}
+          <PressableScale
+            onPress={() => {
+              setAllPicked(true);
+              onChange('전체');
+              changeExpanded(!expanded);
+            }}
+            haptic="selection"
+            testID="process-all"
+            style={styles.allBtn}
+            accessibilityRole="button"
+            accessibilityState={{ selected: allOn, expanded }}
+            accessibilityLabel="전체 공정 보기">
+            <Ionicons name={processIcon('전체')} size={20} color={colors.limeInk} />
+            <View style={styles.itemLabelRow}>
+              <Text style={styles.itemLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                전체
+              </Text>
+              <Animated.View style={arrowStyle}>
+                <Ionicons name="chevron-down" size={11} color={colors.ink3} />
+              </Animated.View>
+            </View>
+          </PressableScale>
+        </View>
+        <View pointerEvents="none" style={styles.allDivider} />
         <ScrollView
           ref={scrollRef}
           horizontal
@@ -224,37 +262,23 @@ export function ProcessBar({ value, onChange, onExpandedChange }: ProcessBarProp
           <Animated.View pointerEvents="none" testID="process-indicator" style={[styles.indicator, indicatorStyle]}>
             <View style={styles.indicatorBar} />
           </Animated.View>
-          {PROCESS_FILTERS.map((p, i) => {
-            const isAll = p === '전체';
-            const on = isAll ? allOn : value === p;
+          {REST_FILTERS.map((p, i) => {
+            const on = value === p;
             return (
               <React.Fragment key={p}>
                 {i > 0 ? <View pointerEvents="none" style={styles.divider} /> : null}
                 <PressableScale
-                  onPress={() => {
-                    if (isAll) {
-                      setAllPicked(true);
-                      onChange('전체');
-                      changeExpanded(!expanded);
-                    } else {
-                      pick(p);
-                    }
-                  }}
+                  onPress={() => pick(p)}
                   haptic="selection"
                   style={styles.item}
                   accessibilityRole="button"
-                  accessibilityState={{ selected: on, expanded: isAll ? expanded : undefined }}
-                  accessibilityLabel={isAll ? '전체 공정 보기' : `${p} 공정`}>
+                  accessibilityState={{ selected: on, expanded: undefined }}
+                  accessibilityLabel={`${p} 공정`}>
                   <Ionicons name={processIcon(p)} size={20} color={colors.limeInk} />
                   <View style={styles.itemLabelRow}>
                     <Text style={styles.itemLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                       {p}
                     </Text>
-                    {isAll ? (
-                      <Animated.View style={arrowStyle}>
-                        <Ionicons name="chevron-down" size={11} color={colors.ink3} />
-                      </Animated.View>
-                    ) : null}
                   </View>
                 </PressableScale>
               </React.Fragment>
@@ -345,6 +369,47 @@ const makeStyles = () =>
     borderColor: colors.line2,
     overflow: 'hidden',
     position: 'relative',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  /** 왼쪽 고정 `전체` 칸 — 가로 스크롤 영역 밖에 따로 선다 */
+  allCell: {
+    width: ALL_W,
+    height: CAP_H - 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  allBtn: {
+    width: ALL_W - 8,
+    height: CAP_H - 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  /** `전체` 를 눌렀거나 펼침 패널이 열렸을 때의 라임 글로우 — 스크롤 영역의 선택 글로우와 같은 모양 */
+  allGlow: {
+    position: 'absolute',
+    left: 3,
+    right: 3,
+    top: (CAP_H - 2 - IND_H) / 2,
+    height: IND_H,
+    borderRadius: 17,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    shadowColor: colors.lime,
+    shadowOpacity: 0.55,
+    shadowRadius: 9,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 6,
+  },
+  /** 고정 `전체` 칸과 스크롤 공정들 사이 1px 세로 구분선 */
+  allDivider: {
+    width: DIV_W,
+    height: 24,
+    backgroundColor: colors.line2,
   },
   capsuleRim: {
     position: 'absolute',
@@ -354,7 +419,7 @@ const makeStyles = () =>
     height: 1.5,
   },
   scroll: {
-    flexGrow: 1,
+    flex: 1,
   },
   scrollContent: {
     flexDirection: 'row',

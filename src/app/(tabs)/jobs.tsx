@@ -360,7 +360,10 @@ export default function JobsScreen() {
                       </View>
                     ))}
                   </View>
-                  <BrandFoot />
+                  {/* 목록이 짧아도 브랜드 문구가 반투명 도크 밑에 겹치지 않게 맨 아래로 밀어 둔다 (IMG_5401) */}
+                  <View style={styles.footWrap}>
+                    <BrandFoot />
+                  </View>
                 </>
               )}
               </View>
@@ -423,7 +426,9 @@ export default function JobsScreen() {
                     </View>
                   ))}
                 </View>
-                <BrandFoot />
+                <View style={styles.footWrap}>
+                  <BrandFoot />
+                </View>
               </View>
             </>
           )}
@@ -466,6 +471,12 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 4,
     paddingBottom: 120,
+    /** 목록이 짧아도 화면 높이를 채워 브랜드 문구가 도크 위로 올라오게 한다 */
+    flexGrow: 1,
+  },
+  /** 브랜드 문구를 스크롤 내용 맨 아래로 밀어 둔다 — 짧은 목록에서 반투명 도크에 겹치던 문제 해결 */
+  footWrap: {
+    marginTop: 'auto',
   },
   /** 검색 버튼만 남은 줄 — 버튼 높이(42)에 맞춰 줄을 줄이고 아래 탭 줄과 붙지 않게 여백을 둔다 */
   myJobsBtn: {
@@ -563,9 +574,10 @@ const styles = themedStyles(() => StyleSheet.create({
   list: {
     gap: 10,
   },
-  /** 구인·구직 목록 본문 — 섹션·카드 묶음 */
+  /** 구인·구직 목록 본문 — 섹션·카드 묶음. 남는 높이를 채워 브랜드 문구를 맨 아래로 밀 수 있게 flexGrow */
   jobsBody: {
     position: 'relative',
+    flexGrow: 1,
   },
   /** 폴드 펼침·태블릿 — 2열/3열 카드 그리드 (카드 폭은 화면 폭에서 계산해 넣는다) */
   listGrid: {
