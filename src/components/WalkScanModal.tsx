@@ -115,13 +115,17 @@ type Props = {
   roomSummary?: RoomPlanSummary | null;
   /** 뷰어의 '물량 계산기로' — 물량 계산기 탭으로 보내기 */
   onGoCalc?: () => void;
+  /** 「360° 로드뷰로 만들기」 — 걷기 스캔을 마치면 한 번 누르면 바로 자동 로드뷰가 만들어져 열린다 */
+  onMakeRoadview?: () => void;
 };
 
-export function WalkScanModal({ onClose, roomSummary }: Props) {
+export function WalkScanModal({ onClose, roomSummary, onMakeRoadview }: Props) {
   useThemeVersion();
   useKeepAwake();
   const CaptureView = useMemo(() => getWalkCaptureView(), []);
   const viewRef = useRef<WalkCaptureRef>(null);
+  /** 걷기 스캔 저장(AsyncStorage) — 「360° 로드뷰로 만들기」가 저장이 끝난 뒤 이어지도록 기다린다 */
+  const savePromiseRef = useRef<Promise<void> | null>(null);
 
   // 앱 전역 백그라운드 3D 생성 매니저 — 모달이 닫혀도 서버 켜기·업로드·폴링을 이어서 돌린다
   // GPU(서버) 3D 잡은 끔 — 모달 열림 상태만 매니저에 알린다 (완료 배너 중복 방지)
@@ -402,7 +406,7 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
       setStopResult(res);
       setResumeNote(null);
       // 모은 프레임을 기기에 기록 — 앱을 닫았다 열어도 다시 3D를 만들거나 진행 중인 잡을 이어 본다
-      void saveLastWalkScan(res, quality, null);
+      savePromiseRef.current = saveLastWalkScan(res, quality, null);
       setPhase('confirm');
     } catch {
       setErrorText('스캔을 마무리하지 못했어요. 다시 시도해 주세요.');
@@ -549,8 +553,12 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
     void makeSplat();
   };
   // 하단 한 줄 — 온디바이스(폰 안) 안내. GPU 서버 상태 문구는 쓰지 않는다
+  // 걷기 스캔 → 360° 로드뷰로 이어지는 화면에서는 [360° 로드뷰로 만들기]가 주 버튼이다
+  const canRoadview = !!onMakeRoadview && count >= WALK_MIN_FRAMES && arFrames > 0;
   let serverBadge: { text: string; dot: string } | null = null;
-  if (!bakeResult) {
+  if (canRoadview) {
+    serverBadge = { text: '걷기 스캔 그대로 360° 로드뷰를 자동으로 만들어요 · 요금 0원', dot: colors.lime };
+  } else if (!bakeResult) {
     if (!onDeviceAvailable) {
       serverBadge = { text: walkOnDevice3dErrorText('unsupported'), dot: colors.gold };
     } else if (!meshSaved || arFrames === 0) {
@@ -1037,7 +1045,23 @@ export function WalkScanModal({ onClose, roomSummary }: Props) {
                     <Text style={styles.serverBadgeText}>{serverBadge.text}</Text>
                   </View>
                 ) : null}
-                {bakeResult?.usdz ? null : (
+                {canRoadview ? (
+                  <PressableScale
+                    onPress={() => {
+                      const go = () => onMakeRoadview?.();
+                      const p = savePromiseRef.current;
+                      if (p) void p.catch(() => {}).then(go);
+                      else go();
+                    }}
+                    style={styles.confirmPrimary}
+                    haptic="medium"
+                    accessibilityRole="button"
+                    accessibilityLabel="360° 로드뷰로 만들기"
+                  >
+                    <Ionicons name="footsteps-outline" size={21} color={colors.onLime} />
+                    <Text style={styles.confirmPrimaryText}>360° 로드뷰로 만들기</Text>
+                  </PressableScale>
+                ) : bakeResult?.usdz ? null : (
                   <PressableScale
                     onPress={onPrimaryPress}
                     style={[styles.confirmPrimary, primaryDisabled && styles.primaryBtnOff]}

@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as Haptics from 'expo-haptics';
+import { useRouter } from 'expo-router';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -64,6 +65,7 @@ const PANEL_TOP_GAP = 8;
 
 export function Lidar3DTool({ onClose }: { onClose: () => void }) {
   useKeepAwake();
+  const router = useRouter();
   const guide = useToolGuide('lidar3d');
   const { notify } = useApp();
   const { height: winH } = useWindowDimensions();
@@ -282,6 +284,12 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
     onClose();
   }, [onClose]);
 
+  // 걷기 스캔(사진 모드 · 360° 로드뷰)을 마친 뒤 → 360° 로드뷰 도구에서 자동 로드뷰를 바로 연다
+  const openAutoRoadview = useCallback(() => {
+    setPhotoMode(false);
+    router.replace({ pathname: '/tool/[id]', params: { id: 'tour', auto: '1' } } as never);
+  }, [router]);
+
   /* ── 도구 공통 가이드 시트 (처음 안내 · ? 설명서) ── */
   const guideSheets = (
     <>
@@ -309,7 +317,7 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
   /* ── 빌드 28 이전 바이너리(온디바이스 3D 네이티브 함수 없음) — 사진 모드(걷기 스캔)로 안내 ── */
   if (!onDeviceAvailable) {
     if (photoMode) {
-      return <WalkScanModal onClose={() => setPhotoMode(false)} />;
+      return <WalkScanModal onClose={() => setPhotoMode(false)} onMakeRoadview={openAutoRoadview} />;
     }
     return (
       <View style={styles.root}>
@@ -338,7 +346,7 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
   /* ── LiDAR 없는 기기 — “이 기기는 사진 모드로 스캔돼요” + 기존 걷기 스캔(360° 로드뷰) 대안 ── */
   if (!lidarSupported) {
     if (photoMode) {
-      return <WalkScanModal onClose={() => setPhotoMode(false)} />;
+      return <WalkScanModal onClose={() => setPhotoMode(false)} onMakeRoadview={openAutoRoadview} />;
     }
     return (
       <View style={styles.root}>

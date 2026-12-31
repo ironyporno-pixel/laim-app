@@ -19,15 +19,18 @@ import {
   addSpot,
   createTour,
   deserializeTours,
+  ignoreTourGap,
   removeLink,
   removeSpot,
   removeTour,
   serializeTours,
+  setTourGaps,
   updateSpot,
   updateTour,
   type AddLinkInput,
   type Tour,
   type TourFloor,
+  type TourGap,
   type TourPhotoType,
   type TourSpot,
 } from './tourStore';
@@ -244,6 +247,32 @@ export async function removeLinkInStore(
   if (!res.removed) return { list, tour: res.tour, removed: false, stored: false };
   const stored = await persistTours(res.list);
   return { list: res.list, tour: res.tour, removed: true, stored };
+}
+
+/** 자동 로드뷰가 찾은 빈 구간(안 찍힌 곳) 목록을 투어에 붙여 저장한다 */
+export async function setTourGapsInStore(
+  list: Tour[],
+  tourId: string,
+  gaps: TourGap[],
+): Promise<{ list: Tour[]; tour: Tour | null; stored: boolean }> {
+  const res = setTourGaps(list, tourId, gaps);
+  if (!res.tour) return { list, tour: null, stored: false };
+  const stored = await persistTours(res.list);
+  return { list: res.list, tour: res.tour, stored };
+}
+
+/** 빈 구간을 「여기는 안 찍어요」로 닫아 저장한다 — 투어를 다시 열어도 다시 뜨지 않는다 */
+export async function ignoreTourGapInStore(
+  list: Tour[],
+  tourId: string,
+  gapId: string,
+): Promise<{ list: Tour[]; tour: Tour | null; stored: boolean }> {
+  const before = list.find((t) => t.id === tourId);
+  const res = ignoreTourGap(list, tourId, gapId);
+  if (!res.tour || !before) return { list, tour: res.tour, stored: false };
+  if ((before.ignoredGaps ?? []).includes(gapId.trim())) return { list, tour: res.tour, stored: true };
+  const stored = await persistTours(res.list);
+  return { list: res.list, tour: res.tour, stored };
 }
 
 export { TOUR_FLOORS };

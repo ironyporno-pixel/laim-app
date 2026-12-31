@@ -78,6 +78,7 @@ type WalkScanModalComponent = React.ComponentType<{
   onClose: () => void;
   roomSummary?: RoomPlanSummary | null;
   onGoCalc?: () => void;
+  onMakeRoadview?: () => void;
 }>;
 
 /**
@@ -1360,6 +1361,11 @@ export function ScanTool({
               setWalkOpen(false);
               // 걷기 스캔을 마치고 돌아왔는지 확인 → 주 버튼이 「최근 걷기 스캔으로 로드뷰 만들기」로 바뀐다
               refreshRecentWalk();
+            }}
+            onMakeRoadview={() => {
+              // 걷기 스캔 결과 버튼 한 번 → 바로 자동 로드뷰(파노라마·화살표·계단 자동)로 이어서 열기
+              setWalkOpen(false);
+              openTours(true);
             }}
             roomSummary={scans[0]?.summary ?? null}
             onGoCalc={

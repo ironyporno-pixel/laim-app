@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import {
   Alert,
@@ -16,10 +16,12 @@ import {
 import { PressableScale } from '@/components/PressableScale';
 import { AutoRoadviewModal } from '@/components/AutoRoadviewModal';
 import { RoadviewTourViewer } from '@/components/RoadviewTourViewer';
+import { TourShareModal } from '@/components/TourShareModal';
 import { TourSweepModal, type TourSweepMeta, type TourSweepPick } from '@/components/TourSweepModal';
 import {
   TOUR_FLOORS,
   TOUR_SHOOT_TIP,
+  activeTourGaps,
   checklistItems,
   countLinks,
   formatTourDate,
@@ -35,6 +37,7 @@ import {
   addSpotToStore,
   createTourInStore,
   deleteTourFromStore,
+  ignoreTourGapInStore,
   loadTours,
   removeLinkInStore,
   removeSpotFromStore,
@@ -70,6 +73,7 @@ function tick() {
 
 export function TourTool() {
   useThemeVersion();
+  const router = useRouter();
   // 3D 스캔 미지원 화면의 「최근 걷기 스캔으로 로드뷰 만들기」로 들어오면(?auto=1) 자동 로드뷰를 바로 연다
   const params = useLocalSearchParams<{ auto?: string }>();
   const [tours, setTours] = useState<Tour[]>([]);
@@ -89,6 +93,8 @@ export function TourTool() {
   const [sweep, setSweep] = useState<{ tourId: string; name: string } | null>(null);
   /** 자동 로드뷰 — 최근 걷기 스캔 한 번으로 지점·파노라마·화살표를 자동으로 만든다 */
   const [autoOpen, setAutoOpen] = useState(false);
+  /** 공유 링크 모달 — 투어 상세의 「공유 링크 만들기」 */
+  const [shareTourId, setShareTourId] = useState<string | null>(null);
   useEffect(() => {
     if (params?.auto === '1') setAutoOpen(true);
   }, [params?.auto]);
@@ -317,6 +323,22 @@ export function TourTool() {
     return res.tour;
   };
 
+  /** 안 찍힌 곳 닫기 — 「여기는 안 찍어요」를 누르면 투어에 저장되어 다시 안 뜨다 */
+  const handleIgnoreGap = async (tourId: string, gapId: string): Promise<Tour | null> => {
+    const res = await ignoreTourGapInStore(toursRef.current, tourId, gapId);
+    if (!res.tour) return null;
+    apply(res.list);
+    return res.tour;
+  };
+
+  /** 「다시 찍으러 가기」 — 뷰어를 닫고 걷기 스캔 화면으로 (거기서 한 번 더 걸으면 새 로드뷰가 만들어져요) */
+  const handleReshoot = (tourId: string) => {
+    tick();
+    setViewer(null);
+    void tourId;
+    router.push({ pathname: '/tool/[id]', params: { id: 'scan' } } as never);
+  };
+
   /* ───────── 자동 로드뷰 (걷기 스캔 한 번 → 지점·파노라마·화살표 자동) ───────── */
 
   const handleAutoCreated = useCallback(async (tourId: string) => {
@@ -394,7 +416,8 @@ export function TourTool() {
                   {tour.name}
                 </Text>
                 <Text style={styles.tourMeta}>
-                  지점 {spotCount}곳 · 화살표 {linkCount}개 · {formatTourDate(tour.updatedAt)}
+                  지점 {spotCount}곳 · 화살표 {linkCount}개
+                  {activeTourGaps(tour).length > 0 ? ` · 안 찍힌 곳 ${activeTourGaps(tour).length}곳` : ''} · {formatTourDate(tour.updatedAt)}
                 </Text>
               </View>
               <PressableScale onPress={() => beginRename(tour)} style={styles.iconBtn} haptic="light" accessibilityLabel="투어 이름 바꾸기">
@@ -577,6 +600,39 @@ export function TourTool() {
           </View>
         </View>
 
+        {/* 안 찍힌 곳 — 한 번 닫으면 다시 안 뜨는 안내 (강제하지 않음) */}
+        {activeTourGaps(tour).length > 0 ? (
+          <View style={styles.card}>
+            <View style={styles.headRow}>
+              <Text style={styles.cardTitle}>안 찍힌 곳 ({activeTourGaps(tour).length})</Text>
+              <PressableScale onPress={() => handleReshoot(tour.id)} style={styles.startMini} haptic="medium">
+                <Ionicons name="walk-outline" size={13} color={colors.onLime} />
+                <Text style={styles.startMiniText}>다시 찍으러 가기</Text>
+              </PressableScale>
+            </View>
+            {activeTourGaps(tour).map((g) => (
+              <View key={g.id} style={styles.gapRow}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.gapTitle} numberOfLines={1}>
+                    {g.floor ? `${g.floor} · ` : ''}
+                    {g.title}
+                  </Text>
+                  <Text style={styles.gapHint}>{g.hint}</Text>
+                </View>
+                <PressableScale
+                  onPress={() => void handleIgnoreGap(tour.id, g.id)}
+                  style={styles.gapBtn}
+                  haptic="light"
+                  disabled={busy}
+                >
+                  <Ionicons name="eye-off-outline" size={14} color={colors.ink2} />
+                  <Text style={styles.smallBtnText}>여기는 안 찍어요</Text>
+                </PressableScale>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
         {/* 찍은 지점 목록 */}
         <View style={styles.card}>
           <View style={styles.headRow}>
@@ -711,6 +767,13 @@ export function TourTool() {
         <Text style={styles.hintBottom}>
           360° 한 바퀴 촬영본은 좌우로 끝없이 돌려 볼 수 있어요. 사진 한 장으로 찍어도 그대로 투어를 만들 수 있어요.
         </Text>
+
+        {spots.length > 0 ? (
+          <PressableScale onPress={() => setShareTourId(tour.id)} style={styles.autoBtn} haptic="medium">
+            <Ionicons name="link-outline" size={17} color={colors.limeInk} />
+            <Text style={styles.addTourText}>공유 링크 만들기</Text>
+          </PressableScale>
+        ) : null}
       </>
     );
   };
@@ -739,6 +802,18 @@ export function TourTool() {
           }}
           onAddLink={handleAddLink}
           onRemoveLink={handleRemoveLink}
+          onIgnoreGap={handleIgnoreGap}
+          onReshoot={handleReshoot}
+        />
+      ) : null}
+      {shareTourId ? (
+        <TourShareModal
+          visible
+          tour={tours.find((t) => t.id === shareTourId) ?? null}
+          onClose={() => {
+            tick();
+            setShareTourId(null);
+          }}
         />
       ) : null}
       {autoOpen ? (
@@ -1045,5 +1120,27 @@ const styles = themedStyles(() =>
       paddingHorizontal: 4,
     },
     smallBtnText: { fontSize: 12, fontWeight: '700', color: colors.ink2 },
+    gapRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 6,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.cardBorder,
+    },
+    gapTitle: { fontSize: 13.5, fontWeight: '800', color: colors.ink },
+    gapHint: { fontSize: 12, fontWeight: '600', color: colors.ink3, marginTop: 2, lineHeight: 17 },
+    gapBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 4,
+      minHeight: 36,
+      borderRadius: radius.sm,
+      backgroundColor: colors.surface2,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      paddingHorizontal: 8,
+    },
   }),
 );

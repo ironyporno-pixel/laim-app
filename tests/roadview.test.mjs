@@ -321,3 +321,174 @@ test('스티칭 HTML — JSON 을 넣고 < 를 막으며 문법이 유효하다'
   assert.ok(!m[1].includes('__JOB__'));
   assert.doesNotThrow(() => new Function(m[1]));
 });
+
+/* ── 5. 층 · 계단 자동 구분 ── */
+
+test('층 분류 — 높이 차이로 층·계단 중간(계단실)을 가른다', async () => {
+  const { classifyRoadviewLevel, roadviewFloorLabel } = await import('../src/domain/roadview.ts');
+  assert.equal(classifyRoadviewLevel(0).floor, '1층');
+  assert.equal(classifyRoadviewLevel(0).isStair, false);
+  assert.equal(classifyRoadviewLevel(2.95).floor, '2층');
+  assert.equal(classifyRoadviewLevel(2.95).level, 1);
+  assert.equal(classifyRoadviewLevel(5.85).floor, '3층');
+  assert.equal(classifyRoadviewLevel(-2.9).floor, '지하');
+  const mid = classifyRoadviewLevel(1.5);
+  assert.equal(mid.isStair, true);
+  assert.equal(mid.floor, '계단실');
+  assert.equal(roadviewFloorLabel(4), '옥상');
+  assert.equal(roadviewFloorLabel(3), '옥상');
+});
+
+function poseLine(n0, { px, py = 0, pz, count, heading0 = 0, step = 45 }) {
+  const out = [];
+  for (let k = 0; k < count; k += 1) {
+    out.push({
+      i: n0 + k,
+      px,
+      py,
+      pz,
+      rot: rotFor(heading0 + k * step),
+      fx: 1560,
+      fy: 1560,
+      rawW: 1920,
+      rawH: 1440,
+      yaw: (heading0 + k * step) % 360,
+      capture: 'turn',
+    });
+  }
+  return out;
+}
+
+test('2m 칸 묶기 — 같은 자리라도 높이가 다르면 다른 지점, 층 경계에 걸친 프레임은 한 지점으로 합친다', () => {
+  const floor1 = poseLine(1, { px: 0.1, py: 0, pz: 0.1, count: 8 });
+  // 같은 XZ 자리, 위층(2.9m) — 따로 지점이 되어야 한다
+  const floor2 = poseLine(9, { px: 0.1, py: 2.9, pz: 0.1, count: 8 });
+  const spots = clusterWalkSpots([...floor1, ...floor2]);
+  assert.equal(spots.length, 2);
+  assert.ok(Math.abs(spots[0].cy - 0) < 0.01);
+  assert.ok(Math.abs(spots[1].cy - 2.9) < 0.01);
+  // 높이 칸 경계(2.25m)에 걸친 8장 — 4장(2.2) + 4장(2.3) 은 한 지점으로 합쳐진다
+  const straddle = [
+    ...poseLine(1, { px: 5, py: 2.2, pz: 0, count: 4 }),
+    ...poseLine(5, { px: 5, py: 2.3, pz: 0, count: 4 }),
+  ];
+  const merged = clusterWalkSpots(straddle);
+  assert.equal(merged.length, 1);
+  assert.equal(merged[0].frames.length, 8);
+});
+
+test('2층 걷기 — 1층 → 계단 중간 → 2층 지점이 층·계단 화살표로 자동으로 이어진다', () => {
+  const poses = [
+    ...poseLine(1, { px: 0.1, py: 0, pz: 0.1, count: 8 }),
+    ...poseLine(9, { px: 2.1, py: 1.5, pz: -2.1, count: 8 }),
+    ...poseLine(17, { px: 4.1, py: 2.95, pz: -4.1, count: 8 }),
+  ];
+  const clusters = clusterWalkSpots(poses);
+  assert.equal(clusters.length, 3);
+  const { spots, links } = planRoadview(clusters);
+  assert.deepEqual(spots.map((s) => s.floor), ['1층', '계단실', '2층']);
+  assert.equal(spots[1].isStair, true);
+  assert.equal(links.length, 4);
+  const find = (from, to) => links.find((l) => l.from === from && l.to === to);
+  // 1층 → 계단 중간: 앞(0°) · 계단으로 올라가기
+  assert.equal(find(1, 2).kind, 'stairs_up');
+  assert.equal(find(1, 2).label, '계단으로 올라가기');
+  assert.equal(find(1, 2).yawDeg, 0);
+  // 계단 중간 → 2층: 2층으로 올라가기
+  assert.equal(find(2, 3).kind, 'stairs_up');
+  assert.equal(find(2, 3).label, '2층으로 올라가기');
+  // 2층 → 계단 중간: 계단으로 내려가기 · 계단 중간 → 1층: 1층으로 내려가기
+  assert.equal(find(3, 2).kind, 'stairs_down');
+  assert.equal(find(3, 2).label, '계단으로 내려가기');
+  assert.equal(find(2, 1).kind, 'stairs_down');
+  assert.equal(find(2, 1).label, '1층으로 내려가기');
+});
+
+test('2층 걷기 — 계단 지점 없이 1층에서 바로 2층으로 이어져도 계단 화살표가 된다', () => {
+  const c = (seq, cx, cz, cy) => ({ seq, name: `지점 ${seq}`, cx, cz, cy, firstFrame: seq, frames: [] });
+  const clusters = [c(1, 0, 0, 0), c(2, 4, -4, 2.95)];
+  const { spots, links } = planRoadview(clusters);
+  assert.deepEqual(spots.map((s) => s.floor), ['1층', '2층']);
+  const up = links.find((l) => l.from === 1 && l.to === 2);
+  const down = links.find((l) => l.from === 2 && l.to === 1);
+  assert.equal(up.kind, 'stairs_up');
+  assert.equal(up.label, '2층으로 올라가기');
+  assert.equal(down.kind, 'stairs_down');
+  assert.equal(down.label, '1층으로 내려가기');
+});
+
+/* ── 6. 안 찍힌 곳 (빈 구간) ── */
+
+test('안 찍힌 곳 — 깨끗하게 찍은 걷기는 빈 구간이 없다', async () => {
+  const { findRoadviewGaps } = await import('../src/domain/roadview.ts');
+  const poses = [
+    ...poseLine(1, { px: 0.2, py: 0, pz: 0.1, count: 8 }),
+    ...poseLine(9, { px: 2.0, py: 0, pz: 0.1, count: 8 }),
+  ];
+  const clusters = clusterWalkSpots(poses);
+  const plan = planRoadview(clusters);
+  assert.deepEqual(findRoadviewGaps(poses, clusters, plan), []);
+});
+
+test('안 찍힌 곳 — 프레임이 모자란 자리·멀리 떨어진 구간·못 찍은 층을 찾는다', async () => {
+  const { findRoadviewGaps } = await import('../src/domain/roadview.ts');
+  // 1층 지점 A(0,0) → 드문드문 4장만 돌린 자리(4,0) → 1층 지점 B(12,0) — 사이가 멀다
+  // → 2층 높이에 프레임 4장(계단 중간 4장도) 있지만 2층 지점은 없다
+  const poses = [
+    ...poseLine(1, { px: 0.1, py: 0, pz: 0.1, count: 8 }),
+    ...poseLine(9, { px: 4.0, py: 0, pz: 0, count: 4, step: 45 }), // 45°×4 = 4방향(180°) → 프레임 부족 자리
+    ...poseLine(13, { px: 12.1, py: 0, pz: 0.1, count: 8 }),
+    ...poseLine(21, { px: 14.0, py: 1.5, pz: -2.0, count: 4 }), // 계단 중간 프레임만
+    ...poseLine(25, { px: 16.0, py: 2.95, pz: -4.0, count: 4 }), // 2층 프레임만 (지점 아님)
+  ];
+  const clusters = clusterWalkSpots(poses);
+  assert.equal(clusters.length, 2); // A, B 만 지점
+  const plan = planRoadview(clusters);
+  const gaps = findRoadviewGaps(poses, clusters, plan);
+  const kinds = gaps.map((g) => g.kind);
+  assert.ok(gaps.some((g) => g.kind === 'few_frames'), `프레임 부족 자리: ${kinds}`);
+  assert.ok(gaps.some((g) => g.id === 'path-1-2' && g.kind === 'path_gap'), `멀리 떨어진 구간: ${gaps.map((g) => g.id)}`);
+  assert.ok(gaps.some((g) => g.id === 'floor-1' && g.kind === 'stairs_gap' && g.floor === '2층'), `2층 안 찍힘: ${gaps.map((g) => g.id)}`);
+  assert.ok(gaps.some((g) => g.id === 'stairs-mid' && g.kind === 'stairs_gap'), `계단 중간: ${gaps.map((g) => g.id)}`);
+  const pathGap = gaps.find((g) => g.id === 'path-1-2');
+  assert.equal(pathGap.hint, '이 구간은 아직 안 찍혔어요 — 여기를 한 번 더 찍어 주세요');
+  assert.equal(pathGap.nearSeq, 1);
+  assert.equal(typeof pathGap.yawDeg, 'number');
+  // 모든 빈 구간은 가까운 지점과 방향을 갖고, 안내 문구가 빈 문자열이 아니다
+  for (const g of gaps) {
+    assert.ok(g.title.length > 0 && g.hint.length > 0);
+    assert.ok(g.nearSeq === null || (g.nearSeq >= 1 && g.nearSeq <= 2));
+  }
+});
+
+test('안 찍힌 곳 — 지점이 하나뿐이면 이어지는 지점이 없다고 안내한다', async () => {
+  const { findRoadviewGaps } = await import('../src/domain/roadview.ts');
+  const poses = poseLine(1, { px: 0.1, py: 0, pz: 0.1, count: 8 });
+  const clusters = clusterWalkSpots(poses);
+  const gaps = findRoadviewGaps(poses, clusters, planRoadview(clusters));
+  const single = gaps.find((g) => g.id === 'path-single-1');
+  assert.ok(single);
+  assert.equal(single.kind, 'path_gap');
+});
+
+test('안 찍힌 곳 — 한 방향만 찍은 지점은 「360°가 덜 찬 지점」으로 알려 준다', async () => {
+  const { findRoadviewGaps } = await import('../src/domain/roadview.ts');
+  const poses = [
+    // 지점 1: 8장이지만 0~70° 사이 한쪽만 바라봄 → 360°가 덜 참
+    ...poseLine(1, { px: 0.1, py: 0, pz: 0.1, count: 8, heading0: 0, step: 10 }),
+    // 지점 2: 8방향 다 찍음 → 문제 없음
+    ...poseLine(9, { px: 2.1, py: 0, pz: 0.1, count: 8, heading0: 0, step: 45 }),
+  ];
+  const clusters = clusterWalkSpots(poses);
+  assert.equal(clusters.length, 2);
+  const plan = planRoadview(clusters);
+  const gaps = findRoadviewGaps(poses, clusters, plan);
+  const cover = gaps.find((g) => g.id.startsWith('cover-'));
+  assert.ok(cover, gaps.map((g) => g.id).join(','));
+  assert.equal(cover.kind, 'few_frames');
+  assert.equal(cover.title, '360°가 덜 찬 지점');
+  assert.equal(cover.nearSeq, 1);
+  assert.equal(typeof cover.yawDeg, 'number');
+  // 지점 2(다 찍음)는 안내가 없다
+  assert.ok(!gaps.some((g) => g.nearSeq === 2 && g.title === '360°가 덜 찬 지점'));
+});

@@ -21,7 +21,7 @@
  *   · 화살표 yawDeg: 파노라마 정면(0°) 기준 오른쪽 + 각도 — tourStore.TourLink 와 같은 규약.
  */
 
-import { normalizeYaw } from './tourStore.ts';
+import { normalizeYaw, type TourFloor, type TourLinkKind } from './tourStore.ts';
 
 /* ───────────────────────── 상수 ───────────────────────── */
 
@@ -44,6 +44,30 @@ export const ROADVIEW_EMBED_QUALITY = 0.7;
 export const ROADVIEW_OUT_QUALITY = 0.78;
 /** 스티칭(WebView) 이 이 시간 안에 결과를 주지 않으면 실패로 본다 */
 export const ROADVIEW_STITCH_TIMEOUT_MS = 60000;
+
+/* ───────────────────────── 층 · 계단 ───────────────────────── */
+
+/** 지점을 높이 칸으로 나눌 때의 칸 높이(m) — 걷기 스캔 커버리지의 1.5m 층 칸과 같다 */
+export const ROADVIEW_BAND_M = 1.5;
+/** 같은 XZ 칸에서 옆 높이 칸의 평균 높이가 이보다 가까우면 한 지점으로 합친다 (칸 경계에서 갈렸을 때) */
+export const ROADVIEW_BAND_MERGE_M = 0.9;
+/** 층 높이 추정치(m) — 바닥에서 다음 바닥까지 (한국 주택·상가 2.7~3.1m) */
+export const ROADVIEW_FLOOR_HEIGHT_M = 2.9;
+/** 층 높이에서 이만큼 벗어난 높이면 계단 중간(계단실)로 본다 */
+export const ROADVIEW_STAIR_TOLERANCE_M = 0.9;
+/** 이웃 지점과 높이가 이만큼 다르면 계단으로 오르거나 내려간 것으로 본다 */
+export const ROADVIEW_STAIR_STEP_M = 0.6;
+/** 계단 높이로 보는 표시 층 */
+export const ROADVIEW_STAIR_FLOOR: TourFloor = '계단실';
+
+/** 안 찍힌 곳 — 프레임이 이만큼(이상) 모였는데 지점이 안 된 자리 */
+export const ROADVIEW_GAP_SPOT_FRAMES = 3;
+/** 안 찍힌 곳 — 이웃 지점의 수평 거리가 이보다 멀면 그 사이 구간이 안 찍힌 것으로 본다 */
+export const ROADVIEW_GAP_MAX_DIST_M = 6;
+/** 안 찍힌 곳 — 층 높이 부근에 이만큼 프레임이 있는데 그 층 지점이 없으면 안 찍힌 층으로 본다 */
+export const ROADVIEW_GAP_FLOOR_FRAMES = 4;
+/** 안내 문구 */
+export const ROADVIEW_GAP_PATH_HINT = '이 구간은 아직 안 찍혔어요 — 여기를 한 번 더 찍어 주세요';
 
 /* ───────────────────────── path.json 해석 ───────────────────────── */
 
@@ -132,6 +156,8 @@ export type WalkSpotCluster = {
   /** 중심(프레임 위치 평균, m) */
   cx: number;
   cz: number;
+  /** 중심 높이(프레임 py 평균, m — AR 월드) */
+  cy: number;
   /** 이 칸에서 처음 찍힌 프레임 번호 — 걷기 순서 정렬에 쓴다 */
   firstFrame: number;
   frames: WalkFramePose[];
@@ -142,6 +168,8 @@ export type ClusterOptions = {
   minFrames?: number;
   maxSpots?: number;
   maxFramesPerSpot?: number;
+  /** 걷기 시작 높이(m) — 없으면 첫 프레임의 py */
+  startY?: number;
 };
 
 /** 균등 솎기 — 순서를 유지하며 n장만 고른다 */
@@ -155,38 +183,110 @@ function sampleEvenly<T>(list: T[], n: number): T[] {
   return out;
 }
 
+export type WalkCellBin = {
+  /** 같은 자리 판별 키 — 2m XZ 칸 + 높이 칸 */
+  key: string;
+  cx: number;
+  cz: number;
+  cy: number;
+  firstFrame: number;
+  frames: WalkFramePose[];
+};
+
+function meanY(frames: WalkFramePose[]): number {
+  if (!frames.length) return 0;
+  let s = 0;
+  for (const f of frames) s += Number.isFinite(f.py) ? f.py : 0;
+  return s / frames.length;
+}
+
 /**
- * 프레임 위치(px,pz)를 2m 칸으로 묶어 지점 목록을 만든다.
+ * 프레임을 「2m XZ 칸 + 1.5m 높이 칸」으로 묶는다 (지점이 안 되는 빈 칸까지 전부 돌려준다).
+ *  · 높이는 걷기 시작(첫 프레임) 높이 기준 반올림한 높이 칸 — 계단을 올라간 프레임은 다른 높이 칸이 된다
+ *  · 같은 XZ 칸에서 옆 높이 칸의 평균 높이가 ROADVIEW_BAND_MERGE_M 안이면 한 칸으로 합친다
+ *    (층 높이가 1.5m 경계에 딱 걸려 같은 자리가 두 칸으로 갈리는 것 방지)
+ */
+export function groupWalkCells(poses: WalkFramePose[], opts?: ClusterOptions): WalkCellBin[] {
+  const cellM = opts?.cellM && opts.cellM > 0 ? opts.cellM : ROADVIEW_CELL_M;
+  const bandM = ROADVIEW_BAND_M;
+  const list = Array.isArray(poses) ? [...poses].sort((a, b) => a.i - b.i) : [];
+  if (!list.length) return [];
+  const startY = isNum(opts?.startY) ? opts.startY : list[0].py;
+  const byXZ = new Map<string, Map<number, WalkFramePose[]>>();
+  for (const p of list) {
+    const xzKey = `${Math.floor(p.px / cellM)},${Math.floor(p.pz / cellM)}`;
+    const band = Math.round((p.py - startY) / bandM);
+    let bands = byXZ.get(xzKey);
+    if (!bands) {
+      bands = new Map<number, WalkFramePose[]>();
+      byXZ.set(xzKey, bands);
+    }
+    const arr = bands.get(band);
+    if (arr) arr.push(p);
+    else bands.set(band, [p]);
+  }
+  const bins: WalkCellBin[] = [];
+  for (const [xzKey, bands] of byXZ) {
+    const keys = [...bands.keys()].sort((a, b) => a - b);
+    let run: WalkFramePose[] = [];
+    const flush = () => {
+      if (!run.length) return;
+      const ordered = [...run].sort((a, b) => a.i - b.i);
+      const cx = ordered.reduce((s, f) => s + f.px, 0) / ordered.length;
+      const cz = ordered.reduce((s, f) => s + f.pz, 0) / ordered.length;
+      const cy = meanY(ordered);
+      const band = Math.round((cy - startY) / bandM);
+      bins.push({
+        key: `${xzKey},${band}`,
+        cx: Math.round(cx * 1000) / 1000,
+        cz: Math.round(cz * 1000) / 1000,
+        cy: Math.round(cy * 1000) / 1000,
+        firstFrame: ordered[0].i,
+        frames: ordered,
+      });
+      run = [];
+    };
+    for (const k of keys) {
+      const fr = bands.get(k)!;
+      if (!run.length) {
+        run = [...fr];
+        continue;
+      }
+      if (Math.abs(meanY(fr) - meanY(run)) < ROADVIEW_BAND_MERGE_M) run = run.concat(fr);
+      else {
+        flush();
+        run = [...fr];
+      }
+    }
+    flush();
+  }
+  bins.sort((a, b) => a.firstFrame - b.firstFrame);
+  return bins;
+}
+
+/**
+ * 프레임 위치(px,py,pz)를 2m XZ 칸 × 1.5m 높이 칸으로 묶어 지점 목록을 만든다.
  *  · 프레임이 ROADVIEW_MIN_SPOT_FRAMES 장 미만인 칸은 버린다 (걸어 지나가며 한두 장 찍힌 칸)
+ *  · 같은 자리라도 높이가 다르면(계단·다른 층) 다른 지점이 된다
  *  · 지점 순서 = 그 칸에서 처음 프레임이 찍힌 순서(걷기 순서) · 이름 「지점 1」…
  *  · 지점당 프레임이 너무 많으면 고루 솎는다 (ROADVIEW_MAX_FRAMES_PER_SPOT)
  */
 export function clusterWalkSpots(poses: WalkFramePose[], opts?: ClusterOptions): WalkSpotCluster[] {
-  const cellM = opts?.cellM && opts.cellM > 0 ? opts.cellM : ROADVIEW_CELL_M;
   const minFrames = opts?.minFrames && opts.minFrames > 0 ? opts.minFrames : ROADVIEW_MIN_SPOT_FRAMES;
   const maxSpots = opts?.maxSpots && opts.maxSpots > 0 ? opts.maxSpots : ROADVIEW_MAX_SPOTS;
   const maxPerSpot = opts?.maxFramesPerSpot && opts.maxFramesPerSpot > 0 ? opts.maxFramesPerSpot : ROADVIEW_MAX_FRAMES_PER_SPOT;
-  const list = Array.isArray(poses) ? [...poses].sort((a, b) => a.i - b.i) : [];
-  const cells = new Map<string, WalkFramePose[]>();
-  for (const p of list) {
-    const key = `${Math.floor(p.px / cellM)},${Math.floor(p.pz / cellM)}`;
-    const arr = cells.get(key);
-    if (arr) arr.push(p);
-    else cells.set(key, [p]);
-  }
+  const bins = groupWalkCells(poses, opts);
   const clusters: WalkSpotCluster[] = [];
-  for (const frames of cells.values()) {
-    if (frames.length < minFrames) continue;
-    const ordered = [...frames].sort((a, b) => a.i - b.i);
-    const cx = ordered.reduce((s, f) => s + f.px, 0) / ordered.length;
-    const cz = ordered.reduce((s, f) => s + f.pz, 0) / ordered.length;
+  for (const b of bins) {
+    if (b.frames.length < minFrames) continue;
     clusters.push({
       seq: 0,
       name: '',
-      cx: Math.round(cx * 1000) / 1000,
-      cz: Math.round(cz * 1000) / 1000,
-      firstFrame: ordered[0].i,
-      frames: sampleEvenly(ordered, maxPerSpot),
+      cx: b.cx,
+      cz: b.cz,
+      cy: b.cy,
+      firstFrame: b.firstFrame,
+      frames: sampleEvenly(b.frames, maxPerSpot),
     });
   }
   clusters.sort((a, b) => a.firstFrame - b.firstFrame);
@@ -214,6 +314,16 @@ export type RoadviewSpotPlan = {
   name: string;
   cx: number;
   cz: number;
+  /** 중심 높이(m, AR 월드) */
+  cy: number;
+  /** 기준(걷기 시작) 높이에서의 높이 차이(m) */
+  relY: number;
+  /** 층 번호 — 0 = 1층, 1 = 2층, -1 = 지하 … (계단 지점은 가까운 층 번호) */
+  level: number;
+  /** 계단 중간(층 높이에서 ROADVIEW_STAIR_TOLERANCE_M 넘게 벗어남) 지점인지 */
+  isStair: boolean;
+  /** 표시 층 — 계단 지점은 '계단실' */
+  floor: TourFloor;
   /** 파노라마 정면(0°)의 월드 XZ 방향 (단위벡터) */
   hx: number;
   hz: number;
@@ -227,7 +337,39 @@ export type RoadviewLinkPlan = {
   /** 파노라마 정면 기준 오른쪽 + 방향(0~360) */
   yawDeg: number;
   label: string;
+  /** 평지 걷기 · 계단 올라가기 · 계단 내려가기 */
+  kind: TourLinkKind;
 };
+
+export type RoadviewLevel = {
+  /** 기준 높이에서의 높이 차이(m) */
+  relY: number;
+  /** 층 번호 (0 = 1층 …) */
+  level: number;
+  /** 계단 중간 높이인지 */
+  isStair: boolean;
+  /** 표시 층 — 계단 중간이면 '계단실' */
+  floor: TourFloor;
+};
+
+/** 층 번호 → 층 표시 (0=1층 · 1=2층 · 2=3층 · 3 이상=옥상 · -1 이하=지하) */
+export function roadviewFloorLabel(level: number): TourFloor {
+  if (level <= -1) return '지하';
+  if (level === 0) return '1층';
+  if (level === 1) return '2층';
+  if (level === 2) return '3층';
+  return '옥상';
+}
+
+/** 걷기 시작 높이에서 이 지점까지의 높이 차이(m) → 층 번호·계단 여부·표시 층 */
+export function classifyRoadviewLevel(relY: number, floorHeightM: number = ROADVIEW_FLOOR_HEIGHT_M): RoadviewLevel {
+  const h = Number.isFinite(floorHeightM) && floorHeightM > 0.5 ? floorHeightM : ROADVIEW_FLOOR_HEIGHT_M;
+  const y = Number.isFinite(relY) ? relY : 0;
+  const level = Math.round(y / h);
+  const off = Math.abs(y - level * h);
+  const isStair = off > ROADVIEW_STAIR_TOLERANCE_M;
+  return { relY: Math.round(y * 1000) / 1000, level, isStair, floor: isStair ? ROADVIEW_STAIR_FLOOR : roadviewFloorLabel(level) };
+}
 
 function len2(x: number, z: number): number {
   return Math.sqrt(x * x + z * z);
@@ -256,15 +398,22 @@ export function panYawFromHeading(hx: number, hz: number, dx: number, dz: number
 }
 
 /**
- * 지점 묶음 → 파노라마 계획(정면 방향·프레임·탄젠트) 과 이웃 지점 자동 화살표.
+ * 지점 묶음 → 파노라마 계획(정면 방향·프레임·탄젠트·층) 과 이웃 지점 자동 화살표.
  *  · 정면(파노라마 가운데 0°) = 다음 지점 쪽 — 마지막 지점은 들어온 방향 그대로 (걸어가던 방향을 바라본 채 선다)
  *  · 화살표: 걷기 순서로 이웃한 (k → k+1) 양방향 — 각 지점의 정면 기준 yaw(걸어간 방향 ≈ 0°, 돌아가는 방향 ≈ 180°)
+ *  · 층: 걷기 시작(첫 지점) 높이를 기준으로 층 높이 ROADVIEW_FLOOR_HEIGHT_M 마다 한 층 — 층 높이에서
+ *    ROADVIEW_STAIR_TOLERANCE_M 넘게 벗어나면 계단 중간(계단실), 이웃 지점과 층·계단이 다르면 「계단으로
+ *    올라가기/내려가기」 화살표(kind stairs_up/stairs_down)로 잇는다
  *  · 지점이 하나뿐이면 정면은 가운데 프레임이 보던 수평 방향, 화살표는 없다
  */
 export function planRoadview(
   clusters: WalkSpotCluster[],
+  opts?: { baseY?: number; floorHeightM?: number },
 ): { spots: RoadviewSpotPlan[]; links: RoadviewLinkPlan[] } {
   const list = Array.isArray(clusters) ? [...clusters].sort((a, b) => a.seq - b.seq) : [];
+  const cyOf = (c: WalkSpotCluster) => (isNum(c.cy) ? c.cy : 0);
+  const baseY = isNum(opts?.baseY) ? opts.baseY : list.length ? cyOf(list[0]) : 0;
+  const floorH = opts?.floorHeightM && opts.floorHeightM > 0.5 ? opts.floorHeightM : ROADVIEW_FLOOR_HEIGHT_M;
   const spots: RoadviewSpotPlan[] = list.map((c, k) => {
     const prev = k > 0 ? list[k - 1] : null;
     const next = k < list.length - 1 ? list[k + 1] : null;
@@ -299,19 +448,361 @@ export function planRoadview(
         ay: Math.round((f.fx / rawLong) * 100000) / 100000,
       };
     });
-    return { seq: c.seq, name: c.name, cx: c.cx, cz: c.cz, hx, hz, frames };
+    const cy = cyOf(c);
+    const lv = classifyRoadviewLevel(cy - baseY, floorH);
+    return {
+      seq: c.seq,
+      name: c.name,
+      cx: c.cx,
+      cz: c.cz,
+      cy: Math.round(cy * 1000) / 1000,
+      relY: lv.relY,
+      level: lv.level,
+      isStair: lv.isStair,
+      floor: lv.floor,
+      hx,
+      hz,
+      frames,
+    };
   });
+
+  const multiFloor = new Set(spots.map((s) => s.floor)).size > 1;
+
+  const pairLink = (from: RoadviewSpotPlan, to: RoadviewSpotPlan) => {
+    const dx = to.cx - from.cx;
+    const dz = to.cz - from.cz;
+    const dy = to.cy - from.cy;
+    const stairMove =
+      from.isStair || to.isStair || from.floor !== to.floor || from.level !== to.level || Math.abs(dy) >= ROADVIEW_STAIR_STEP_M;
+    let kind: TourLinkKind = 'walk';
+    let label: string;
+    if (stairMove) {
+      kind = dy >= 0 ? 'stairs_up' : 'stairs_down';
+      const dirWord = kind === 'stairs_up' ? '올라가기' : '내려가기';
+      label = to.isStair ? `계단으로 ${dirWord}` : `${to.floor}으로 ${dirWord}`;
+    } else {
+      label = multiFloor ? `${to.floor} ${to.name}` : to.name;
+    }
+    return { from: from.seq, to: to.seq, yawDeg: panYawFromHeading(from.hx, from.hz, dx, dz), label, kind };
+  };
 
   const links: RoadviewLinkPlan[] = [];
   for (let k = 0; k + 1 < spots.length; k += 1) {
-    const a = spots[k];
-    const b = spots[k + 1];
-    const dx = b.cx - a.cx;
-    const dz = b.cz - a.cz;
-    links.push({ from: a.seq, to: b.seq, yawDeg: panYawFromHeading(a.hx, a.hz, dx, dz), label: b.name });
-    links.push({ from: b.seq, to: a.seq, yawDeg: panYawFromHeading(b.hx, b.hz, -dx, -dz), label: a.name });
+    links.push(pairLink(spots[k], spots[k + 1]));
+    links.push(pairLink(spots[k + 1], spots[k]));
   }
   return { spots, links };
+}
+
+/* ───────────────────────── 안 찍힌 곳 (빈 구간) ───────────────────────── */
+
+export type RoadviewGapKind = 'few_frames' | 'path_gap' | 'stairs_gap';
+
+export type RoadviewGap = {
+  /** 같은 스캔에서 다시 계산해도 같은 값 — 투어의 제외(ignoredGaps)에 쌓인다 */
+  id: string;
+  kind: RoadviewGapKind;
+  /** 대략 위치(m, AR 월드) */
+  cx: number;
+  cz: number;
+  cy: number;
+  /** 표시 층 (계산되면) */
+  floor?: TourFloor;
+  /** 짧은 제목 */
+  title: string;
+  /** 무엇을 더 찍어야 하는지 한 줄 */
+  hint: string;
+  /** 가까운 지점 seq (없으면 null) */
+  nearSeq: number | null;
+  /** 그 지점에서 이 빈 곳을 보는 방향(정면 0°, 오른쪽 +) */
+  yawDeg?: number;
+};
+
+export type RoadviewGapOptions = {
+  cellM?: number;
+  minFrames?: number;
+  maxDistM?: number;
+  floorHeightM?: number;
+  baseY?: number;
+  maxGaps?: number;
+};
+
+/** 한 칸의 프레임들이 바라본 45° 방향 칸 수 — 걸어 지나가며 한 방향만 찍은 칸(1~2)과 돌며 찍은 칸(3↑)을 가른다 */
+function yawBinsCovered(frames: WalkFramePose[]): number {
+  const seen = new Set<number>();
+  for (const f of frames) {
+    if (f.yaw === null || !Number.isFinite(f.yaw)) continue;
+    seen.add(Math.floor(normalizeYaw(f.yaw) / 45) % 8);
+  }
+  return seen.size;
+}
+
+/**
+ * 걷기 스캔 경로에서 「아직 안 찍힌 곳」을 찾는다 — 사용자가 닫을 수 있는 안내용(강제 아님).
+ *  ① few_frames  — 프레임은 모였는데(>=3장, 3방향 이상) 지점이 될 만큼(6장) 안 돼 360°가 안 채워진 자리
+ *  ② path_gap    — 이어지는 지점이 없거나(1곳) 이웃 지점이 ROADVIEW_GAP_MAX_DIST_M 보다 멀리 떠난 구간
+ *                   (시작 쪽 · 마무리 쪽도 포함) — 자동 화살표가 이어지지 않는 구간
+ *  ③ stairs_gap  — 계단·다른 층으로 이어지지 못한 곳 — 어느 층 높이에 프레임은 있는데 그 층 지점이 없거나,
+ *                   계단 중간 프레임은 있는데 계단 지점이 없는 경우
+ *  · 겹치는 자리는 하나만 남기고, 위치는 가까운 지점(nearSeq)과 그 방향(yawDeg)을 함께 돌려준다.
+ */
+export function findRoadviewGaps(
+  poses: WalkFramePose[],
+  clusters: WalkSpotCluster[],
+  plan?: { spots: RoadviewSpotPlan[] } | null,
+  opts?: RoadviewGapOptions,
+): RoadviewGap[] {
+  const list = Array.isArray(poses) ? [...poses].sort((a, b) => a.i - b.i) : [];
+  if (!list.length) return [];
+  const cellM = opts?.cellM && opts.cellM > 0 ? opts.cellM : ROADVIEW_CELL_M;
+  const minFrames = opts?.minFrames && opts.minFrames > 0 ? opts.minFrames : ROADVIEW_MIN_SPOT_FRAMES;
+  const maxDist = opts?.maxDistM && opts.maxDistM > 0 ? opts.maxDistM : ROADVIEW_GAP_MAX_DIST_M;
+  const floorH = opts?.floorHeightM && opts.floorHeightM > 0.5 ? opts.floorHeightM : ROADVIEW_FLOOR_HEIGHT_M;
+  const maxGaps = opts?.maxGaps && opts.maxGaps > 0 ? opts.maxGaps : 12;
+  const startY = list[0].py;
+  const ordered = [...(Array.isArray(clusters) ? clusters : [])].sort((a, b) => a.seq - b.seq);
+  const baseY = isNum(opts?.baseY) ? opts.baseY : ordered.length && isNum(ordered[0].cy) ? ordered[0].cy : list[0].py;
+  const planSpots = Array.isArray(plan?.spots) ? plan!.spots : [];
+
+  type SpotInfo = { seq: number; cx: number; cz: number; cy: number; level: number; isStair: boolean; firstFrame: number };
+  const spotInfo: SpotInfo[] = ordered.map((c) => {
+    const cy = isNum(c.cy) ? c.cy : 0;
+    const lv = classifyRoadviewLevel(cy - baseY, floorH);
+    return { seq: c.seq, cx: c.cx, cz: c.cz, cy, level: lv.level, isStair: lv.isStair, firstFrame: c.firstFrame };
+  });
+  const headingOf = (seq: number): { hx: number; hz: number } | null => {
+    const p = planSpots.find((s) => s.seq === seq);
+    return p ? { hx: p.hx, hz: p.hz } : null;
+  };
+  const yawFrom = (seq: number, cx: number, cz: number): number | undefined => {
+    const s = spotInfo.find((x) => x.seq === seq);
+    const h = headingOf(seq);
+    if (!s || !h) return undefined;
+    if (len2(cx - s.cx, cz - s.cz) < 0.4) return 0;
+    return panYawFromHeading(h.hx, h.hz, cx - s.cx, cz - s.cz);
+  };
+  const nearestSpot = (cx: number, cz: number, cy: number): SpotInfo | null => {
+    let best: SpotInfo | null = null;
+    let bd = Infinity;
+    for (const s of spotInfo) {
+      const d = Math.hypot(s.cx - cx, s.cz - cz) + Math.abs(s.cy - cy) * 0.5;
+      if (d < bd) {
+        bd = d;
+        best = s;
+      }
+    }
+    return best;
+  };
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+
+  const gaps: RoadviewGap[] = [];
+
+  /* ① 프레임이 부족해 360°가 안 채워진 자리 */
+  const bins = groupWalkCells(list, { cellM, startY });
+  const binByFirstFrame = new Map<number, WalkCellBin>();
+  for (const b of bins) binByFirstFrame.set(b.firstFrame, b);
+  // 걷기 시작 방향(첫 프레임이 보던 월드 XZ) — 프레임의 yaw(걷기 시작 기준)를 월드 방향으로 바꿔
+  // 「360°가 덜 찬 지점」의 빈 방향을 파노라마 정면 기준 yaw 로 돌려준다
+  const startFwd = horizontalForward(list[0].rot) ?? [0, -1];
+  const yawDir = (yawDeg: number): [number, number] => {
+    const t = (normalizeYaw(yawDeg) * Math.PI) / 180;
+    const c = Math.cos(t);
+    const s = Math.sin(t);
+    // 걷기 시작 방향 s, 오른쪽 r = (−s_z, s_x)
+    return [c * startFwd[0] + s * -startFwd[1], c * startFwd[1] + s * startFwd[0]];
+  };
+  for (const b of bins) {
+    if (b.frames.length >= minFrames) {
+      // 지점이 된 자리 — 프레임이 바라본 45° 방향이 8칸 중 6칸 미만이면 360°가 덜 찬 것
+      if (yawBinsCovered(b.frames) >= 6) continue;
+      const spot = spotInfo.find((s) => s.firstFrame === b.firstFrame) ?? null;
+      if (!spot) continue;
+      const seen = new Set<number>();
+      for (const f of b.frames) if (f.yaw !== null && Number.isFinite(f.yaw)) seen.add(Math.floor(normalizeYaw(f.yaw) / 45) % 8);
+      // 빈 방향 중 가장 넓게 이어진 구간의 가운데 (−
+      let bestStart = -1;
+      let bestLen = 0;
+      for (let k = 0; k < 8; k += 1) {
+        if (seen.has(k)) continue;
+        let len = 0;
+        while (len < 8 && !seen.has((k + len) % 8)) len += 1;
+        if (len > bestLen) {
+          bestLen = len;
+          bestStart = k;
+        }
+      }
+      const gap: RoadviewGap = {
+        id: `cover-${b.key}`,
+        kind: 'few_frames',
+        cx: b.cx,
+        cz: b.cz,
+        cy: b.cy,
+        floor: classifyRoadviewLevel(b.cy - baseY, floorH).isStair
+          ? ROADVIEW_STAIR_FLOOR
+          : roadviewFloorLabel(classifyRoadviewLevel(b.cy - baseY, floorH).level),
+        title: '360°가 덜 찬 지점',
+        hint: '이 지점은 360°가 다 안 채워졌어요 — 여기서 한 바퀴 더 돌아 주세요',
+        nearSeq: spot.seq,
+      };
+      const h = headingOf(spot.seq);
+      if (h && bestStart >= 0) {
+        const centerDeg = (bestStart + bestLen / 2) * 45;
+        const [wx, wz] = yawDir(centerDeg);
+        gap.yawDeg = panYawFromHeading(h.hx, h.hz, wx, wz);
+      }
+      gaps.push(gap);
+      continue;
+    }
+    if (b.frames.length < ROADVIEW_GAP_SPOT_FRAMES) continue;
+    if (yawBinsCovered(b.frames) < 3) continue;
+    const near = nearestSpot(b.cx, b.cz, b.cy);
+    if (near && Math.hypot(near.cx - b.cx, near.cz - b.cz) < 1.2 && Math.abs(near.cy - b.cy) < 1.2) continue;
+    const lv = classifyRoadviewLevel(b.cy - baseY, floorH);
+    const nearSeq = near?.seq ?? null;
+    const gap: RoadviewGap = {
+      id: `few-${b.key}`,
+      kind: 'few_frames',
+      cx: b.cx,
+      cz: b.cz,
+      cy: b.cy,
+      floor: lv.floor,
+      title: '프레임이 부족한 지점',
+      hint: '이 지점은 아직 다 안 찍혔어요 — 여기서 한 바퀴 더 돌아 주세요',
+      nearSeq,
+    };
+    if (nearSeq !== null) {
+      const y = yawFrom(nearSeq, b.cx, b.cz);
+      if (y !== undefined) gap.yawDeg = y;
+    }
+    gaps.push(gap);
+  }
+
+  /* ② 이어지는 지점이 없거나 너무 멀어 화살표가 이어지지 않는 구간 */
+  const spotGap = (id: string, kind: RoadviewGapKind, title: string, hint: string, cx: number, cz: number, cy: number, nearSeq: number | null): RoadviewGap => {
+    const lv = classifyRoadviewLevel(cy - baseY, floorH);
+    const gap: RoadviewGap = { id, kind, cx: r3(cx), cz: r3(cz), cy: r3(cy), title, hint, nearSeq };
+    if (lv.isStair) gap.floor = lv.floor;
+    if (nearSeq !== null) {
+      const y = yawFrom(nearSeq, cx, cz);
+      if (y !== undefined) gap.yawDeg = y;
+    }
+    return gap;
+  };
+
+  if (spotInfo.length === 1) {
+    const s = spotInfo[0];
+    gaps.push(
+      spotGap(`path-single-${s.seq}`, 'path_gap', '이어지는 지점 없음', '다른 자리도 한 번 더 찍어야 화살표로 이어져요', s.cx, s.cz, s.cy, s.seq),
+    );
+  } else if (spotInfo.length > 1) {
+    const firstPose = list[0];
+    const lastPose = list[list.length - 1];
+    const firstSpotBin = binByFirstFrame.get(spotInfo[0].firstFrame);
+    const lastSpotInfo = spotInfo[spotInfo.length - 1];
+    const lastSpotBin = binByFirstFrame.get(lastSpotInfo.firstFrame);
+    const lastSpotLastPose = lastSpotBin ? lastSpotBin.frames[lastSpotBin.frames.length - 1] : null;
+
+    const dStart = len2(spotInfo[0].cx - firstPose.px, spotInfo[0].cz - firstPose.pz);
+    if (dStart > maxDist) {
+      const mx = (spotInfo[0].cx + firstPose.px) / 2;
+      const mz = (spotInfo[0].cz + firstPose.pz) / 2;
+      const my = (spotInfo[0].cy + firstPose.py) / 2;
+      gaps.push(spotGap(`path-start-${spotInfo[0].seq}`, 'path_gap', '시작 쪽 안 찍힌 구간', ROADVIEW_GAP_PATH_HINT, mx, mz, my, spotInfo[0].seq));
+    }
+    if (lastSpotLastPose) {
+      const dEnd = len2(lastPose.px - lastSpotInfo.cx, lastPose.pz - lastSpotInfo.cz);
+      if (dEnd > maxDist) {
+        const mx = (lastSpotInfo.cx + lastPose.px) / 2;
+        const mz = (lastSpotInfo.cz + lastPose.pz) / 2;
+        const my = (lastSpotInfo.cy + lastPose.py) / 2;
+        gaps.push(spotGap(`path-end-${lastSpotInfo.seq}`, 'path_gap', '마무리 쪽 안 찍힌 구간', ROADVIEW_GAP_PATH_HINT, mx, mz, my, lastSpotInfo.seq));
+      }
+    }
+    for (let k = 0; k + 1 < spotInfo.length; k += 1) {
+      const a = spotInfo[k];
+      const b = spotInfo[k + 1];
+      const d = len2(b.cx - a.cx, b.cz - a.cz);
+      if (d <= maxDist) continue;
+      gaps.push(
+        spotGap(
+          `path-${a.seq}-${b.seq}`,
+          'path_gap',
+          `지점 ${a.seq} – 지점 ${b.seq} 사이`,
+          ROADVIEW_GAP_PATH_HINT,
+          (a.cx + b.cx) / 2,
+          (a.cz + b.cz) / 2,
+          (a.cy + b.cy) / 2,
+          a.seq,
+        ),
+      );
+    }
+    void firstSpotBin;
+  }
+
+  /* ③ 계단·다른 층으로 이어지지 못한 곳 — 프레임은 있는데 그 층·계단 지점이 없다 */
+  const floorFrames = new Map<number, { n: number; sx: number; sy: number; sz: number }>();
+  const stairAcc = { n: 0, sx: 0, sy: 0, sz: 0 };
+  for (const p of list) {
+    const lv = classifyRoadviewLevel(p.py - baseY, floorH);
+    if (lv.isStair) {
+      stairAcc.n += 1;
+      stairAcc.sx += p.px;
+      stairAcc.sy += p.py;
+      stairAcc.sz += p.pz;
+    } else {
+      const acc = floorFrames.get(lv.level) ?? { n: 0, sx: 0, sy: 0, sz: 0 };
+      acc.n += 1;
+      acc.sx += p.px;
+      acc.sy += p.py;
+      acc.sz += p.pz;
+      floorFrames.set(lv.level, acc);
+    }
+  }
+  const hasFloorSpot = (level: number) => spotInfo.some((s) => !s.isStair && s.level === level);
+  const hasStairSpot = spotInfo.some((s) => s.isStair);
+  const levels = [...floorFrames.keys()].sort((a, b) => a - b);
+  for (const L of levels) {
+    const acc = floorFrames.get(L)!;
+    if (acc.n < ROADVIEW_GAP_FLOOR_FRAMES) continue;
+    if (hasFloorSpot(L)) continue;
+    const cx = acc.sx / acc.n;
+    const cy = acc.sy / acc.n;
+    const cz = acc.sz / acc.n;
+    const floor = roadviewFloorLabel(L);
+    const near = nearestSpot(cx, cz, cy);
+    const fg = spotGap(
+      `floor-${L}`,
+      'stairs_gap',
+      `${floor} 안 찍힌 곳`,
+      `${floor} 쪽이 아직 안 찍혔어요 — ${floor}에서 한 번 더 돌아 주세요`,
+      cx,
+      cz,
+      cy,
+      near?.seq ?? null,
+    );
+    fg.floor = floor;
+    gaps.push(fg);
+  }
+  if (stairAcc.n >= ROADVIEW_GAP_FLOOR_FRAMES && !hasStairSpot) {
+    const cx = stairAcc.sx / stairAcc.n;
+    const cy = stairAcc.sy / stairAcc.n;
+    const cz = stairAcc.sz / stairAcc.n;
+    const near = nearestSpot(cx, cz, cy);
+    const g = spotGap(
+      'stairs-mid',
+      'stairs_gap',
+      '계단 중간',
+      '계단 구간은 아직 안 찍혔어요 — 계단 중간에서 한 번 멈춰 찍어 주세요',
+      cx,
+      cz,
+      cy,
+      near?.seq ?? null,
+    );
+    g.floor = ROADVIEW_STAIR_FLOOR;
+    gaps.push(g);
+  }
+
+  return gaps.slice(0, maxGaps);
 }
 
 /** 지점 자세 → 한 지점 파노라마 크기 (고정 equirect 2:1) */

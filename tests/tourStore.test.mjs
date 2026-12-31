@@ -10,6 +10,7 @@ import {
   TOUR_SHOOT_TIP,
   TOUR_STORE_KEY,
   TOUR_STORE_VERSION,
+  activeTourGaps,
   addLink,
   addSpot,
   checklistItems,
@@ -19,6 +20,7 @@ import {
   deserializeTours,
   formatTourDate,
   formatTourName,
+  ignoreTourGap,
   isLoopPhotoType,
   nextSuggestedStop,
   normalizeYaw,
@@ -26,6 +28,7 @@ import {
   removeSpot,
   removeTour,
   serializeTours,
+  setTourGaps,
   sortedSpots,
   suggestSpotName,
   suggestionLine,
@@ -296,4 +299,62 @@ test('저장 → 불러오기 왕복, 깨진 값·없는 지점 화살표는 걸
   assert.equal(parsed[0].spots[0].links[0].yawDeg, 330);
   assert.equal(parsed[0].spots[0].links[0].label, '거실');
   assert.equal(parsed[0].spots[1].name, '거실');
+});
+
+test('계단 화살표 — kind 를 저장하고 양방향이면 올라가기 ↔ 내려가기가 뒤바뀐다', () => {
+  const { list: l0 } = withTours();
+  const a = withSpot(l0, 'tour-1', '현관', { floor: '1층' });
+  const b = withSpot(a.list, 'tour-1', '거실', { floor: '2층' });
+  const up = addLink(b.list, 'tour-1', a.spot.id, { toSpotId: b.spot.id, yawDeg: 0, kind: 'stairs_up', bidirectional: true });
+  assert.equal(up.tour.spots[0].links[0].kind, 'stairs_up');
+  assert.equal(up.tour.spots[1].links[0].kind, 'stairs_down');
+  // 평지 화살표는 kind 를 남기지 않는다
+  const flat = addLink(b.list, 'tour-1', a.spot.id, { toSpotId: b.spot.id, yawDeg: 30 });
+  assert.equal(flat.tour.spots[0].links[0].kind, undefined);
+  // 저장 → 불러오기 왕복 후에도 계단 화살표 kind 가 남는다
+  const back = deserializeTours(serializeTours(up.list));
+  assert.equal(back[0].spots[0].links[0].kind, 'stairs_up');
+  // 알 수 없는 kind 는 무시
+  const raw = JSON.stringify({ version: 1, tours: [{ id: 't', name: 'x', spots: [
+    { id: 's1', name: 'a', photoUri: 'file:///a.jpg', links: [{ id: 'l', toSpotId: 's2', yawDeg: 0, kind: 'warp' }] },
+    { id: 's2', name: 'b', photoUri: 'file:///b.jpg', links: [] },
+  ] }] });
+  assert.equal(deserializeTours(raw)[0].spots[0].links[0].kind, undefined);
+});
+
+test('안 찍힌 곳 — 투어에 붙이고, 「여기는 안 찍어요」로 닫으면 저장·복원 뒤에도 다시 뜨지 않는다', () => {
+  const { list: l0 } = withTours();
+  const a = withSpot(l0, 'tour-1', '현관', { floor: '1층' });
+  const gaps = [
+    { id: 'path-1-2', kind: 'path_gap', title: '지점 1 – 지점 2 사이', hint: '이 구간은 아직 안 찍혔어요 — 여기를 한 번 더 찍어 주세요' },
+    { id: 'floor-1', kind: 'stairs_gap', title: '2층 안 찍힌 곳', hint: '2층이 아직 안 찍혔어요 — 2층에서 한 바퀴 돌아 주세요', floor: '2층', nearSpotId: a.spot.id, yawDeg: 90 },
+    { id: 'bad', kind: 'nope', title: '', hint: '' },
+  ];
+  const withG = setTourGaps(a.list, 'tour-1', gaps, NOW);
+  assert.equal(withG.tour.gaps.length, 3);
+  assert.equal(withG.tour.gaps[1].floor, '2층');
+  assert.equal(withG.tour.gaps[1].nearSpotId, a.spot.id);
+  assert.equal(withG.tour.gaps[2].kind, 'path_gap');
+  assert.equal(activeTourGaps(withG.tour).length, 3);
+
+  const ign = ignoreTourGap(withG.list, 'tour-1', 'path-1-2', NOW);
+  assert.deepEqual(ign.tour.ignoredGaps, ['path-1-2']);
+  assert.deepEqual(activeTourGaps(ign.tour).map((g) => g.id), ['floor-1', 'bad']);
+  // 같은 id 를 또 눌러도 한 번만 쌓인다
+  const again = ignoreTourGap(ign.list, 'tour-1', 'path-1-2', NOW);
+  assert.deepEqual(again.tour.ignoredGaps, ['path-1-2']);
+
+  // 저장 → 불러오기 왕복: 빈 구간·닫은 목록이 그대로 남는다 (다시 열어도 안 뜬다)
+  const back = deserializeTours(serializeTours(ign.list));
+  assert.equal(back[0].gaps.length, 3);
+  assert.deepEqual(back[0].ignoredGaps, ['path-1-2']);
+  assert.deepEqual(activeTourGaps(back[0]).map((g) => g.id), ['floor-1', 'bad']);
+  // 없는 지점을 가리키는 nearSpotId 는 떼어 낸다
+  const raw = JSON.stringify({ version: 1, tours: [{ id: 't', name: 'x', spots: [], gaps: [
+    { id: 'g1', kind: 'few_frames', title: 't', hint: 'h', nearSpotId: 'gone' },
+  ], ignoredGaps: ['g1', 3, ' '] }] });
+  const parsed = deserializeTours(raw)[0];
+  assert.equal(parsed.gaps[0].nearSpotId, undefined);
+  assert.deepEqual(parsed.ignoredGaps, ['g1']);
+  assert.equal(activeTourGaps(parsed).length, 0);
 });

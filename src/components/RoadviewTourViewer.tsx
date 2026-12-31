@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
@@ -17,11 +17,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PressableScale } from '@/components/PressableScale';
 import {
+  activeTourGaps,
   isLoopPhotoType,
   normalizeYaw,
   sortedSpots,
   yawFraction,
   type Tour,
+  type TourGap,
   type TourLink,
   type TourSpot,
 } from '@/domain/tourStore';
@@ -62,6 +64,10 @@ type Props = {
     bidirectional: boolean,
   ) => Promise<Tour | null>;
   onRemoveLink: (tourId: string, spotId: string, linkId: string) => Promise<Tour | null>;
+  /** 안 찍힌 곳을 「여기는 안 찍어요」로 닫는다 — 투어에 저장되어 다시 뜨지 않는다 */
+  onIgnoreGap?: (tourId: string, gapId: string) => Promise<Tour | null>;
+  /** 「다시 찍으러 가기」 — 걷기 스캔 화면으로 보낸다 */
+  onReshoot?: (tourId: string) => void;
 };
 
 export function RoadviewTourViewer({
@@ -71,6 +77,8 @@ export function RoadviewTourViewer({
   onClose,
   onAddLink,
   onRemoveLink,
+  onIgnoreGap,
+  onReshoot,
 }: Props) {
   const [live, setLive] = useState<Tour | null>(tour);
   const [spotId, setSpotId] = useState<string | null>(null);
@@ -99,6 +107,12 @@ export function RoadviewTourViewer({
     if (!spots.length) return null;
     return spots.find((s) => s.id === spotId) ?? spots[0];
   }, [spots, spotId]);
+  // 안 찍힌 곳 — 닫지 않은 것만. 지금 지점과 가까운 것을 먼저 보여 준다
+  const activeGaps = useMemo(() => (live ? activeTourGaps(live) : []), [live]);
+  const shownGap: TourGap | null = useMemo(() => {
+    if (!activeGaps.length) return null;
+    return activeGaps.find((g) => g.nearSpotId === current?.id) ?? activeGaps[0];
+  }, [activeGaps, current?.id]);
 
   // 뷰어를 열 때 시작 지점 정하기
   useEffect(() => {
@@ -234,6 +248,21 @@ export function RoadviewTourViewer({
     }
   };
 
+  /** 안 찍힌 곳 닫기 — 한 번 닫으면 투어를 다시 열어도 안 뜨다 */
+  const ignoreGap = async (gapId: string) => {
+    if (busy || !live || !onIgnoreGap) return;
+    setBusy(true);
+    try {
+      const updated = await onIgnoreGap(live.id, gapId);
+      if (updated) {
+        setLive(updated);
+        showNotice('이 구간은 다시 안내하지 않아요');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const otherSpots = spots.filter((s) => s.id !== current.id);
   const existingTargets = new Set(current.links.map((l) => l.toSpotId));
   const pulseScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] });
@@ -243,13 +272,14 @@ export function RoadviewTourViewer({
 
   const renderHotspot = (link: TourLink, copy: number, key: string) => {
     const x = imgLeft0 + copy * imageW + yawFraction(link.yawDeg) * imageW;
+    const stair = link.kind === 'stairs_up' || link.kind === 'stairs_down';
     return (
       <Animated.View
         key={key}
         pointerEvents="box-none"
         style={[
           styles.hotspotWrap,
-          { left: x - 44, top: hotspotTop, opacity: pulseOpacity, transform: [{ scale: pulseScale }] },
+          { left: x - 68, top: hotspotTop, opacity: pulseOpacity, transform: [{ scale: pulseScale }] },
         ]}
       >
         <PressableScale
@@ -260,7 +290,11 @@ export function RoadviewTourViewer({
           accessibilityRole="button"
           accessibilityLabel={`${link.label || '다음 지점'}로 이동`}
         >
-          <Ionicons name="arrow-up" size={28} color={colors.onLime} />
+          {stair ? (
+            <MaterialCommunityIcons name={link.kind === 'stairs_up' ? 'stairs-up' : 'stairs-down'} size={30} color={colors.onLime} />
+          ) : (
+            <Ionicons name="arrow-up" size={28} color={colors.onLime} />
+          )}
         </PressableScale>
         <View style={styles.hotspotLabel}>
           <Text style={styles.hotspotLabelText} numberOfLines={1}>
@@ -348,6 +382,48 @@ export function RoadviewTourViewer({
               <View style={styles.notice}>
                 <Ionicons name="checkmark-circle" size={15} color={colors.lime} />
                 <Text style={styles.noticeText}>{notice}</Text>
+              </View>
+            ) : null}
+            {shownGap ? (
+              <View style={styles.gapCard}>
+                <View style={styles.gapHead}>
+                  <Ionicons name="alert-circle-outline" size={18} color={colors.lime} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.gapTitle} numberOfLines={1}>
+                      {shownGap.floor ? `${shownGap.floor} · ` : ''}
+                      {shownGap.title}
+                    </Text>
+                    <Text style={styles.gapHint}>{shownGap.hint}</Text>
+                  </View>
+                  <PressableScale
+                    onPress={() => void ignoreGap(shownGap.id)}
+                    style={styles.gapClose}
+                    haptic="light"
+                    accessibilityLabel="닫기 — 다시 안 띄우기"
+                  >
+                    <Ionicons name="close" size={16} color="#FFFFFF" />
+                  </PressableScale>
+                </View>
+                <View style={styles.gapBtnRow}>
+                  <PressableScale
+                    onPress={() => void ignoreGap(shownGap.id)}
+                    style={[styles.gapGhost, busy && { opacity: 0.6 }]}
+                    haptic="light"
+                    disabled={busy}
+                  >
+                    <Ionicons name="eye-off-outline" size={14} color="#D9DDE1" />
+                    <Text style={styles.gapGhostText}>여기는 안 찍어요</Text>
+                  </PressableScale>
+                  {onReshoot ? (
+                    <PressableScale onPress={() => onReshoot(live.id)} style={styles.gapLime} haptic="medium">
+                      <Ionicons name="walk-outline" size={15} color={colors.onLime} />
+                      <Text style={styles.gapLimeText}>다시 찍으러 가기</Text>
+                    </PressableScale>
+                  ) : null}
+                </View>
+                {activeGaps.length > 1 ? (
+                  <Text style={styles.gapMore}>안 찍힌 곳이 더 있어요 · {activeGaps.length}곳</Text>
+                ) : null}
               </View>
             ) : null}
           </SafeAreaView>
@@ -470,17 +546,31 @@ export function RoadviewTourViewer({
                 <Ionicons name="add" size={20} color="#FFFFFF" />
               </PressableScale>
 
-              <PressableScale
-                onPress={() => {
-                  HAPTIC_TICK();
-                  setConnectOpen((v) => !v);
-                }}
-                style={[styles.connectBtn, connectOpen && styles.connectBtnOn]}
-                haptic="light"
-              >
-                <Ionicons name="add-circle-outline" size={18} color={connectOpen ? '#0E0F10' : colors.lime} />
-                <Text style={[styles.connectText, connectOpen && styles.connectTextOn]}>화살표 놓기</Text>
-              </PressableScale>
+              {connectOpen ? (
+                <PressableScale
+                  onPress={() => {
+                    HAPTIC_TICK();
+                    setConnectOpen(false);
+                  }}
+                  style={[styles.connectBtn, styles.connectBtnOn]}
+                  haptic="light"
+                >
+                  <Ionicons name="add-circle-outline" size={18} color="#0E0F10" />
+                  <Text style={[styles.connectText, styles.connectTextOn]}>화살표 놓기</Text>
+                </PressableScale>
+              ) : (
+                <PressableScale
+                  onPress={() => {
+                    HAPTIC_TICK();
+                    setConnectOpen(true);
+                  }}
+                  style={styles.connectBtn}
+                  haptic="light"
+                >
+                  <Ionicons name="add-circle-outline" size={18} color={colors.lime} />
+                  <Text style={styles.connectText}>화살표 놓기</Text>
+                </PressableScale>
+              )}
             </View>
 
             <Text style={styles.hint}>
@@ -507,7 +597,7 @@ const styles = StyleSheet.create({
   stage: { flex: 1, overflow: 'hidden', backgroundColor: '#000000' },
   stageInner: { flex: 1 },
   photo: { position: 'absolute' },
-  hotspotWrap: { position: 'absolute', width: 88, alignItems: 'center' },
+  hotspotWrap: { position: 'absolute', width: 136, alignItems: 'center' },
   hotspot: {
     width: 56,
     height: 56,
@@ -531,7 +621,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(14,15,16,0.78)',
     borderWidth: 1,
     borderColor: 'rgba(200,255,62,0.6)',
-    maxWidth: 88,
+    maxWidth: 136,
   },
   hotspotLabelText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   topOverlay: { position: 'absolute', top: 0, left: 0, right: 0 },
@@ -589,6 +679,55 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(200,255,62,0.55)',
   },
   noticeText: { color: colors.lime, fontSize: 13, fontWeight: '800' },
+  gapCard: {
+    marginHorizontal: 14,
+    marginTop: 8,
+    padding: 12,
+    borderRadius: 18,
+    backgroundColor: 'rgba(14,15,16,0.9)',
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.45)',
+    gap: 8,
+  },
+  gapHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  gapTitle: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '800' },
+  gapHint: { color: '#D9DDE1', fontSize: 13, fontWeight: '600', lineHeight: 18, marginTop: 2 },
+  gapClose: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  gapBtnRow: { flexDirection: 'row', gap: 8 },
+  gapGhost: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 40,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  gapGhostText: { color: '#D9DDE1', fontSize: 13.5, fontWeight: '800' },
+  gapLime: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    minHeight: 40,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    backgroundColor: colors.lime,
+  },
+  gapLimeText: { color: colors.onLime, fontSize: 13.5, fontWeight: '800' },
+  gapMore: { color: '#B8BEC5', fontSize: 12, fontWeight: '700', textAlign: 'center' },
   bottomOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 6 },
   sheet: {
     marginHorizontal: 14,

@@ -27,6 +27,10 @@ export function isLoopPhotoType(type: TourPhotoType): boolean {
   return type === 'equirect' || type === 'pano';
 }
 
+/** 화살표 종류 — 평지 걷기 · 계단 올라가기 · 계단 내려가기 (없으면 walk) */
+export const TOUR_LINK_KINDS = ['walk', 'stairs_up', 'stairs_down'] as const;
+export type TourLinkKind = (typeof TOUR_LINK_KINDS)[number];
+
 export type TourLink = {
   id: string;
   /** 화살표를 누르면 이동할 지점 */
@@ -35,6 +39,8 @@ export type TourLink = {
   label: string;
   /** 사진의 정면(0°) 기준 수평 방향 — 0~360° */
   yawDeg: number;
+  /** 계단 화살표면 stairs_up·stairs_down — 없으면 평지 걷기 화살표 */
+  kind?: TourLinkKind;
 };
 
 export type TourSpot = {
@@ -53,6 +59,35 @@ export type TourSpot = {
   order: number;
 };
 
+/**
+ * 안 찍힌 곳(빈 구간) — 자동 로드뷰가 걷기 스캔 경로에서 찾은 못 찍은 자리·끊긴 구간.
+ *  · kind 는 'few_frames'(프레임이 모자라 360°가 안 채워진 자리) ·
+ *    'path_gap'(이어지는 지점이 없거나 너무 멀어 화살표가 이어지지 않는 구간) ·
+ *    'stairs_gap'(계단·다른 층으로 이어지지 못한 곳)
+ *  · 뷰어에서 한 번 닫거나 「여기는 안 찍어요」를 누르면 ignoredGaps 에 남아 다시 뜨지 않는다.
+ */
+export type TourGapKind = 'few_frames' | 'path_gap' | 'stairs_gap';
+export const TOUR_GAP_KINDS = ['few_frames', 'path_gap', 'stairs_gap'] as const;
+/** 투어 하나에 붙이는 안내 수 상한 */
+export const TOUR_MAX_GAPS = 20;
+/** 「안 찍어요」로 닫아 둔 항목 상한 */
+export const TOUR_MAX_IGNORED_GAPS = 200;
+
+export type TourGap = {
+  id: string;
+  kind: TourGapKind;
+  /** 짧은 제목 — 예: '지점 2 – 지점 3 사이' */
+  title: string;
+  /** 무엇을 더 찍어야 하는지 한 줄 */
+  hint: string;
+  /** 표시 층 (있으면) */
+  floor?: TourFloor;
+  /** 이 빈 곳과 가까운 지점 id — 그 지점에 있을 때 먼저 띄운다 */
+  nearSpotId?: string;
+  /** 가까운 지점에서 이 빈 곳을 보는 방향(정면 0°, 오른쪽 +) */
+  yawDeg?: number;
+};
+
 export type Tour = {
   id: string;
   name: string;
@@ -60,6 +95,10 @@ export type Tour = {
   createdAt: string;
   updatedAt: string;
   spots: TourSpot[];
+  /** 자동 로드뷰가 찾은 안 찍힌 곳 — 없으면 생략 */
+  gaps?: TourGap[];
+  /** 사용자가 닫은 빈 구간 id — 다시는 안내하지 않는다 */
+  ignoredGaps?: string[];
 };
 
 /** 촬영 지점 안내 코치 — 투어를 새로 만들면 이 순서로 찍을 곳을 알려 준다 */
@@ -362,6 +401,8 @@ export type AddLinkInput = {
   toSpotId: string;
   label?: string;
   yawDeg: number;
+  /** 계단 화살표 종류 — 없으면 평지 걷기 */
+  kind?: TourLinkKind;
   /** 반대 방향(180° 뒤)에도 화살표를 자동으로 놓는다 */
   bidirectional?: boolean;
   now?: Date;
@@ -393,17 +434,26 @@ export function addLink(
   const putLink = (spot: TourSpot, link: TourLink): TourSpot => {
     const exists = spot.links.some((l) => l.toSpotId === link.toSpotId);
     const links = exists
-      ? spot.links.map((l) => (l.toSpotId === link.toSpotId ? { ...l, yawDeg: link.yawDeg, label: link.label } : l))
+      ? spot.links.map((l) => {
+          if (l.toSpotId !== link.toSpotId) return l;
+          const next: TourLink = { ...l, yawDeg: link.yawDeg, label: link.label };
+          if (link.kind && link.kind !== 'walk') next.kind = link.kind;
+          else delete next.kind;
+          return next;
+        })
       : [...spot.links, link];
     return { ...spot, links };
   };
 
   const forward: TourLink = { id: input.id ?? makeLinkId(now), toSpotId: to.id, label, yawDeg: yaw };
+  if (input.kind && input.kind !== 'walk') forward.kind = input.kind;
   let spots = target.spots.map((s) => (s.id === from.id ? putLink(s, forward) : s));
 
   if (input.bidirectional) {
     const backYaw = normalizeYaw(yaw + 180);
     const back: TourLink = { id: makeLinkId(now), toSpotId: from.id, label: from.name, yawDeg: backYaw };
+    if (forward.kind === 'stairs_up') back.kind = 'stairs_down';
+    else if (forward.kind === 'stairs_down') back.kind = 'stairs_up';
     spots = spots.map((s) => (s.id === to.id ? putLink(s, back) : s));
   }
 
@@ -446,16 +496,47 @@ function parsePhotoType(v: unknown): TourPhotoType {
   return typeof v === 'string' && (TOUR_PHOTO_TYPES as readonly string[]).includes(v) ? (v as TourPhotoType) : 'photo';
 }
 
+function parseLinkKind(v: unknown): TourLinkKind | undefined {
+  return typeof v === 'string' && (TOUR_LINK_KINDS as readonly string[]).includes(v) && v !== 'walk'
+    ? (v as TourLinkKind)
+    : undefined;
+}
+
 function parseLink(raw: unknown): TourLink | null {
   if (!raw || typeof raw !== 'object') return null;
   const o = raw as Record<string, unknown>;
   if (typeof o.id !== 'string' || typeof o.toSpotId !== 'string') return null;
-  return {
+  const link: TourLink = {
     id: o.id,
     toSpotId: o.toSpotId,
     label: cleanText(o.label, 24),
     yawDeg: normalizeYaw(typeof o.yawDeg === 'number' ? o.yawDeg : 0),
   };
+  const kind = parseLinkKind(o.kind);
+  if (kind) link.kind = kind;
+  return link;
+}
+
+function parseGapKind(v: unknown): TourGapKind {
+  return typeof v === 'string' && (TOUR_GAP_KINDS as readonly string[]).includes(v) ? (v as TourGapKind) : 'path_gap';
+}
+
+function parseGap(raw: unknown, spotIds: Set<string>): TourGap | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const id = cleanText(o.id, 80);
+  if (!id) return null;
+  const gap: TourGap = {
+    id,
+    kind: parseGapKind(o.kind),
+    title: cleanText(o.title, 40) || '안 찍힌 곳',
+    hint: cleanText(o.hint, 120) || '이 구간은 아직 안 찍혔어요 — 여기를 한 번 더 찍어 주세요',
+  };
+  const floor = parseFloor(o.floor);
+  if (floor) gap.floor = floor;
+  if (typeof o.nearSpotId === 'string' && spotIds.has(o.nearSpotId)) gap.nearSpotId = o.nearSpotId;
+  if (typeof o.yawDeg === 'number' && Number.isFinite(o.yawDeg)) gap.yawDeg = normalizeYaw(o.yawDeg);
+  return gap;
 }
 
 function parseSpot(raw: unknown, index: number): TourSpot | null {
@@ -501,13 +582,98 @@ export function parseTour(raw: unknown, index: number = 0): Tour | null {
   for (const s of spots) s.links = s.links.filter((l) => ids.has(l.toSpotId) && l.toSpotId !== s.id);
 
   const createdAt = typeof o.createdAt === 'string' && !Number.isNaN(new Date(o.createdAt).getTime()) ? o.createdAt : new Date().toISOString();
-  return {
+  const tour: Tour = {
     id: o.id,
     name: cleanText(o.name, 40) || `현장 투어 ${index + 1}`,
     createdAt,
     updatedAt: typeof o.updatedAt === 'string' && !Number.isNaN(new Date(o.updatedAt).getTime()) ? o.updatedAt : createdAt,
     spots,
   };
+  if (Array.isArray(o.gaps)) {
+    const gaps: TourGap[] = [];
+    const seenGap = new Set<string>();
+    for (const g of o.gaps) {
+      if (gaps.length >= TOUR_MAX_GAPS) break;
+      const gap = parseGap(g, ids);
+      if (!gap || seenGap.has(gap.id)) continue;
+      seenGap.add(gap.id);
+      gaps.push(gap);
+    }
+    if (gaps.length > 0) tour.gaps = gaps;
+  }
+  if (Array.isArray(o.ignoredGaps)) {
+    const ignored: string[] = [];
+    const seenIgn = new Set<string>();
+    for (const v of o.ignoredGaps) {
+      if (ignored.length >= TOUR_MAX_IGNORED_GAPS) break;
+      if (typeof v !== 'string') continue;
+      const id = cleanText(v, 80);
+      if (!id || seenIgn.has(id)) continue;
+      seenIgn.add(id);
+      ignored.push(id);
+    }
+    if (ignored.length > 0) tour.ignoredGaps = ignored;
+  }
+  return tour;
+}
+
+/* ───────────────────────── 안 찍힌 곳 (빈 구간) ───────────────────────── */
+
+/** 아직 닫지 않은 빈 구간 — 뷰어·상세에서 이 목록을 안내한다 */
+export function activeTourGaps(tour: Tour): TourGap[] {
+  const ignored = new Set(tour.ignoredGaps ?? []);
+  return (tour.gaps ?? []).filter((g) => !ignored.has(g.id));
+}
+
+/** 빈 구간을 「여기는 안 찍어요」로 닫는다 — 같은 id 는 한 번만 쌓인다 (다시 열어도 유지) */
+export function ignoreTourGap(
+  tours: Tour[],
+  tourId: string,
+  gapId: string,
+  now: Date = new Date(),
+): { list: Tour[]; tour: Tour | null } {
+  const target = tours.find((t) => t.id === tourId);
+  const id = typeof gapId === 'string' ? gapId.trim() : '';
+  if (!target || !id) return { list: tours, tour: target ?? null };
+  const cur = target.ignoredGaps ?? [];
+  const nextIgnored = cur.includes(id) ? cur : [...cur, id].slice(-TOUR_MAX_IGNORED_GAPS);
+  const nextTour: Tour = { ...target, ignoredGaps: nextIgnored, updatedAt: now.toISOString() };
+  return { list: tours.map((t) => (t.id === tourId ? nextTour : t)), tour: nextTour };
+}
+
+/** 자동 로드뷰가 찾은 빈 구간 목록을 투어에 붙인다 */
+export function setTourGaps(
+  tours: Tour[],
+  tourId: string,
+  gaps: TourGap[],
+  now: Date = new Date(),
+): { list: Tour[]; tour: Tour | null } {
+  const target = tours.find((t) => t.id === tourId);
+  if (!target) return { list: tours, tour: null };
+  const spotIds = new Set(target.spots.map((s) => s.id));
+  const clean: TourGap[] = [];
+  const seen = new Set<string>();
+  for (const g of Array.isArray(gaps) ? gaps : []) {
+    if (clean.length >= TOUR_MAX_GAPS) break;
+    const id = cleanText(g?.id, 80);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const gap: TourGap = {
+      id,
+      kind: parseGapKind(g.kind),
+      title: cleanText(g.title, 40) || '안 찍힌 곳',
+      hint: cleanText(g.hint, 120) || '이 구간은 아직 안 찍혔어요 — 여기를 한 번 더 찍어 주세요',
+    };
+    const floor = parseFloor(g.floor);
+    if (floor) gap.floor = floor;
+    if (typeof g.nearSpotId === 'string' && spotIds.has(g.nearSpotId)) gap.nearSpotId = g.nearSpotId;
+    if (typeof g.yawDeg === 'number' && Number.isFinite(g.yawDeg)) gap.yawDeg = normalizeYaw(g.yawDeg);
+    clean.push(gap);
+  }
+  const nextTour: Tour = { ...target, updatedAt: now.toISOString() };
+  if (clean.length > 0) nextTour.gaps = clean;
+  else delete nextTour.gaps;
+  return { list: tours.map((t) => (t.id === tourId ? nextTour : t)), tour: nextTour };
 }
 
 /** 저장 문자열을 투어 목록으로. 깨진 값·모르는 버전이면 빈 목록 */

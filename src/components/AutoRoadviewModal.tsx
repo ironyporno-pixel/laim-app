@@ -20,10 +20,12 @@ import { PressableScale } from '@/components/PressableScale';
 import {
   ROADVIEW_STITCH_TIMEOUT_MS,
   clusterWalkSpots,
+  findRoadviewGaps,
   parseWalkPath,
   planRoadview,
   roadviewPanoSize,
   type RoadviewLinkPlan,
+  type RoadviewGap,
   type RoadviewSpotPlan,
 } from '@/domain/roadview';
 import {
@@ -31,8 +33,9 @@ import {
   addSpotToStore,
   createTourInStore,
   loadTours,
+  setTourGapsInStore,
 } from '@/domain/tourStorage';
-import { countLinks, formatTourName, sortedSpots, type Tour } from '@/domain/tourStore';
+import { countLinks, formatTourName, sortedSpots, type Tour, type TourGap } from '@/domain/tourStore';
 import { loadLastWalkScan } from '@/utils/walkScanStorage';
 import {
   cleanupRoadviewTempFiles,
@@ -96,12 +99,15 @@ export function AutoRoadviewModal({ visible, onClose, onCreated, onOpenTour }: P
   const [share, setShare] = useState<ShareState>({ state: 'idle' });
   const [webUrl, setWebUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [gapCount, setGapCount] = useState(0);
 
   const planRef = useRef<{ spots: RoadviewSpotPlan[]; links: RoadviewLinkPlan[] } | null>(null);
+  const gapsRef = useRef<RoadviewGap[]>([]);
   const frameUrisRef = useRef<string[]>([]);
   const resultsRef = useRef<Map<number, { uri: string; width: number; height: number }>>(new Map());
   const indexRef = useRef(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const openTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishedRef = useRef(false);
   const jobKeyRef = useRef(0);
   const startedRef = useRef(false);
@@ -139,7 +145,12 @@ export function AutoRoadviewModal({ visible, onClose, onCreated, onOpenTour }: P
         for (const spot of plan.spots) {
           const res = resultsRef.current.get(spot.seq);
           if (!res) continue;
-          const added = await addSpotToStore(list, tourId, { uri: res.uri, width: res.width, height: res.height }, { name: spot.name, photoType: 'equirect' });
+          const added = await addSpotToStore(
+            list,
+            tourId,
+            { uri: res.uri, width: res.width, height: res.height },
+            { name: spot.name, floor: spot.floor, photoType: 'equirect' },
+          );
           list = added.list;
           if (added.spot) spotIdBySeq.set(spot.seq, added.spot.id);
         }
@@ -147,8 +158,26 @@ export function AutoRoadviewModal({ visible, onClose, onCreated, onOpenTour }: P
           const from = spotIdBySeq.get(link.from);
           const to = spotIdBySeq.get(link.to);
           if (!from || !to) continue;
-          const res = await addLinkInStore(list, tourId, from, { toSpotId: to, yawDeg: link.yawDeg, label: link.label });
+          const res = await addLinkInStore(list, tourId, from, {
+            toSpotId: to,
+            yawDeg: link.yawDeg,
+            label: link.label,
+            kind: link.kind,
+          });
           list = res.list;
+        }
+        // 안 찍힌 곳(빈 구간) 안내 — 가까운 지점 id 로 이어 둔다 (사용자가 뷰어에서 닫으면 다시 안 뜬다)
+        const mappedGaps: TourGap[] = gapsRef.current.map((g) => {
+          const next: TourGap = { id: g.id, kind: g.kind, title: g.title, hint: g.hint };
+          if (g.floor) next.floor = g.floor;
+          if (typeof g.yawDeg === 'number') next.yawDeg = g.yawDeg;
+          const nearSpotId = g.nearSeq !== null ? spotIdBySeq.get(g.nearSeq) : undefined;
+          if (nearSpotId) next.nearSpotId = nearSpotId;
+          return next;
+        });
+        if (mappedGaps.length > 0) {
+          const gRes = await setTourGapsInStore(list, tourId, mappedGaps);
+          list = gRes.list;
         }
         const finalTour = list.find((t) => t.id === tourId) ?? null;
         if (!finalTour || finalTour.spots.length === 0) {
@@ -157,16 +186,20 @@ export function AutoRoadviewModal({ visible, onClose, onCreated, onOpenTour }: P
         }
         cleanupRoadviewTempFiles();
         setTour(finalTour);
+        setGapCount(finalTour.gaps?.length ?? 0);
         setWebJob(null);
         finishedRef.current = true;
         setPhase('done');
         haptic('success');
         onCreated(finalTour.id);
+        // 걷기 스캔 결과 버튼 한 번 → 파노라마가 다 만들어지면 바로 로드뷰를 열어 준다
+        if (openTimerRef.current) clearTimeout(openTimerRef.current);
+        openTimerRef.current = setTimeout(() => onOpenTour(finalTour.id), 900);
       } catch {
         fail('투어로 저장하지 못했어요. 다시 시도해 주세요.');
       }
     },
-    [fail, onCreated],
+    [fail, onCreated, onOpenTour],
   );
 
   /* ───────── 지점 하나 준비 → WebView 실행 ───────── */
@@ -212,6 +245,8 @@ export function AutoRoadviewModal({ visible, onClose, onCreated, onOpenTour }: P
     setErrorText(null);
     setShare({ state: 'idle' });
     setTour(null);
+    setGapCount(0);
+    gapsRef.current = [];
     setSpotNow(0);
     setSpotTotal(0);
     setSpotLabel('');
@@ -236,6 +271,8 @@ export function AutoRoadviewModal({ visible, onClose, onCreated, onOpenTour }: P
       }
       const plan = planRoadview(clusters);
       planRef.current = plan;
+      // 안 찍힌 곳 — 짧게 안내하고 사용자가 닫을 수 있게 투어에 붙인다
+      gapsRef.current = findRoadviewGaps(poses, clusters, plan);
       frameUrisRef.current = saved.scan.frames;
       setSpotTotal(plan.spots.length);
       await startSpot(0);
@@ -248,6 +285,10 @@ export function AutoRoadviewModal({ visible, onClose, onCreated, onOpenTour }: P
     if (visible) void start();
     return () => {
       clearTimer();
+      if (openTimerRef.current) {
+        clearTimeout(openTimerRef.current);
+        openTimerRef.current = null;
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
@@ -390,8 +431,13 @@ export function AutoRoadviewModal({ visible, onClose, onCreated, onOpenTour }: P
                   <Text style={styles.cardTitle}>자동 로드뷰를 저장했어요</Text>
                   <Text style={styles.sub}>
                     {tour.name} · 지점 {tour.spots.length}곳 · 화살표 {countLinks(tour)}개
+                    {gapCount > 0 ? ` · 안 찍힌 곳 ${gapCount}곳` : ''}
                   </Text>
-                  <Text style={styles.tiny}>지점 목록과 같은 폴더에 저장돼 있어요. 아래 「투어 보기」로 바로 둘러볼 수 있어요.</Text>
+                  <Text style={styles.tiny}>
+                    {gapCount > 0
+                      ? '안 찍힌 곳은 로드뷰에서 한 번 보여 주고, 「여기는 안 찍어요」를 누르면 다시 안내하지 않아요.'
+                      : '지점 목록과 같은 폴더에 저장돼 있어요. 곧 로드뷰로 열어 드릴게요.'}
+                  </Text>
                 </View>
 
                 <PressableScale onPress={() => onOpenTour(tour.id)} style={styles.primaryBtn} haptic="medium">
