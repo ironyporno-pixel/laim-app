@@ -70,6 +70,26 @@ export function isCommunityKind(v: unknown): v is CommunityKind {
   return typeof v === 'string' && (COMMUNITY_KINDS as string[]).includes(v);
 }
 
+/**
+ * 커뮤니티 목록 행의 한 줄 요약 — 본문의 줄바꿈·연속 공백을 한 줄로 접는다.
+ * (길이 자르기·말줄임표는 목록 행의 Text numberOfLines 가 맡는다)
+ */
+export function communityListExcerpt(body: string): string {
+  return String(body ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * 커뮤니티 목록 행의 분류 메타 — 장터는 공정·분류, 홍보는 업체·공정, 나머지는 공정
+ * (목록 카드와 글 상세가 같은 규칙을 쓴다)
+ */
+export function communityListMeta(
+  p: Pick<CommunityPost, 'kind' | 'process' | 'marketCategory' | 'sponsor'>,
+): string {
+  if (p.kind === 'market') return [p.process, p.marketCategory ?? '기타'].filter(Boolean).join(' · ');
+  if (p.kind === 'promo') return [p.sponsor, p.process].filter(Boolean).join(' · ');
+  return p.process ?? '';
+}
+
 /** '전체·인기' 피드 점수 — 좋아요·댓글 가중 + 최신 글 가산 (시간이 지나면 천천히 식는다) */
 export function communityPopularityScore(p: Pick<CommunityPost, 'likes' | 'comments' | 'createdAt'>, now: number): number {
   const ageH = Math.max(0, now - p.createdAt) / 3_600_000;

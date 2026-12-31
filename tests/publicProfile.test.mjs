@@ -194,9 +194,11 @@ test('진입 연결 소스 확인 — 익명 글은 profileRouteForAuthor 를 �
   const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
   const card = read('src/components/CommunityCard.tsx');
   assert.ok(card.includes('onPressAuthor'));
-  const post = read('src/app/post/[id].tsx');
+  // 2026-12-31 글 상세 ⇒ 시트·화면이 함께 쓰는 PostDetailView 로 옮겼다 (딥링크 화면 /post/[id] 는 그 컴포넌트를 그대로 보여 준다)
+  const post = read('src/components/PostDetailView.tsx');
   assert.ok(post.includes('profileRouteForAuthor(post.authorId, post.anon)'));
   assert.ok(post.includes('profileRouteForComment(c)'));
+  assert.ok(read('src/app/post/[id].tsx').includes('PostDetailView'));
   const job = read('src/app/job/[id].tsx');
   assert.ok(job.includes('profileRouteForJob(job)'));
   const seeker = read('src/app/seeker-detail/[id].tsx');

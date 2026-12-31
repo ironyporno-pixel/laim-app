@@ -8,9 +8,10 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BottomSheet } from '@/components/BottomSheet';
 import { BrandFoot } from '@/components/BrandFoot';
 import { FilterChip, PrimaryButton } from '@/components/Buttons';
-import { CommunityCard } from '@/components/CommunityCard';
+import { CommunityFeedRow } from '@/components/CommunityFeedRow';
 import { LoginSheet } from '@/components/LoginSheet';
 import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet';
+import { PostDetailSheet } from '@/components/PostDetailSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessGrid } from '@/components/ProcessGrid';
 import { SlidingTabs } from '@/components/SlidingTabs';
@@ -137,6 +138,17 @@ export default function CommunityScreen() {
   const [procSheetOpen, setProcSheetOpen] = useState(false);
   const [writeOpen, setWriteOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
+  /** 목록에서 누른 글 — 새 화면으로 넘어가지 않고 아래에서 올라오는 시트로 보여 준다 */
+  const [sheetPostId, setSheetPostId] = useState<string | null>(null);
+
+  // 시트에서 공개 프로필 같은 다른 화면으로 넘어갈 때: 시트를 먼저 내린 뒤 화면을 넘긴다
+  const navigateFromSheet = useCallback(
+    (route: string) => {
+      setSheetPostId(null);
+      setTimeout(() => router.push(route as never), 240);
+    },
+    [router],
+  );
 
   // 홈 '더보기' → /community?tab=market|promo|review|tip 로 들어오면 그 탭으로 연다
   useEffect(() => {
@@ -308,11 +320,10 @@ export default function CommunityScreen() {
           <View style={[grid ? styles.feedGrid : styles.feedList, { marginTop: 12 }]}>
             {posts.map((p) => (
               <View key={p.id} style={grid ? { width: cardW } : undefined}>
-                <CommunityCard
+                <CommunityFeedRow
                   post={p}
-                  mePhoto={state.me.photoUri ?? null}
                   showKind={tab === 'all'}
-                  onPress={() => router.push(`/post/${p.id}` as never)}
+                  onPress={() => setSheetPostId(p.id)}
                   onPressAuthor={
                     profileRouteForAuthor(p.authorId, p.anon)
                       ? () => router.push(profileRouteForAuthor(p.authorId, p.anon) as never)
@@ -341,6 +352,9 @@ export default function CommunityScreen() {
       <TabTopHeader topInset={insets.top} backdrop />
 
       <PostActionSheet target={reportTarget} onClose={() => setReportTarget(null)} />
+
+      {/* 글 상세 시트 — 목록에서 글을 누르면 아래에서 올라온다 (페이지 이동 없음) */}
+      <PostDetailSheet postId={sheetPostId} onClose={() => setSheetPostId(null)} onNavigate={navigateFromSheet} />
 
       {/* 공정 선택 바텀시트 (시공 노하우) */}
       <BottomSheet
@@ -568,7 +582,8 @@ function WriteSheet({
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="사진 삭제">
-              <Ionicons name="close" size={14} color={colors.ink} />
+              {/* 사진 빼기 X — 동그라미 바탕(ink2) 위에서 대비가 서는 bg 색 */}
+              <Ionicons name="close" size={14} color={colors.bg} />
             </PressableScale>
           </View>
         ))}
@@ -612,9 +627,9 @@ const styles = themedStyles(() => StyleSheet.create({
   content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
   /** 넓은 화면에서 검색칸이 화면 끝까지 늘지 않게 하는 최대 폭 */
   wideCap: { maxWidth: 560 },
-  feedList: { gap: 12 },
+  feedList: { gap: 8 },
   /** 폴드 펼침·태블릿 피드 — 2열/3열 카드 그리드 (카드 폭은 화면 폭에서 계산해 넣는다) */
-  feedGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' },
+  feedGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, alignItems: 'flex-start' },
   tabBar: { marginBottom: 10 },
   tabItem: { minHeight: 38, paddingHorizontal: 12 },
   tabText: { fontSize: 13.5 },
