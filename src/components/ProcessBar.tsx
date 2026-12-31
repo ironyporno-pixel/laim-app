@@ -46,11 +46,9 @@ const REST_FILTERS = PROCESS_FILTERS.filter((p) => p !== '전체');
 const PANEL_MS = 220;
 const PANEL_CLOSE_MS = 160;
 /** 펼침 격자 아래 가운데 닫기 × 자리 — marginTop 2 + 버튼 34 */
-const CLOSE_EXTRA = 36;
-/** 펼침 격자는 `전체` + 24개 공정 = 25칸(4열 7행) — 6행 지표 위에 한 줄이 더 붙는다 (04:46 "'전체'가 필요하면 첫 칸으로") */
-const EXTRA_ROW_H = PROCESS_BAR_METRICS.gridCellH + PROCESS_BAR_METRICS.gridGap;
-/** 캡슐 아래로 이어서 내려오는 공정 격자 한 덩어리의 높이 (+ 전체 줄 + 닫기 × 자리) */
-const EXPAND_H = processPanelHeight() + EXTRA_ROW_H + CLOSE_EXTRA;
+const CLOSE_EXTRA = PROCESS_BAR_METRICS.closeMarginTop + PROCESS_BAR_METRICS.closeBtnH;
+/** 캡슐 아래로 이어서 내려오는 공정 격자 한 덩어리 — 24개 공정만 4열 6행 (2027-01-01 통화: '전체' 첫 칸은 뺀다) */
+const EXPAND_H = processPanelHeight() + CLOSE_EXTRA;
 
 interface ProcessBarProps {
   value: ProcessFilter;
@@ -313,7 +311,6 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
             <View style={styles.expandInner}>
               <ProcessGrid
                 variant="bar"
-                includeAll
                 selected={[value]}
                 onToggle={(p) => pick(p)}
                 height={PROCESS_BAR_METRICS.gridCellH}
@@ -505,10 +502,10 @@ const makeStyles = () => {
     /** 펼침 격자 아래 가운데 닫기 × — 조용한 유리 원 (지름 34) */
     panelClose: {
       alignSelf: 'center',
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      marginTop: 2,
+      width: PROCESS_BAR_METRICS.closeBtnH,
+      height: PROCESS_BAR_METRICS.closeBtnH,
+      borderRadius: PROCESS_BAR_METRICS.closeBtnH / 2,
+      marginTop: PROCESS_BAR_METRICS.closeMarginTop,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.inset,

@@ -26,12 +26,15 @@ export const PROCESS_BAR_METRICS = {
   panelPadX: 12,
   panelPadTop: 4,
   panelPadBottom: 14,
-  /** 4×6 공정 격자 — 아이콘 17 · 칸 높이 54 · 줄 간격 6 */
+  /** 4×6 공정 격자 — 아이콘 17 · 칸 높이 54 · 줄 간격 6 (24개 공정만 — '전체' 첫 칸 없음) */
   gridRows: 6,
   gridCellH: 54,
   gridGap: 6,
   gridIcon: 17,
   gridIconGap: 4,
+  /** 펼침 격자 아래 가운데 닫기 × — 조용한 유리 원 (marginTop 2 · 지름 34) */
+  closeMarginTop: 2,
+  closeBtnH: 34,
 } as const;
 
 /** 펼침 격자 위쪽에 쌓이는 구인구직 화면 요소 높이 (탭 헤더 · 상단 바[구인|구직 + 검색] · 캡슐 바) */
@@ -67,6 +70,16 @@ export function processPanelHeight(
 ): number {
   const m = PROCESS_BAR_METRICS;
   return m.panelPadTop + processGridHeight(rows, cellH, gap) + m.panelPadBottom;
+}
+
+/** 펼침 격자 한 덩어리 + 격자 아래 닫기 × 자리까지 포함한 실제 펼침 높이 (ProcessBar 의 EXPAND_H) */
+export function processExpandedHeight(
+  cellH: number = PROCESS_BAR_METRICS.gridCellH,
+  gap: number = PROCESS_BAR_METRICS.gridGap,
+  rows: number = PROCESS_BAR_METRICS.gridRows,
+): number {
+  const m = PROCESS_BAR_METRICS;
+  return processPanelHeight(cellH, gap, rows) + m.closeMarginTop + m.closeBtnH;
 }
 
 /** 세이프 에어리어 안에서 펼침 격자가 시작하는 화면 y — 캡슐 아랫선에 바로 이어 붙는다 */

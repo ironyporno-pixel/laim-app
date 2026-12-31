@@ -52,6 +52,7 @@ import {
   processPanelBottom,
   processPanelFits,
   processPanelHeight,
+  processExpandedHeight,
   processPanelOrbClearance,
   processPanelTop,
 } from '../src/domain/processBar.ts';
@@ -874,9 +875,10 @@ test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정(�
   assert.ok(bar.includes('accessibilityElementsHidden={expanded}'), '펼친 동안 가로 줄 접근성 숨김');
   assert.ok(bar.includes('testID="process-close"'), '펼침 닫기 × 버튼');
   assert.ok(bar.includes('styles.panelClose'), '닫기 × 자리 스타일');
-  assert.ok(bar.includes('includeAll'), '펼침 격자에 전체(첫 칸) 포함');
-  assert.ok(bar.includes('const EXTRA_ROW_H = PROCESS_BAR_METRICS.gridCellH + PROCESS_BAR_METRICS.gridGap'), '전체 줄 높이 보정');
-  assert.ok(bar.includes('const EXPAND_H = processPanelHeight() + EXTRA_ROW_H + CLOSE_EXTRA'), '펼침 높이 = 격자 + 전체 줄 + 닫기 ×');
+  assert.ok(!bar.includes('includeAll'), '펼침 격자에 전체(첫 칸) 없음 — 24개 공정만 (2027-01-01 통화)');
+  assert.ok(!bar.includes('EXTRA_ROW_H'), '전체 줄 높이 보정 없음');
+  assert.ok(bar.includes('const CLOSE_EXTRA = PROCESS_BAR_METRICS.closeMarginTop + PROCESS_BAR_METRICS.closeBtnH'), '닫기 × 자리 2+34');
+  assert.ok(bar.includes('const EXPAND_H = processPanelHeight() + CLOSE_EXTRA'), '펼침 높이 = 4×6 격자 + 닫기 × (전체 줄 없음)');
   assert.ok(bar.includes('variant="bar"'), '펼침 격자는 공정 바 전용 규칙');
   // 구인·구직 공통 — jobs.tsx 의 두 보드가 같은 ProcessBar(key={board}) 를 쓴다
   const jobs = read('src/app/(tabs)/jobs.tsx');
@@ -961,9 +963,23 @@ test('공정 선택 펼침 — 캡슐 아래로 이어지는 4×6 격자(헤더�
   assert.equal(processPanelHeight(), 4 + 354 + 14, '헤더 없이 위아래 여백 + 4×6 격자');
   assert.equal(processPanelHeight(), 372);
   assert.equal(processPanelBottom(47), processPanelTop(47) + processPanelHeight());
+  // 펼침 높이(EXPAND_H) = 4×6 격자 372 + 닫기 × 자리 36 = 408 (전체 첫 칸 제거로 468→408)
+  assert.equal(processExpandedHeight(), 372 + 2 + 34, '펼침 높이 = 격자 + 닫기 ×');
+  assert.equal(processExpandedHeight(), 408);
+  assert.ok(!bar.includes('includeAll'), '펼침 격자에 전체 첫 칸 없음 (24칸 4×6)');
+  assert.ok(bar.includes('const EXPAND_H = processPanelHeight() + CLOSE_EXTRA'), 'EXPAND_H = 372 + 36 = 408');
+  assert.ok(bar.includes('width: PROCESS_BAR_METRICS.closeBtnH'));
+  // 390×844 — 격자 아랫선 225+408=633 · 도크 윗선 748 · 오브 꼭대기 731 → 여유 98
+  assert.equal(processPanelTop(47), 225);
+  assert.equal(processExpandedHeight() + processPanelTop(47), 633);
+  assert.equal(processPanelOrbClearance(844, 47, 34), 731 - 597);
+  assert.ok(processPanelOrbClearance(844, 47, 34) - (2 + 34) >= 20, `390×844 orb clearance (닫기 × 포함) ${processPanelOrbClearance(844, 47, 34) - 36}`);
+  assert.equal(processPanelOrbClearance(844, 47, 34) - 36, 98);
   assert.equal(processPanelFits(844, 47, 34), true);
   assert.ok(processPanelOrbClearance(844, 47, 34) >= 20, `390×844 orb clearance ${processPanelOrbClearance(844, 47, 34)}`);
-  // 대표님 실기기 402×874 (위 62 · 아래 34 — IMG_5402)
+  // 대표님 실기기 402×874 (위 62 · 아래 34 — IMG_5402) — 아랫선 240+408=648 · 오브 꼭대기 761 → 여유 113
+  assert.equal(processPanelTop(62) + processExpandedHeight(), 648);
+  assert.equal(processPanelOrbClearance(874, 62, 34) - 36, 113);
   assert.equal(processPanelFits(874, 62, 34), true);
   assert.ok(processPanelOrbClearance(874, 62, 34) >= 30, `402×874 orb clearance ${processPanelOrbClearance(874, 62, 34)}`);
   // 예전 크기(칸 74 · 간격 8)보다 훨씬 낮아졌다 — 도크 위로 넉넉히 올라온다
