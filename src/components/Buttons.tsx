@@ -84,8 +84,8 @@ export function FilterChip({
    */
   glass?: boolean;
 }) {
-  const color = glass ? (active ? colors.ink : colors.ink3) : active ? colors.onLime : colors.ink2;
-  const iconColor = glass ? (active ? colors.ink : colors.ink3) : active ? colors.onLime : colors.ink3;
+  const color = glass ? (active ? colors.limeInk : colors.ink4) : active ? colors.onLime : colors.ink2;
+  const iconColor = glass ? (active ? colors.limeInk : colors.ink4) : active ? colors.onLime : colors.ink3;
   return (
     <PressableScale
       accessibilityRole="button"
@@ -105,6 +105,7 @@ export function FilterChip({
           <ProcessGlow size={36} />
         </View>
       ) : null}
+      {glass && active ? <View pointerEvents="none" style={styles.chipDot} /> : null}
       {icon ? (
         <Ionicons name={icon} size={glass ? 12 : compact ? 14 : 15} color={iconColor} />
       ) : null}
@@ -219,9 +220,17 @@ const styles = themedStyles(() => {
     borderColor: light ? 'rgba(60,48,28,0.12)' : 'rgba(200,255,62,0.18)',
     overflow: 'hidden',
   },
-  /** 고른 칩 — 라임 알약 채움 대신 라임 림만 남기고 빛은 뒤에서 퍼진다 */
+  /** 고른 칩 — 라임 림 + 은은한 라임 바탕 + 라임 글씨·점 (비선택은 톤다운 회색) */
   chipGlassOn: {
     borderColor: colors.limeLine,
+    backgroundColor: light ? 'rgba(170,215,30,0.22)' : 'rgba(200,255,62,0.14)',
+  },
+  /** 고른 유리 칩 앞의 작은 라임 점 */
+  chipDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.limeInk,
   },
   chipGlowCenter: {
     alignItems: 'center',

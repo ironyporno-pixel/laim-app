@@ -188,6 +188,9 @@ const PALETTE_PAIRS = [
   ['ink3', 'inset', AA_TEXT],
   ['limeInk', 'bg', AA_TEXT],
   ['limeInk', 'surface', AA_TEXT],
+  // 공정 바·펼침 격자의 비선택 칸(2027-01-01 04:35) — 은은한 어두운 라임
+  ['limeMute', 'bg', AA_TEXT],
+  ['limeMute', 'surface', AA_TEXT],
   ['onLime', 'lime', AA_TEXT],
   ['onLime', 'lime2', AA_TEXT],
   ['goldInk', 'gold', AA_TEXT],

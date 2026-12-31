@@ -31,9 +31,10 @@ interface Props {
    */
   layout?: 'grid' | 'row';
   /**
-   * 'bar' — 공정 바(ProcessBar) 펼침 격자 전용. 테두리·바탕 없이 아이콘·글씨만 두고,
-   *          고른 칸은 뒤에서 동그란 라임 빛이 퍼지며 아이콘·글씨가 흰색이 된다 (2027-01-01 대표님).
-   *          비선택 칸은 라임을 빼고 차분한 톤.
+   * 'bar' — 공정 바(ProcessBar) 펼침 격자 전용.
+   *          2027-01-01 04:46 대표님: "그룹 나누지 말고 한 판 격자로 가되, 유리 칸 모양은 살릴까요?" → "응. 그래, 살짝."
+   *          → 칸마다 흐린 유리 바탕 + 얇은 림을 '살짝' 입히고, 고른 칸은 뒤에서 동그란 라임 빛 + 흰 아이콘·글씨.
+   *          비선택 칸은 흰·회색이 아니라 채도 낮춘 은은한 어두운 라임(colors.limeMute).
    */
   variant?: 'default' | 'bar';
 }
@@ -91,7 +92,7 @@ export function ProcessGrid({
             <Ionicons
               name={processIcon(p)}
               size={iconSize}
-              color={bar ? (on ? colors.ink : colors.ink2) : on ? colors.onLime : colors.limeInk}
+              color={bar ? (on ? colors.ink : colors.limeMute) : on ? colors.onLime : colors.limeInk}
             />
             <Text
               style={[
@@ -203,10 +204,11 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.lime,
     borderColor: 'transparent',
   },
-  /** 공정 바 펼침 전용 — 테두리·바탕 없이 담백한 칸 (라임은 고른 칸의 빛에만) */
+  /** 공정 바 펼침 전용 — 흐린 유리 칸을 '살짝' (옅은 유리 바탕 + 얇은 림, 과하지 않게) */
   cellBare: {
-    backgroundColor: 'transparent',
-    borderWidth: 0,
+    backgroundColor: colors.inset,
+    borderColor: colors.cardBorder2,
+    borderRadius: 14,
   },
   /** 고른 칸 뒤에서 퍼지는 동그란 라임 빛 — 칸 가운데에 놓는다 */
   cellGlow: {
@@ -220,8 +222,9 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '700',
     color: colors.limeInk,
   },
+  /** 비선택 칸 — 흰·회색이 아니라 채도 낮춘 은은한 어두운 라임 (2027-01-01 04:35) */
   barLabel: {
-    color: colors.ink2,
+    color: colors.limeMute,
   },
   barLabelOn: {
     color: colors.ink,

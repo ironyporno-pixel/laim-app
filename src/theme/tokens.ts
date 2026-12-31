@@ -43,6 +43,8 @@ export interface Palette {
   lime2: string;
   /** 글씨·아이콘용 라임 — black-lime 에서는 lime 과 같고, white-lime 에서는 고대비 진한 라임(#365C00) */
   limeInk: string;
+  /** 공정 바·펼침 격자의 비선택 칸 — 채도를 낮춘 은은한 어두운 라임 (2027-01-01 04:35 대표님: 흰/회색은 색이 빠져 보인다) */
+  limeMute: string;
   limeDim: string;
   limeLine: string;
   onLime: string;
@@ -90,6 +92,7 @@ const BLACK_LIME: Palette = {
   lime: '#C8FF3E',
   lime2: '#D8FF6A',
   limeInk: '#C8FF3E',
+  limeMute: '#8E9E63',
   limeDim: 'rgba(200,255,62,0.13)',
   limeLine: 'rgba(200,255,62,0.58)',
   onLime: '#050608',
@@ -135,6 +138,7 @@ const WHITE_LIME: Palette = {
   lime: '#B6EE14',
   lime2: '#A4DB0C',
   limeInk: '#365C00',
+  limeMute: '#4A6818',
   limeDim: 'rgba(170,215,30,0.26)',
   limeLine: 'rgba(54,92,0,0.40)',
   onLime: '#17140A',
@@ -179,6 +183,7 @@ const LASER: Palette = {
   lime: '#C8FF3E',
   lime2: '#B9FF1E',
   limeInk: '#C8FF3E',
+  limeMute: '#8E9E63',
   limeDim: 'rgba(200,255,62,0.13)',
   limeLine: 'rgba(200,255,62,0.58)',
   onLime: '#050608',

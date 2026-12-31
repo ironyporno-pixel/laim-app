@@ -568,7 +568,7 @@ test('OrbDockButton — 담백한 라임 물결 유리 구슬 + 고요한 이중
   assert.ok(orb.includes('{ scaleX: sx }, { scaleY: sy }') && orb.includes('{ scaleX: -sx },') && orb.includes('{ scaleY: sy }'), '물줄기 가늘어짐·좌우 반전');
   // 아래 액체 물결은 잦아들며 자리를 내준다 (가라앉힘 sink 방식 제거)
   assert.ok(orb.includes('const BODY_FADE_FROM = 0.04;') && orb.includes('const BODY_FADE_TO = 0.42;'));
-  assert.ok(orb.includes('const bodyFade = 1 - ramp(m, BODY_FADE_FROM, BODY_FADE_TO);'));
+  assert.ok(orb.includes('const bodyFade = 1 - (1 - BODY_KEEP) * ramp(m, BODY_FADE_FROM, BODY_FADE_TO);'));
   assert.ok(!orb.includes('sink') && !orb.includes('WAVE_SINK_Y'), '예전 가라앉힘(sink) 제거');
   // 물줄기 등장·인계 구간 — 물줄기가 형태를 만들고 × 두 선이 크로스페이드로 자연스럽게 인계
   assert.ok(orb.includes('const STREAM_IN_FROM = 0.04;') && orb.includes('const STREAM_IN_TO = 0.26;'));
@@ -866,7 +866,17 @@ test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정(�
   assert.ok(bar.includes('height: interpolate(expand.value, [0, 1], [0, EXPAND_H])'));
   assert.ok(bar.includes('opacity: expand.value'));
   assert.ok(!bar.includes('panelTitle') && !bar.includes('공정 선택"'), '공정 선택 제목·헤더 없음');
-  assert.ok(!bar.includes('panelAll') && !bar.includes('panelClose'), '전체 칩·닫기 버튼 없음');
+  assert.ok(!bar.includes('panelAll'), '전체 칩 없음');
+  // 2027-01-01 04:33~04:46 — 펼치면 가로 줄은 접히고 격자만, 닫기는 A안(격자 아래 가운데 원형 ×)
+  assert.ok(bar.includes('const rowStyle = useAnimatedStyle'), '가로 줄 접힘 애니메이션');
+  assert.ok(bar.includes("height: interpolate(expand.value, [0, 1], [CAP_H - 2, 0])"), '가로 줄 높이 58→0');
+  assert.ok(bar.includes("pointerEvents={expanded ? 'none' : 'auto'}"), '펼친 동안 가로 줄 터치 차단');
+  assert.ok(bar.includes('accessibilityElementsHidden={expanded}'), '펼친 동안 가로 줄 접근성 숨김');
+  assert.ok(bar.includes('testID="process-close"'), '펼침 닫기 × 버튼');
+  assert.ok(bar.includes('styles.panelClose'), '닫기 × 자리 스타일');
+  assert.ok(bar.includes('includeAll'), '펼침 격자에 전체(첫 칸) 포함');
+  assert.ok(bar.includes('const EXTRA_ROW_H = PROCESS_BAR_METRICS.gridCellH + PROCESS_BAR_METRICS.gridGap'), '전체 줄 높이 보정');
+  assert.ok(bar.includes('const EXPAND_H = processPanelHeight() + EXTRA_ROW_H + CLOSE_EXTRA'), '펼침 높이 = 격자 + 전체 줄 + 닫기 ×');
   assert.ok(bar.includes('variant="bar"'), '펼침 격자는 공정 바 전용 규칙');
   // 구인·구직 공통 — jobs.tsx 의 두 보드가 같은 ProcessBar(key={board}) 를 쓴다
   const jobs = read('src/app/(tabs)/jobs.tsx');
@@ -899,14 +909,17 @@ test('공정 바 선택 표시 — 테두리 상자 없이 칸 뒤 동그란 라
   assert.ok(!/0\.[2-9]\d*\]/.test(glow), '과한 네온 금지 — 링 알파는 옅게');
   assert.ok(glow.includes("getThemeSkin() === 'white-lime'"), '화이트 라임은 밝은 바탕용 라임 톤');
   // 고른 칸은 흰 아이콘·흰 글씨, 나머지는 차분한 톤 (라임을 다 칠하지 않는다)
-  assert.ok(bar.includes('color={on ? colors.ink : colors.ink2}'), '고른 칸만 흰 아이콘');
-  assert.ok(bar.includes('allActive ? colors.ink : colors.ink2'), '전체 칸도 같은 규칙');
+  assert.ok(bar.includes('color={on ? colors.ink : colors.limeMute}'), '고른 칸만 흰 아이콘, 비선택은 어두운 라임');
+  assert.ok(bar.includes('allActive ? colors.ink : colors.limeMute'), '전체 칸도 같은 규칙');
   assert.ok(bar.includes('itemLabelOn') && bar.includes('color: colors.ink,'));
-  assert.ok(bar.includes('color: colors.ink2,'), '비선택 라벨은 차분한 톤');
+  assert.ok(bar.includes('color: colors.limeMute,'), '비선택 라벨은 채도 낮춘 은은한 어두운 라임 (04:35)');
   // 펼침 격자 — 공정 바 전용(variant='bar'): 칸 테두리 없음 · 고른 칸만 빛 + 흰 아이콘·글씨
   assert.ok(grid.includes("variant?: 'default' | 'bar'"));
   assert.ok(grid.includes("const bar = variant === 'bar'"));
-  assert.ok(grid.includes('cellBare') && grid.includes('borderWidth: 0'));
+  // 04:46 대표님 — 유리 칸 모양을 '살짝' 살린다: 옅은 유리 바탕(inset) + 얇은 림(cardBorder2)
+  assert.ok(grid.includes('cellBare') && grid.includes('backgroundColor: colors.inset') && grid.includes('borderColor: colors.cardBorder2'));
+  assert.ok(grid.includes('color={bar ? (on ? colors.ink : colors.limeMute) : on ? colors.onLime : colors.limeInk}'), '비선택 칸 아이콘 = 어두운 라임');
+  assert.ok(grid.includes('color: colors.limeMute,'), '비선택 칸 라벨 = 어두운 라임');
   assert.ok(grid.includes('barLabelOn') && grid.includes('color: colors.ink,'));
   assert.ok(grid.includes('<ProcessGlow />'), '펼침 격자 고른 칸도 같은 동그란 빛');
   assert.ok(grid.includes('on ? colors.onLime : colors.limeInk'), '다른 화면 격자 기본 규칙은 그대로');
@@ -1091,4 +1104,31 @@ test('탭 전환 200ms · 도크 스토어(문턱 넘을 때만 갱신)', () => 
   assert.ok(store.includes('nextDockCompact'));
   assert.ok(store.includes('useSyncExternalStore'));
   assert.ok(store.includes('resetDockScroll'));
+});
+
+test('오브 유리 구슬 — 옅은 흰 하이라이트(정지) + × 상태에서도 구슬 몸통 유지 (2027-01-01 04:47~04:48)', () => {
+  const orb = read('src/components/OrbDockButton.tsx');
+  // 흰 하이라이트 — 물결 마루의 가는 선 + 가장자리 얇은 림, 알파는 아주 옅게
+  assert.ok(orb.includes('const ORB_GLINT = { crest: 0.26, crest2: 0.12, rim: 0.3, rim2: 0.14 } as const;'), '하이라이트 알파 상수');
+  for (const k of ['crest', 'crest2', 'rim', 'rim2']) {
+    const v = +new RegExp(k + ': ([\\d.]+)').exec(orb)[1];
+    assert.ok(v > 0 && v <= 0.32, `ORB_GLINT.${k} = ${v} (0.32 이하 — 아주 옅게)`);
+  }
+  assert.ok(orb.includes('styles.glintRim') && orb.includes('styles.glintCrest') && orb.includes('styles.glintCrestSoft'));
+  assert.ok(orb.includes('width: 26,') && orb.includes('height: 1.5,'), '마루 빛은 가는 선(26×1.5)');
+  assert.ok(orb.includes('width: 17,') && orb.includes('height: 1,'), '보조선 17×1');
+  assert.ok(orb.includes('borderTopColor: `rgba(255,255,255,${ORB_GLINT.rim})`'), '가장자리 위 얇은 흰 림');
+  // 하이라이트는 정지 — Animated 아닌 View 세 겹뿐이고, 주기 스캔·흰 반사 덩어리는 없다
+  assert.ok(!orb.includes('sheen') && !orb.includes('glare'), '주기 스캔·반사 덩어리 없음 유지');
+  assert.ok(orb.includes('pointerEvents="none" style={styles.glintRim}'), '정지 레이어');
+  // 흰 면적 — 마루 39 + 보조 17 + 림 1pt×약 46 = 약 102pt² / 구슬 원 3019pt² ≈ 3.4% (알파 0.3 이하)
+  const area = 26 * 1.5 + 17 * 1 + 1 * 46;
+  const disc = Math.PI * 31 * 31;
+  assert.ok(area / disc < 0.04, `흰 하이라이트 면적 ${(area / disc * 100).toFixed(1)}% (4% 미만)`);
+  // × 상태에서도 구슬 몸통(물결)을 45% 남긴다 — 납작한 ×가 아니라 유리 구슬 안의 ×
+  assert.ok(orb.includes('const BODY_KEEP = 0.45;'), '× 상태 물결 유지 비율');
+  assert.equal((orb.match(/1 - \(1 - BODY_KEEP\) \* ramp\(m, BODY_FADE_FROM, BODY_FADE_TO\)/g) || []).length, 2, '앞·뒤 물결 둘 다 유지');
+  // 본체 PNG(유리 몸통)는 × 상태에서도 늘 그려진다 — 페이드되는 건 물결 레이어뿐
+  assert.ok(orb.includes('<Image source={art.base} style={styles.base}'), '본체 PNG 는 늘 그려진다');
+  assert.ok(orb.includes('backgroundColor: tone.backdrop'), '원형 유리 몸통 바탕 유지');
 });

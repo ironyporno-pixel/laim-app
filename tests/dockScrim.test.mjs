@@ -115,7 +115,7 @@ test('작은 화면(SE 568pt)에서도 스크림이 화면 위쪽 절반을 넘�
 
 /* ───────────────────────── 2) 정지점 · 페이드 곡선 ───────────────────────── */
 
-test('그라데이션 정지점 — 0..1 오름차순, 도크 윗선에서 88%, 맨 아래 100%, 맨 위는 투명', () => {
+test('그라데이션 정지점 — 0..1 오름차순, 도크 윗선에서 55%, 맨 아래 100%, 맨 위는 투명', () => {
   const bottomSpace = 34;
   const spec = buildDockScrim(bottomSpace, '#050608');
   assert.equal(spec.colors.length, spec.locations.length);
@@ -128,17 +128,18 @@ test('그라데이션 정지점 — 0..1 오름차순, 도크 윗선에서 88%, 
   const alphas = spec.colors.map(alphaOf);
   assert.equal(alphas[0], 0, '맨 위는 완전 투명');
   assert.equal(alphas[alphas.length - 1], DOCK_SCRIM.bottomAlpha, '화면 맨 아래는 bottomAlpha');
-  assert.equal(DOCK_SCRIM.peakAlpha, 0.88);
+  // 2027-01-01 02:00 대표님 "유리 느낌이 안 난다" → 0.88 에서 0.55 로 옅게 (유리 질감 살림)
+  assert.equal(DOCK_SCRIM.peakAlpha, 0.55);
   assert.equal(DOCK_SCRIM.bottomAlpha, 1, '화면 맨 끝(세이프 에어리어)은 100% — 그 아래로 지나는 글씨도 남지 않는다');
   // 도크 윗선(정지점 위치 = fadeAbove / height)의 색은 peakAlpha
   const dockTopLoc = DOCK_SCRIM.fadeAbove / spec.height;
   const i = spec.locations.findIndex((l) => Math.abs(l - dockTopLoc) < 1e-4);
   assert.ok(i > 0, '도크 윗선 정지점이 있어야 한다');
-  assert.equal(alphas[i], DOCK_SCRIM.peakAlpha, '도크 윗선에 닿을 때 이미 88%');
+  assert.equal(alphas[i], DOCK_SCRIM.peakAlpha, '도크 윗선에 닿을 때 이미 55%');
   for (let k = 1; k < alphas.length; k++) {
     assert.ok(alphas[k] > alphas[k - 1], '아래로 갈수록 점점 진해진다: ' + alphas.join(','));
   }
-  // 도크 뒤(윗선 아래)는 전부 88% 이상 — 도크 높이 62 구간 내내 글씨가 억제된다
+  // 도크 뒤(윗선 아래)는 전부 55% 이상 — 도크 높이 62 구간 내내 글씨가 억제된다
   for (let k = 0; k < spec.locations.length; k++) {
     if (spec.locations[k] >= dockTopLoc - 1e-9) assert.ok(alphas[k] >= DOCK_SCRIM.peakAlpha - 1e-9);
   }
@@ -157,9 +158,9 @@ test('페이드 곡선 — 위는 옅고 도크에 가까워질수록 빠르게 
   }
   const mid = scrimAlphaAt(DOCK_SCRIM.fadeAbove / 2);
   assert.ok(mid > 0.15 && mid < 0.35, '중간(위에서 28pt)은 직선(0.44)보다 옅다: ' + mid);
- // 오브 꼭대기(도크 윗선 위 17pt)에서는 절반 정도 — 오브 주변 글씨는 은은하게 남고 도크 뒤는 완전히 가라앉는다
+ // 오브 꼭대기(도크 윗선 위 17pt)에서도 옅게 — 오브 주변에 스크림이 진하게 깔리지 않는다 (0.55 곡선 1.7 → 0.30)
   const orbTop = scrimAlphaAt(ORB_METRICS.rise);
-  assert.ok(orbTop > 0.35 && orbTop < 0.6, '오브 꼭대기 알파: ' + orbTop);
+  assert.ok(orbTop > 0.2 && orbTop < 0.45, '오브 꼭대기 알파: ' + orbTop);
   // 정지점 사이 알파 간격이 매끄럽다 (0.22 초과 점프 없음, 맨 위 두 점은 0.05 미만)
   const alphas = buildDockScrim(34, '#050608').colors.map(alphaOf);
   for (let k = 1; k < alphas.length - 1; k++) {
@@ -188,7 +189,7 @@ test('스킨별 스크림 색 — 각 스킨의 배경색 계열(black-lime·las
   const white = buildDockScrim(34, SKINS['white-lime'].dockScrim);
   assert.equal(white.colors[0], 'rgba(241,234,219,0)');
   assert.equal(white.colors[white.colors.length - 1], scrimRgba('#F1EADB', 1));
-  assert.equal(scrimRgba('#050608', 0.88), 'rgba(5,6,8,0.88)');
+  assert.equal(scrimRgba('#050608', 0.55), 'rgba(5,6,8,0.55)');
   assert.equal(scrimRgba('#050608', 1), 'rgba(5,6,8,1)');
   assert.equal(scrimRgba('#F1EADB', 1), 'rgba(241,234,219,1)');
   assert.deepEqual(hexRgb('#F1EADB'), { r: 241, g: 234, b: 219 });
@@ -197,7 +198,7 @@ test('스킨별 스크림 색 — 각 스킨의 배경색 계열(black-lime·las
 
 /* ───────────────────────── 4) 도크 뒤 글씨 비침 (수치) ───────────────────────── */
 
-test('도크 뒤 글씨 비침 — 남는 비침 2% 미만, 도크 안 대비 1.15 미만 (스킨 3종 · 이전보다 확실히 감소)', () => {
+test('도크 뒤 글씨 비침 — 4~8% (유리 질감 살리되 글씨는 읽히지 않을 정도 · 스킨 3종)', () => {
   const peak = DOCK_SCRIM.peakAlpha;
   for (const [name, p] of Object.entries(SKINS)) {
     const bg = parseColor(p.bg);
@@ -216,23 +217,24 @@ test('도크 뒤 글씨 비침 — 남는 비침 2% 미만, 도크 안 대비 1.
     const beforeNo = over(dockBg, bg);
     const before = ratio(beforeText, beforeNo);
 
-    assert.ok(after < 1.15, `${name}: 스크림 뒤 글씨 대비 ${after.toFixed(3)} (1.15 미만이어야 함)`);
-    // 대비 초과분(대비−1)의 85% 이상이 사라진다 — 실측 black-lime 1.552→1.033(94.1%) · white-lime 1.207→1.022(89.3%) · laser 1.417→1.025(93.9%)
+    // 유리만 덮였을 때(1.55·1.21·1.42)보다는 눈에 덜 띄지만, 88% 때(1.03·1.02·1.03)처럼 완전히 막지는 않는다
+    assert.ok(after > 1.05, `${name}: 스크림 뒤 글씨 대비 ${after.toFixed(3)} — 유리 느낌이 남아 있을 만큼은 비친다`);
+    assert.ok(after < 1.2, `${name}: 스크림 뒤 글씨 대비 ${after.toFixed(3)} (1.2 미만 — 눈에 띄게 읽히지는 않는다)`);
+    // 대비 초과분(대비−1)의 절반 이상은 사라진다 — 실측 black-lime 1.552→1.166 · white-lime 1.207→1.086 · laser 1.417→1.127
     const reduced = (before - 1 - (after - 1)) / (before - 1);
-    assert.ok(reduced > 0.85, `${name}: 대비 초과분 감소 ${(reduced * 100).toFixed(1)}% (이전 ${before.toFixed(3)} → 이후 ${after.toFixed(3)})`);
-    assert.ok(after < 1.05, `${name}: 스크림 뒤 글씨 대비 ${after.toFixed(3)} — 눈에 띄지 않는 수준(1.05 미만)`);
-    // 남는 비침 (1−s)(1−g) < 2%
+    assert.ok(reduced > 0.55, `${name}: 대비 초과분 감소 ${(reduced * 100).toFixed(1)}% (이전 ${before.toFixed(3)} → 이후 ${after.toFixed(3)})`);
+    // 도크 유리 뒤로 지나는 글씨의 남는 비침 (1−s)(1−g) — 목표 4~8%
     const bleed = bleedThrough(peak, dockBg.a);
-    assert.ok(bleed < 0.02, `${name}: 남는 비침 ${(bleed * 100).toFixed(2)}%`);
+    assert.ok(bleed >= 0.04 && bleed <= 0.08, `${name}: 남는 비침 ${(bleed * 100).toFixed(2)}% (4~8% 안이어야 함)`);
     assert.ok(Math.abs(bleed - (1 - peak) * (1 - dockBg.a)) < 1e-12);
   }
   // 화면 맨 끝(bottomAlpha 1)에서는 남는 비침 0% — 유리 뒤가 아니라 완전히 덮인다
   assert.equal(bleedThrough(DOCK_SCRIM.bottomAlpha, 0.84), 0);
   assert.equal(bleedThrough(DOCK_SCRIM.bottomAlpha, 0.9), 0);
-  // 참고 수치: black-lime 유리 0.84 → 비침 1.92%, white-lime 유리 0.90 → 1.20%, laser 0.86 → 1.68%
-  assert.equal(+(bleedThrough(0.88, 0.84) * 100).toFixed(2), 1.92);
-  assert.equal(+(bleedThrough(0.88, 0.9) * 100).toFixed(2), 1.2);
-  assert.equal(+(bleedThrough(0.88, 0.86) * 100).toFixed(2), 1.68);
+  // 참고 수치: black-lime 유리 0.84 → 비침 7.20%, white-lime 유리 0.90 → 4.50%, laser 0.86 → 6.30%
+  assert.equal(+(bleedThrough(0.55, 0.84) * 100).toFixed(2), 7.2);
+  assert.equal(+(bleedThrough(0.55, 0.9) * 100).toFixed(2), 4.5);
+  assert.equal(+(bleedThrough(0.55, 0.86) * 100).toFixed(2), 6.3);
 });
 
 test('도크 유리는 그대로 — 불투명하게 막지 않았다(유리 농도 유지 · 62pt 고정)', () => {

@@ -45,8 +45,12 @@ const REST_FILTERS = PROCESS_FILTERS.filter((p) => p !== '전체');
 /** 펼침 높이·opacity 220ms / 접힘 160ms (ease-out / ease-in) */
 const PANEL_MS = 220;
 const PANEL_CLOSE_MS = 160;
-/** 캡슐 아래로 이어서 내려오는 공정 격자 한 덩어리의 높이 */
-const EXPAND_H = processPanelHeight();
+/** 펼침 격자 아래 가운데 닫기 × 자리 — marginTop 2 + 버튼 34 */
+const CLOSE_EXTRA = 36;
+/** 펼침 격자는 `전체` + 24개 공정 = 25칸(4열 7행) — 6행 지표 위에 한 줄이 더 붙는다 (04:46 "'전체'가 필요하면 첫 칸으로") */
+const EXTRA_ROW_H = PROCESS_BAR_METRICS.gridCellH + PROCESS_BAR_METRICS.gridGap;
+/** 캡슐 아래로 이어서 내려오는 공정 격자 한 덩어리의 높이 (+ 전체 줄 + 닫기 × 자리) */
+const EXPAND_H = processPanelHeight() + EXTRA_ROW_H + CLOSE_EXTRA;
 
 interface ProcessBarProps {
   value: ProcessFilter;
@@ -66,9 +70,13 @@ interface ProcessBarProps {
  * · **선택 표시는 테두리 상자가 아니라 칸 뒤에서 퍼지는 동그란 라임 빛** — 그 위에 고른 칸의
  *   아이콘·글씨가 흰색으로 선명하게 바뀐다. 고른 공정 칸 뒤에서 빛이 `withTiming` 220ms 로 따라가고,
  *   비선택 칸은 라임을 빼고 차분한 톤이다 (2027-01-01 "라임이 너무 많이 들어가면 보기 싫다").
- * · `전체 ⌄` 를 누르면 화살표가 **×** 로 바뀌고, 캡슐 **아래로 같은 유리 바탕이 이어서 내려오며**
- *   4×6 공정 격자가 높이·opacity 로 펼쳐진다 (별도 박스·헤더 없음 — 01:26 "기존에 있던 그게 밑으로 내려오면서").
- * · 펼친 격자에서 하나를 고르면, 또는 바깥(어두운 배경)을 누르면, 또는 `×` 를 다시 누르면 접힌다.
+ * · `전체 ⌄` 를 누르면 캡슐 **아래로 같은 유리 바탕이 이어서 내려오며** 4×6 공정 격자가 높이·opacity 로 펼쳐진다
+ *   (별도 박스·헤더 없음 — 01:26 "기존에 있던 그게 밑으로 내려오면서").
+ * · **펼치면 가로 칩 줄은 접혀 사라지고 격자 하나만 보인다** (2027-01-01 04:33 "펼쳐지면 가로줄은 보일 필요도 없어, 하나만 보이면 되지 않아?").
+ *   가로 줄은 같은 `expand` 값으로 높이 58→0·opacity 1→0 (펼침 220ms / 접힘 160ms) 로 접히고, 펼친 동안 터치·접근성에서 빠진다.
+ *   가로 줄과 함께 오른쪽 끝 페이드(검정 사각 박스)도 사라진다.
+ * · 접는 방법: 격자 아래 가운데의 조용한 원형 `×` 버튼, 바깥(어두운 배경) 탭, 격자에서 하나 고르면 접힌다.
+ * · 펼친 격자의 비선택 칸은 흰·회색이 아니라 **채도 낮춘 은은한 어두운 라임**(colors.limeMute), 고른 칸만 동그란 빛 + 흰 아이콘·글씨.
  * · 격자 칸에는 테두리가 없고, 고른 칸만 같은 규칙(동그란 빛 + 흰 아이콘·글씨)으로 강조된다.
  * · '동작 줄이기'(reduceMotion)면 빛 이동·펼침·접힘 모두 애니메이션 없이 즉시 바뀐다.
  */
@@ -159,6 +167,11 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
     height: interpolate(expand.value, [0, 1], [0, EXPAND_H]),
     opacity: expand.value,
   }));
+  /** 펼치면 가로 칩 줄이 접힌다 — 높이 58→0, 글씨는 먼저 사라지고(opacity 1→0) 남은 유리만 오므라든다 */
+  const rowStyle = useAnimatedStyle(() => ({
+    height: interpolate(expand.value, [0, 1], [CAP_H - 2, 0]),
+    opacity: interpolate(expand.value, [0, 0.35], [1, 0], 'clamp'),
+  }));
 
   // 접힌 상태에서 고른 공정이 화면 안에 보이도록 가로 스크롤을 맞춘다
   useEffect(() => {
@@ -179,6 +192,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
 
   /** 공정 하나를 고르면 바로 접힌다 */
   const pick = (p: ProcessFilter) => {
+    if (p === '전체') setAllPicked(true);
     onChange(p);
     if (expanded) onExpandedChange(false);
   };
@@ -213,8 +227,13 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
           style={styles.capsuleRim}
         />
 
-        {/* ── 한 줄 — 왼쪽 고정 `전체 ⌄` + 가로 스크롤 공정 ── */}
-        <View style={styles.barRow}>
+        {/* ── 한 줄 — 왼쪽 고정 `전체 ⌄` + 가로 스크롤 공정 (펼치면 접혀서 격자만 남는다) ── */}
+        <Animated.View
+          style={[styles.barRow, rowStyle]}
+          pointerEvents={expanded ? 'none' : 'auto'}
+          accessibilityElementsHidden={expanded}
+          importantForAccessibility={expanded ? 'no-hide-descendants' : 'auto'}>
+          <View style={styles.barRowInner}>
           <View style={styles.allCell}>
             {allActive ? (
               <View pointerEvents="none" style={styles.allGlow}>
@@ -232,7 +251,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
               <Ionicons
                 name={processIcon('전체')}
                 size={ICON}
-                color={allActive ? colors.ink : colors.ink2}
+                color={allActive ? colors.ink : colors.limeMute}
               />
               <View style={styles.itemLabelRow}>
                 <Text style={[styles.itemLabel, allActive && styles.itemLabelOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
@@ -241,7 +260,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
                 <Ionicons
                   name={expanded ? 'close' : 'chevron-down'}
                   size={expanded ? ARROW + 1 : ARROW}
-                  color={allActive ? colors.ink : colors.ink2}
+                  color={allActive ? colors.ink : colors.limeMute}
                 />
               </View>
             </PressableScale>
@@ -273,7 +292,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
                     accessibilityRole="button"
                     accessibilityState={{ selected: on, expanded: undefined }}
                     accessibilityLabel={`${p} 공정`}>
-                    <Ionicons name={processIcon(p)} size={ICON} color={on ? colors.ink : colors.ink2} />
+                    <Ionicons name={processIcon(p)} size={ICON} color={on ? colors.ink : colors.limeMute} />
                     <View style={styles.itemLabelRow}>
                       <Text style={[styles.itemLabel, on && styles.itemLabelOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                         {p}
@@ -285,7 +304,8 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
             })}
           </ScrollView>
           {showFade ? <EdgeFade /> : null}
-        </View>
+          </View>
+        </Animated.View>
 
         {/* ── 펼침 — 별도 박스·헤더 없이 같은 유리 바탕이 아래로 이어지며 4×6 격자가 내려온다 ── */}
         {panelMounted ? (
@@ -293,6 +313,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
             <View style={styles.expandInner}>
               <ProcessGrid
                 variant="bar"
+                includeAll
                 selected={[value]}
                 onToggle={(p) => pick(p)}
                 height={PROCESS_BAR_METRICS.gridCellH}
@@ -300,6 +321,16 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
                 iconSize={PROCESS_BAR_METRICS.gridIcon}
                 iconGap={PROCESS_BAR_METRICS.gridIconGap}
               />
+              {/* 닫기 × — 격자 아래 가운데, 조용한 유리 원 (새 헤더·박스를 만들지 않는다) */}
+              <PressableScale
+                onPress={() => onExpandedChange(false)}
+                haptic="selection"
+                testID="process-close"
+                style={styles.panelClose}
+                accessibilityRole="button"
+                accessibilityLabel="공정 선택 닫기">
+                <Ionicons name="close" size={16} color={colors.ink2} />
+              </PressableScale>
             </View>
           </Animated.View>
         ) : null}
@@ -369,8 +400,13 @@ const makeStyles = () => {
       backgroundColor: glass.capsuleBg,
       borderColor: glass.capsuleBorder,
     },
-    /** 한 줄 높이(60 − 테두리 2) — 전체 칸·스크롤 칸·구분선이 이 안에 나란히 선다 */
+    /** 한 줄 — 높이(60 − 테두리 2)는 rowStyle 이 expand 값으로 58→0 접는다 (overflow hidden 으로 잘라 낸다) */
     barRow: {
+      height: CAP_H - 2,
+      overflow: 'hidden',
+    },
+    /** 전체 칸·스크롤 칸·구분선이 이 안에 나란히 선다 */
+    barRowInner: {
       height: CAP_H - 2,
       flexDirection: 'row',
       alignItems: 'center',
@@ -460,11 +496,24 @@ const makeStyles = () => {
       lineHeight: 14,
       fontWeight: '700',
       letterSpacing: -0.2,
-      color: colors.ink2,
+      color: colors.limeMute,
     },
     itemLabelOn: {
       color: colors.ink,
       fontWeight: '800',
+    },
+    /** 펼침 격자 아래 가운데 닫기 × — 조용한 유리 원 (지름 34) */
+    panelClose: {
+      alignSelf: 'center',
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      marginTop: 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.line2,
     },
     /** 펼침 격자 — 높이를 접었다 펴는 클립 */
     expandClip: {

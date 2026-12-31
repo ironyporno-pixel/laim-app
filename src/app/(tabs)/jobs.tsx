@@ -219,7 +219,7 @@ export default function JobsScreen() {
                     onPress={() => setBoard(t.key)}
                     haptic="selection"
                     pressedScale={0.96}
-                    style={styles.boardSegBtn}
+                    style={[styles.boardSegBtn, active && styles.boardSegBtnOn]}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: active }}
                     accessibilityLabel={t.a11y}>
@@ -556,6 +556,10 @@ const styles = themedStyles(() => {
     alignItems: 'center',
     justifyContent: 'center',
   },
+  /** 고른 쪽 — 라임을 확실히 채운 알약 (2027-01-01 04:38 "흰색이라 켜졌는지 안 켜졌는지 구분이 별로") */
+  boardSegBtnOn: {
+    backgroundColor: colors.lime,
+  },
   /** 고른 쪽 뒤에서 퍼지는 동그란 라임 빛 */
   boardSegGlow: {
     alignItems: 'center',
@@ -566,10 +570,10 @@ const styles = themedStyles(() => {
     lineHeight: 20,
     fontWeight: '600',
     letterSpacing: -0.2,
-    color: colors.ink3,
+    color: colors.ink4,
   },
   boardSegTextOn: {
-    color: colors.ink,
+    color: colors.onLime,
     fontWeight: '800',
   },
   /** 같은 유리 톤의 원형 검색 버튼 — 상단 오른쪽이 비어 보이지 않게 */
