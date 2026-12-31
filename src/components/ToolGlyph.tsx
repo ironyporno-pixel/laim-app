@@ -51,6 +51,20 @@ function renderGlyph(id: ToolId): React.ReactNode {
       return <NoiseGlyph />;
     case 'sun':
       return <SunGlyph />;
+    case 'pipemap':
+      return <PipeMapGlyph />;
+    case 'defect':
+      return <DefectGlyph />;
+    case 'receipt':
+      return <ReceiptGlyph />;
+    case 'bolt':
+      return <BoltGlyph />;
+    case 'counter':
+      return <CounterGlyph />;
+    case 'bubble':
+      return <BubbleGlyph />;
+    case 'magnet':
+      return <MagnetGlyph />;
     case 'unit':
       return <UnitGlyph />;
     case 'stair':
@@ -66,6 +80,96 @@ function renderGlyph(id: ToolId): React.ReactNode {
     default:
       return null;
   }
+}
+
+/* 배관·전선 지도 — 배관(pipe) 아이콘 + 물(파랑)·전선(노랑) 표시 점 */
+function PipeMapGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.center}>
+        <MaterialCommunityIcons name="pipe" size={54} color={colors.lime} />
+      </View>
+      <View style={[glyphStyles.pipeDot, glyphStyles.pipeDotWater]} />
+      <View style={[glyphStyles.pipeDot, glyphStyles.pipeDotElec]} />
+    </>
+  );
+}
+
+/* 하자 검수 — 체크 클립보드 + 번호 배지 */
+function DefectGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.center}>
+        <MaterialCommunityIcons name="clipboard-check-outline" size={54} color={colors.lime} />
+      </View>
+      <View style={glyphStyles.noBadge}>
+        <Text style={glyphStyles.noBadgeText}>1</Text>
+      </View>
+    </>
+  );
+}
+
+/* 영수증 지출 — 영수증 아이콘 + ₩ */
+function ReceiptGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.center}>
+        <MaterialCommunityIcons name="receipt-text-outline" size={54} color={colors.lime} />
+      </View>
+      <Text style={glyphStyles.wonTag}>₩</Text>
+    </>
+  );
+}
+
+/* 볼트 규격 체커 — 렌치 + M4 표기 */
+function BoltGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.center}>
+        <MaterialCommunityIcons name="wrench-outline" size={52} color={colors.lime} />
+      </View>
+      <Text style={glyphStyles.boltTag}>M4</Text>
+    </>
+  );
+}
+
+/* 자재 카운터 — 누르는 손가락 + 점 3개 + 숫자 */
+function CounterGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.center}>
+        <MaterialCommunityIcons name="gesture-tap" size={48} color={colors.lime} />
+      </View>
+      <View style={glyphStyles.countDots}>
+        <View style={[glyphStyles.countDot, glyphStyles.countDotA]} />
+        <View style={[glyphStyles.countDot, glyphStyles.countDotB]} />
+        <View style={[glyphStyles.countDot, glyphStyles.countDotC]} />
+      </View>
+    </>
+  );
+}
+
+/* 2축 물방울 수평계 — 원형 다이얼 + 십자선 + 가운데 기포 */
+function BubbleGlyph() {
+  return (
+    <View style={glyphStyles.bubbleDial}>
+      <View style={glyphStyles.bubbleCrossH} />
+      <View style={glyphStyles.bubbleCrossV} />
+      <View style={glyphStyles.bubbleDot} />
+    </View>
+  );
+}
+
+/* 금속 탐지기 — 자석 아이콘 + μT 표기 */
+function MagnetGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.center}>
+        <MaterialCommunityIcons name="magnet-on" size={54} color={colors.lime} />
+      </View>
+      <Text style={glyphStyles.magnetTag}>μT</Text>
+    </>
+  );
 }
 
 /* 3D 라이다 — 라이다 스캔 큐브(점 격자) + 작은 LiDAR 표기 */
@@ -261,6 +365,92 @@ const glyphStyles = themedStyles(() =>
   StyleSheet.create({
     canvas: { width: 84, height: 84 },
     center: { width: 84, height: 84, alignItems: 'center', justifyContent: 'center' },
+
+    // 배관·전선 지도
+    pipeDot: { position: 'absolute', width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: colors.bg },
+    pipeDotWater: { right: 8, top: 10, backgroundColor: '#3BA7FF' },
+    pipeDotElec: { left: 8, bottom: 12, backgroundColor: '#FFC93C' },
+
+    // 하자 검수 — 번호 배지
+    noBadge: {
+      position: 'absolute',
+      right: 8,
+      top: 8,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      backgroundColor: colors.lime,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    noBadgeText: { fontSize: 13, lineHeight: 16, fontWeight: '900', color: colors.onLime },
+
+    // 영수증 지출
+    wonTag: {
+      position: 'absolute',
+      right: 8,
+      bottom: 8,
+      fontSize: 18,
+      lineHeight: 22,
+      fontWeight: '900',
+      color: colors.limeInk,
+    },
+
+    // 볼트 규격 체커
+    boltTag: {
+      position: 'absolute',
+      right: 5,
+      bottom: 6,
+      fontSize: 12,
+      lineHeight: 15,
+      fontWeight: '900',
+      letterSpacing: 0.2,
+      color: colors.limeInk,
+    },
+
+    // 자재 카운터 — 점 3개
+    countDots: { position: 'absolute', right: 5, bottom: 8, flexDirection: 'row', gap: 2 },
+    countDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: colors.lime },
+    countDotA: { opacity: 0.55 },
+    countDotB: { opacity: 0.8 },
+    countDotC: {},
+
+    // 2축 물방울 수평계
+    bubbleDial: {
+      position: 'absolute',
+      left: 17,
+      top: 17,
+      width: 50,
+      height: 50,
+      borderRadius: 25,
+      borderWidth: 2.5,
+      borderColor: colors.lime,
+      backgroundColor: colors.inset,
+    },
+    bubbleCrossH: { position: 'absolute', left: 6, right: 6, top: 22.5, height: 1.5, backgroundColor: colors.lime, opacity: 0.45 },
+    bubbleCrossV: { position: 'absolute', top: 6, bottom: 6, left: 22.5, width: 1.5, backgroundColor: colors.lime, opacity: 0.45 },
+    bubbleDot: {
+      position: 'absolute',
+      left: 17,
+      top: 17,
+      width: 16,
+      height: 16,
+      borderRadius: 8,
+      backgroundColor: colors.lime,
+      borderWidth: 2,
+      borderColor: colors.bg,
+    },
+
+    // 금속 탐지기
+    magnetTag: {
+      position: 'absolute',
+      right: 5,
+      bottom: 8,
+      fontSize: 11.5,
+      lineHeight: 14,
+      fontWeight: '900',
+      color: colors.limeInk,
+    },
 
     // 소음 측정기 — 마이크(왼쪽) + 레벨 막대(오른쪽) + dB
     noiseMic: { position: 'absolute', left: 6, top: 16, width: 42, height: 44, alignItems: 'center', justifyContent: 'center' },

@@ -58,6 +58,22 @@ test('규칙 — 단순 도구 명령은 0원 즉시 open_tool 로 해석된다'
     ['프로젝터 매핑', 'mapping'],
     ['줄자 어디 있어', 'ruler'],
     ['3D 스캔 도구', 'scan'],
+    // 2026-12-31 새 현장 도구 7종
+    ['배관·전선 지도', 'pipemap'],
+    ['배관 지도 열어', 'pipemap'],
+    ['하자 검수', 'defect'],
+    ['하자표', 'defect'],
+    ['영수증 지출', 'receipt'],
+    ['영수증 찍어', 'receipt'],
+    ['볼트 규격 체커', 'bolt'],
+    ['볼트', 'bolt'],
+    ['자재 카운터', 'counter'],
+    ['개수 세기', 'counter'],
+    ['물방울 수평계', 'bubble'],
+    ['배수 구배', 'bubble'],
+    ['구배', 'bubble'],
+    ['금속 탐지기', 'magnet'],
+    ['철근 찾기', 'magnet'],
   ];
   for (const [text, toolId] of cases) {
     const intent = parseHomeCommand(text, NOW);
@@ -66,6 +82,27 @@ test('규칙 — 단순 도구 명령은 0원 즉시 open_tool 로 해석된다'
     assert.equal(intent.toolId, toolId, `"${text}"`);
     assert.ok(TOOL_IDS.includes(intent.toolId));
   }
+});
+
+test('규칙 — 새 도구 검색어가 다른 뜻을 가로채지 않는다 (일 하자 · 배관 · 금속 · 수평기)', () => {
+  // '하자'가 들어간 일반 문장은 하자 검수 도구로 열지 않는다
+  assert.equal(parseHomeCommand('일 하자', NOW), null);
+  assert.equal(parseHomeCommand('이제 시작하자', NOW), null);
+  // 공정 이름 그대로는 구인 필터(설비·금속)
+  const pipe = parseHomeCommand('배관', NOW);
+  assert.equal(pipe.action, 'filter_jobs');
+  assert.equal(pipe.process, '설비');
+  const metal = parseHomeCommand('금속', NOW);
+  assert.equal(metal.action, 'filter_jobs');
+  assert.equal(metal.process, '금속');
+  // 수평기는 기존 카메라 레벨, 수평계는 물방울 수평계
+  assert.equal(parseHomeCommand('수평기', NOW).toolId, 'level');
+  assert.equal(parseHomeCommand('수평계', NOW).toolId, 'bubble');
+  // 구인 조건이 붙으면 도구보다 구인 필터
+  const job = parseHomeCommand('잠실 배관 일자리', NOW);
+  assert.equal(job.action, 'filter_jobs');
+  assert.equal(job.process, '설비');
+  assert.equal(job.dong, '잠실');
 });
 
 test('규칙 — 지역·공정·급구 키워드 → filter_jobs ("송파 도배 급구")', () => {

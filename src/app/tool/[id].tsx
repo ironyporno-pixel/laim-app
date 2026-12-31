@@ -44,6 +44,13 @@ type TourModule = typeof import('@/components/TourTool');
 type NoiseModule = typeof import('@/components/NoiseMeterTool');
 type SunModule = typeof import('@/components/SunCompassTool');
 type Lidar3DModule = typeof import('@/components/Lidar3DTool');
+type PipeMapModule = typeof import('@/components/PipeMapTool');
+type DefectModule = typeof import('@/components/DefectCheckTool');
+type ReceiptModule = typeof import('@/components/ReceiptTool');
+type BoltModule = typeof import('@/components/BoltCheckerTool');
+type CounterModule = typeof import('@/components/MaterialCounterTool');
+type BubbleModule = typeof import('@/components/BubbleLevelTool');
+type MagnetModule = typeof import('@/components/MetalDetectorTool');
 
 const lazyCache = new Map<string, unknown>();
 function lazyRequire<T>(key: string, load: () => T): T | null {
@@ -260,6 +267,71 @@ function SheetTool({
     return (
       <ToolFrame key="noise" tool="noise" onClose={onClose}>
         {Noise ? <Noise /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+
+  // 2026-12-31 새 현장 도구 7종 (무료 OTA · 100% JS)
+  if (id === 'pipemap') {
+    const mod = lazyRequire<PipeMapModule>('pipemap', () => require('@/components/PipeMapTool') as PipeMapModule);
+    const Tool = mod?.PipeMapTool ?? null;
+    return (
+      <ToolFrame key="pipemap" tool="pipemap" onClose={onClose}>
+        {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+  if (id === 'defect') {
+    const mod = lazyRequire<DefectModule>('defect', () => require('@/components/DefectCheckTool') as DefectModule);
+    const Tool = mod?.DefectCheckTool ?? null;
+    return (
+      <ToolFrame key="defect" tool="defect" onClose={onClose}>
+        {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+  if (id === 'receipt') {
+    const mod = lazyRequire<ReceiptModule>('receipt', () => require('@/components/ReceiptTool') as ReceiptModule);
+    const Tool = mod?.ReceiptTool ?? null;
+    return (
+      <ToolFrame key="receipt" tool="receipt" onClose={onClose}>
+        {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+  if (id === 'bolt') {
+    const mod = lazyRequire<BoltModule>('bolt', () => require('@/components/BoltCheckerTool') as BoltModule);
+    const Tool = mod?.BoltCheckerTool ?? null;
+    return (
+      <ToolFrame key="bolt" tool="bolt" onClose={onClose}>
+        {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+  if (id === 'counter') {
+    const mod = lazyRequire<CounterModule>('counter', () => require('@/components/MaterialCounterTool') as CounterModule);
+    const Tool = mod?.MaterialCounterTool ?? null;
+    return (
+      <ToolFrame key="counter" tool="counter" onClose={onClose}>
+        {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+  if (id === 'bubble') {
+    const mod = lazyRequire<BubbleModule>('bubble', () => require('@/components/BubbleLevelTool') as BubbleModule);
+    const Tool = mod?.BubbleLevelTool ?? null;
+    return (
+      <ToolFrame key="bubble" tool="bubble" onClose={onClose}>
+        {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+  if (id === 'magnet') {
+    const mod = lazyRequire<MagnetModule>('magnet', () => require('@/components/MetalDetectorTool') as MagnetModule);
+    const Tool = mod?.MetalDetectorTool ?? null;
+    return (
+      <ToolFrame key="magnet" tool="magnet" onClose={onClose}>
+        {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
       </ToolFrame>
     );
   }

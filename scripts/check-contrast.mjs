@@ -218,6 +218,16 @@ const DEFAULT_FILES = [
   'src/components/WalkScanModal.tsx',
   // 채광·방위·높이 도구 (JS/OTA)
   'src/components/SunCompassTool.tsx',
+  // 2026-12-31 새 현장 도구 7종 (배관·전선 지도 · 하자 검수 · 영수증 지출 · 규격 체커 · 자재 카운터 · 물방울 수평계 · 금속 탐지기)
+  'src/components/FieldToolBits.tsx',
+  'src/components/VoiceNoteButton.tsx',
+  'src/components/PipeMapTool.tsx',
+  'src/components/DefectCheckTool.tsx',
+  'src/components/ReceiptTool.tsx',
+  'src/components/BoltCheckerTool.tsx',
+  'src/components/MaterialCounterTool.tsx',
+  'src/components/BubbleLevelTool.tsx',
+  'src/components/MetalDetectorTool.tsx',
 ];
 
 /** 파일에서 스타일 규칙 { name: { backgroundColor: colors.X, color: colors.Y, fontSize: 26 ... } } 를 뽑는다 */
