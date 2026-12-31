@@ -82,7 +82,7 @@ test('모드별로 보이는 줄 — 체험 전용(인증 센터 · 체험 데�
 
 test('설정 줄 부제 — 탈퇴 · 인증 센터 문구가 상태에 맞게 바뀐다', () => {
   assert.equal(settingsRowSub('profile', { mode: 'live', verifiedPhone: true, verifiedBiz: true }), '사진 · 주력 공정 · 역할 · 경력 · 자기소개');
-  assert.equal(settingsRowSub('withdraw', { mode: 'live', verifiedPhone: true, verifiedBiz: true }), '계정과 연결된 데이터를 함께 삭제');
+  assert.equal(settingsRowSub('withdraw', { mode: 'live', verifiedPhone: true, verifiedBiz: true }), '30일 안에 같은 번호로 다시 로그인하면 복구할 수 있어요');
   assert.equal(settingsRowSub('withdraw', { mode: 'demo', verifiedPhone: false, verifiedBiz: false }), '체험 데이터를 처음 상태로');
   assert.equal(settingsRowSub('verify', { mode: 'demo', verifiedPhone: true, verifiedBiz: true }), '휴대폰 · 사업자 인증 완료');
   assert.equal(settingsRowSub('verify', { mode: 'demo', verifiedPhone: false, verifiedBiz: false }), '휴대폰 · 사업자 인증하고 배지 받기');

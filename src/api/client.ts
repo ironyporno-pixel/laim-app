@@ -374,7 +374,18 @@ export function apiLogin(input: { phone: string; pin: string }): Promise<{ token
 export type OtpRequestResult = { ok: true; smsSent: boolean; devCode?: string };
 export type OtpVerifyResult =
   | { ok: true; needsName: true }
-  | { ok: true; needsName?: false; token: string; profile: Profile; isNew: boolean };
+  /** 탈퇴 유예 중인 번호 — 인증은 됐고, 10분짜리 ticket 으로 '복구 / 새 가입'을 고른다 (세션 없음) */
+  | {
+      ok: true;
+      needsName?: false;
+      withdrawPending: true;
+      ticket: string;
+      ticketExpiresAt: number;
+      requestedAt: number;
+      purgeAt: number;
+      nameMasked: string;
+    }
+  | { ok: true; needsName?: false; withdrawPending?: false; token: string; profile: Profile; isNew: boolean };
 
 export function apiOtpRequest(input: { phone: string }): Promise<OtpRequestResult> {
   return request('/auth/otp/request', { method: 'POST', body: input });
@@ -390,6 +401,21 @@ export function apiOtpVerify(input: {
   socialTicket?: string;
 }): Promise<OtpVerifyResult> {
   return request('/auth/otp/verify', { method: 'POST', body: input });
+}
+
+/**
+ * 탈퇴 유예 중인 번호를 OTP 로 확인한 뒤(verify 가 준 ticket) 계정 복구 또는 같은 번호로 새 계정 가입.
+ *  · action: 'restore' → 계정 되살리기 (이름 · 전화번호 · 활동 기록 복구)
+ *  · action: 'new'     → 탈퇴 계정은 바로 파기하고 새 계정 가입 (name 필요)
+ */
+export function apiRecoverWithdraw(input: {
+  ticket: string;
+  action: 'restore' | 'new';
+  name?: string;
+  accountType?: string;
+  role?: WorkerRole;
+}): Promise<{ ok: true; restored: boolean; isNew: boolean; token: string; profile: Profile }> {
+  return request('/auth/recover', { method: 'POST', body: input, timeoutMs: 20000 });
 }
 
 /** 소셜 로그인(네이티브 SDK) 응답 — 이미 아는 계정이면 세션, 처음 보는 소셜이면 휴대폰 확인 티켓 */
@@ -422,9 +448,13 @@ export function apiUpdateMe(token: string, patch: Partial<Profile>): Promise<{ p
   return request('/me', { method: 'PATCH', token, body: patch });
 }
 
-/** 회원 탈퇴 — 계정과 연결된 공고·지원·채팅·후기·사진을 서버에서 함께 삭제한다 */
-export function apiDeleteMe(token: string): Promise<{ ok: true; deleted: true }> {
-  return request('/me', { method: 'DELETE', token, timeoutMs: 20000 });
+/** 회원 탈퇴 — 바로 지우지 않고 30일 유예로 접수한다(세션·푸시·소셜 연결과 개인정보는 즉시 정리,
+ *  공고·지원·채팅·후기·사진은 30일 뒤 자동 삭제). 유예 안에 같은 번호로 다시 로그인하면 복구할 수 있다. */
+export function apiDeleteMe(
+  token: string,
+  reason?: string,
+): Promise<{ ok: true; deleted: true; withdrawn: true; requestedAt: number; purgeAt: number; graceDays: number }> {
+  return request('/me', { method: 'DELETE', token, body: reason ? { reason } : {}, timeoutMs: 20000 });
 }
 
 export function apiCreateJob(token: string, payload: NewJobPayload): Promise<{ job: Job }> {

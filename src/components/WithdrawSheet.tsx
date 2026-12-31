@@ -1,22 +1,41 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
 import { GhostButton, PrimaryButton } from './Buttons';
 import { useApp } from '@/store/AppStore';
 import { colors, radius, type, themedStyles } from '@/theme/tokens';
 
+/** 탈퇴 사유 (선택) — 서버 withdraw_reason 에 저장되고 콘솔 「탈퇴 회원 관리」 사유별 통계에 쓰인다 */
+const WITHDRAW_REASONS = [
+  '원하는 기능이 없어요',
+  '사용할 일이 없어졌어요',
+  '다른 서비스를 이용해요',
+  '불편한 점이 있었어요',
+  '기타',
+];
+
 /**
  * 회원 탈퇴 확인 시트 — /(tabs)/my 탭 화면과 헤더 마이 오버레이 시트에서 함께 쓴다 (2026-12-28 분리).
- * 체험 모드는 초기화, 실서버는 안내 + 탈퇴.
+ * 2026-12-31: 30일 유예(같은 번호로 다시 로그인하면 복구) 안내 + 탈퇴 사유(선택) 추가.
+ * 체험 모드는 초기화, 실서버는 안내 + 사유 + 탈퇴.
  */
 export function WithdrawSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const router = useRouter();
   const { state, mode, notify, resetDemo, deleteAccount } = useApp();
   const [withdrawBusy, setWithdrawBusy] = useState(false);
+  const [reason, setReason] = useState('');
   const me = state.me;
+
+  // 시트를 닫으면 고른 사유는 버린다
+  useEffect(() => {
+    if (!visible) {
+      setReason('');
+      setWithdrawBusy(false);
+    }
+  }, [visible]);
 
   return (
     <BottomSheet
@@ -29,18 +48,18 @@ export function WithdrawSheet({ visible, onClose }: { visible: boolean; onClose:
           <View style={styles.withdrawBtns}>
             <GhostButton label="닫기" onPress={onClose} style={{ flex: 1 }} />
             <PrimaryButton
-              label={withdrawBusy ? '삭제 중…' : '탈퇴하기'}
+              label={withdrawBusy ? '탈퇴 처리 중…' : '탈퇴하기'}
               disabled={withdrawBusy}
               onPress={() => {
                 if (withdrawBusy) return;
                 setWithdrawBusy(true);
-                deleteAccount()
+                deleteAccount(reason || undefined)
                   .then(() => {
                     onClose();
                     router.replace('/');
                   })
                   .catch((err) => {
-                    notify(err instanceof Error ? err.message : '계정을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.');
+                    notify(err instanceof Error ? err.message : '탈퇴 신청을 하지 못했어요. 잠시 후 다시 시도해 주세요.');
                   })
                   .finally(() => setWithdrawBusy(false));
               }}
@@ -64,8 +83,34 @@ export function WithdrawSheet({ visible, onClose }: { visible: boolean; onClose:
       {mode === 'live' ? (
         <>
           <Text style={styles.withdrawText}>
-            탈퇴하면 계정과 연결된 공고·지원·채팅·후기·사진이 함께 지워지고, 되돌릴 수 없어요.
+            탈퇴를 누르면 바로 로그아웃돼요. 탈퇴 신청 즉시 로그인·알림·소셜 연결이 끊기고, 이름·전화번호·프로필 사진 같은
+            개인정보는 지워지거나 다른 사람이 볼 수 없게 가려져요.
           </Text>
+          <View style={styles.withdrawNote}>
+            <Ionicons name="time-outline" size={18} color={colors.limeInk} />
+            <Text style={styles.withdrawNoteText}>
+              30일 동안은 같은 번호로 다시 로그인하면 계정을 되살릴 수 있어요. 30일이 지나면 올린 공고·지원·채팅·후기·사진까지
+              모두 지워져요. (프로필 사진과 소개글은 되살릴 때 다시 올려 주세요)
+            </Text>
+          </View>
+
+          <Text style={styles.reasonLabel}>떠나시는 이유를 알려 주세요 (선택)</Text>
+          <View style={styles.chipWrap}>
+            {WITHDRAW_REASONS.map((r) => {
+              const on = reason === r;
+              return (
+                <Pressable
+                  key={r}
+                  onPress={() => setReason(on ? '' : r)}
+                  style={[styles.chip, on && styles.chipOn]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}>
+                  <Text style={[styles.chipText, on && styles.chipTextOn]}>{r}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
           <View style={styles.withdrawNote}>
             <Ionicons name="information-circle-outline" size={18} color={colors.limeInk} />
             <Text style={styles.withdrawNoteText}>
@@ -115,6 +160,39 @@ const styles = themedStyles(() =>
       flex: 1,
       color: colors.ink,
       lineHeight: 19,
+    },
+    reasonLabel: {
+      ...type.sub,
+      fontWeight: '800',
+      color: colors.ink2,
+      marginTop: 2,
+    },
+    chipWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    chip: {
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface3,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    chipOn: {
+      backgroundColor: colors.lime,
+      borderColor: colors.lime,
+    },
+    chipText: {
+      fontWeight: '700',
+      color: colors.ink2,
+      fontSize: 14,
+      lineHeight: 19,
+    },
+    chipTextOn: {
+      color: colors.onLime,
+      fontWeight: '800',
     },
   }),
 );
