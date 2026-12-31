@@ -48,6 +48,10 @@ export function routeForNotificationData(data: unknown): string | null {
     // 1:1 문의에 운영팀 답변이 붙었다 — 1:1 문의하기 화면으로 (내 문의 내역 탭에서 답변을 본다)
     return '/inquiry';
   }
+  if (type === 'geofence') {
+    // 현장 출퇴근 지오펜스 알림(진입·이탈) — 출퇴근 알림 도구 화면으로
+    return '/tool/geofence';
+  }
   if (type === 'comment') {
     // 내 커뮤니티 글에 댓글이 달렸다 — 그 글로
     const postId = typeof d.postId === 'string' ? d.postId.trim() : typeof d.post_id === 'string' ? d.post_id.trim() : '';

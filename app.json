@@ -21,6 +21,11 @@
         "NSFaceIDUsageDescription": "정산 내역과 관리자 기능을 안전하게 보호하기 위해 Face ID 권한이 필요합니다.",
         "NSMotionUsageDescription": "레이저 수평계에서 기기 기울기를 측정하기 위해 동작 센서 권한이 필요합니다.",
         "NSLocationWhenInUseUsageDescription": "내 위치 기준 반경 안의 현장 공고를 보여 드려요.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "등록한 인테리어 현장 반경 안 진입·이탈 시 출근 체크와 작업 일보 알림을 보내기 위해 백그라운드 위치를 사용합니다.",
+        "NSLocationAlwaysUsageDescription": "등록한 인테리어 현장 반경 안 진입·이탈 시 출근 체크와 작업 일보 알림을 보내기 위해 백그라운드 위치를 사용합니다.",
+        "UIBackgroundModes": [
+          "location"
+        ],
         "CFBundleDevelopmentRegion": "ko",
         "CFBundleLocalizations": [
           "ko"
@@ -68,6 +73,11 @@
     },
     "android": {
       "package": "kr.co.laim.app",
+      "permissions": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#0E0F10",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -145,9 +155,11 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "내 위치 기준 반경 안의 현장 공고를 보여 드려요.",
-          "locationAlwaysAndWhenInUsePermission": false,
-          "locationAlwaysPermission": false,
-          "locationFullAccuracyPermission": false
+          "locationAlwaysAndWhenInUsePermission": "등록한 인테리어 현장 반경 안 진입·이탈 시 출근 체크와 작업 일보 알림을 보내기 위해 백그라운드 위치를 사용합니다.",
+          "locationAlwaysPermission": "등록한 인테리어 현장 반경 안 진입·이탈 시 출근 체크와 작업 일보 알림을 보내기 위해 백그라운드 위치를 사용합니다.",
+          "locationFullAccuracyPermission": false,
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true
         }
       ],
       [

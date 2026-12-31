@@ -65,6 +65,8 @@ function renderGlyph(id: ToolId): React.ReactNode {
       return <BubbleGlyph />;
     case 'magnet':
       return <MagnetGlyph />;
+    case 'geofence':
+      return <GeofenceGlyph />;
     case 'unit':
       return <UnitGlyph />;
     case 'stair':
@@ -168,6 +170,20 @@ function MagnetGlyph() {
         <MaterialCommunityIcons name="magnet-on" size={54} color={colors.lime} />
       </View>
       <Text style={glyphStyles.magnetTag}>μT</Text>
+    </>
+  );
+}
+
+/* 출퇴근 알림 — 현장 핀 + 반경(map-marker-radius) + 작은 알림 종 배지 */
+function GeofenceGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.center}>
+        <MaterialCommunityIcons name="map-marker-radius" size={54} color={colors.lime} />
+      </View>
+      <View style={glyphStyles.geofenceBell}>
+        <Ionicons name="notifications" size={14} color={colors.onLime} />
+      </View>
     </>
   );
 }
@@ -782,6 +798,19 @@ const glyphStyles = themedStyles(() =>
     },
     docCornerTL: { left: 16, top: 12, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 4 },
     docCornerBR: { right: 16, bottom: 12, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 4 },
+
+    // 출퇴근 알림 — 핀 오른쪽 위 알림 종 배지
+    geofenceBell: {
+      position: 'absolute',
+      top: 8,
+      right: 10,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      backgroundColor: colors.lime,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
 
     // 평·헤베·루베
     areaMark: {

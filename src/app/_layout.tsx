@@ -15,7 +15,12 @@ import { useDeviceOrientationLock } from '@/hooks/useDeviceOrientationLock';
 import { AppProvider, useApp } from '@/store/AppStore';
 import { WalkSplatProvider } from '@/store/WalkSplatStore';
 import { colors, getThemeSkin, useThemeVersion } from '@/theme/tokens';
+import { ensureGeofenceTaskDefined, restoreGeofenceRegistration } from '@/utils/geofenceTask';
 import { badgeCountForUnread, routeForNotificationData } from '@/utils/pushLinks';
+
+// 32번 현장 출퇴근 지오펜스 — 앱이 백그라운드에서 위치 이벤트로 깨었을 때도 태스크가 잡히도록
+// 번들 전역(모듈 로드 시점)에서 한 번 정의한다. 웹·구형 빌드(네이티브 모듈 없음)에서는 조용히 넘어간다.
+ensureGeofenceTaskDefined();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -54,6 +59,11 @@ function RootNavigator() {
   const skin = getThemeSkin();
   useNotificationDeepLinks();
   useIconBadge();
+
+  // 켜 둔 지오펜스가 있으면 앱을 다시 켰을 때 조용히 다시 등록한다 (권한 요청 없음)
+  useEffect(() => {
+    restoreGeofenceRegistration().catch(() => {});
+  }, []);
 
   return (
     <>
