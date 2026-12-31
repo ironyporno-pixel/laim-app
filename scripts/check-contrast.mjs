@@ -280,6 +280,8 @@ for (const [fg, bg, min] of KNOWN_LOW) {
 // ───────────────────────── 2) 화면(.tsx) 검사 ─────────────────────────
 
 const DEFAULT_FILES = [
+  // 2026-12-31 「New 3D」 도구 — 찍기 · 360° 로드뷰 만들기 · 만든 것 목록 한 화면
+  'src/components/New3DTool.tsx',
   // 빌드 30 에서 바꾼 화면 — 3D 뷰어(SceneKit 모달) · 저장 목록 · 결과 카드 · 3D 라이다 도구
   'src/components/Lidar3DTool.tsx',
   'src/components/OnDevice3dResultCard.tsx',

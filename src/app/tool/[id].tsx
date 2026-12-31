@@ -52,6 +52,7 @@ type CounterModule = typeof import('@/components/MaterialCounterTool');
 type BubbleModule = typeof import('@/components/BubbleLevelTool');
 type MagnetModule = typeof import('@/components/MetalDetectorTool');
 type GeofenceModule = typeof import('@/components/GeofenceTool');
+type New3dModule = typeof import('@/components/New3DTool');
 
 const lazyCache = new Map<string, unknown>();
 function lazyRequire<T>(key: string, load: () => T): T | null {
@@ -153,6 +154,18 @@ function SheetTool({
 
   if (id === 'lidar3d') {
     return <Lidar3DRoute fallback={fallback} onClose={onClose} />;
+  }
+
+  // 2026-12-31 대표님 「New 3D」 — 찍기 · 360° 로드뷰 만들기 · 만든 것 목록을 한 화면에 모은 새 도구.
+  // 기존 3D 스캔·3D 라이다·360° 로드뷰 화면은 거치지 않는다(그 화면들은 손대지 않는다).
+  if (id === 'new-3d') {
+    const mod = lazyRequire<New3dModule>('new-3d', () => require('@/components/New3DTool') as New3dModule);
+    const Tool = mod?.New3DTool ?? null;
+    return (
+      <ToolFrame key="new-3d" tool="new-3d" onClose={onClose}>
+        {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
   }
 
   if (id === 'level') {
