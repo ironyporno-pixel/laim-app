@@ -228,6 +228,8 @@ const DEFAULT_FILES = [
   'src/components/MaterialCounterTool.tsx',
   'src/components/BubbleLevelTool.tsx',
   'src/components/MetalDetectorTool.tsx',
+  // 32번 현장 출퇴근 지오펜스 알림 도구
+  'src/components/GeofenceTool.tsx',
 ];
 
 /** 파일에서 스타일 규칙 { name: { backgroundColor: colors.X, color: colors.Y, fontSize: 26 ... } } 를 뽑는다 */

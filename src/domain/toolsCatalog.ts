@@ -29,6 +29,7 @@ export type ToolId =
   | 'counter'
   | 'bubble'
   | 'magnet'
+  | 'geofence'
   | 'unit'
   | 'stair'
   | 'tile'
@@ -438,6 +439,28 @@ export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
     },
   },
   {
+    id: 'geofence',
+    label: '출퇴근 알림',
+    title: '출퇴근 알림',
+    open: 'sheet',
+    guide: {
+      first: [
+        '현장 반경 안에 들어가면 도착, 나가면 퇴근 알림을 보내 드려요.',
+        '「내 현장」에서 위치를 지정하고 오른쪽 스위치를 켜면 시작돼요.',
+      ],
+      manual: [
+        '맨 위 「현장 출퇴근 자동 알림」 스위치를 켜고, 위치 권한을 1단계(앱 사용 중) → 2단계(항상 허용) 순서로 허용하세요.',
+        '「내 현장」에서 현장마다 「현재 위치로 지정」을 눌러 위도·경도를 잡고, 반경(50·100·200·300m)을 고르세요.',
+        '현장 스위치를 켜면 아이폰이 그 반경을 지켜봐요. 들어가면 도착 알림, 나가면 퇴근 알림이 뜨고 오늘 출퇴근 기록에 진입·이탈 시각과 체류 시간이 남아요.',
+        '같은 현장은 10분 안에 알림이 다시 울리지 않아요 — 지나가다가 잠깐 걸쳐도 한 번만 울려요.',
+        '아이폰은 앱마다 지오펜스가 20곳까지만 등록돼서, 켠 현장 중 최대 15곳만 최근에 간 곳·지금 위치에서 가까운 곳부터 감시해요.',
+        '「도착 알림 테스트」·「퇴근 알림 테스트」로 실제 현장에 가지 않아도 알림 문구와 기록 흐름을 확인할 수 있어요. 기록은 이 기기에만 저장돼요.',
+      ],
+      caution:
+        '백그라운드 위치는 최신 아이폰 앱에서 「항상 허용」을 켜야 동작해요. 위치 오차로 경계 근처에서는 알림이 조금 늦거나 일찍 울릴 수 있어요.',
+    },
+  },
+  {
     id: 'unit',
     label: '평·헤베·루베',
     title: '평·헤베·루베',
@@ -564,7 +587,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
     id: 'sensor',
     title: '카메라·센서 계기',
-    items: ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise', 'sun', 'pipemap', 'defect', 'receipt', 'bolt', 'counter', 'bubble', 'magnet'],
+    items: ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise', 'sun', 'pipemap', 'defect', 'receipt', 'bolt', 'counter', 'bubble', 'magnet', 'geofence'],
   },
   {
     id: 'calc',
@@ -701,6 +724,8 @@ export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallbac
   }
   // sun — 나침반·태양 위치·높이: 센서가 없어도 수동 방위 + 서울 기준 계산으로 동작하므로 막지 않는다
   if (id === 'sun') return null;
+  // geofence — 웹·구형 빌드에서도 화면은 열리고 모의 테스트·기록은 동작한다(화면이 직접 안내)
+  if (id === 'geofence') return null;
   if (id === 'docscan') {
     if (env.platform === 'ios') return null;
     return {

@@ -51,6 +51,7 @@ type BoltModule = typeof import('@/components/BoltCheckerTool');
 type CounterModule = typeof import('@/components/MaterialCounterTool');
 type BubbleModule = typeof import('@/components/BubbleLevelTool');
 type MagnetModule = typeof import('@/components/MetalDetectorTool');
+type GeofenceModule = typeof import('@/components/GeofenceTool');
 
 const lazyCache = new Map<string, unknown>();
 function lazyRequire<T>(key: string, load: () => T): T | null {
@@ -331,6 +332,17 @@ function SheetTool({
     const Tool = mod?.MetalDetectorTool ?? null;
     return (
       <ToolFrame key="magnet" tool="magnet" onClose={onClose}>
+        {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
+      </ToolFrame>
+    );
+  }
+
+  // 32번 현장 출퇴근 지오펜스 자동 알림 (빌드 31+ 네이티브 · 웹·구형 빌드는 화면이 직접 안내)
+  if (id === 'geofence') {
+    const mod = lazyRequire<GeofenceModule>('geofence', () => require('@/components/GeofenceTool') as GeofenceModule);
+    const Tool = mod?.GeofenceTool ?? null;
+    return (
+      <ToolFrame key="geofence" tool="geofence" onClose={onClose}>
         {Tool ? <Tool /> : <SensorFallback info={GENERIC_FALLBACK} />}
       </ToolFrame>
     );
