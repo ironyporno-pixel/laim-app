@@ -10,9 +10,10 @@ import type { PublicPortfolioItem } from '@/domain/publicProfile';
 import { GLASS } from '@/theme/spatial';
 
 /**
- * 프로필 포트폴리오 전체 보기 (작업자 포트폴리오 · 업체 시공 사례 · 셀프 결과 사진)
+ * 프로필 포트폴리오 전체 보기 — 모든 회원 공통
  *
  *  · 「전체 24장 ›」를 누르면 열린다 — 어두운 전체 화면 위 격자
+ *  · 항목 설명(caption)은 있을 때만 사진 아래에 보여 준다 (모든 회원 동일)
  *  · 본인이면 항목마다 [지우기] → [정말 지울까요? 취소 · 삭제] 두 단계로 확인
  */
 export function PortfolioViewer({
@@ -23,7 +24,6 @@ export function PortfolioViewer({
   items,
   loading,
   mine,
-  captionMode,
   onClose,
   onDelete,
   onAdd,
@@ -35,7 +35,6 @@ export function PortfolioViewer({
   items: PublicPortfolioItem[];
   loading?: boolean;
   mine: boolean;
-  captionMode: boolean;
   onClose: () => void;
   onDelete?: (id: string) => Promise<void> | void;
   onAdd?: () => void;
@@ -122,15 +121,14 @@ export function PortfolioViewer({
               {rows.map((row, ri) => (
                 <View key={ri} style={[styles.row, ri > 0 && { marginTop: gap }]}>
                   {row.map((it) => {
-                    const i = items.indexOf(it);
                     const cap = portfolioCaption(it);
                     const confirming = confirmId === it.id;
                     return (
                       <View key={it.id} style={{ width: itemW }}>
                         <Image source={{ uri: it.imageUrl }} style={[styles.img, { width: itemW, height: itemW }]} contentFit="cover" transition={120} />
-                        {captionMode || cap ? (
+                        {cap ? (
                           <Text style={styles.caption} numberOfLines={2} lineBreakStrategyIOS="hangul-word">
-                            {cap || `${title} ${i + 1}`}
+                            {cap}
                           </Text>
                         ) : (
                           <View style={styles.captionSpacer} />

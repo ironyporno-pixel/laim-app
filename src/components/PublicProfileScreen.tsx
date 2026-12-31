@@ -16,9 +16,7 @@ import {
   BizInfoCard,
   HistoryCard,
   PortfolioCard,
-  ReactionsCard,
   ReputationCard,
-  ResultsCard,
   SelfProjectCard,
   SpecialtiesCard,
   type HistoryTabKey,
@@ -39,25 +37,28 @@ import {
 import {
   heroChips,
   profileHeadline,
-  profileVariantOf,
-  specialtyChips,
-  variantSpec,
+  profileSections,
+  PROFILE_COVER_GLOW,
+  PROFILE_COVER_GRADIENT,
+  PROFILE_PORTFOLIO_TITLE,
+  PROFILE_PORTFOLIO_UNIT,
+  roleBadge,
   type ProfileSectionKind,
-  type ProfileVariant,
 } from '@/domain/profileVariant';
 import { useApp } from '@/store/AppStore';
 import { GLASS } from '@/theme/spatial';
 import { colors } from '@/theme/tokens';
 
 /**
- * 개인 프로필 페이지 v2 (2026-12-31 — 시안 3종 반영)
+ * 개인 프로필 페이지 v2 (2026-12-31 — 한 가지 공통 레이아웃)
  *
- *  · 히어로 고정 배경(커버 사진 · 없으면 유형별 기본 다크 그라데이션) 위로
+ *  · 히어로 고정 배경(커버 사진 · 없으면 공통 기본 다크 그라데이션) 위로
  *    다크 에메랄드 반투명 유리 카드가 스크롤에 따라 스르륵 올라온다 (배경 패럴랙스 + 딤).
- *  · 포지션은 기존 회원 유형을 domain/profileVariant.ts 한 곳에서 3가지 레이아웃으로 옮겨 쓴다:
- *      작업자(worker)   — 포트폴리오 · 받은 평판 · 소개 · 작업 이력
- *      업체(company)    — 시공 사례 · 시공 분야 · 받은 평판 · 소개 · 사업자 정보 · 작업 이력
- *      셀프 소비자(self) — 공사 기록 · 결과 사진 · 받은 반응 · 소개 · 작업 이력
+ *  · 회원 유형으로 화면을 나누지 않는다 — 누구나 같은 아바타(원형) · 같은 배경 · 같은 카드 순서:
+ *      소개 → 포트폴리오 → 받은 평판 → 시공 분야 → 공사 기록 → 작업 이력 → 사업자 정보
+ *    앞의 셋(포트폴리오·받은 평판은 항상, 소개는 내용이 있을 때)을 빼면 데이터가 있는 선택 섹션만
+ *    같은 자리에 나타난다 (domain/profileVariant.ts 의 profileSections).
+ *  · 역할 구분은 히어로의 **역할 배지 1개**뿐 (라벨은 같은 모듈의 ROLE_BADGES).
  *  · 본인이면 우상단에 [꾸미기] — 커버·소개·시공 분야·공사 기록·포트폴리오를 편집한다.
  *  · 타인 프로필이면 하단에 [채팅하기] — 기존 동선(열린 방 → 공고 → 구직글 → 안내) 그대로.
  *  · 기존 기능 보존: 공개 범위(탈퇴·정지 404 · 익명 글 비노출), 공고·구직글·커뮤니티 상세 연결.
@@ -75,10 +76,21 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
   }, [data]);
 
   const { profile, counts, mine } = snap;
-  const variant: ProfileVariant = useMemo(() => profileVariantOf(profile), [profile]);
-  const spec = variantSpec(variant);
+  const badge = useMemo(() => roleBadge(profile), [profile]);
   const headline = useMemo(() => profileHeadline({ headline: snap.headline, profile }), [snap.headline, profile]);
-  const chips = useMemo(() => heroChips(profile, variant), [profile, variant]);
+  const chips = useMemo(() => heroChips(profile), [profile]);
+  const sections = useMemo(
+    () =>
+      profileSections({
+        bio: profile.bio,
+        equipment: profile.equipment,
+        specialties: snap.specialties,
+        selfProject: snap.selfProject,
+        verifiedBiz: profile.verifiedBiz,
+        counts,
+      }),
+    [profile.bio, profile.equipment, snap.specialties, snap.selfProject, profile.verifiedBiz, counts],
+  );
   const tagCounts = useMemo(
     () => (snap.reviewTagCounts.length ? snap.reviewTagCounts : countReviewTags(snap.reviews)),
     [snap.reviewTagCounts, snap.reviews],
@@ -90,7 +102,7 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
 
   const [histTab, setHistTab] = useState<HistoryTabKey>(() => (counts.jobs > 0 || snap.jobs.length ? 'jobs' : counts.seekerPosts > 0 ? 'seekers' : 'posts'));
   const [editOpen, setEditOpen] = useState(false);
-  const [viewer, setViewer] = useState<null | 'portfolio' | 'results'>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerItems, setViewerItems] = useState<PublicPortfolioItem[]>([]);
   const [viewerLoading, setViewerLoading] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -120,29 +132,23 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
     }
   }, [profile.userId]);
 
-  /* ── 전체 보기 (포트폴리오 · 결과 사진) ── */
-  const openViewer = useCallback(
-    async (kind: 'portfolio' | 'results') => {
-      const base = snap.portfolioItems;
-      setViewer(kind);
-      if (snap.counts.portfolio <= base.length) {
-        setViewerItems(base);
-        return;
-      }
-      setViewerItems(base);
-      setViewerLoading(true);
-      try {
-        const res = await apiGetPublicProfile(profile.userId, getStoredToken(), { portfolioOffset: 0, portfolioLimit: 24 });
-        const next = normalizePublicProfile(res);
-        if (next) setViewerItems(next.portfolioItems);
-      } catch {
-        // 이미 가진 첫 페이지만이라도 보여 준다
-      } finally {
-        setViewerLoading(false);
-      }
-    },
-    [snap.portfolioItems, snap.counts.portfolio, profile.userId],
-  );
+  /* ── 전체 보기 (포트폴리오) ── */
+  const openViewer = useCallback(async () => {
+    const base = snap.portfolioItems;
+    setViewerOpen(true);
+    setViewerItems(base);
+    if (snap.counts.portfolio <= base.length) return;
+    setViewerLoading(true);
+    try {
+      const res = await apiGetPublicProfile(profile.userId, getStoredToken(), { portfolioOffset: 0, portfolioLimit: 24 });
+      const next = normalizePublicProfile(res);
+      if (next) setViewerItems(next.portfolioItems);
+    } catch {
+      // 이미 가진 첫 페이지만이라도 보여 준다
+    } finally {
+      setViewerLoading(false);
+    }
+  }, [snap.portfolioItems, snap.counts.portfolio, profile.userId]);
 
   const deleteFromViewer = useCallback(
     async (id: string) => {
@@ -201,49 +207,25 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
   const portfolioTotal = Math.max(counts.portfolio, snap.portfolioItems.length);
   const verified = profile.verifiedPhone || profile.verifiedBiz;
 
-  const emptyPortfolioText = variant === 'company' ? '아직 시공 사례가 없어요' : variant === 'self' ? '아직 결과 사진이 없어요' : '아직 포트폴리오 사진이 없어요';
-
   const renderSection = (kind: ProfileSectionKind) => {
     switch (kind) {
+      case 'about':
+        return <AboutCard key={kind} bio={profile.bio} equipment={profile.equipment} />;
       case 'portfolio':
         return (
           <PortfolioCard
             key={kind}
-            title={spec.portfolioTitle}
-            unit={spec.portfolioUnit}
+            title={PROFILE_PORTFOLIO_TITLE}
+            unit={PROFILE_PORTFOLIO_UNIT}
             items={snap.portfolioItems}
             total={portfolioTotal}
             columns={gridCols}
-            captionMode={variant === 'company'}
-            emptyText={emptyPortfolioText}
+            reactions={snap.reactions}
+            emptyText="아직 포트폴리오 사진이 없어요"
             emptyIcon="images-outline"
             mine={mine}
-            onOpenAll={() => void openViewer('portfolio')}
-            onOpenItem={() => void openViewer('portfolio')}
-            onAdd={mine ? () => setEditOpen(true) : undefined}
-          />
-        );
-      case 'specialties':
-        return (
-          <SpecialtiesCard
-            key={kind}
-            chips={specialtyChips(snap.specialties, profile.processes)}
-            mine={mine}
-            onEdit={() => setEditOpen(true)}
-          />
-        );
-      case 'selfProject':
-        return <SelfProjectCard key={kind} selfProject={snap.selfProject} mine={mine} onEdit={() => setEditOpen(true)} />;
-      case 'results':
-        return (
-          <ResultsCard
-            key={kind}
-            items={snap.portfolioItems}
-            total={portfolioTotal}
-            reactions={snap.reactions}
-            mine={mine}
-            onOpenAll={() => void openViewer('results')}
-            onOpenItem={() => void openViewer('results')}
+            onOpenAll={() => void openViewer()}
+            onOpenItem={() => void openViewer()}
             onAdd={mine ? () => setEditOpen(true) : undefined}
           />
         );
@@ -251,25 +233,10 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
         return (
           <ReputationCard key={kind} rating={snap.rating} tagCounts={tagCounts} reviews={snap.reviews} trustLine={trustLine} />
         );
-      case 'reactions':
-        return <ReactionsCard key={kind} rating={snap.rating} tagCounts={tagCounts} reviews={snap.reviews} />;
-      case 'about':
-        if (!profile.bio && !profile.equipment) return null;
-        return <AboutCard key={kind} bio={profile.bio} equipment={profile.equipment} />;
-      case 'bizInfo':
-        return (
-          <BizInfoCard
-            key={kind}
-            name={profile.name}
-            accountType={profile.accountType}
-            role={profile.role}
-            dong={profile.dong}
-            verifiedBiz={profile.verifiedBiz}
-            verifiedPhone={profile.verifiedPhone}
-            completedJobs={profile.completedJobs}
-            responseRate={profile.responseRate}
-          />
-        );
+      case 'specialties':
+        return <SpecialtiesCard key={kind} chips={snap.specialties} mine={mine} onEdit={() => setEditOpen(true)} />;
+      case 'selfProject':
+        return <SelfProjectCard key={kind} selfProject={snap.selfProject} mine={mine} onEdit={() => setEditOpen(true)} />;
       case 'history':
         return (
           <HistoryCard
@@ -283,6 +250,20 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
             onOpenJob={(id) => router.push(`/job/${id}` as never)}
             onOpenSeeker={(id) => router.push(`/seeker-detail/${id}` as never)}
             onOpenPost={(id) => router.push(`/post/${id}` as never)}
+          />
+        );
+      case 'bizInfo':
+        return (
+          <BizInfoCard
+            key={kind}
+            name={profile.name}
+            accountType={profile.accountType}
+            role={profile.role}
+            dong={profile.dong}
+            verifiedBiz={profile.verifiedBiz}
+            verifiedPhone={profile.verifiedPhone}
+            completedJobs={profile.completedJobs}
+            responseRate={profile.responseRate}
           />
         );
       default:
@@ -299,8 +280,8 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
             {snap.coverUrl ? (
               <Image source={{ uri: snap.coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
             ) : (
-              <LinearGradient colors={[...spec.coverGradient]} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill}>
-                <LinearGradient colors={[spec.coverGlow, 'rgba(0,0,0,0)']} start={{ x: 0, y: 0 }} end={{ x: 0.8, y: 0.7 }} style={StyleSheet.absoluteFill} />
+              <LinearGradient colors={[...PROFILE_COVER_GRADIENT]} start={{ x: 0.1, y: 0 }} end={{ x: 0.9, y: 1 }} style={StyleSheet.absoluteFill}>
+                <LinearGradient colors={[PROFILE_COVER_GLOW, 'rgba(0,0,0,0)']} start={{ x: 0, y: 0 }} end={{ x: 0.8, y: 0.7 }} style={StyleSheet.absoluteFill} />
               </LinearGradient>
             )}
             {/* 히어로 아래로 갈수록 깊은 옵시디언 — 카드 뒤에서는 사진이 은은하게만 비친다 (시안과 같은 어두운 유리) */}
@@ -342,49 +323,32 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
           scrollEventThrottle={16}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: (mine ? 40 : 112) + insets.bottom }}>
-          {/* 히어로 — 배경 위 아바타 · 이름 · 포지션 배지 · 태그 · 한 줄 소개 */}
+          {/* 히어로 — 배경 위 아바타 · 이름 · 역할 배지 1개 · 태그 · 한 줄 소개 (모든 회원 동일) */}
           <View style={[styles.hero, { paddingTop: insets.top + 64, paddingHorizontal: gutter }]}>
             <View style={{ width: '100%', maxWidth: maxColumn, alignSelf: 'center' }}>
-              {variant === 'company' ? (
-                <>
-                  <HeroAvatar uri={profile.photoUri} initial={profile.initial || profile.name.charAt(0)} shape="rounded" size={82} icon="business-outline" />
-                  <View style={[styles.nameRow, { marginTop: 14 }]}>
+              <View style={styles.personRow}>
+                <HeroAvatar uri={profile.photoUri} initial={profile.initial || profile.name.charAt(0)} size={92} />
+                <View style={{ flex: 1, minWidth: 0, marginLeft: 14 }}>
+                  <View style={styles.nameRow}>
                     <Text style={styles.name} numberOfLines={1} lineBreakStrategyIOS="hangul-word">
                       {profile.name}
                     </Text>
                     {verified ? <Ionicons name="checkmark-circle" size={21} color={GLASS.lime} style={{ marginLeft: 5 }} /> : null}
                     {mine ? <MineTag /> : null}
                   </View>
-                  <HeroChips badge={spec.badge} chips={chips} />
+                  <HeroChips badge={badge} chips={chips} />
                   <Text style={styles.headline} lineBreakStrategyIOS="hangul-word">
                     {headline}
                   </Text>
-                </>
-              ) : (
-                <View style={styles.personRow}>
-                  <HeroAvatar uri={profile.photoUri} initial={profile.initial || profile.name.charAt(0)} shape="circle" size={92} />
-                  <View style={{ flex: 1, minWidth: 0, marginLeft: 14 }}>
-                    <View style={styles.nameRow}>
-                      <Text style={styles.name} numberOfLines={1} lineBreakStrategyIOS="hangul-word">
-                        {profile.name}
-                      </Text>
-                      {verified ? <Ionicons name="checkmark-circle" size={21} color={GLASS.lime} style={{ marginLeft: 5 }} /> : null}
-                      {mine ? <MineTag /> : null}
-                    </View>
-                    <HeroChips badge={spec.badge} chips={chips} />
-                    <Text style={styles.headline} lineBreakStrategyIOS="hangul-word">
-                      {headline}
-                    </Text>
-                  </View>
                 </View>
-              )}
+              </View>
             </View>
           </View>
 
           {/* 유리 카드 — 배경 위로 스르륵 올라온다 */}
           <View style={[styles.cards, { paddingHorizontal: gutter }]}>
             <View style={{ width: '100%', maxWidth: maxColumn, alignSelf: 'center', gap: 12 }}>
-              {spec.sections.map(renderSection)}
+              {sections.map(renderSection)}
               {mine ? (
                 <PressableScale
                   onPress={() => setEditOpen(true)}
@@ -393,7 +357,7 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
                   accessibilityRole="button"
                   accessibilityLabel="내 프로필 꾸미기">
                   <Ionicons name="color-wand-outline" size={17} color={GLASS.lime} />
-                  <Text style={styles.footerEditText}>커버 사진 · 소개 · {spec.portfolioTitle} 꾸미기</Text>
+                  <Text style={styles.footerEditText}>커버 사진 · 소개 · {PROFILE_PORTFOLIO_TITLE} 꾸미기</Text>
                 </PressableScale>
               ) : null}
             </View>
@@ -421,31 +385,30 @@ export function PublicProfileScreen({ data }: { data: PublicProfileResponse }) {
           </View>
         )}
 
-        {/* 전체 보기 — 포트폴리오 · 결과 사진 */}
+        {/* 전체 보기 — 포트폴리오 */}
         <PortfolioViewer
-          visible={viewer !== null}
-          title={viewer === 'results' ? '결과 사진' : spec.portfolioTitle}
-          unit={viewer === 'results' ? '장' : spec.portfolioUnit}
+          visible={viewerOpen}
+          title={PROFILE_PORTFOLIO_TITLE}
+          unit={PROFILE_PORTFOLIO_UNIT}
           total={Math.max(viewerItems.length, portfolioTotal)}
           items={viewerItems}
           loading={viewerLoading}
           mine={mine}
-          captionMode={variant === 'company' || variant === 'self'}
-          onClose={() => setViewer(null)}
+          onClose={() => setViewerOpen(false)}
           onDelete={deleteFromViewer}
           onAdd={
             mine
               ? () => {
-                  setViewer(null);
+                  setViewerOpen(false);
                   setEditOpen(true);
                 }
               : undefined
           }
         />
 
-        {/* 내 프로필 꾸미기 시트 */}
+        {/* 내 프로필 꾸미기 시트 — 모든 회원 공통 */}
         {mine ? (
-          <ProfileEditSheet visible={editOpen} onClose={() => setEditOpen(false)} data={snap} variant={variant} onRefresh={refresh} />
+          <ProfileEditSheet visible={editOpen} onClose={() => setEditOpen(false)} data={snap} onRefresh={refresh} />
         ) : null}
 
         {/* 채팅 시작 안내 시트 (기존 동선 그대로) */}
@@ -505,28 +468,14 @@ function TopIconButton({
   );
 }
 
-function HeroAvatar({
-  uri,
-  initial,
-  shape,
-  size,
-  icon,
-}: {
-  uri: string | null;
-  initial: string;
-  shape: 'circle' | 'rounded';
-  size: number;
-  /** 사진이 없고 업체(라운드 사각)면 글자 대신 라임 아이콘 로고 */
-  icon?: React.ComponentProps<typeof Ionicons>['name'];
-}) {
-  const radius = shape === 'circle' ? size / 2 : Math.round(size * 0.26);
+/** 프로필 사진 — 모든 회원 원형 (사진이 없으면 이름 첫 글자) */
+function HeroAvatar({ uri, initial, size }: { uri: string | null; initial: string; size: number }) {
+  const radius = size / 2;
   return (
     <View style={[styles.avatarRing, { width: size + 10, height: size + 10, borderRadius: radius + 5 }]}>
       <View style={[styles.avatarInner, { width: size, height: size, borderRadius: radius }]}>
         {uri ? (
           <Image source={{ uri }} style={{ width: size, height: size, borderRadius: radius }} contentFit="cover" transition={150} />
-        ) : icon ? (
-          <Ionicons name={icon} size={Math.round(size * 0.42)} color={GLASS.lime} />
         ) : (
           <Text style={styles.avatarInitial}>{initial}</Text>
         )}
@@ -543,6 +492,7 @@ function MineTag() {
   );
 }
 
+/** 역할 배지 1개 + 동네 · 주력 공정 태그 */
 function HeroChips({ badge, chips }: { badge: string; chips: string[] }) {
   return (
     <View style={styles.chipsRow}>

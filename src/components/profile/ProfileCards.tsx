@@ -1,8 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { LayoutChangeEvent, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 
 import { ago } from '@/components/CommunityCard';
 import { PressableScale } from '@/components/PressableScale';
@@ -24,12 +24,13 @@ import type { CommunityPost, Job, SeekerPost } from '@/domain/types';
 import { GLASS } from '@/theme/spatial';
 
 /**
- * 개인 프로필 페이지 v2 — 다크 에메랄드 유리 카드 섹션들 (2026-12-31 · 시안 3종)
+ * 개인 프로필 페이지 v2 — 다크 에메랄드 유리 카드 섹션들 (2026-12-31 · 한 가지 공통 레이아웃)
  *
  *  · 이 화면은 사진(커버) 위에 얹히는 어두운 판이라 스킨과 무관하게 GLASS 팔레트 하나만 쓴다
  *    (홈 첫 화면의 공간 캔버스와 같은 톤).
  *  · 카드 = 반투명 유리(rgba(10,18,13,0.60)) + 1px 라임 림 글로우 + 윗변 라임 헤어라인
  *  · 모든 카드는 같은 뼈대(제목 · 오른쪽 액션 · 본문)를 쓴다.
+ *  · 카드 제목 · 순서 · 모양은 모든 회원이 같다 — 역할 구분은 히어로의 배지 1개뿐.
  */
 
 /* ───────────── 카드 뼈대 ───────────── */
@@ -117,7 +118,7 @@ export function PortfolioCard({
   title,
   unit,
   columns,
-  captionMode,
+  reactions,
   emptyText,
   emptyIcon,
   mine,
@@ -130,8 +131,8 @@ export function PortfolioCard({
   title: string;
   unit: string;
   columns: number;
-  /** 업체 시공 사례 — 사진 아래 한 줄 캡션을 보여 준다 */
-  captionMode: boolean;
+  /** 공개 글에서 받은 반응 합계 — 있으면 격자 아래에 작은 칩으로 보여 준다 */
+  reactions?: { helpful: number; scrap: number } | null;
   emptyText: string;
   emptyIcon: React.ComponentProps<typeof Ionicons>['name'];
   mine: boolean;
@@ -143,6 +144,8 @@ export function PortfolioCard({
   const shown = items.slice(0, columns * 3);
   const rows: PublicPortfolioItem[][] = [];
   for (let i = 0; i < shown.length; i += columns) rows.push(shown.slice(i, i + columns));
+  const chips = reactionChips(reactions);
+  const hasReactions = chips.some((c) => c.count > 0);
 
   return (
     <View style={styles.card}>
@@ -189,11 +192,6 @@ export function PortfolioCard({
                       contentFit="cover"
                       transition={120}
                     />
-                    {captionMode && cap ? (
-                      <Text style={styles.cellCaption} numberOfLines={1}>
-                        {cap}
-                      </Text>
-                    ) : null}
                   </PressableScale>
                 );
               })}
@@ -201,6 +199,17 @@ export function PortfolioCard({
           ))}
         </View>
       )}
+      {hasReactions ? (
+        <View style={styles.reactionRow}>
+          {chips.map((c) => (
+            <View key={c.label} style={styles.reactionChip}>
+              <Ionicons name={c.icon} size={16} color={GLASS.text2} />
+              <Text style={styles.reactionLabel}>{c.label}</Text>
+              <Text style={styles.reactionCount}>{c.count}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -314,75 +323,6 @@ export function ReputationCard({
   );
 }
 
-/* ───────────── 받은 반응 (셀프 소비자 — 별점 · 태그 · 한 줄 반응) ───────────── */
-
-export function ReactionsCard({
-  rating,
-  tagCounts,
-  reviews,
-}: {
-  rating: number | null;
-  tagCounts: ReviewTagCount[];
-  reviews: PublicProfileReview[];
-}) {
-  const [expanded, setExpanded] = useState(false);
-  const withNote = useMemo(() => reviews.filter((r) => (r.note ?? '').trim().length > 0), [reviews]);
-  const shown = expanded ? withNote : withNote.slice(0, 3);
-  const hasAny = tagCounts.length > 0 || withNote.length > 0;
-  return (
-    <View style={styles.card}>
-      <CardChrome />
-      <CardHead title="받은 반응" right={<RatingBadge rating={rating} />} />
-      {tagCounts.length ? (
-        <View style={styles.repChipWrap}>
-          {tagCounts.map((t) => (
-            <View key={t.tag} style={styles.repChip}>
-              <Text style={styles.repChipText} numberOfLines={1}>
-                {t.tag}
-              </Text>
-              <Text style={styles.repChipCount}>{t.count}</Text>
-            </View>
-          ))}
-        </View>
-      ) : null}
-      {!hasAny ? (
-        <EmptyBlock icon="heart-outline" text="아직 받은 반응이 없어요" />
-      ) : withNote.length ? (
-        <>
-          <View style={styles.noteList}>
-            {shown.map((r, i) => (
-              <View key={r.id} style={[styles.noteRow, i > 0 && styles.noteDivider]}>
-                <View style={styles.noteAvatar}>
-                  <Text style={styles.reviewAvatarText}>{r.peerInitial || r.peerName.charAt(0)}</Text>
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.noteText} lineBreakStrategyIOS="hangul-word">
-                    {r.note}
-                  </Text>
-                  <Text style={styles.reviewSub} numberOfLines={1}>
-                    {r.peerName} · {r.jobTitle}
-                  </Text>
-                </View>
-              </View>
-            ))}
-          </View>
-          {withNote.length > 3 ? (
-            <PressableScale
-              onPress={() => setExpanded((v) => !v)}
-              haptic="selection"
-              style={styles.moreBtn}
-              accessibilityRole="button"
-              accessibilityLabel={expanded ? '반응 접기' : '반응 더 보기'}>
-              <Text style={styles.moreBtnText}>{expanded ? '접기' : `반응 더 보기 (${withNote.length})`}</Text>
-              <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={15} color={GLASS.text3} />
-            </PressableScale>
-          ) : null}
-        </>
-      ) : null}
-    </View>
-  );
-}
-
 /* ───────────── 시공 분야 ───────────── */
 
 export function SpecialtiesCard({
@@ -452,82 +392,6 @@ export function SelfProjectCard({
   );
 }
 
-/* ───────────── 결과 사진 (가로 스와이프 갤러리 + 반응 칩) ───────────── */
-
-export function ResultsCard({
-  items,
-  total,
-  reactions,
-  mine,
-  onOpenAll,
-  onOpenItem,
-  onAdd,
-}: {
-  items: PublicPortfolioItem[];
-  total: number;
-  reactions: { helpful: number; scrap: number };
-  mine: boolean;
-  onOpenAll: () => void;
-  onOpenItem: (index: number) => void;
-  onAdd?: () => void;
-}) {
-  const chips = reactionChips(reactions);
-  return (
-    <View style={styles.card}>
-      <CardChrome />
-      <CardHead
-        title="결과 사진"
-        actionLabel={total > 0 ? `전체 ${total}장` : undefined}
-        onAction={total > 0 ? onOpenAll : undefined}
-      />
-      {items.length === 0 ? (
-        <View>
-          <EmptyBlock icon="images-outline" text="아직 결과 사진이 없어요" />
-          {mine && onAdd ? (
-            <PressableScale
-              onPress={onAdd}
-              haptic="selection"
-              style={styles.emptyAdd}
-              accessibilityRole="button"
-              accessibilityLabel="결과 사진 추가">
-              <Ionicons name="add" size={17} color={GLASS.lime} />
-              <Text style={styles.emptyAddText}>사진 추가</Text>
-            </PressableScale>
-          ) : null}
-        </View>
-      ) : (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.gallery}
-          style={{ marginHorizontal: -16 }}>
-          {items.map((it, i) => (
-            <PressableScale
-              key={it.id}
-              onPress={() => onOpenItem(i)}
-              haptic="selection"
-              pressedScale={0.97}
-              style={styles.galleryItem}
-              accessibilityRole="button"
-              accessibilityLabel={`결과 사진 ${i + 1}`}>
-              <Image source={{ uri: it.imageUrl }} style={styles.galleryImg} contentFit="cover" transition={120} />
-            </PressableScale>
-          ))}
-        </ScrollView>
-      )}
-      <View style={styles.reactionRow}>
-        {chips.map((c) => (
-          <View key={c.label} style={styles.reactionChip}>
-            <Ionicons name={c.icon} size={16} color={GLASS.text2} />
-            <Text style={styles.reactionLabel}>{c.label}</Text>
-            <Text style={styles.reactionCount}>{c.count}</Text>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-}
-
 /* ───────────── 소개 · 보유 장비 ───────────── */
 
 export function AboutCard({ bio, equipment }: { bio: string; equipment: string }) {
@@ -552,7 +416,7 @@ export function AboutCard({ bio, equipment }: { bio: string; equipment: string }
   );
 }
 
-/* ───────────── 사업자 정보 (업체) ───────────── */
+/* ───────────── 사업자 정보 (사업자 인증 회원) ───────────── */
 
 export function BizInfoCard({
   name,
@@ -782,11 +646,9 @@ const styles = StyleSheet.create({
   },
   emptyAddText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700', color: GLASS.lime },
 
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   gridRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   cell: { borderRadius: 14 },
   cellImg: { borderRadius: 14, backgroundColor: GLASS.inset },
-  cellCaption: { fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: GLASS.text2, marginTop: 6 },
 
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   ratingValue: { fontSize: 22, lineHeight: 27, fontWeight: '800', color: GLASS.lime, letterSpacing: -0.4 },
@@ -849,21 +711,6 @@ const styles = StyleSheet.create({
   moreBtnText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: GLASS.text3 },
   trustLine: { fontSize: 12, lineHeight: 17, fontWeight: '500', color: GLASS.text3, marginTop: 12 },
 
-  noteList: { marginTop: 2 },
-  noteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 4 },
-  noteDivider: { borderTopWidth: 1, borderTopColor: GLASS.borderSoft, marginTop: 10, paddingTop: 12 },
-  noteAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: GLASS.inset,
-    borderWidth: 1,
-    borderColor: GLASS.borderSoft,
-  },
-  noteText: { fontSize: 14.5, lineHeight: 21, fontWeight: '500', color: GLASS.text },
-
   specWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   specChip: {
     paddingHorizontal: 13,
@@ -891,9 +738,6 @@ const styles = StyleSheet.create({
   tileValue: { fontSize: 17, lineHeight: 23, fontWeight: '700', letterSpacing: -0.2, color: GLASS.text },
   tileValueEmpty: { color: GLASS.text4 },
 
-  gallery: { paddingHorizontal: 16, gap: 8, paddingRight: 24 },
-  galleryItem: { borderRadius: 16 },
-  galleryImg: { width: 132, height: 132, borderRadius: 16, backgroundColor: GLASS.inset },
   reactionRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
   reactionChip: {
     flexDirection: 'row',

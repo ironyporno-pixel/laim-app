@@ -1,59 +1,41 @@
 /**
- * 프로필 페이지 v2 — 포지션(레이아웃) 매핑 단일 모듈 (2026-12-31)
+ * 프로필 페이지 v2 — 역할 배지 · 공통 레이아웃 단일 모듈 (2026-12-31)
  *
- * 대표님 지시: "우선 소비자 포지션은 나중에 바꾸고 개인 페이지 작업 먼저 하자".
- * 지금은 기존 회원 유형(accountType · role)을 3가지 레이아웃(worker · company · self)으로 옮겨 쓰고,
- * 나중에 포지션 명칭·대분류 체계가 확정되면 **이 파일 하나만** 고치면 되게 모아 둔다.
+ * 대표님 지시: 프로필은 누구나 **같은 한 가지 레이아웃**(고정 커버 배경 위로
+ * 반투명 유리 카드가 스크롤에 따라 올라오는 흐름)으로 통일하고, 역할 구분은
+ * 히어로의 **역할 배지 1개**로만 한다. 아바타 모양·기본 배경·카드 제목·카드 순서도 전부 공통.
  *
- *  · ACCOUNT_TYPE_VARIANT : 회원 유형 → 레이아웃
- *  · PROFILE_VARIANTS     : 레이아웃별 배지 라벨 · 아바타 모양 · 기본 배경 · 카드 순서 · 카드 제목
- *  · heroChips · defaultHeadline · selfProjectTiles : 시안의 태그·한 줄 소개·공사 기록 타일
+ *  · ACCOUNT_TYPE_ROLE     : 회원 유형 → 역할 키 (배지 라벨을 고르는 데만 쓴다)
+ *  · ROLE_BADGES           : 역할 배지 라벨 — 포지션 명칭이 확정되면 이 표만 바꾼다
+ *  · PROFILE_SECTION_ORDER : 모든 회원이 같은 카드 순서
+ *  · profileSections       : 그 순서 안에서 데이터가 있는 선택 섹션만 남긴다
+ *  · heroChips · defaultHeadline · selfProjectTiles … : 데이터에서 바로 만드는 태그·문구
  *
  * React Native 에 의존하지 않는 순수 모듈 — node 테스트(tests/profileVariant.test.mjs)로 검증한다.
  */
 import type { PublicProfileData, PublicPortfolioItem, SelfProjectSummary } from './publicProfile';
 
-export type ProfileVariant = 'worker' | 'company' | 'self';
+/** 역할 키 — 배지 라벨을 고르는 데만 쓰고, 레이아웃은 바꾸지 않는다 */
+export type ProfileRole = 'worker' | 'company' | 'self';
 
-/** 카드 섹션 — 화면은 이 순서(sections)대로 카드를 그린다 */
+/** 카드 섹션 — 모두가 같은 순서(PROFILE_SECTION_ORDER)로 그린다 */
 export type ProfileSectionKind =
-  | 'portfolio' // 포트폴리오(작업자) · 시공 사례(업체) — 2×N 격자
-  | 'specialties' // 시공 분야 — 칩
-  | 'selfProject' // 공사 기록 — 2×2 타일
-  | 'results' // 결과 사진 — 가로 스와이프 갤러리 + 반응 칩
-  | 'reputation' // 받은 평판 — 별점 + 태그 칩 집계 + 후기
-  | 'reactions' // 받은 반응 (셀프 소비자) — 별점 + 태그 집계 + 한 줄 반응
   | 'about' // 소개 · 보유 장비 (있을 때만)
-  | 'bizInfo' // 사업자 정보 (업체)
-  | 'history'; // 작업 이력 — 공고 · 구직글 · 커뮤니티
-
-export interface ProfileVariantSpec {
-  key: ProfileVariant;
-  /** 히어로 라임 알약 배지 (포지션 이름 — 나중에 여기만 바꾼다) */
-  badge: string;
-  /** 아바타 모양 — 개인은 원형, 업체는 라운드 사각 */
-  avatarShape: 'circle' | 'rounded';
-  /** 커버 사진이 없을 때 쓰는 기본 다크 건축/현장 그라데이션 (위 → 아래 3색) */
-  coverGradient: readonly [string, string, string];
-  /** 기본 배경 위에 은은하게 까는 포인트 빛 (왼쪽 위) */
-  coverGlow: string;
-  /** 포트폴리오 카드 제목 */
-  portfolioTitle: string;
-  /** 개수 단위 — '장' | '건' */
-  portfolioUnit: '장' | '건';
-  /** 카드 순서 */
-  sections: readonly ProfileSectionKind[];
-}
+  | 'portfolio' // 포트폴리오 — 2×N 격자 (넓은 화면 3열) · 항상
+  | 'reputation' // 받은 평판 — 별점 + 태그 칩 집계 + 후기 · 항상
+  | 'specialties' // 시공 분야 — 칩 (등록했을 때만)
+  | 'selfProject' // 공사 기록 — 2×2 타일 (기록이 있을 때만)
+  | 'history' // 작업 이력 — 공고 · 구직글 · 커뮤니티 (글이 있을 때만)
+  | 'bizInfo'; // 사업자 정보 (사업자 인증 회원만)
 
 /**
- * 회원 유형 → 레이아웃.
+ * 회원 유형 → 역할 키. 배지 라벨을 고르는 데만 쓰고, 화면 구성은 바꾸지 않는다.
  *  · 작업자            → worker
- *  · 업체 · 건축가·설계자 · 디자이너 → company (사업자·시공 사례 레이아웃)
- *  · 발주자            → self (셀프 소비자)
+ *  · 업체 · 건축가·설계자 · 디자이너 → company
+ *  · 발주자            → self
  *  · 기타 · 모르는 값   → worker
- * ※ 소비자 포지션(맡겨서 하는 집주인 / 셀프 소비자)이 나뉘면 이 표와 PROFILE_VARIANTS 만 고치면 된다.
  */
-export const ACCOUNT_TYPE_VARIANT: Readonly<Record<string, ProfileVariant>> = {
+export const ACCOUNT_TYPE_ROLE: Readonly<Record<string, ProfileRole>> = {
   작업자: 'worker',
   '인테리어 업체': 'company',
   건축업체: 'company',
@@ -63,58 +45,42 @@ export const ACCOUNT_TYPE_VARIANT: Readonly<Record<string, ProfileVariant>> = {
   기타: 'worker',
 };
 
-export const PROFILE_VARIANTS: Readonly<Record<ProfileVariant, ProfileVariantSpec>> = {
-  worker: {
-    key: 'worker',
-    badge: '작업자',
-    avatarShape: 'circle',
-    coverGradient: ['#24331F', '#0C1611', '#050608'],
-    coverGlow: 'rgba(200,255,62,0.16)',
-    portfolioTitle: '포트폴리오',
-    portfolioUnit: '장',
-    sections: ['portfolio', 'reputation', 'about', 'history'],
-  },
-  company: {
-    key: 'company',
-    badge: '업체',
-    avatarShape: 'rounded',
-    coverGradient: ['#17292B', '#0A1514', '#050608'],
-    coverGlow: 'rgba(52,211,153,0.16)',
-    portfolioTitle: '시공 사례',
-    portfolioUnit: '건',
-    sections: ['portfolio', 'specialties', 'reputation', 'about', 'bizInfo', 'history'],
-  },
-  self: {
-    key: 'self',
-    badge: '셀프 소비자',
-    avatarShape: 'circle',
-    coverGradient: ['#2C3627', '#0E1712', '#050608'],
-    coverGlow: 'rgba(216,255,126,0.14)',
-    portfolioTitle: '결과 사진',
-    portfolioUnit: '장',
-    sections: ['selfProject', 'results', 'reactions', 'about', 'history'],
-  },
+/** 역할 배지 라벨 — 포지션 명칭이 확정되면 이 표 하나만 바꾼다 (화면에 하드코딩 없음) */
+export const ROLE_BADGES: Readonly<Record<ProfileRole, string>> = {
+  worker: '작업자',
+  company: '업체',
+  self: '셀프 소비자',
 };
 
-/** 업체 레이아웃의 작은 태그 — 회원 유형별 한 마디 */
-const COMPANY_ROLE_TAG: Readonly<Record<string, string>> = {
-  '인테리어 업체': '시공사',
-  건축업체: '건축사',
-  '건축가·설계자': '설계',
-  디자이너: '디자인',
-};
+/** 모든 회원이 쓰는 한 가지 카드 순서 */
+export const PROFILE_SECTION_ORDER: readonly ProfileSectionKind[] = [
+  'about',
+  'portfolio',
+  'reputation',
+  'specialties',
+  'selfProject',
+  'history',
+  'bizInfo',
+];
 
-/** 회원 유형·역할 → 레이아웃 3종 */
-export function profileVariantOf(profile: { accountType?: string | null; role?: string | null } | null | undefined): ProfileVariant {
+/** 공통 디자인 값 — 아바타(원형) · 카드 제목 · 기본 커버 배경 전부 한 벌 */
+export const PROFILE_PORTFOLIO_TITLE = '포트폴리오';
+export const PROFILE_PORTFOLIO_UNIT = '장';
+export const PROFILE_COVER_GRADIENT: readonly [string, string, string] = ['#24331F', '#0C1611', '#050608'];
+export const PROFILE_COVER_GLOW = 'rgba(200,255,62,0.16)';
+
+/** 회원 유형·역할 → 역할 키 (배지 라벨용) */
+export function profileRoleOf(profile: { accountType?: string | null; role?: string | null } | null | undefined): ProfileRole {
   const type = (profile?.accountType ?? '').trim();
-  if (type && ACCOUNT_TYPE_VARIANT[type]) return ACCOUNT_TYPE_VARIANT[type];
+  if (type && ACCOUNT_TYPE_ROLE[type]) return ACCOUNT_TYPE_ROLE[type];
   const role = (profile?.role ?? '').trim();
-  if (role && ACCOUNT_TYPE_VARIANT[role]) return ACCOUNT_TYPE_VARIANT[role];
+  if (role && ACCOUNT_TYPE_ROLE[role]) return ACCOUNT_TYPE_ROLE[role];
   return 'worker';
 }
 
-export function variantSpec(variant: ProfileVariant): ProfileVariantSpec {
-  return PROFILE_VARIANTS[variant] ?? PROFILE_VARIANTS.worker;
+/** 히어로에 붙는 역할 배지 1개 */
+export function roleBadge(profile: { accountType?: string | null; role?: string | null } | null | undefined): string {
+  return ROLE_BADGES[profileRoleOf(profile)];
 }
 
 /** '잠실동' → '잠실' · '성남시 분당구 정자동' → '정자' (두 글자 이하는 그대로: '중동') */
@@ -126,22 +92,17 @@ export function shortDong(dong: string | null | undefined): string {
   return last;
 }
 
-/** 히어로의 작은 태그 — 라임 배지 옆에 붙는다 (예: 작업자 → 목공 · 도배 / 업체 → 잠실 · 시공사 / 셀프 → 잠실 · 집주인) */
-export function heroChips(
-  profile: Pick<PublicProfileData, 'processes' | 'dong' | 'accountType' | 'role'>,
-  variant: ProfileVariant,
-): string[] {
+/**
+ * 히어로의 작은 태그 — 동네 · 주력 공정(최대 2개). 모든 회원이 같은 규칙(데이터에서만 나온다).
+ * 예: 대치 · 목공 · 도배 / 잠실 · 철거 · 목공 / 잠실 · 도배
+ */
+export function heroChips(profile: Pick<PublicProfileData, 'processes' | 'dong'>): string[] {
   const dong = shortDong(profile.dong);
-  if (variant === 'company') {
-    const type = (profile.accountType ?? '').trim();
-    const tag = COMPANY_ROLE_TAG[type] ?? (type || '업체');
-    return [dong, tag].filter(Boolean);
-  }
-  if (variant === 'self') {
-    return [dong, '집주인'].filter(Boolean);
-  }
-  const processes = (profile.processes ?? []).filter(Boolean).slice(0, 2);
-  return processes.length ? processes : [dong].filter(Boolean);
+  const processes = (profile.processes ?? [])
+    .map((p) => (typeof p === 'string' ? p.trim() : ''))
+    .filter(Boolean)
+    .slice(0, 2);
+  return [dong, ...processes].filter(Boolean);
 }
 
 /** 경력 표기 — 16 → '16년', 0 → '신규' */
@@ -150,33 +111,69 @@ function yearsLabel(years: number | undefined | null): string {
   return y > 0 ? `${y}년` : '신규';
 }
 
-/** 한 줄 소개 기본 문구 — 직접 쓴 headline 이 없을 때 */
+/**
+ * 한 줄 소개 기본 문구 — 직접 쓴 headline 이 없을 때. 모든 회원이 같은 규칙:
+ *   [주력 공정(없으면 역할) 경력] · [동네] · [현장 N건]
+ * 예: 목공 16년 · 대치 · 현장 132건 / 철거 12년 · 잠실 · 현장 286건 / 도배 신규 · 잠실 · 현장 3건
+ */
 export function defaultHeadline(
-  profile: Pick<PublicProfileData, 'processes' | 'careerYears' | 'completedJobs' | 'dong' | 'accountType' | 'role'>,
-  variant: ProfileVariant,
+  profile: Pick<PublicProfileData, 'processes' | 'careerYears' | 'completedJobs' | 'dong' | 'role'>,
 ): string {
   const dong = shortDong(profile.dong);
   const jobs = Math.max(0, Number(profile.completedJobs ?? 0));
-  if (variant === 'company') {
-    const role = (profile.role ?? profile.accountType ?? '').trim();
-    const head = role && role !== '기타' ? `${role} · ` : '';
-    return `${head}시공 ${jobs}건 · ${dong}`.trim();
-  }
-  if (variant === 'self') {
-    return `혼자 꾸민 우리 집 · ${dong}`.trim();
-  }
-  const process = (profile.processes ?? [])[0] ?? '현장';
-  return `${process} ${yearsLabel(profile.careerYears)} · ${dong} · 현장 ${jobs}건`;
+  const process = (profile.processes ?? []).map((p) => (typeof p === 'string' ? p.trim() : '')).find(Boolean);
+  const role = (profile.role ?? '').trim();
+  const head = process ? `${process} ${yearsLabel(profile.careerYears)}` : role && role !== '기타' ? role : '';
+  return [head, dong, `현장 ${jobs}건`].filter(Boolean).join(' · ');
 }
 
 /** 화면에 보여 줄 한 줄 소개 — 직접 쓴 문구가 있으면 그것, 없으면 기본 문구 */
 export function profileHeadline(data: {
   headline?: string | null;
-  profile: Pick<PublicProfileData, 'processes' | 'careerYears' | 'completedJobs' | 'dong' | 'accountType' | 'role'>;
+  profile: Pick<PublicProfileData, 'processes' | 'careerYears' | 'completedJobs' | 'dong' | 'role'>;
 }): string {
   const custom = (data.headline ?? '').trim();
   if (custom) return custom;
-  return defaultHeadline(data.profile, profileVariantOf(data.profile));
+  return defaultHeadline(data.profile);
+}
+
+export interface ProfileSectionInput {
+  bio?: string | null;
+  equipment?: string | null;
+  specialties?: string[] | null;
+  selfProject?: Partial<SelfProjectSummary> | null;
+  verifiedBiz?: boolean | null;
+  counts?: { jobs?: number; seekerPosts?: number; posts?: number } | null;
+}
+
+/**
+ * 이 프로필에 보여 줄 카드 목록 — 순서는 모두 같고, 데이터가 없는 선택 섹션만 빠진다.
+ *  · 항상: 포트폴리오(사진이 없으면 빈 안내) · 받은 평판(후기가 없으면 빈 안내)
+ *  · 있을 때만: 소개 · 시공 분야 · 공사 기록 · 작업 이력 · 사업자 정보
+ */
+export function profileSections(input: ProfileSectionInput): ProfileSectionKind[] {
+  const c = input.counts ?? {};
+  const historyCount =
+    Math.max(0, Number(c.jobs ?? 0)) + Math.max(0, Number(c.seekerPosts ?? 0)) + Math.max(0, Number(c.posts ?? 0));
+  return PROFILE_SECTION_ORDER.filter((kind) => {
+    switch (kind) {
+      case 'about':
+        return !!((input.bio ?? '').trim() || (input.equipment ?? '').trim());
+      case 'portfolio':
+      case 'reputation':
+        return true;
+      case 'specialties':
+        return (input.specialties ?? []).some((s) => typeof s === 'string' && s.trim().length > 0);
+      case 'selfProject':
+        return hasSelfProject(input.selfProject);
+      case 'history':
+        return historyCount > 0;
+      case 'bizInfo':
+        return input.verifiedBiz === true;
+      default:
+        return false;
+    }
+  });
 }
 
 export interface SelfProjectTile {
@@ -217,20 +214,10 @@ export function ratingLabel(rating: number | null | undefined): string | null {
   return Number(rating).toFixed(1);
 }
 
-/** 결과 사진 반응 칩 — 도움돼요(좋아요 합계) · 스크랩(찜 합계) */
+/** 포트폴리오 아래 반응 칩 — 도움돼요(좋아요 합계) · 스크랩(찜 합계) */
 export function reactionChips(reactions: { helpful?: number; scrap?: number } | null | undefined): { icon: 'thumbs-up-outline' | 'bookmark-outline'; label: string; count: number }[] {
   return [
     { icon: 'thumbs-up-outline', label: '도움돼요', count: Math.max(0, Number(reactions?.helpful ?? 0)) },
     { icon: 'bookmark-outline', label: '스크랩', count: Math.max(0, Number(reactions?.scrap ?? 0)) },
   ];
-}
-
-/** 시공 분야 칩 — 직접 넣은 specialties, 없으면 주력 공정(processes) */
-export function specialtyChips(
-  specialties: string[] | null | undefined,
-  fallbackProcesses: string[] | null | undefined,
-): string[] {
-  const own = (specialties ?? []).map((s) => s.trim()).filter(Boolean);
-  if (own.length) return own;
-  return (fallbackProcesses ?? []).filter(Boolean);
 }

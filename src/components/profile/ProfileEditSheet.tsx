@@ -18,8 +18,8 @@ import {
 import {
   defaultHeadline,
   portfolioCaption,
-  variantSpec,
-  type ProfileVariant,
+  PROFILE_COVER_GRADIENT,
+  PROFILE_PORTFOLIO_TITLE,
 } from '@/domain/profileVariant';
 import type { PublicPortfolioItem, PublicProfileResponse, SelfProjectSummary } from '@/domain/publicProfile';
 import { PROCESSES } from '@/data/seed';
@@ -28,31 +28,29 @@ import { GLASS } from '@/theme/spatial';
 import { pickImages } from '@/utils/photoPicker';
 
 /**
- * 내 프로필 꾸미기 — 다크 유리 바텀 시트 (2026-12-31)
+ * 내 프로필 꾸미기 — 다크 유리 바텀 시트 (2026-12-31 · 모든 회원 공통)
  *
  *  · 커버 사진 (갤러리에서 고르기 · 기본 배경으로 되돌리기)
  *  · 한 줄 소개
- *  · 시공 분야 (최대 8개 칩 — 작업자 · 업체)
- *  · 셀프 공사 기록 4칸 — 계획 · 기간 · 예산 · 참여 작업자 (셀프 소비자)
+ *  · 시공 분야 (최대 8개 칩)
+ *  · 공사 기록 4칸 — 계획 · 기간 · 예산 · 참여 작업자
  *  · 포트폴리오 사진 추가 · 설명 달기 · 지우기 (최대 24장)
  *
+ *  회원 유형과 상관없이 같은 칸을 모두 보여 준다 — 비워 두면 그 카드는 프로필에 나타나지 않는다.
  *  저장하면 PATCH /api/me/profile-page + 바뀐 설명 PATCH /api/me/portfolio/:id → onRefresh() 로 화면을 다시 읽는다.
  */
 export function ProfileEditSheet({
   visible,
   onClose,
   data,
-  variant,
   onRefresh,
 }: {
   visible: boolean;
   onClose: () => void;
   data: PublicProfileResponse;
-  variant: ProfileVariant;
   onRefresh: () => Promise<void> | void;
 }) {
   const { notify } = useApp();
-  const spec = variantSpec(variant);
   const profile = data.profile;
 
   const [coverUrl, setCoverUrl] = useState<string | null>(data.coverUrl);
@@ -172,8 +170,8 @@ export function ProfileEditSheet({
       await apiUpdateProfilePage(token, {
         coverUrl,
         headline: headline.trim(),
-        specialties: variant === 'self' ? data.specialties : specialties,
-        selfProject: variant === 'self' ? selfProject : undefined,
+        specialties,
+        selfProject,
       });
       // 바뀐 설명만 골라 저장
       for (const it of items) {
@@ -192,7 +190,7 @@ export function ProfileEditSheet({
     }
   };
 
-  const placeholderHeadline = useMemo(() => defaultHeadline(profile, variant), [profile, variant]);
+  const placeholderHeadline = useMemo(() => defaultHeadline(profile), [profile]);
 
   const footer = (
     <View style={styles.footer}>
@@ -215,7 +213,7 @@ export function ProfileEditSheet({
         {coverUrl ? (
           <Image source={{ uri: coverUrl }} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} />
         ) : (
-          <LinearGradient colors={spec.coverGradient} style={StyleSheet.absoluteFill}>
+          <LinearGradient colors={[...PROFILE_COVER_GRADIENT]} style={StyleSheet.absoluteFill}>
             <View style={styles.coverDefaultHint}>
               <Ionicons name="image-outline" size={20} color={GLASS.text2} />
               <Text style={styles.coverDefaultHintText}>기본 배경</Text>
@@ -248,64 +246,56 @@ export function ProfileEditSheet({
       />
       <Text style={styles.hint}>비우면 기본 문구가 보여요 · {headline.trim().length}/60</Text>
 
-      {/* 시공 분야 (작업자 · 업체) */}
-      {variant !== 'self' ? (
-        <>
-          <Text style={styles.label}>시공 분야</Text>
-          <Text style={styles.hint}>최대 8개 · 고른 분야가 프로필에 칩으로 보여요</Text>
-          <View style={styles.chipWrap}>
-            {PROCESSES.filter((p) => p !== '설계' && p !== '디자인').map((p) => {
-              const on = specialties.includes(p);
-              return (
-                <PressableScale
-                  key={p}
-                  onPress={() => toggleSpecialty(p)}
-                  haptic="selection"
-                  style={[styles.chip, on && styles.chipOn]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  accessibilityLabel={`시공 분야 ${p}`}>
-                  <Text style={[styles.chipText, on && styles.chipTextOn]}>{p}</Text>
-                </PressableScale>
-              );
-            })}
-          </View>
-        </>
-      ) : null}
+      {/* 시공 분야 */}
+      <Text style={styles.label}>시공 분야</Text>
+      <Text style={styles.hint}>최대 8개 · 고른 분야가 프로필에 칩으로 보여요</Text>
+      <View style={styles.chipWrap}>
+        {PROCESSES.filter((p) => p !== '설계' && p !== '디자인').map((p) => {
+          const on = specialties.includes(p);
+          return (
+            <PressableScale
+              key={p}
+              onPress={() => toggleSpecialty(p)}
+              haptic="selection"
+              style={[styles.chip, on && styles.chipOn]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+              accessibilityLabel={`시공 분야 ${p}`}>
+              <Text style={[styles.chipText, on && styles.chipTextOn]}>{p}</Text>
+            </PressableScale>
+          );
+        })}
+      </View>
 
-      {/* 셀프 공사 기록 4칸 */}
-      {variant === 'self' ? (
-        <>
-          <Text style={styles.label}>공사 기록</Text>
-          <Text style={styles.hint}>계획 · 기간 · 예산 · 참여 작업자를 적어 두면 카드에 2×2로 보여요</Text>
-          <View style={styles.tileInputs}>
-            {(
-              [
-                { key: 'plan', label: '계획', ph: '2026.04 시작' },
-                { key: 'period', label: '기간', ph: '6주' },
-                { key: 'budget', label: '예산', ph: '1,850만원' },
-                { key: 'workers', label: '참여 작업자', ph: '4명' },
-              ] as const
-            ).map((f) => (
-              <View key={f.key} style={styles.tileInputBox}>
-                <Text style={styles.tileInputLabel}>{f.label}</Text>
-                <TextInput
-                  value={selfProject[f.key]}
-                  onChangeText={(v) => setSelfProject((prev) => ({ ...prev, [f.key]: v }))}
-                  style={styles.input}
-                  placeholder={f.ph}
-                  placeholderTextColor={GLASS.text4}
-                  maxLength={30}
-                  accessibilityLabel={`공사 기록 ${f.label}`}
-                />
-              </View>
-            ))}
+      {/* 공사 기록 4칸 */}
+      <Text style={styles.label}>공사 기록</Text>
+      <Text style={styles.hint}>계획 · 기간 · 예산 · 참여 작업자 — 적어 두면 카드에 2×2로 보여요</Text>
+      <View style={styles.tileInputs}>
+        {(
+          [
+            { key: 'plan', label: '계획', ph: '2026.04 시작' },
+            { key: 'period', label: '기간', ph: '6주' },
+            { key: 'budget', label: '예산', ph: '1,850만원' },
+            { key: 'workers', label: '참여 작업자', ph: '4명' },
+          ] as const
+        ).map((f) => (
+          <View key={f.key} style={styles.tileInputBox}>
+            <Text style={styles.tileInputLabel}>{f.label}</Text>
+            <TextInput
+              value={selfProject[f.key]}
+              onChangeText={(v) => setSelfProject((prev) => ({ ...prev, [f.key]: v }))}
+              style={styles.input}
+              placeholder={f.ph}
+              placeholderTextColor={GLASS.text4}
+              maxLength={30}
+              accessibilityLabel={`공사 기록 ${f.label}`}
+            />
           </View>
-        </>
-      ) : null}
+        ))}
+      </View>
 
       {/* 포트폴리오 사진 */}
-      <Text style={styles.label}>{variant === 'self' ? spec.portfolioTitle : `${spec.portfolioTitle} 사진`}</Text>
+      <Text style={styles.label}>{PROFILE_PORTFOLIO_TITLE} 사진</Text>
       <Text style={styles.hint}>{`최대 24장 · 지금 ${items.length}장`}</Text>
       {items.length === 0 ? <Text style={styles.emptyItems}>아직 사진이 없어요. 아래에서 첫 사진을 추가해 보세요.</Text> : null}
       <View style={styles.itemList}>
@@ -319,7 +309,7 @@ export function ProfileEditSheet({
                   value={captions[it.id] ?? it.caption}
                   onChangeText={(v) => setCaptions((prev) => ({ ...prev, [it.id]: v }))}
                   style={styles.input}
-                  placeholder={variant === 'company' ? '시공 설명 (예: 32평 전체 리모델링)' : '설명 (선택)'}
+                  placeholder="설명 (선택 · 예: 32평 전체 리모델링)"
                   placeholderTextColor={GLASS.text4}
                   maxLength={40}
                   accessibilityLabel={`${portfolioCaption(it) || '사진'} 설명`}
