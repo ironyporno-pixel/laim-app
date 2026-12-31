@@ -13,6 +13,7 @@ import {
   panYawFromHeading,
   parseWalkPath,
   planRoadview,
+  roadviewStitchJobJson,
 } from '../src/domain/roadview.ts';
 
 const INTR = [1560, 0, 0, 0, 1560, 0, 960, 720, 1]; // ARKit 1920×1440 · 초점 1560px
@@ -33,6 +34,31 @@ function rotFor(headingDeg = 0, pitchDeg = 0) {
     c2[0] * r[1] - c2[1] * r[0],
   ];
   return [r[0], r[1], r[2], c1[0], c1[1], c1[2], c2[0], c2[1], c2[2]];
+}
+
+/**
+ * 실기기 ARKit 카메라 자세(열 9개) — 세로로 든 폰 기준.
+ *  ARKit 카메라는 가로 센서 버퍼에 고정된 축을 쓴다(Apple ARCamera.transform 문서):
+ *    +X = 센서 오른쪽 = 세로 화면 아래쪽 · +Y = 센서 위 = 세로 화면 오른쪽 · +Z = 뒤(사용자 쪽), −Z 를 본다
+ *  heading(도, 0=북(−Z) · 시계방향) · pitch(도, + 위로) · roll(도, 폰을 오른쪽으로 기울임 +)
+ */
+function rotArkit(headingDeg = 0, pitchDeg = 0, rollDeg = 0) {
+  const h = (headingDeg * Math.PI) / 180;
+  const p = (pitchDeg * Math.PI) / 180;
+  const ro = (rollDeg * Math.PI) / 180;
+  const f = [Math.sin(h) * Math.cos(p), Math.sin(p), -Math.cos(h) * Math.cos(p)]; // 보는 방향
+  const c2 = [-f[0], -f[1], -f[2]];
+  const right0 = [Math.cos(h), 0, Math.sin(h)]; // 세로 화면 오른쪽(롤 0)
+  const up0 = [-Math.sin(h) * Math.sin(p), Math.cos(p), Math.cos(h) * Math.sin(p)]; // 세로 화면 위
+  let c1 = right0;
+  let c0 = [-up0[0], -up0[1], -up0[2]]; // 세로 화면 아래 = 카메라 +X
+  if (rollDeg !== 0) {
+    const c0r = c0.map((v, k) => v * Math.cos(ro) + c1[k] * Math.sin(ro));
+    const c1r = c1.map((v, k) => -c0[k] * Math.sin(ro) + v * Math.cos(ro));
+    c0 = c0r;
+    c1 = c1r;
+  }
+  return [c0[0], c0[1], c0[2], c1[0], c1[1], c1[2], c2[0], c2[1], c2[2]];
 }
 
 function makePose(over = {}) {
@@ -144,16 +170,22 @@ test('지점이 하나면 화살표 없음 · 정면은 가운데 프레임 방�
 
 /* ── 4. 스티칭 스크립트 (합성 프레임 → equirect) ── */
 
-function panoScene(dir, hx, hz) {
+function panoScene(dir, hx, hz, sharp = false) {
   // 방향 → 파노라마 좌표 θ(0~360, 정면 h 기준 오른쪽 +) · φ(고도) → 색으로 부호화
   const rx = -hz;
   const rz = hx;
   const theta = ((Math.atan2(dir[0] * rx + dir[2] * rz, dir[0] * hx + dir[2] * hz) * 180) / Math.PI + 360) % 360;
   const phi = (Math.asin(Math.max(-1, Math.min(1, dir[1]))) * 180) / Math.PI;
+  if (sharp) {
+    // 12° 방위 줄무늬(적) · 10° 고도 줄무늬(녹) — 조각이 조금만 어긋나도 색이 크게 틀린다
+    const st = Math.floor(theta / 12) % 2 === 0 ? 230 : 30;
+    const sp = Math.floor((phi + 90) / 10) % 2 === 0 ? 230 : 30;
+    return [st, sp, 128];
+  }
   return [(theta / 360) * 255, ((phi + 90) / 180) * 255, 128];
 }
 
-async function runScript(job) {
+async function runScript(job, scriptSrc) {
   const metaBySrc = new Map();
   for (const f of job.frames) metaBySrc.set(f.src, f);
   const messages = [];
@@ -167,10 +199,12 @@ async function runScript(job) {
   function synthPixels(sw, sh, meta) {
     const data = new Uint8ClampedArray(sw * sh * 4);
     const rot = meta.rot;
+    // 실기기 프레임 규약(ARKit 카메라 공간 + .right 세로 저장):
+    //   세로 사진 가로(오른쪽 u) = 카메라 +Y · 세로(아래 v) = 카메라 +X
     for (let v = 0; v < sh; v += 1) {
       for (let u = 0; u < sw; u += 1) {
-        const xd = (u + 0.5 - sw / 2) / (meta.ax * sw);
-        const yd = -(v + 0.5 - sh / 2) / (meta.ay * sh);
+        const xd = (v + 0.5 - sh / 2) / (meta.ay * sh);
+        const yd = (u + 0.5 - sw / 2) / (meta.ax * sw);
         // 카메라 공간 광선 (xd, yd, -1) → 월드 dir = R · ray
         const l = Math.hypot(xd, yd, 1);
         const cx = xd / l;
@@ -181,7 +215,7 @@ async function runScript(job) {
           rot[1] * cx + rot[4] * cy + rot[7] * cz,
           rot[2] * cx + rot[5] * cy + rot[8] * cz,
         ];
-        const rgb = panoScene(dir, job.hx, job.hz);
+        const rgb = panoScene(dir, job.hx, job.hz, job.sharp === true);
         const p = (v * sw + u) * 4;
         data[p] = Math.round(rgb[0]);
         data[p + 1] = Math.round(rgb[1]);
@@ -255,7 +289,9 @@ async function runScript(job) {
       },
     },
   };
-  const script = /<script>([\s\S]*)<\/script>/.exec(buildRoadviewStitchHtml(job))[1];
+  const script = scriptSrc
+    ? scriptSrc.replace('__JOB__', () => roadviewStitchJobJson(job))
+    : /<script>([\s\S]*)<\/script>/.exec(buildRoadviewStitchHtml(job))[1];
   vm.runInNewContext(script, sandbox);
   const result = await done;
   const outCanvas = canvases.find((c) => c._out);
@@ -263,18 +299,17 @@ async function runScript(job) {
   return { result, out: outCanvas._out.data, messages };
 }
 
-test('스티칭 — 수평 8방향 프레임 + 위로 든 프레임 → 위경도 파노라마가 장면 색과 맞는다', async () => {
+test('스티칭 — 실기기 ARKit 세로 프레임(수평 8방향 + 위로 든 프레임) → 왼쪽 끝 0° 위경도 파노라마가 장면 색과 맞는다', async () => {
   const W = 360; // 1° 당 1px (작게)
   const H = 180;
   const hx = 0;
   const hz = -1; // 정면 = 북
   const frames = [];
-  const rotOf = (headingDeg, pitchDeg) => rotFor(headingDeg, pitchDeg);
   for (let k = 0; k < 8; k += 1) {
-    frames.push({ src: `data:image/jpeg;base64,F${k}`, rot: rotOf(k * 45, 0), ax: 1560 / 1440, ay: 1560 / 1920, sw: 96, sh: 128 });
+    frames.push({ src: `data:image/jpeg;base64,F${k}`, rot: rotArkit(k * 45, 0), ax: 1560 / 1440, ay: 1560 / 1920, sw: 96, sh: 128 });
   }
   // 천장 프레임 — 위로 60° (정면 방향)
-  frames.push({ src: 'data:image/jpeg;base64,UP', rot: rotOf(0, 60), ax: 1560 / 1440, ay: 1560 / 1920, sw: 96, sh: 128 });
+  frames.push({ src: 'data:image/jpeg;base64,UP', rot: rotArkit(0, 60), ax: 1560 / 1440, ay: 1560 / 1920, sw: 96, sh: 128 });
   const { out, result, messages } = await runScript({ index: 3, width: W, height: H, quality: 0.78, hx, hz, noGain: true, frames });
   assert.equal(result.index, 3);
   assert.equal(result.width, W);
@@ -285,9 +320,9 @@ test('스티칭 — 수평 8방향 프레임 + 위로 든 프레임 → 위경�
     const p = (y * W + x) * 4;
     return [out[p], out[p + 1], out[p + 2]];
   };
-  // 수평 띠(φ ≈ 0) 여러 방위 — 장면 색(θ, φ)과 맞는지
-  for (const deg of [10, 80, 170, 260, 340]) {
-    const x = Math.floor(((deg + 180) / 360) * W);
+  // 수평 띠(φ ≈ 0) 여러 방위 — x=0 이 정면(0°), 오른쪽 +. 장면 색(θ, φ)과 맞는지
+  for (const deg of [0, 10, 80, 170, 260, 340]) {
+    const x = Math.floor((deg / 360) * W) % W;
     const y = Math.floor((0.5 - 0 / 180) * H);
     const c = px(x, y);
     assert.ok(Math.abs(c[0] - (deg / 360) * 255) < 14, `θ ${deg}° 적색 ${c[0]}`);
@@ -296,13 +331,120 @@ test('스티칭 — 수평 8방향 프레임 + 위로 든 프레임 → 위경�
   }
   // 위로 든 프레임이 덮는 고도(φ ≈ 50°) — 하늘 색(녹색 ↑)이 위쪽에 들어와야 한다
   const yUp = Math.floor((0.5 - 50 / 180) * H);
-  const xUp = Math.floor(((10 + 180) / 360) * W);
+  const xUp = Math.floor((10 / 360) * W);
   const up = px(xUp, yUp);
   assert.ok(Math.abs(up[1] - ((50 + 90) / 180) * 255) < 16, `위쪽 녹색 ${up[1]}`);
   // 반대 방향(180°)의 위쪽은 위로 든 프레임이 안 덮는다 → 아래 색을 늘여 채운 자리(검정 아님)
   const yHigh = Math.floor((0.5 - 85 / 180) * H);
-  const filled = px(Math.floor(((180 + 180) / 360) * W), yHigh);
+  const filled = px(Math.floor(((180 + 360) / 360) * W) % W, yHigh);
   assert.notEqual(filled[2], 0);
+});
+
+test('스티칭 — 롤·피치로 기울어 찍은 실기기 프레임도 위경도 파노라마에 바르게 선다 (가로·세로 맞바꿈 회귀)', async () => {
+  const W = 360;
+  const H = 180;
+  const hx = 0;
+  const hz = -1; // 정면 = 북
+  const ax = 1560 / 1440;
+  const ay = 1560 / 1920;
+  // 폰을 세로로 들고 12방향 × (수평 · 위로 25° · 기울임 ±22° · 아래로 20°)로 찍은 실기기 자세
+  const frames = [];
+  let n = 0;
+  for (let k = 0; k < 12; k += 1) {
+    const hd = k * 30;
+    frames.push({ src: `data:image/jpeg;base64,L${n++}`, rot: rotArkit(hd, 0, 0), ax, ay, sw: 96, sh: 128 });
+    frames.push({ src: `data:image/jpeg;base64,L${n++}`, rot: rotArkit(hd, -25, 0), ax, ay, sw: 96, sh: 128 });
+    frames.push({ src: `data:image/jpeg;base64,L${n++}`, rot: rotArkit(hd + 15, 20, 18), ax, ay, sw: 96, sh: 128 });
+    frames.push({ src: `data:image/jpeg;base64,L${n++}`, rot: rotArkit(hd + 15, 15, -18), ax, ay, sw: 96, sh: 128 });
+  }
+  const job = { index: 1, width: W, height: H, quality: 0.78, hx, hz, noGain: true, frames };
+  const { out } = await runScript(job);
+  const px = (x, y) => {
+    const p = (y * W + x) * 4;
+    return [out[p], out[p + 1], out[p + 2]];
+  };
+  // 수평 띠 + 위·아래 고도 — 어느 방향도 검게 비거나 색이 어긋나면 안 된다 (x=0 이 정면 0°, 오른쪽 +)
+  let checked = 0;
+  for (const deg of [0, 40, 95, 140, 200, 250, 300, 335]) {
+    for (const phi of [-18, 0, 18]) {
+      const x = Math.floor(((((deg % 360) + 360) % 360) / 360) * W) % W;
+      const y = Math.min(H - 1, Math.max(0, Math.floor((0.5 - phi / 180) * H)));
+      const c = px(x, y);
+      assert.ok(Math.abs(c[0] - (deg / 360) * 255) < 16, `θ ${deg}° φ ${phi}° 적색 ${c[0]} (기대 ${Math.round((deg / 360) * 255)})`);
+      assert.ok(Math.abs(c[1] - ((phi + 90) / 180) * 255) < 16, `θ ${deg}° φ ${phi}° 녹색 ${c[1]}`);
+      assert.equal(c[2], 128, `θ ${deg}° φ ${phi}° 파랑(빈 픽셀?) ${c[2]}`);
+      checked += 1;
+    }
+  }
+  assert.equal(checked, 24);
+});
+
+/** 수정 전(실기기에서 깨져 나온) 스크립트 재구성 — ddd1b54 의 세 곳을 되돌린다.
+ *  · u = 0.5 + ax·Xc/d · v = 0.5 − ay·Yc/d  (세로 사진인데 가로·세로 축을 맞바꿔 읽었다)
+ *  · 파노라마 가로 원점을 가운데(0.5)로  · 프레임이 덮는 창 산정도 그 규약 기준
+ *  문자열이 안 맞으면(스크립트 개편) 테스트가 바로 실패해 이 기록을 놓치지 않는다. */
+function oldStitchScript() {
+  let s = ROADVIEW_STITCH_SCRIPT;
+  const undo = (a, b) => {
+    assert.ok(s.includes(a), '수정 전 스크립트 재구성 실패 — 스크립트가 바뀜');
+    s = s.replace(a, b);
+  };
+  undo(
+    'var u = (0.5 + f.ax * vy / d) * sw;\n        var v = (0.5 + f.ay * vx / d) * sh;',
+    'var u = (0.5 + f.ax * vx / d) * sw;\n        var v = (0.5 - f.ay * vy / d) * sh;',
+  );
+  undo('var th = ((x + 0.5) / W) * 2 * Math.PI;', 'var th = ((x + 0.5) / W - 0.5) * 2 * Math.PI;');
+  undo(
+    'var xLo = Math.floor(((f.thetaF - dT) / (2 * Math.PI)) * W);\n      var xHi = Math.ceil(((f.thetaF + dT) / (2 * Math.PI)) * W);',
+    'var xLo = Math.floor((((f.thetaF - dT) / (2 * Math.PI)) + 0.5) * W);\n      var xHi = Math.ceil((((f.thetaF + dT) / (2 * Math.PI)) + 0.5) * W);',
+  );
+  return s;
+}
+
+test('회귀 — 같은 실기기 프레임을 수정 전 스크립트에 넣으면 깨지고 수정 후에는 맞는다', async () => {
+  const W = 360;
+  const H = 180;
+  const hx = 0;
+  const hz = -1;
+  const ax = 1560 / 1440;
+  const ay = 1560 / 1920;
+  const frames = [];
+  let n = 0;
+  for (let k = 0; k < 12; k += 1) {
+    frames.push({ src: `data:image/jpeg;base64,R${n++}`, rot: rotArkit(k * 30, 0, 0), ax, ay, sw: 96, sh: 128 });
+    frames.push({ src: `data:image/jpeg;base64,R${n++}`, rot: rotArkit(k * 30, -22, 0), ax, ay, sw: 96, sh: 128 });
+    frames.push({ src: `data:image/jpeg;base64,R${n++}`, rot: rotArkit(k * 30 + 15, 16, 12), ax, ay, sw: 96, sh: 128 });
+  }
+  const job = { index: 5, width: W, height: H, quality: 0.78, hx, hz, noGain: true, sharp: true, frames };
+
+  /** 결과 파노라마와 장면 정답의 평균 색 오차 — 수평 띠 위주 */
+  const meanErr = (rgba, origin) => {
+    let sum = 0;
+    let cnt = 0;
+    for (let y = Math.floor(H * 0.25); y < Math.floor(H * 0.75); y += 2) {
+      const phi = (0.5 - (y + 0.5) / H) * 180;
+      for (let x = 0; x < W; x += 2) {
+        const theta = origin === 'left' ? ((x + 0.5) / W) * 360 : (((x + 0.5) / W) - 0.5) * 360;
+        const rx = -hz;
+        const rz = hx;
+        const t = (theta * Math.PI) / 180;
+        const p = (phi * Math.PI) / 180;
+        const dir = [Math.cos(p) * (Math.cos(t) * hx + Math.sin(t) * rx), Math.sin(p), Math.cos(p) * (Math.cos(t) * hz + Math.sin(t) * rz)];
+        const want = panoScene(dir, hx, hz, true);
+        const o = (y * W + x) * 4;
+        sum += (Math.abs(rgba[o] - want[0]) + Math.abs(rgba[o + 1] - want[1]) + Math.abs(rgba[o + 2] - want[2])) / 3;
+        cnt += 1;
+      }
+    }
+    return sum / cnt;
+  };
+
+  const fixed = await runScript(job);
+  const old = await runScript({ ...job, index: 6 }, oldStitchScript());
+  const fixedErr = meanErr(fixed.out, 'left');
+  const oldErr = meanErr(old.out, 'center'); // 수정 전 코드의 원점(가운데 0°)에 맞춰 가장 후하게 채점
+  assert.ok(fixedErr < 8, `수정 후 평균 색 오차 ${fixedErr.toFixed(2)} < 8`);
+  assert.ok(oldErr > 25, `수정 전 평균 색 오차 ${oldErr.toFixed(2)} > 25 (실기기에서 깨져 나온 값)`);
 });
 
 test('스티칭 HTML — JSON 을 넣고 < 를 막으며 문법이 유효하다', () => {

@@ -10,15 +10,18 @@
  *        → WebView 캔버스 스크립트(ROADVIEW_STITCH_SCRIPT)가 지점별로 파노라마 JPEG 생성
  *
  *  좌표 규약 (ARKit · 걷기 스캔 빌드 21+):
- *   · 월드: 오른손 · +Y 위 · 카메라 자세 m 은 열 우선 4×4 — 열0·1·2 가 카메라 X(오른쪽)·Y(위)·Z(뒤)축.
- *     카메라는 −Z 를 본다. 세로로 세워 저장된 프레임(가로 = 카메라 +X, 위 = 카메라 +Y)을 전제한다.
- *     카메라 공간의 점 (Xc,Yc,Zc) · 깊이 d=−Zc 는 저장된 프레임의 정규 좌표
- *        u = 0.5 + (fy/원본짧은변)·(Xc/d)      v = 0.5 − (fx/원본긴변)·(Yc/d)
+ *   · 월드: 오른손 · +Y 위 · 카메라 자세 m 은 열 우선 4×4 — 열0·1·2 가 카메라 X·Y·Z 축.
+ *     카메라 축은 ARKit 센서(가로 버퍼) 기준이라 기기 방향과 무관하게 고정돼 있다:
+ *     +X = 센서 오른쪽(세로로 든 화면에서는 아래쪽), +Y = 센서 위(세로 화면에서는 오른쪽), +Z = 뒤(사용자 쪽)·−Z 를 본다.
+ *     저장 프레임은 capturedImage(가로 1920×1440 버퍼)를 .right(90° CW)로 세운 세로 사진이다
+ *     (세로 사진의 위 = 센서 왼쪽, 오른쪽 = 센서 위 — WalkCaptureView.writeJPEG · WalkOnDevice3DCore 와 같은 규약).
+ *     그래서 카메라 공간의 점 (Xc,Yc,Zc) · 깊이 d=−Zc 는 저장된 세로 프레임의 정규 좌표
+ *        u = 0.5 + (fy/원본짧은변)·(Yc/d)      v = 0.5 + (fx/원본긴변)·(Xc/d)
  *     에 찍힌다 (fx≈fy, 원본은 가로 1920×1440 버퍼 — tourSweep 의 sweepFrameGeometry 와 같은 규약).
- *   · 파노라마(equirect): 가로 x = 방위 θ(가운데 0° = 정면 h, + = 오른쪽, 왼쪽 끝 −180°·오른쪽 끝 +180°),
- *     세로 y = 고도 φ(+위, −90~+90°). 가운데 정면 0° 는 tourStore·Pannellum 뷰어 규약과 같다.
+ *   · 파노라마(equirect): 가로 x = 방위 θ(왼쪽 끝 x=0 이 정면 h = 0°, + = 오른쪽 — tourSweep 스윕 파노라마와 같다),
+ *     세로 y = 고도 φ(+위, −90~+90°). 뷰어(RoadviewTourViewer)와 tourStore.TourLink yaw 도 왼쪽 끝 = 0° 규약이다.
  *        dir(θ,φ) = cosφ·(cosθ·h + sinθ·r) + sinφ·(0,1,0),   r = (−h_z, 0, h_x)
- *   · 화살표 yawDeg: 파노라마 정면(0°) 기준 오른쪽 + 각도 — tourStore.TourLink 와 같은 규약.
+ *   · 화살표 yawDeg: 파노라마 정면 h(0°) 기준 오른쪽 + 각도 — tourStore.TourLink 와 같은 규약.
  */
 
 import { normalizeYaw, type TourFloor, type TourLinkKind } from './tourStore.ts';
@@ -304,7 +307,7 @@ export type RoadviewFrame = {
   /** 프레임 번호 */
   index: number;
   rot: number[];
-  /** 저장 프레임의 정규 좌표에 쓰는 탄젠트 값 (u = 0.5 + ax·Xc/d, v = 0.5 − ay·Yc/d) */
+  /** 저장된 세로 프레임의 정규 좌표에 쓰는 탄젠트 값 (u = 0.5 + ax·Yc/d, v = 0.5 + ay·Xc/d) */
   ax: number;
   ay: number;
 };
@@ -399,7 +402,7 @@ export function panYawFromHeading(hx: number, hz: number, dx: number, dz: number
 
 /**
  * 지점 묶음 → 파노라마 계획(정면 방향·프레임·탄젠트·층) 과 이웃 지점 자동 화살표.
- *  · 정면(파노라마 가운데 0°) = 다음 지점 쪽 — 마지막 지점은 들어온 방향 그대로 (걸어가던 방향을 바라본 채 선다)
+ *  · 정면(파노라마 x=0 의 0°) = 다음 지점 쪽 — 마지막 지점은 들어온 방향 그대로 (걸어가던 방향을 바라본 채 선다)
  *  · 화살표: 걷기 순서로 이웃한 (k → k+1) 양방향 — 각 지점의 정면 기준 yaw(걸어간 방향 ≈ 0°, 돌아가는 방향 ≈ 180°)
  *  · 층: 걷기 시작(첫 지점) 높이를 기준으로 층 높이 ROADVIEW_FLOOR_HEIGHT_M 마다 한 층 — 층 높이에서
  *    ROADVIEW_STAIR_TOLERANCE_M 넘게 벗어나면 계단 중간(계단실), 이웃 지점과 층·계단이 다르면 「계단으로
@@ -923,16 +926,17 @@ async function run(){
   var best = new Float32Array(N);
   var out = new Uint8ClampedArray(N * 4);
   var cosT = new Float32Array(W), sinT = new Float32Array(W);
-  // 가운데(x=W/2)가 정면(θ=0) — 왼쪽 끝 −180°, 오른쪽 끝 +180° (Pannellum·tourStore 뷰어 규약과 같다)
+  // 왼쪽 끝(x=0)이 정면(θ=0), 오른쪽으로 + — 스윕 파노라마(tourSweep)·RoadviewTourViewer·tourStore yaw 규약과 같다
   for (x = 0; x < W; x++){
-    var th = ((x + 0.5) / W - 0.5) * 2 * Math.PI;
+    var th = ((x + 0.5) / W) * 2 * Math.PI;
     cosT[x] = Math.cos(th); sinT[x] = Math.sin(th);
   }
   for (k = 0; k < src.length; k++){
     var f = src[k];
     var data = f.data, sw = f.sw, sh = f.sh, rot = f.rot;
-    var halfT = Math.min(Math.PI * 0.5, Math.atan(0.5 / Math.max(0.05, f.ax)) * 1.3 + 0.1);
-    var halfP = Math.min(Math.PI * 0.5, Math.atan(0.5 / Math.max(0.05, f.ay)) * 1.3 + 0.1);
+    // 프레임이 덮을 수 있는 최대 각(화각 네 귀퉁이까지) — 기울어(롤) 찍힌 프레임도 빠짐없이 훑도록
+    var corner = Math.min(Math.PI * 0.5, Math.atan(Math.sqrt(0.25 / Math.max(0.0025, f.ax * f.ax) + 0.25 / Math.max(0.0025, f.ay * f.ay))) + 0.06);
+    var halfT = corner, halfP = corner;
     var yLo = Math.floor(((0.5 - (f.phiF + halfP) / Math.PI)) * H);
     var yHi = Math.ceil(((0.5 - (f.phiF - halfP) / Math.PI)) * H);
     if (yLo < 0) yLo = 0;
@@ -941,8 +945,8 @@ async function run(){
       var phi = (0.5 - (y + 0.5) / H) * Math.PI;
       var cph = Math.cos(phi), sph = Math.sin(phi);
       var dT = Math.min(Math.PI, halfT / Math.max(0.15, cph));
-      var xLo = Math.floor((((f.thetaF - dT) / (2 * Math.PI)) + 0.5) * W);
-      var xHi = Math.ceil((((f.thetaF + dT) / (2 * Math.PI)) + 0.5) * W);
+      var xLo = Math.floor(((f.thetaF - dT) / (2 * Math.PI)) * W);
+      var xHi = Math.ceil(((f.thetaF + dT) / (2 * Math.PI)) * W);
       if (xHi - xLo >= W){ xLo = 0; xHi = W; }
       for (x = xLo; x < xHi; x++){
         var xi = x % W;
@@ -951,14 +955,16 @@ async function run(){
         var dx = cph * (ct * hx + st * rx);
         var dy = sph;
         var dz = cph * (ct * hz + st * rz);
-        // 카메라 좌표: vc = R^T · dir
+        // 카메라 좌표: vc = R^T · dir — ARKit 카메라 공간(가로 센서 기준): +X 센서 오른쪽(세로 화면 아래),
+        // +Y 센서 위(세로 화면 오른쪽), −Z 앞
         var vx = rot[0] * dx + rot[1] * dy + rot[2] * dz;
         var vy = rot[3] * dx + rot[4] * dy + rot[5] * dz;
         var vz = rot[6] * dx + rot[7] * dy + rot[8] * dz;
         var d = -vz;
         if (d <= 0.02) continue;
-        var u = (0.5 + f.ax * vx / d) * sw;
-        var v = (0.5 - f.ay * vy / d) * sh;
+        // 저장 프레임은 .right(90° CW)로 세운 세로 사진: 가로(오른쪽) = 카메라 +Y · 세로(아래) = 카메라 +X
+        var u = (0.5 + f.ax * vy / d) * sw;
+        var v = (0.5 + f.ay * vx / d) * sh;
         if (u < 0 || u > sw - 1 || v < 0 || v > sh - 1) continue;
         var idx = y * W + xi;
         if (d <= best[idx]) continue;
