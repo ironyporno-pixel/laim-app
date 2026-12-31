@@ -113,6 +113,7 @@ export function OrbQuickMenu({
   reduceMotion,
   onClose,
   onPick,
+  onSearch,
 }: {
   open: boolean;
   /** 도크가 화면 바닥에서 떠 있는 거리 — dockBottomSpace(insets.bottom) */
@@ -120,6 +121,8 @@ export function OrbQuickMenu({
   reduceMotion: boolean;
   onClose: () => void;
   onPick: (key: OrbQuickKey) => void;
+  /** 맨 위 검색 바 — 구인구직 탭의 실제 검색줄을 연다 */
+  onSearch: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
   const { width: winW } = useWindowDimensions();
@@ -181,8 +184,8 @@ export function OrbQuickMenu({
           accessibilityLabel="빠른 실행 메뉴 닫기"
         />
 
-        {/* 오브에서 퍼지는 라임 빛 */}
-        <Animated.View pointerEvents="none" style={[styles.glow, { bottom: bottomSpace + 20 }, glowStyle]}>
+        {/* 오브에서 퍼지는 라임 빛 — 좌우 꽉 찬 래퍼에서 가운데 정렬(도크 정중앙과 같은 선) */}
+        <Animated.View pointerEvents="none" style={[styles.glowWrap, { bottom: bottomSpace + 20 }, glowStyle]}>
           <LinearGradient
             colors={['rgba(200,255,62,0)', 'rgba(200,255,62,0.045)', 'rgba(200,255,62,0.11)']}
             locations={[0, 0.55, 1]}
@@ -202,9 +205,24 @@ export function OrbQuickMenu({
             wide && { left: Math.max(16, Math.round((winW - 420) / 2)), right: Math.max(16, Math.round((winW - 420) / 2)) },
             panelStyle,
           ]}>
+          {/* 맨 위 검색 바 — 누르면 구인구직 탭의 실제 검색줄이 열린다 (가짜 버튼 아님) */}
           <View style={styles.head}>
-            <Text style={styles.headTitle}>빠른 실행</Text>
-            <View style={styles.headLine} />
+            <PressableScale
+              onPress={onSearch}
+              haptic="selection"
+              pressedScale={0.98}
+              style={styles.searchPill}
+              testID="orb-menu-search"
+              accessibilityRole="button"
+              accessibilityLabel="검색 — 구인구직 검색 열기">
+              <Ionicons name="search" size={16} color={colors.limeInk} />
+              <Text style={styles.searchText} numberOfLines={1}>
+                공고 · 구직 · 동네 검색
+              </Text>
+              <View style={styles.searchGo}>
+                <Text style={styles.searchGoText}>검색</Text>
+              </View>
+            </PressableScale>
             <PressableScale
               onPress={onClose}
               haptic="light"
@@ -252,15 +270,15 @@ const makeStyles = () =>
   StyleSheet.create({
     root: { flex: 1 },
     scrim: { backgroundColor: colors.scrim },
-    glow: {
+    glowWrap: {
       position: 'absolute',
-      left: '50%',
-      marginLeft: -125,
-      width: 250,
-      height: 230,
+      left: 0,
+      right: 0,
+      alignItems: 'center',
     },
     glowFill: {
-      flex: 1,
+      width: 250,
+      height: 230,
       borderRadius: 125,
     },
     panel: {
@@ -287,10 +305,47 @@ const makeStyles = () =>
       alignItems: 'center',
       gap: 8,
       height: ORB_MENU_METRICS.head,
-      paddingHorizontal: 8,
+      paddingHorizontal: 4,
+      marginBottom: 2,
     },
-    headTitle: { fontSize: 12.5, lineHeight: 16, fontWeight: '800', letterSpacing: 0.1, color: colors.ink3 },
-    headLine: { flex: 1, height: 1, backgroundColor: colors.line2 },
+    /** 맨 위 검색 바 — 얇은 유리 테두리 + 라임 돋보기 */
+    searchPill: {
+      flex: 1,
+      height: ORB_MENU_METRICS.searchHeight,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingLeft: 12,
+      paddingRight: 6,
+      borderRadius: 19,
+      backgroundColor: colors.surface2,
+      borderWidth: 1,
+      borderColor: colors.line2,
+    },
+    searchText: {
+      flex: 1,
+      fontSize: 14,
+      lineHeight: 19,
+      fontWeight: '600',
+      letterSpacing: -0.2,
+      color: colors.ink3,
+    },
+    searchGo: {
+      height: 26,
+      paddingHorizontal: 10,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.cardAccent,
+    },
+    searchGoText: {
+      fontSize: 12,
+      lineHeight: 15,
+      fontWeight: '800',
+      color: colors.limeInk,
+    },
     closeBtn: {
       width: 28,
       height: 28,

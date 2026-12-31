@@ -1,6 +1,7 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BorderBeam } from './BorderBeam';
@@ -11,7 +12,7 @@ import { JOB_IMAGES } from '@/data/images';
 import { formatPay, startInLabel, timeAgo } from '@/domain/format';
 import type { MyApplicationStatus } from '@/domain/types';
 import type { JobItem } from '@/store/AppStore';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, type, useThemedStyles } from '@/theme/tokens';
 
 interface Props {
   item: JobItem;
@@ -28,6 +29,8 @@ interface Props {
  * · 오른쪽 칼럼: 위 시간 · 아래 찜 — 시간은 두 자리(`23시간 전`)도 안 잘리게 폭을 줄이지 않는다
  */
 export function JobCard({ item, favorite, onPress, onToggleFavorite, applicationStatus }: Props) {
+  // 스킨(블랙 ↔ 화이트 라임)이 바뀌면 유리 카드 색을 다시 그린다 (useThemedStyles 가 스킨 버전에 묶어 다시 만든다)
+  const styles = useThemedStyles(makeStyles);
   const { job, distanceKm } = item;
   const tint = processTint(job.process);
   /** 마감·완료 — 채용이 끝난 공고는 흐리게 + '채용 완료' 회색조 배지 (목록 맨 아래) */
@@ -43,6 +46,30 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
       <View style={[styles.card, closed && styles.cardClosed]}>
         {/* 급구 카드 — 라임 테두리 안쪽을 밝은 라임 빛줄기가 천천히 한 바퀴 돈다 (모집 중인 급구만 · 채용 완료는 정지) */}
         {job.urgent && !closed ? <BorderBeam /> : null}
+        {/* 유리 결(위→아래 은은한 광택) · 오른쪽 아래 라임 번짐 · 바닥 라임 림 글로우 — 2026-12-31 유리 카드 스타일 */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(255,255,255,0.075)', 'rgba(255,255,255,0.018)', 'rgba(255,255,255,0)']}
+          locations={[0, 0.42, 1]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(200,255,62,0)', colors.limeDim]}
+          start={{ x: 0.25, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.cornerGlow}
+        />
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(200,255,62,0)', colors.limeLine, 'rgba(200,255,62,0)']}
+          locations={[0, 0.5, 1]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={styles.rimGlow}
+        />
         {job.photos?.[0] || job.imageKey ? (
           <Image
             source={job.photos?.[0] ? { uri: job.photos[0] } : JOB_IMAGES[job.imageKey as Exclude<typeof job.imageKey, null | undefined>]}
@@ -100,7 +127,8 @@ export function JobCard({ item, favorite, onPress, onToggleFavorite, application
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const makeStyles = () =>
+  StyleSheet.create({
   /** 누림 opacity 애니메이션이 붙는 바깥 — 흐리기는 안쪽 card View 가 맡는다 */
   cardPress: {
     borderRadius: radius.lg,
@@ -112,8 +140,31 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
-    borderColor: colors.cardBorder,
+    borderColor: colors.line2,
     overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOpacity: 0.28,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  /** 오른쪽 아래 모서리에서 은은하게 번지는 라임 빛 */
+  cornerGlow: {
+    position: 'absolute',
+    right: -34,
+    bottom: -40,
+    width: 150,
+    height: 130,
+    borderRadius: 75,
+    opacity: 0.55,
+  },
+  /** 바닥 얇은 라임 림 글로우 — 가운데가 밝고 양끝으로 사라진다 */
+  rimGlow: {
+    position: 'absolute',
+    left: 22,
+    right: 22,
+    bottom: 0,
+    height: 1.5,
+    opacity: 0.8,
   },
   /** 채용 완료 공고 — 카드 전체를 살짝 흐리게 해 목록에서 눈에 덜 띄게 */
   cardClosed: {
@@ -210,4 +261,4 @@ const styles = themedStyles(() => StyleSheet.create({
     /** 아이콘 오른쪽 끝을 시간 글자 오른쪽 끝과 맞춘다 */
     marginRight: -6,
   },
-}));
+});

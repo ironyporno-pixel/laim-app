@@ -1,5 +1,6 @@
 import React from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from './Avatar';
@@ -7,7 +8,7 @@ import { ProcessBadge, RoleBadge } from './Badges';
 import { PressableScale } from './PressableScale';
 import { formatPay } from '@/domain/format';
 import type { SeekerPost } from '@/domain/types';
-import { colors, radius, themedStyles } from '@/theme/tokens';
+import { colors, radius, useThemedStyles } from '@/theme/tokens';
 
 /** 신뢰도 한 줄 — '신뢰도 42.8 · 평판 12' (있는 값만, 없으면 null) */
 function reliabilityLine(p: SeekerPost): string | null {
@@ -33,6 +34,7 @@ export function SeekerCard({
   favorite?: boolean;
   onToggleFavorite?: () => void;
 }) {
+  const styles = useThemedStyles(makeStyles);
   const line = reliabilityLine(p);
   return (
     <PressableScale
@@ -41,6 +43,31 @@ export function SeekerCard({
       style={styles.seekerCard}
       accessibilityRole="button"
       accessibilityLabel={`${p.name} 구직글 상세 보기`}>
+      {/* 유리 결 · 오른쪽 아래 라임 번짐 · 바닥 라임 림 글로우 — 구인 카드(JobCard)와 같은 유리 카드 스타일 */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(255,255,255,0.075)', 'rgba(255,255,255,0.018)', 'rgba(255,255,255,0)']}
+        locations={[0, 0.42, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(200,255,62,0)', colors.limeDim]}
+        start={{ x: 0.25, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.cornerGlow}
+      />
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(200,255,62,0)', colors.limeLine, 'rgba(200,255,62,0)']}
+        locations={[0, 0.5, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={styles.rimGlow}
+      />
+      <View style={styles.seekerInner}>
       <View style={styles.seekerHead}>
         <Avatar initial={p.initial} size={44} />
         <View style={styles.headText}>
@@ -91,18 +118,44 @@ export function SeekerCard({
       <Text style={styles.seekerMeta}>
         {p.payType === '협의' ? '희망 급여 · 협의' : `희망 급여 · ${formatPay(p.payType, p.payAmount)}`} · {p.available}
       </Text>
+      </View>
     </PressableScale>
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const makeStyles = () =>
+  StyleSheet.create({
   seekerCard: {
     padding: 16,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.cardBorder,
-    gap: 10,
+    borderColor: colors.line2,
+    overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOpacity: 0.28,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+  },
+  seekerInner: { gap: 10 },
+  /** 오른쪽 아래 모서리에서 은은하게 번지는 라임 빛 */
+  cornerGlow: {
+    position: 'absolute',
+    right: -34,
+    bottom: -40,
+    width: 150,
+    height: 130,
+    borderRadius: 75,
+    opacity: 0.55,
+  },
+  /** 바닥 얇은 라임 림 글로우 */
+  rimGlow: {
+    position: 'absolute',
+    left: 22,
+    right: 22,
+    bottom: 0,
+    height: 1.5,
+    opacity: 0.8,
   },
   seekerHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   heart: {
@@ -129,4 +182,4 @@ const styles = themedStyles(() => StyleSheet.create({
   seekerBody: { fontSize: 14.5, lineHeight: 22, fontWeight: '400', color: colors.ink2 },
   seekerBadges: { flexDirection: 'row', gap: 6, flexWrap: 'wrap' },
   seekerMeta: { fontSize: 13.5, lineHeight: 19, fontWeight: '600', color: colors.ink2 },
-}));
+});

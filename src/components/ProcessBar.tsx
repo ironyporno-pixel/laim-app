@@ -3,11 +3,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
-  FadeInDown,
-  FadeOutUp,
+  cancelAnimation,
+  Easing,
+  interpolate,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 
 import { ProcessGrid } from './ProcessGrid';
@@ -15,12 +16,22 @@ import { PressableScale } from './PressableScale';
 import { processIcon } from './ProcessIcon';
 import { PROCESS_FILTERS } from '@/data/seed';
 import type { ProcessFilter } from '@/domain/types';
-import { colors, radius, themedStyles } from '@/theme/tokens';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
+import { colors, getThemeSkin, radius, useThemedStyles, useThemeVersion } from '@/theme/tokens';
 
-const TILE_W = 66;
-const TILE_H = 68;
-const TILE_GAP = 7;
-const INDICATOR_SPRING = { damping: 18, stiffness: 240, mass: 0.72 };
+/** 한 줄 유리 캡슐 바 — 높이 60 · 한 칸 64 · 세로 구분선 1 · 선택 글로우 58×46 */
+const CAP_H = 60;
+const ITEM_W = 64;
+const DIV_W = 1;
+const STEP = ITEM_W + DIV_W;
+const IND_W = 58;
+const IND_H = 46;
+/** 스크롤 내용 좌우 여백 2 + 칸 안에서 글로우를 가운데 맞추는 3 */
+const IND_INSET = 2 + (ITEM_W - IND_W) / 2;
+/** 전체 ⌄ 화살표 회전 200ms · 패널 펼침 220ms / 접힘 160ms (ease-out) */
+const ARROW_MS = 200;
+const PANEL_MS = 220;
+const PANEL_CLOSE_MS = 160;
 
 interface ProcessBarProps {
   value: ProcessFilter;
@@ -30,183 +41,285 @@ interface ProcessBarProps {
 }
 
 /**
- * 홈 공정 바 — 1줄 가로 스크롤(전체 + 공정 24개).
- * · 오른쪽에 아직 넘길 공정이 있으면 끝을 부드럽게 흐리게(그라데이션) 보여 준다
- * · 맨 앞 '전체' 타일을 누르면 위 가로 줄을 접고 '공정 선택' 패널(닫기 헤더 + 4열 6줄 = 24개)을 펼친다
- * · 하나 고르거나 '전체'·'닫기'를 누르면 접힌다
+ * 공정 필터 — 한 줄 유리 캡슐 바 (2026-12-31 대표님 확정 — `EAE2BE0B` 참고 디자인)
+ *
+ * · 네모 타일 24개 대신 **하나의 둥근 유리 캡슐** 안에 `전체 ⌄ | 목공 | 전기 | 타일 | 도배 | …` 를
+ *   1px 세로 구분선으로 나눠 담고, 가로로 넘기며 고른다 (공정 24개 전부 그대로).
+ * · 고른 공정 칸 뒤에서 **라임 글로우 캡슐**(은은한 라임 바탕 + 하단 라임 언더라인 + 번짐)이
+ *   `withTiming` 220ms 로 부드럽게 따라간다. 캡슐 바닥에는 얇은 라임 림 글로우.
+ * · 맨 앞 `전체 ⌄` 를 누르면 화살표가 0°↔180° (200ms ease-out) 돌고, 아래 `공정 선택` 패널이
+ *   opacity + translateY + scale 로 220ms 동안 스르르 펼쳐지고 160ms 동안 접힌다.
+ * · '동작 줄이기'(reduceMotion)면 회전·펼침·글로우 이동 모두 애니메이션 없이 즉시 바뀐다.
  */
 export function ProcessBar({ value, onChange, onExpandedChange }: ProcessBarProps) {
   const scrollRef = useRef<ScrollViewInstance>(null);
+  const reduceMotion = useReduceMotion();
+  // 스킨이 바뀌면 캡슐·글로우·페이드를 새 팔레트로 다시 그린다 (useThemedStyles 가 스킨 버전에 묶는다)
+  const styles = useThemedStyles(makeStyles);
   const [expanded, setExpanded] = useState(false);
+  /** 접히는 애니메이션이 끝날 때까지 패널을 붙잡아 두는 상태 */
+  const [panelMounted, setPanelMounted] = useState(false);
   const [allPicked, setAllPicked] = useState(false);
-  const [layoutW, setLayoutW] = useState(0);
   const [contentW, setContentW] = useState(0);
   const [scrollX, setScrollX] = useState(0);
-  const selectedIdx = Math.max(0, PROCESS_FILTERS.indexOf(value));
-  const indicatorX = useSharedValue(selectedIdx * (TILE_W + TILE_GAP));
-  const placedRef = useRef(false);
+  const [layoutW, setLayoutW] = useState(0);
 
+  const selectedIdx = Math.max(0, PROCESS_FILTERS.indexOf(value));
+  const indicatorX = useSharedValue(IND_INSET + selectedIdx * STEP);
+  const arrow = useSharedValue(0);
+  const panel = useSharedValue(0);
+  const placedRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // 처음에는 '전체'를 눌러 고르기 전까지 어떤 칸도 선택 글로우가 켜지지 않는다
+  const allOn = value === '전체' && allPicked;
+  const anyOn = value !== '전체';
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  /** 펼침 패널을 열거나 닫는다 — 화살표 회전(200ms) + 패널 펼침/접힘(220/160ms) */
   const changeExpanded = (next: boolean) => {
     setExpanded(next);
     onExpandedChange?.(next);
+    if (next) {
+      clearCloseTimer();
+      setPanelMounted(true);
+      if (reduceMotion) {
+        cancelAnimation(panel);
+        cancelAnimation(arrow);
+        panel.value = 1;
+        arrow.value = 1;
+        return;
+      }
+      panel.value = 0;
+      panel.value = withTiming(1, { duration: PANEL_MS, easing: Easing.out(Easing.cubic) });
+      arrow.value = withTiming(1, { duration: ARROW_MS, easing: Easing.out(Easing.cubic) });
+      return;
+    }
+    if (reduceMotion) {
+      cancelAnimation(panel);
+      cancelAnimation(arrow);
+      panel.value = 0;
+      arrow.value = 0;
+      setPanelMounted(false);
+      return;
+    }
+    arrow.value = withTiming(0, { duration: ARROW_MS, easing: Easing.out(Easing.cubic) });
+    panel.value = withTiming(0, { duration: PANEL_CLOSE_MS, easing: Easing.in(Easing.cubic) });
+    clearCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
+      setPanelMounted(false);
+    }, PANEL_CLOSE_MS + 20);
   };
 
   // 화면을 벗어날 때 펼침 상태가 남지 않게 알린다 (구인↔구직 전환 등)
-  useEffect(() => () => onExpandedChange?.(false), [onExpandedChange]);
+  useEffect(
+    () => () => {
+      clearCloseTimer();
+      onExpandedChange?.(false);
+    },
+    [onExpandedChange],
+  );
 
+  // 선택한 공정 칸으로 라임 글로우가 부드럽게 따라간다 (withTiming 220ms ease-out)
   useEffect(() => {
-    const x = selectedIdx * (TILE_W + TILE_GAP);
-    if (placedRef.current) {
-      indicatorX.value = withSpring(x, INDICATOR_SPRING);
-    } else {
+    const x = IND_INSET + selectedIdx * STEP;
+    if (!placedRef.current || reduceMotion) {
       placedRef.current = true;
+      cancelAnimation(indicatorX);
       indicatorX.value = x;
+    } else {
+      indicatorX.value = withTiming(x, { duration: 220, easing: Easing.out(Easing.cubic) });
     }
-  }, [indicatorX, selectedIdx]);
-
-  // 처음에는 '전체'를 눌러 고르기 전까지 어떤 타일도 체크되지 않는다
-  const allOn = value === '전체' && allPicked;
-  const anyOn = value !== '전체';
+  }, [indicatorX, selectedIdx, reduceMotion]);
 
   useEffect(() => {
     if (value !== '전체') setAllPicked(false);
   }, [value]);
 
+  // 펼침 상태에서 닫히면(보드 변경 등) 화살표·패널 값도 맞춘다
+  useEffect(() => {
+    if (!expanded && !panelMounted) return;
+    if (reduceMotion) {
+      arrow.value = expanded ? 1 : 0;
+      panel.value = expanded ? 1 : 0;
+    }
+  }, [expanded, panelMounted, reduceMotion, arrow, panel]);
+
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: indicatorX.value }],
     opacity: anyOn || allOn ? 1 : 0,
   }));
+  const arrowStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${interpolate(arrow.value, [0, 1], [0, 180])}deg` }],
+  }));
+  const panelStyle = useAnimatedStyle(() => ({
+    opacity: panel.value,
+    transform: [
+      { translateY: interpolate(panel.value, [0, 1], [-14, 0]) },
+      { scale: interpolate(panel.value, [0, 1], [0.97, 1]) },
+    ],
+  }));
 
+  // 접힌 상태에서 고른 공정이 화면 안에 보이도록 가로 스크롤을 맞춘다
   useEffect(() => {
     if (expanded) return;
     const idx = PROCESS_FILTERS.indexOf(value);
     if (idx <= 0) {
-      scrollRef.current?.scrollTo({ x: 0, animated: true });
+      scrollRef.current?.scrollTo({ x: 0, animated: !reduceMotion });
       return;
     }
     scrollRef.current?.scrollTo({
-      x: Math.max(0, idx * (TILE_W + TILE_GAP) - TILE_W * 1.2),
-      animated: true,
+      x: Math.max(0, idx * STEP - ITEM_W * 1.5),
+      animated: !reduceMotion,
     });
-  }, [value, expanded]);
+  }, [value, expanded, reduceMotion]);
 
-  const showFade = contentW > layoutW + 4 && scrollX + layoutW < contentW - 6;
+  const showFade = contentW > layoutW + 4 && scrollX + layoutW < contentW - 8;
 
-  // 펼친 상태 — 위 가로 줄 대신 '공정 선택' 헤더 + 공정 24개 4열(6줄 꽉 참) 그리드
-  if (expanded) {
-    const allSelected = value === '전체';
-    return (
-      <Animated.View
-        entering={FadeInDown.duration(220)}
-        exiting={FadeOutUp.duration(140)}
-        style={styles.panel}
-        testID="process-more-panel">
-        <View style={styles.panelHead}>
-          <Text style={styles.panelTitle}>공정 선택</Text>
-          <View style={{ flex: 1 }} />
-          <PressableScale
-            onPress={() => {
-              setAllPicked(true);
-              onChange('전체');
-              changeExpanded(false);
-            }}
-            haptic="selection"
-            style={[styles.panelAll, allSelected && styles.panelAllOn]}
-            accessibilityRole="button"
-            accessibilityState={{ selected: allSelected }}
-            accessibilityLabel="전체 공정 보기">
-            <Ionicons name="grid-outline" size={14} color={allSelected ? colors.onLime : colors.limeInk} />
-            <Text style={[styles.panelAllText, allSelected && { color: colors.onLime }]}>전체</Text>
-          </PressableScale>
-          <PressableScale
-            onPress={() => changeExpanded(false)}
-            haptic="selection"
-            style={styles.panelClose}
-            accessibilityRole="button"
-            accessibilityLabel="공정 선택 닫기">
-            <Text style={styles.panelCloseText}>닫기</Text>
-            <Ionicons name="chevron-up" size={15} color={colors.ink2} />
-          </PressableScale>
-        </View>
-        <ProcessGrid
-          selected={[value]}
-          onToggle={(p) => {
-            onChange(p);
-            changeExpanded(false);
-          }}
-        />
-      </Animated.View>
-    );
-  }
+  const pick = (p: ProcessFilter) => {
+    onChange(p);
+    if (expanded || panelMounted) changeExpanded(false);
+  };
 
   return (
-    <View style={styles.scrollWrap}>
-      <ScrollView
-        ref={scrollRef}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        onLayout={(e) => setLayoutW(e.nativeEvent.layout.width)}
-        onContentSizeChange={(w) => setContentW(w)}
-        onScroll={(e) => setScrollX(e.nativeEvent.contentOffset.x)}
-        scrollEventThrottle={16}>
-        {/* 선택 표시 — 고른 공정 타일 뒤에서 라임 블록이 스르륵 미끌러진다 */}
-        <Animated.View
-          pointerEvents="none"
-          testID="process-indicator"
-          style={[styles.indicator, indicatorStyle]}
-        />
-        {PROCESS_FILTERS.map((p) => {
-          const isAll = p === '전체';
-          const on = isAll ? allOn : value === p;
-          return (
-            <PressableScale
-              key={p}
-              onPress={() => {
-                if (isAll) {
-                  setAllPicked(true);
-                  onChange('전체');
-                  changeExpanded(true);
-                } else {
-                  onChange(p);
-                }
-              }}
-              haptic="selection"
-              style={[styles.tile, on && styles.tileOn]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on, expanded: isAll ? expanded : undefined }}
-              accessibilityLabel={isAll ? '전체 공정 보기' : `${p} 공정`}>
-              <Ionicons name={processIcon(p)} size={22} color={on ? colors.onLime : colors.limeInk} />
-              <View style={styles.tileLabelRow}>
-                <Text
-                  style={[styles.tileLabel, on && { color: colors.onLime }]}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.8}>
-                  {p}
-                </Text>
-                {isAll ? (
-                  <Ionicons
-                    name="chevron-down"
-                    size={11}
-                    color={on ? colors.onLime : colors.ink3}
-                  />
-                ) : null}
-              </View>
-            </PressableScale>
-          );
-        })}
-      </ScrollView>
-
-      {showFade ? (
+    <View style={styles.root}>
+      {/* ── 한 줄 유리 캡슐 바 ── */}
+      <View style={styles.capsule}>
+        {/* 유리 결(위→아래 은은한 광택) */}
         <LinearGradient
           pointerEvents="none"
-          colors={[hexToRgba(colors.bg, 0), colors.bg]}
-          style={styles.fade}
+          colors={['rgba(255,255,255,0.09)', 'rgba(255,255,255,0.02)', 'rgba(255,255,255,0)']}
+          locations={[0, 0.45, 1]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={StyleSheet.absoluteFill}
         />
+        {/* 바닥 라임 림 글로우 — 가운데가 밝고 양끝으로 사라지는 얇은 선 */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={['rgba(200,255,62,0)', colors.limeLine, 'rgba(200,255,62,0)']}
+          locations={[0, 0.5, 1]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={styles.capsuleRim}
+        />
+        <ScrollView
+          ref={scrollRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          onLayout={(e) => setLayoutW(e.nativeEvent.layout.width)}
+          onContentSizeChange={(w) => setContentW(w)}
+          onScroll={(e) => setScrollX(e.nativeEvent.contentOffset.x)}
+          scrollEventThrottle={16}>
+          {/* 선택 글로우 — 고른 공정 칸 뒤에서 라임 빛이 스르륵 따라온다 */}
+          <Animated.View pointerEvents="none" testID="process-indicator" style={[styles.indicator, indicatorStyle]}>
+            <View style={styles.indicatorBar} />
+          </Animated.View>
+          {PROCESS_FILTERS.map((p, i) => {
+            const isAll = p === '전체';
+            const on = isAll ? allOn : value === p;
+            return (
+              <React.Fragment key={p}>
+                {i > 0 ? <View pointerEvents="none" style={styles.divider} /> : null}
+                <PressableScale
+                  onPress={() => {
+                    if (isAll) {
+                      setAllPicked(true);
+                      onChange('전체');
+                      changeExpanded(!expanded);
+                    } else {
+                      pick(p);
+                    }
+                  }}
+                  haptic="selection"
+                  style={styles.item}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on, expanded: isAll ? expanded : undefined }}
+                  accessibilityLabel={isAll ? '전체 공정 보기' : `${p} 공정`}>
+                  <Ionicons name={processIcon(p)} size={20} color={colors.limeInk} />
+                  <View style={styles.itemLabelRow}>
+                    <Text style={styles.itemLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                      {p}
+                    </Text>
+                    {isAll ? (
+                      <Animated.View style={arrowStyle}>
+                        <Ionicons name="chevron-down" size={11} color={colors.ink3} />
+                      </Animated.View>
+                    ) : null}
+                  </View>
+                </PressableScale>
+              </React.Fragment>
+            );
+          })}
+        </ScrollView>
+        {showFade ? <EdgeFade /> : null}
+      </View>
+
+      {/* ── 펼침 패널 — 스르르 펼쳐지고 접힌다 (opacity + translateY + scale) ── */}
+      {panelMounted ? (
+        <Animated.View style={[styles.panel, panelStyle]} testID="process-more-panel">
+          <View style={styles.panelHead}>
+            <Text style={styles.panelTitle}>공정 선택</Text>
+            <View style={{ flex: 1 }} />
+            <PressableScale
+              onPress={() => {
+                setAllPicked(true);
+                onChange('전체');
+                changeExpanded(false);
+              }}
+              haptic="selection"
+              style={[styles.panelAll, value === '전체' && styles.panelAllOn]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: value === '전체' }}
+              accessibilityLabel="전체 공정 선택">
+              <Ionicons name="grid-outline" size={14} color={colors.limeInk} />
+              <Text style={[styles.panelAllText, value === '전체' && { color: colors.limeInk }]}>전체</Text>
+            </PressableScale>
+            <PressableScale
+              onPress={() => changeExpanded(false)}
+              haptic="selection"
+              style={styles.panelClose}
+              accessibilityRole="button"
+              accessibilityLabel="공정 선택 닫기">
+              <Text style={styles.panelCloseText}>닫기</Text>
+              <Ionicons name="chevron-up" size={15} color={colors.ink2} />
+            </PressableScale>
+          </View>
+          <ProcessGrid selected={[value]} onToggle={(p) => pick(p)} />
+        </Animated.View>
       ) : null}
     </View>
+  );
+}
+
+/** 스킨별 배경색 — themeVersion 을 인자로 받아 React Compiler 가 캐시해도 스킨이 바뀌면 다시 계산된다 */
+function bgForSkin(skin: string, _themeVersion: number): string {
+  void _themeVersion;
+  return skin === 'white-lime' ? '#F1EADB' : '#050608';
+}
+
+/** 캡슐 오른쪽 끝 페이드 — 스킨이 바뀌어도 최신 배경색으로 다시 그린다 (오른쪽으로 갈수록 배경색) */
+function EdgeFade() {
+  const version = useThemeVersion();
+  const styles = useThemedStyles(makeStyles);
+  const bg = bgForSkin(getThemeSkin(), version);
+  return (
+    <LinearGradient
+      pointerEvents="none"
+      colors={[hexToRgba(bg, 0), bg]}
+      start={{ x: 0, y: 0.5 }}
+      end={{ x: 1, y: 0.5 }}
+      style={styles.fade}
+    />
   );
 }
 
@@ -220,69 +333,95 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r},${g},${b},${alpha})`;
 }
 
-const styles = themedStyles(() => StyleSheet.create({
-  scrollWrap: {
+const makeStyles = () =>
+  StyleSheet.create({
+  root: { marginTop: 14 },
+  /** 하나로 이어진 둥근 유리 캡슐 — 네모 타일 5~6칸이 이 안에 들어 있다 */
+  capsule: {
+    height: CAP_H,
+    borderRadius: CAP_H / 2,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    overflow: 'hidden',
     position: 'relative',
-    marginTop: 14,
-    /** 내용 높이(TILE_H)에 기대지 않고 높이를 보장해 iOS 레이아웃에서 줄이 접히지 않게 */
-    minHeight: TILE_H,
+  },
+  capsuleRim: {
+    position: 'absolute',
+    left: 22,
+    right: 22,
+    bottom: 0,
+    height: 1.5,
   },
   scroll: {
     flexGrow: 1,
+  },
+  scrollContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    position: 'relative',
+    paddingHorizontal: 2,
   },
   fade: {
     position: 'absolute',
     right: 0,
     top: 0,
     bottom: 0,
-    width: 46,
-    borderTopRightRadius: 15,
-    borderBottomRightRadius: 15,
+    width: 40,
   },
-  scrollContent: {
-    gap: TILE_GAP,
-    paddingRight: 2,
-    position: 'relative',
-  },
+  /** 선택 칸 뒤 라임 글로우 — 둥근 캡슐 + 하단 라임 언더라인 + 라임 번짐 */
   indicator: {
     position: 'absolute',
     left: 0,
-    top: 0,
-    width: TILE_W,
-    height: TILE_H,
-    borderRadius: 15,
-    backgroundColor: colors.lime,
-  },
-  tile: {
-    width: TILE_W,
-    height: TILE_H,
-    borderRadius: 15,
-    backgroundColor: colors.surface,
+    top: (CAP_H - IND_H) / 2,
+    width: IND_W,
+    height: IND_H,
+    borderRadius: 17,
+    backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: colors.cardBorder,
+    borderColor: colors.limeLine,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    shadowColor: colors.lime,
+    shadowOpacity: 0.55,
+    shadowRadius: 9,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 6,
+  },
+  indicatorBar: {
+    width: 16,
+    height: 2.5,
+    borderRadius: 1.5,
+    marginBottom: 4,
+    backgroundColor: colors.limeInk,
+  },
+  divider: {
+    width: DIV_W,
+    height: 24,
+    backgroundColor: colors.line2,
+  },
+  item: {
+    width: ITEM_W,
+    height: CAP_H - 2,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 3,
     paddingHorizontal: 2,
   },
-  tileOn: {
-    // 선택 타일에 미끄러진 라임 인디케이터가 뒤에 깔리므로 타일 자체 배경은 비운다
-    backgroundColor: 'transparent',
-    borderColor: 'transparent',
-  },
-  tileLabelRow: {
+  itemLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 1,
   },
-  tileLabel: {
-    fontSize: 12.5,
-    lineHeight: 16,
+  itemLabel: {
+    fontSize: 11.5,
+    lineHeight: 15,
     fontWeight: '700',
-    color: colors.limeInk,
+    letterSpacing: -0.2,
+    color: colors.ink,
   },
   panel: {
-    marginTop: 14,
+    marginTop: 10,
     padding: 12,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
@@ -315,8 +454,8 @@ const styles = themedStyles(() => StyleSheet.create({
     borderColor: colors.cardBorder2,
   },
   panelAllOn: {
-    backgroundColor: colors.lime,
-    borderColor: 'transparent',
+    backgroundColor: colors.limeDim,
+    borderColor: colors.limeLine,
   },
   panelAllText: {
     fontSize: 13.5,
@@ -341,4 +480,4 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '700',
     color: colors.ink2,
   },
-}));
+});

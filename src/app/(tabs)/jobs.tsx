@@ -1,7 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BrandFoot } from '@/components/BrandFoot';
@@ -47,7 +47,8 @@ export default function JobsScreen() {
   /** 2열 이상(폴드 펼침·태블릿)이면 목록을 그리드로 — 휴대폰은 지금 그대로 한 줄 목록 */
   const grid = layout.columns > 1;
   const cardW = gridItemWidth(layout, 12);
-  const params = useLocalSearchParams<{ board?: string; t?: string }>();
+  const params = useLocalSearchParams<{ board?: string; t?: string; search?: string }>();
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const {
     state,
     mode,
@@ -89,6 +90,14 @@ export default function JobsScreen() {
   useEffect(() => {
     if (params.board === 'jobs' || params.board === 'seekers') setBoard(params.board);
   }, [params.board, params.t]);
+
+  // 오브 메뉴 맨 위 검색 바 → /jobs?board=jobs&search=1 로 들어오면 구인 보드의 실제 검색줄을 연다
+  useEffect(() => {
+    if (params.search !== '1') return;
+    setBoard('jobs');
+    setSearchOpen(true);
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [params.search, params.t]);
 
   // 보드를 바꾸면 펼쳐 둔 공정 패널은 닫는다
   useEffect(() => {
@@ -163,6 +172,7 @@ export default function JobsScreen() {
     <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={[
             styles.content,
             {
@@ -302,6 +312,8 @@ export default function JobsScreen() {
                 />
               </ScrollView>
 
+              {/* 섹션 제목 뒤 장식 없음 — 배경 빛줄기는 대표님 지시(2026-12-31)로 뺐다 */}
+              <View style={styles.jobsBody}>
               {/* 섹션 헤드 */}
               <View style={styles.secHead}>
                 <View style={{ flex: 1 }}>
@@ -351,6 +363,7 @@ export default function JobsScreen() {
                   <BrandFoot />
                 </>
               )}
+              </View>
             </>
           ) : (
             <>
@@ -382,7 +395,7 @@ export default function JobsScreen() {
                 ))}
               </ScrollView>
 
-              <View style={{ gap: 12 }}>
+              <View style={[styles.jobsBody, { gap: 12 }]}>
                 <View style={styles.secHead}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.secTitle}>구직하는 작업자</Text>
@@ -549,6 +562,10 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   list: {
     gap: 10,
+  },
+  /** 구인·구직 목록 본문 — 섹션·카드 묶음 */
+  jobsBody: {
+    position: 'relative',
   },
   /** 폴드 펼침·태블릿 — 2열/3열 카드 그리드 (카드 폭은 화면 폭에서 계산해 넣는다) */
   listGrid: {

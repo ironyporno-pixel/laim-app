@@ -291,6 +291,10 @@ const DEFAULT_FILES = [
   'src/components/SeekerDetailSheet.tsx',
   'src/components/SeekerDetailView.tsx',
   'src/app/(tabs)/jobs.tsx',
+  // 2026-12-31 공정 한 줄 유리 캡슐 바 · 구인·구직 유리 카드
+  'src/components/ProcessBar.tsx',
+  'src/components/JobCard.tsx',
+  'src/components/SeekerCard.tsx',
   'src/app/job/[id].tsx',
   'src/app/seeker-detail/[id].tsx',
   // 2026-12-31 커뮤니티 목록 컴팩트 행(작은 썸네일) · 글 상세 시트

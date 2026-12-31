@@ -93,9 +93,10 @@ function ChatBadge({ count, reduceMotion }: { count: number; reduceMotion: boole
  *
  *  · 5칸: `홈 · 구인구직 · [오브] · 채팅 · 마이` — 커뮤니티·도구는 오브 퀵 액션 메뉴에서 들어간다
  *    (라우트 `(tabs)/community` · `(tabs)/tools` 는 그대로 있고 딥링크·알림 링크도 그대로 동작)
- *  · 풍선(알약 배경) 없음 — 활성 탭은 라임 아이콘·라임 라벨 + 아래 얇은 라임 언더라인 + 바닥 라임 글로우.
- *    인디케이터는 누른 탭 자리까지 210ms 로 미끄러진다(`testID="tabbar-indicator"`).
- *  · 가운데 오브가 도크 윗선 위로 12pt 솟아 있고, 누르면 5줄 퀵 액션 메뉴가 아래→위로 올라온다.
+ *  · 풍선(알약 배경) 없음 — 활성 탭은 라임 아이콘·라임 라벨 + 아래 작은 라임 점(5×5)만.
+ *    점은 누른 탭 자리까지 210ms 로 미끄러진다(`testID="tabbar-indicator"`).
+ *  · 가운데 오브가 도크 윗선 위로 17pt 솟아 있고(지름 62pt · 도크 정중앙), 누르면 5줄 퀵 액션 메뉴가 아래→위로 올라온다.
+ *  · 오브 래퍼(OrbDockButton)는 left:0·right:0 + alignItems:'center' 로 화면 정중앙에 선다 — 예전 left:'50%' 쏠림 없음.
  *  · 오른쪽에 떠 있던 글쓰기 FAB(WriteFab)은 없앴다 — 구인 등록·구직글 쓰기·새 현장은 오브 메뉴로 통일.
  *  · 스크롤을 내리면 도크가 62→50 으로 살짝 줄고(48 미만 금지) 맨 위로 올리면 펴진다(`DockScrollStore`).
  *  · 넓은 화면(≥900 · 태블릿)은 왼쪽 세로 레일 + 같은 오브 메뉴.
@@ -160,9 +161,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     borderRadius: interpolate(compactSv.value, [0, 1], [ORB_METRICS.expandedHeight / 2, ORB_METRICS.compactHeight / 2]),
   }));
 
-  /* ── 활성 탭 인디케이터(언더라인 + 바닥 글로우) — 누른 탭 자리로 미끄러진다 ── */
+  /* ── 활성 탭 인디케이터(작은 라임 점) — 누른 탭 자리로 미끄러진다 ── */
   const indX = useSharedValue(0);
-  const indW = useSharedValue<number>(ORB_METRICS.underlineWidth);
+  const indW = useSharedValue<number>(ORB_METRICS.dotSize);
   const indOpacity = useSharedValue(0);
   const focusedLayout = (DOCK_TAB_NAMES as readonly string[]).includes(focusedName)
     ? tabLayouts[focusedName as DockTabName]
@@ -299,6 +300,19 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     [afterClose, emitter, headerOverlay, mode, navigateToTab, router, routes, settingsOpen],
   );
 
+  /** 오브 메뉴 맨 위 검색 바 — 구인구직 탭으로 옮겨 실제 검색줄을 연다 (`/jobs?board=jobs&search=1`) */
+  const openOrbSearch = useCallback(() => {
+    setMenuOpen(false);
+    if (headerOverlay) setHeaderOverlay(null);
+    if (settingsOpen) setSettingsSheetOpen(false);
+    afterClose(() => {
+      router.navigate({
+        pathname: '/(tabs)/jobs',
+        params: { board: 'jobs', search: '1', t: String(Date.now()) },
+      } as never);
+    }, 80);
+  }, [afterClose, headerOverlay, router, settingsOpen]);
+
   const bottomSpace = dockBottomSpace(insets.bottom);
 
   /** 왼쪽 레일 (넓은 화면) — 하단 도크는 그리지 않는다 */
@@ -356,10 +370,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
               pointerEvents="none"
             />
 
-            {/* 활성 탭 인디케이터 — 풍선 없이 아래 얇은 라임 언더라인 + 바닥 라임 글로우만 */}
+            {/* 활성 탭 인디케이터 — 풍선·막대 없이 작은 라임 점 하나만 (탭 칸 가운데 정렬로 점이 탭 중심을 따라간다) */}
             <Animated.View pointerEvents="none" style={[styles.indicator, indStyle]}>
-              <View style={[styles.indicatorGlow, styles.indicatorGlowShadow]} />
-              <View testID="tabbar-indicator" style={styles.indicatorBar} />
+              <View testID="tabbar-indicator" style={styles.indicatorDot} />
             </Animated.View>
 
             {/* 도크 4탭 — 풍선(알약 배경) 없이 아이콘·라벨 색만 바뀐다 (활성 표시는 위 인디케이터가 한다) */}
@@ -413,6 +426,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         reduceMotion={reduceMotion}
         onClose={() => setMenuOpen(false)}
         onPick={pickOrbAction}
+        onSearch={openOrbSearch}
       />
 
       <LoginSheet
@@ -481,7 +495,7 @@ const makeStyles = () =>
       right: 26,
       height: 1.5,
     },
-    /** 인디케이터 기둥 — 활성 탭 한 칸 너비. 그 안에서 언더라인·글로우가 가운데 정렬된다 */
+    /** 인디케이터 기둥 — 활성 탭 한 칸 너비. 그 안에서 작은 라임 점이 가운데 정렬된다 */
     indicator: {
       position: 'absolute',
       left: 0,
@@ -489,27 +503,18 @@ const makeStyles = () =>
       bottom: 0,
       alignItems: 'center',
     },
-    indicatorGlow: {
+    /** 활성 탭 아래 작은 라임 점 5×5 — 은은한 라임 번짐만 살짝, 둥근 배경 박스 없음 */
+    indicatorDot: {
       position: 'absolute',
-      bottom: ORB_METRICS.glowBottom,
-      width: ORB_METRICS.glowWidth,
-      height: ORB_METRICS.glowHeight,
-      borderRadius: ORB_METRICS.glowHeight / 2,
-      backgroundColor: colors.limeDim,
-    },
-    indicatorGlowShadow: {
-      shadowColor: colors.lime,
-      shadowOpacity: 0.55,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 0 },
-    },
-    indicatorBar: {
-      position: 'absolute',
-      bottom: ORB_METRICS.underlineBottom,
-      width: ORB_METRICS.underlineWidth,
-      height: ORB_METRICS.underlineHeight,
-      borderRadius: ORB_METRICS.underlineHeight / 2,
+      bottom: ORB_METRICS.dotBottom,
+      width: ORB_METRICS.dotSize,
+      height: ORB_METRICS.dotSize,
+      borderRadius: 99,
       backgroundColor: colors.limeInk,
+      shadowColor: colors.lime,
+      shadowOpacity: 0.5,
+      shadowRadius: 6,
+      shadowOffset: { width: 0, height: 0 },
     },
     orbSlot: {
       width: ORB_METRICS.slotWidth,
@@ -610,11 +615,15 @@ const makeStyles = () =>
     },
     railUnderline: {
       position: 'absolute',
-      bottom: 5,
-      width: ORB_METRICS.underlineWidth,
-      height: ORB_METRICS.underlineHeight,
-      borderRadius: ORB_METRICS.underlineHeight / 2,
+      bottom: 6,
+      width: ORB_METRICS.dotSize,
+      height: ORB_METRICS.dotSize,
+      borderRadius: 99,
       backgroundColor: colors.limeInk,
+      shadowColor: colors.lime,
+      shadowOpacity: 0.5,
+      shadowRadius: 6,
+      shadowOffset: { width: 0, height: 0 },
     },
     railOrb: {
       width: RAIL_WIDTH - 20,

@@ -4,7 +4,8 @@
  *  · 도크 5칸: `홈 · 구인구직 · [오브] · 채팅 · 마이`
  *    - `커뮤니티`·`도구` 는 탭 라우트(`(tabs)/community` · `(tabs)/tools`)로는 남아 있고 도크에는 그리지 않는다.
  *  · 활성 탭 표시는 풍선(알약 배경) 없이 **라임 아이콘·라임 라벨 + 아래 얇은 라임 언더라인 + 바닥 라임 글로우**만.
- *  · 가운데 오브가 도크 윗선 위로 살짝 솟아 있고(ORB_METRICS.rise), 누르면 5줄 퀵 액션 메뉴가 아래→위로 올라온다.
+ *  · 가운데 오브가 도크 윗선 위로 17pt 솟아 있고(ORB_METRICS.rise), 누르면 5줄 퀵 액션 메뉴가 아래→위로 올라온다.
+ *  · 오브는 도크 정중앙(화면 정중앙)에 선다 — orbCenterX === dockCenterX === orbSlotCenterX.
  *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/orbDock.test.mjs`.
  */
 
@@ -46,26 +47,21 @@ export const DOCK_METRICS = {
 
 /**
  * 오브 · 언더라인 · 글로우 크기 (단위 pt)
- *  · 오브 지름 58 · 도크 윗선 위로 12 솟는다 (도크 높이 62 기준)
- *  · 스크롤로 도크가 줄면(compact 50) 오브는 48 로 줄며 6 만큼만 솟는다 — 48 미만으로는 줄이지 않는다
+ *  · 오브 지름 62 · 도크 윗선 위로 17 솟는다 (도크 높이 62 기준 — `IMG_5392` 비율)
+ *  · 스크롤로 도크가 줄면(compact 50) 오브는 48 로 줄며 8 만큼만 솟는다 — 48 미만으로는 줄이지 않는다
  */
 export const ORB_METRICS = {
-  size: 58,
-  rise: 12,
+  size: 62,
+  rise: 17,
   miniSize: 48,
-  miniRise: 6,
+  miniRise: 8,
   /** 오브 자리(5칸 중 가운데) 너비 */
-  slotWidth: 68,
-  /** 활성 탭 아래 얇은 라임 언더라인 */
-  underlineWidth: 18,
-  underlineHeight: 3,
-  underlineBottom: 8,
-  /** 활성 탭 바닥에 은은하게 번지는 라임 글로우 */
-  glowWidth: 62,
-  glowHeight: 18,
-  glowBottom: 3,
-  /** 오브 둘레의 호흡 글로우 */
-  haloSize: 74,
+  slotWidth: 72,
+  /** 활성 탭 아래 작은 라임 점 (지름 5 · 막대·알약 풍선 없음 — 2026-12-31 대표님 "원래있던 점이 더 예뻐") */
+  dotSize: 5,
+  dotBottom: 9,
+  /** 오브 둘레의 호흡 글로우 — 방사형 그라디언트 PNG 지름 (가장자리 alpha 0) */
+  haloSize: 108,
   /** 스크롤 축소: 도크 높이 62 → 50 (48 미만 금지) */
   compactHeight: 50,
   expandedHeight: 62,
@@ -103,6 +99,36 @@ export function dockHeight(compact: boolean): number {
 /** 도크 아래 여백(dockBottomSpace)을 아는 상태에서, 오브 아래 모서리가 화면 바닥에서 떠 있는 거리 */
 export function orbBottomOffset(bottomSpace: number, compact: boolean): number {
   return bottomSpace + dockHeight(compact) - orbSize(compact) + orbRise(compact);
+}
+
+/**
+ * 도크 알약 안쪽 여백 — `TabBar` 의 dock(paddingHorizontal: 4, borderWidth: 1)과 dockWrap 좌우 여백(16)과 같은 값.
+ * `plusMenuLayout.ts` 가 orbDock 을 가져다 쓰므로 순환 import 를 피해 숫자만 여기 둔다 (plusMenuLayout.test 가 동일성 검사).
+ */
+export const DOCK_GEOM = {
+  side: 16,
+  padX: 4,
+  border: 1,
+} as const;
+
+/** 화면 기준 도크 알약의 가운데 x (px) — 좌우 여백이 같아 화면 정중앙 */
+export function dockCenterX(winW: number): number {
+  return winW / 2;
+}
+
+/** 도크 안 오브 빈 칸(5칸 중 가운데)의 가운데 x (px) — 좌우 두 탭(홈·구인구직 / 채팅·마이)이 같아 도크 정중앙 */
+export function orbSlotCenterX(winW: number): number {
+  const dockW = winW - DOCK_GEOM.side * 2;
+  const innerW = dockW - DOCK_GEOM.border * 2 - DOCK_GEOM.padX * 2;
+  const tabs = DOCK_TAB_NAMES.length;
+  const tabW = (innerW - ORB_METRICS.slotWidth) / tabs;
+  const slotLeft = DOCK_GEOM.side + DOCK_GEOM.border + DOCK_GEOM.padX + tabW * (tabs / 2);
+  return slotLeft + ORB_METRICS.slotWidth / 2;
+}
+
+/** 오브가 그려지는 래퍼(좌우 꽉 찬 가운데 정렬)의 가운데 x (px) — 화면 정중앙과 같다 */
+export function orbCenterX(winW: number): number {
+  return winW / 2;
 }
 
 /** 퀵 액션 메뉴 판의 바닥(화면 바닥 기준) — 도크 위 14pt */
@@ -178,15 +204,17 @@ export function orbMenuTotalMs(count: number = ORB_QUICK_ACTIONS.length): number
   return (count - 1) * ORB_MENU_MOTION.staggerMs + ORB_MENU_MOTION.durationMs;
 }
 
-/** 퀵 액션 메뉴 판 크기 — 머리글(34) + 이동 2줄 + 쓰기 3줄(줄 52 + 그룹 머리 26) + 여백 */
+/** 퀵 액션 메뉴 판 크기 — 맨 위 검색 바(44) + 이동 2줄 + 쓰기 3줄(줄 52 + 그룹 머리 26) + 여백 */
 export const ORB_MENU_METRICS = {
   rowHeight: 52,
   rowGap: 4,
   rowIcon: 34,
   rowIconGlyph: 18,
   groupHead: 26,
-  head: 38,
-  panelPadTop: 6,
+  /** 맨 위 검색 바 + 닫기(X) 한 줄 */
+  head: 44,
+  searchHeight: 38,
+  panelPadTop: 4,
   panelPadBottom: 10,
   panelGapAboveDock: ORB_MENU_GAP_ABOVE,
   radius: 26,
