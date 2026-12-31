@@ -389,6 +389,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   // 두 점 측정 상태
   private var measurePoints: [SIMD3<Float>] = []
   private let overlayRoot = SCNNode()
+  // 빌드 31 · AR 커버리지 표시 — 이미 찍은 표면 조각만 라임색으로 그리는 노드 (overlayRoot 와 따로 둠 — 줄자 표시가 지우지 않게)
+  private let coverageOverlay = WalkCoverageOverlay()
 
   // MARK: - init
 
@@ -404,6 +406,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     let scene = SCNScene()
     arView.scene = scene
     scene.rootNode.addChildNode(overlayRoot)
+    scene.rootNode.addChildNode(coverageOverlay.root)
     arView.session.delegate = self
     addSubview(arView)
 
@@ -621,6 +624,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     // LiDAR 메시 — AR 위치와 같은 월드 좌표계의 ARMeshAnchor 를 받는다 (지원 기기 + 요청 시에만)
     meshAnchors.removeAll()
     surfaceCoverage.reset()
+    coverageOverlay.reset()
     meshCaptureActive = false
     if meshRequested, mode == "walk", WalkCaptureView.lidarMeshSupported {
       config.sceneReconstruction = .mesh
@@ -650,6 +654,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   private func stopCapture() {
     walkRunning = false
     stopMotionGuide()
+    coverageOverlay.reset()
     engineToken += 1
     arView.session.pause()
     arRunning = false
@@ -1075,9 +1080,15 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       guideRelYaw = WalkCoverage.relativeYaw(startHeading: start, heading: guideHeading)
     }
     guidePitch = WalkCoverage.pitchDegrees(of: frame.camera.transform)
+    // 빌드 31 · 계단 구역 판정을 먼저 갱신 — 계단 표면(detail)은 계단 구역에서 완화 기준(50°·2.4m)으로 찍힘을 인정한다
+    _ = stairDetector.update(pos: pos, now: now)
     // 빌드 26 · LiDAR 표면 판정 — 안에서 0.5s/1s/0.15s 간격으로 나눠 돌린다
     if meshCaptureActive {
-      surfaceCoverage.tick(frame: frame, session: session, now: now)
+      surfaceCoverage.tick(frame: frame, session: session, now: now, stairActive: stairDetector.isStairZone(now: now))
+      // 빌드 31 · AR 커버리지 표시 — 기준을 채운 조각만 라임색으로 그린다 (revision 바뀔 때만 · 0.4초 간격)
+      coverageOverlay.update(revision: surfaceCoverage.revision, now: now, camPos: pos) { limit, cam in
+        self.surfaceCoverage.coveredDisplayCells(limit: limit, camPos: cam)
+      }
       let pending = surfaceCoverage.pendingCounts()
       if pending.detail > 0,
         let target = surfaceCoverage.nearestTarget(
@@ -1096,7 +1107,6 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
         surfaceHasDetail = false
       }
     }
-    _ = stairDetector.update(pos: pos, now: now)
     if let base = guideStartPos {
       guideLevel = Int(((pos.y - base.y) / WalkCoverage.levelHeight).rounded(.down))
     }
@@ -1207,6 +1217,7 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     pendingCoverageSector = -1
     lastCoveragePayload = nil
     surfaceCoverage.reset()
+    coverageOverlay.reset()
     stairDetector.reset()
     surfaceDetailPending = 0
     surfaceHasDetail = false

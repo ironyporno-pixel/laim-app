@@ -177,15 +177,28 @@ export const SURFACE_GRADE_RULES: Record<CoverageGrade, { frames: number; maxAng
   skip: { frames: 1, maxAngleDeg: 80, maxDistM: 6 },
 };
 
-/** 이 표면 조각을 등급 기준으로 "찍었다" 고 볼 수 있는지 (본 횟수 · 가장 잘 본 입사각 · 가장 가까운 거리) */
+/**
+ * 빌드 31 · 계단 구역 완화 기준 — 계단 단·디딤판은 단차·꺾임 때문에 detail 등급이 되는데,
+ * 계단을 오르며 위에서 내려다보면 입사각이 35°를 넘기 쉽고 거리가 멀어진다.
+ * 계단 구역에 있는 동안(단차를 연달아 지나는 중 + 1.5초)은 detail 조각을 이 기준까지 인정한다.
+ * (Swift `WalkCoverageRules.stairDetailMaxAngleDeg · stairDetailMaxDistM` 과 같은 값)
+ */
+export const STAIR_DETAIL_RELAX = { maxAngleDeg: 50, maxDistM: 2.4 } as const;
+
+/** 이 표면 조각을 등급 기준으로 "찍었다" 고 볼 수 있는지 (본 횟수 · 가장 잘 본 입사각 · 가장 가까운 거리)
+ *  · opts.stair 가 true 면 detail 조각에만 계단 완화 기준(50° · 2.4m)을 쓴다 */
 export function surfaceCovered(
   grade: CoverageGrade,
   obs: { frames: number; bestAngleDeg: number; minDistM: number },
+  opts?: { stair?: boolean },
 ): boolean {
   const r = SURFACE_GRADE_RULES[grade];
   if (!obs || obs.frames < r.frames) return false;
-  if (obs.bestAngleDeg > r.maxAngleDeg) return false;
-  if (obs.minDistM > r.maxDistM) return false;
+  const stairRelax = !!opts?.stair && grade === 'detail';
+  const maxAngle = stairRelax ? STAIR_DETAIL_RELAX.maxAngleDeg : r.maxAngleDeg;
+  const maxDist = stairRelax ? STAIR_DETAIL_RELAX.maxDistM : r.maxDistM;
+  if (obs.bestAngleDeg > maxAngle) return false;
+  if (obs.minDistM > maxDist) return false;
   return true;
 }
 
