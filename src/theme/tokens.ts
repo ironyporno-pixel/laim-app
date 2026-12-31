@@ -65,6 +65,8 @@ export interface Palette {
   /** 오브 퀵 액션 메뉴 판 바탕 · 테두리 */
   dockPanel: string;
   dockPanelBorder: string;
+  /** 도크 뒤 그라데이션 스크림의 바탕색(스킨 배경색 계열) — 검정 0%→88%→100% · 화이트는 미색 계열 (2027-01-01) */
+  dockScrim: string;
 }
 
 const BLACK_LIME: Palette = {
@@ -107,6 +109,7 @@ const BLACK_LIME: Palette = {
   dockRim: 'rgba(200,255,62,0.55)',
   dockPanel: 'rgba(10,18,13,0.90)',
   dockPanelBorder: 'rgba(200,255,62,0.20)',
+  dockScrim: '#050608',
 };
 
 const WHITE_LIME: Palette = {
@@ -151,6 +154,7 @@ const WHITE_LIME: Palette = {
   dockRim: 'rgba(255,255,255,0.95)',
   dockPanel: 'rgba(255,255,255,0.94)',
   dockPanelBorder: 'rgba(60,48,28,0.12)',
+  dockScrim: '#F1EADB',
 };
 
 const LASER: Palette = {
@@ -194,6 +198,7 @@ const LASER: Palette = {
   dockRim: 'rgba(200,255,62,0.55)',
   dockPanel: 'rgba(10,12,12,0.90)',
   dockPanelBorder: 'rgba(200,255,62,0.20)',
+  dockScrim: '#050608',
 };
 
 /* ───────────── 테마 상태 (구독 가능한 작은 스토어) ───────────── */

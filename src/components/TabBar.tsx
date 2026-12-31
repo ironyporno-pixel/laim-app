@@ -36,6 +36,7 @@ import {
   type OrbQuickKey,
 } from '@/domain/orbDock';
 import { DOCK_SIDE, DOCK_WRAP_PAD_TOP, dockBottomSpace } from '@/domain/plusMenuLayout';
+import { buildDockScrim } from '@/domain/dockScrim';
 import { RAIL_WIDTH } from '@/domain/layout';
 import { useHomeCommandFlow } from '@/hooks/useHomeCommandFlow';
 import { useLayout } from '@/hooks/useLayout';
@@ -108,6 +109,10 @@ function ChatBadge({ count, reduceMotion }: { count: number; reduceMotion: boole
  *  · 2027-01-01 대표님 "내려가면서 사이즈 줄어드는것도 불필요" — 스크롤 축소(62→50) 제거.
  *    도크 62 · 오브 62 · 아이콘 18 · 라벨 10 · 배지 14 · 점 4 는 스크롤과 무관하게 항상 이 크기로 고정이다.
  *  · 넓은 화면(≥900 · 태블릿)은 왼쪽 세로 레일 + 같은 오브 메뉴.
+ *  · 2027-01-01 대표님 — 스크롤 글씨가 유리 도크 뒤로 비치지 않게, 도크를 불투명하게 막지 않고
+ *    **도크 밑에 스킨 배경색 계열의 그라데이션 스크림 한 겹**(`dock-scrim` · `buildDockScrim`)을 깐다.
+ *    도크 윗선 56pt 위(오브 꼭대기 위 39pt)에서 투명 → 도크 윗선 88% → 화면 맨 아래(세이프 에어리어) 100%. 유리·림·
+ *    도크 높이(62)는 그대로다. `pointerEvents="none"` 이라 스크롤·탭 터치를 가로채지 않는다.
  */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
   // 스킨(black-lime ↔ white-lime)이 바뀌면 도크 유리 바탕·글씨 색을 다시 그린다
@@ -328,6 +333,12 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   }, [headerOverlay, settingsOpen, flushPendingCommand]);
 
   const bottomSpace = dockBottomSpace(insets.bottom);
+  /**
+   * 도크 뒤 그라데이션 스크림 — 스킨(colors.dockScrim)과 도크 아래 여백에 맞춰 다시 계산한다.
+   * `colors` 는 프록시라 React Compiler 가 일반 식을 메모하면 스킨이 바뀌어도 첫 스킨 색이 남는다
+   * (도크 스타일을 `useThemedStyles` 로 다시 만드는 것과 같은 이유) — 스크림도 스킨 버전에 묶는다.
+   */
+  const scrim = useThemedStyles(() => buildDockScrim(bottomSpace, colors.dockScrim));
 
   /** 왼쪽 레일 (넓은 화면) — 하단 도크는 그리지 않는다 */
   const railEl = layout.rail ? (
@@ -357,6 +368,17 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       {railEl}
       {layout.rail ? null : (
         <View style={[styles.dockWrap, { paddingBottom: bottomSpace }]} pointerEvents="box-none">
+          {/* 도크 뒤 그라데이션 스크림 — 스크롤 글씨가 도크에 닿기 전에 자연스럽게 가라앉아 유리 너머로 비치지 않는다.
+              도크보다 먼저 그려 뒤에 깔리고, 터치는 그대로 통과시킨다(pointerEvents none). */}
+          <LinearGradient
+            testID="dock-scrim"
+            pointerEvents="none"
+            colors={scrim.colors}
+            locations={scrim.locations}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={[styles.dockScrim, { height: scrim.height }]}
+          />
           <View
             testID="laim-dock"
             style={[
@@ -486,6 +508,16 @@ const makeStyles = () =>
       paddingHorizontal: DOCK_SIDE,
       paddingTop: DOCK_WRAP_PAD_TOP,
       backgroundColor: 'transparent',
+    },
+    /**
+     * 도크 뒤 그라데이션 스크림 — 화면 맨 아래에 붙어 도크 윗선보다 위까지 올라온다(height 는 buildDockScrim).
+     * 좌우는 화면 끝까지 꽉 차게 두고(도크 좌우 여백 16 밖으로 스크롤 글씨가 새지 않게), 터치는 받지 않는다.
+     */
+    dockScrim: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
     },
     /** 유리 알약 — 높이·모서리 고정 (스크롤 축소 없음 · 항상 62pt) */
     dock: {
