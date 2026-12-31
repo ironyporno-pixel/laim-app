@@ -856,9 +856,16 @@ export function buildRoadviewStitchHtml(job: RoadviewStitchJob): string {
 /**
  * WebView 안에서 도는 자동 로드뷰 스티칭 스크립트.
  *  · 프레임마다 카메라 자세(rot)로 결과 equirect 픽셀을 정면 투영(forward splat)한다 —
- *    각 프레임이 덮는 각도 창만 훑고, 결과 픽셀마다 「카메라 정면에 가장 가까운 프레임」(깊이 d 최대)을 고른다.
+ *    각 프레임이 덮는 각도 창만 훑고, 겹치는 픽셀은 「가중 평균」으로 부드럽게 섞는다(페더링):
+ *      ① 가장자리 페더 — 프레임 테두리(u·v 가 0 또는 sw/sh 에 가까울수록)에서 가중치를 낮춘다
+ *      ② 중심 가중 — 화각 가운데에서 먼(원근 왜곡이 큰) 픽셀일수록 낮춘다
+ *      ③ 기울기 가중 — 롤(세로 사진의 오른쪽이 기울어진 정도)·위아래로 든 피치가 클수록 낮춘다
+ *    → 프레임 경계에서 d 가 가장 큰 프레임 하나로 뚝 바뀌던 세로 이음새가 사라진다.
  *  · 프레임 밝기는 가운데 띠 평균을 중앙값에 맞춘다(0.85~1.2배) — 프레임 사이 노출 차이 완화
- *  · 프레임이 하나도 안 덮은 픽셀(천장·바닥 구멍 등)은 같은 세로줄의 가까운 색을 위·아래로 늘여 채운다
+ *  · 프레임이 하나도 안 덮은 픽셀(천장·바닥 구멍 등)은 세로줄을 그대로 늘여 채우지 않고,
+ *    경계 픽셀에서 시작해 가로로 부드럽게 번진 저주파 색(가까운 번짐 → 먼 번짐)으로 이어 준다 —
+ *    날카로운 세로 줄무늬가 생기지 않는다.
+ *  · 메모리: 누적 버퍼(sumR/G/B/W Float32Array 4개) + 덮음 표시(Uint8Array 1개) 만 쓴다.
  *  · 결과: window.ReactNativeWebView.postMessage({type:'spot', index, dataUrl, width, height})
  *           진행: {type:'progress', phase:'decode'|'render', done, total} · 실패: {type:'error', message}
  */
@@ -906,8 +913,11 @@ async function run(){
       }
     }
     var fwd = [-r[6], -r[7], -r[8]];
+    // 기울기 가중 — 세로 사진의 오른쪽(카메라 +Y)이 월드 위쪽에서 기울어진 롤 · 앞이 위·아래를 보는 피치
+    var tilt = (1 - 0.65 * Math.abs(r[4])) * (1 - 0.2 * Math.abs(fwd[1]));
+    if (tilt < 0.3) tilt = 0.3;
     src.push({ data: id.data, sw: sw, sh: sh, rot: r, ax: fd.ax, ay: fd.ay, gain: 1,
-      lum: n > 0 ? sum / n : 1, fx: fwd[0], fy: fwd[1], fz: fwd[2],
+      lum: n > 0 ? sum / n : 1, fx: fwd[0], fy: fwd[1], fz: fwd[2], tilt: tilt,
       thetaF: Math.atan2(fwd[0] * rx + fwd[2] * rz, fwd[0] * hx + fwd[2] * hz),
       phiF: Math.asin(Math.max(-1, Math.min(1, fwd[1]))) });
     img = null;
@@ -923,14 +933,15 @@ async function run(){
     }
   }
   var N = W * H;
-  var best = new Float32Array(N);
-  var out = new Uint8ClampedArray(N * 4);
+  var cov = new Uint8Array(N); // 프레임이 덮은 픽셀 (1 = 관측됨)
+  var sumR = new Float32Array(N), sumG = new Float32Array(N), sumB = new Float32Array(N), sumW = new Float32Array(N);
   var cosT = new Float32Array(W), sinT = new Float32Array(W);
   // 왼쪽 끝(x=0)이 정면(θ=0), 오른쪽으로 + — 스윕 파노라마(tourSweep)·RoadviewTourViewer·tourStore yaw 규약과 같다
   for (x = 0; x < W; x++){
     var th = ((x + 0.5) / W) * 2 * Math.PI;
     cosT[x] = Math.cos(th); sinT[x] = Math.sin(th);
   }
+  var EDGE_U = 0.14, EDGE_V = 0.12; // 가장자리 페더 폭 (프레임 가로·세로 비율)
   for (k = 0; k < src.length; k++){
     var f = src[k];
     var data = f.data, sw = f.sw, sh = f.sh, rot = f.rot;
@@ -967,8 +978,15 @@ async function run(){
         var v = (0.5 + f.ay * vx / d) * sh;
         if (u < 0 || u > sw - 1 || v < 0 || v > sh - 1) continue;
         var idx = y * W + xi;
-        if (d <= best[idx]) continue;
-        best[idx] = d;
+        cov[idx] = 1;
+        // 가중치 = 가장자리 페더 × 중심 가중 × 기울기
+        var eu = u < sw - 1 - u ? u : sw - 1 - u;
+        var ev = v < sh - 1 - v ? v : sh - 1 - v;
+        var tu = eu / (sw * EDGE_U); if (tu > 1) tu = 1;
+        var tv = ev / (sh * EDGE_V); if (tv > 1) tv = 1;
+        var we = (0.08 + 0.92 * tu * tu * (3 - 2 * tu)) * (0.08 + 0.92 * tv * tv * (3 - 2 * tv));
+        var nu = (u / sw - 0.5) * 2, nv = (v / sh - 0.5) * 2;
+        var wt = f.tilt * we / (1 + 1.3 * (nu * nu + nv * nv));
         var ux = u | 0, vx0 = v | 0;
         var ux1 = ux + 1 < sw ? ux + 1 : ux;
         var vy1 = vx0 + 1 < sh ? vx0 + 1 : vx0;
@@ -976,33 +994,120 @@ async function run(){
         var p00 = (vx0 * sw + ux) * 4, p10 = (vx0 * sw + ux1) * 4;
         var p01 = (vy1 * sw + ux) * 4, p11 = (vy1 * sw + ux1) * 4;
         var w00 = (1 - fu) * (1 - fv), w10 = fu * (1 - fv), w01 = (1 - fu) * fv, w11 = fu * fv;
-        var o = idx * 4, gain = f.gain;
-        out[o] = (data[p00] * w00 + data[p10] * w10 + data[p01] * w01 + data[p11] * w11) * gain;
-        out[o + 1] = (data[p00 + 1] * w00 + data[p10 + 1] * w10 + data[p01 + 1] * w01 + data[p11 + 1] * w11) * gain;
-        out[o + 2] = (data[p00 + 2] * w00 + data[p10 + 2] * w10 + data[p01 + 2] * w01 + data[p11 + 2] * w11) * gain;
-        out[o + 3] = 255;
+        var gw = f.gain * wt;
+        sumR[idx] += (data[p00] * w00 + data[p10] * w10 + data[p01] * w01 + data[p11] * w11) * gw;
+        sumG[idx] += (data[p00 + 1] * w00 + data[p10 + 1] * w10 + data[p01 + 1] * w01 + data[p11 + 1] * w11) * gw;
+        sumB[idx] += (data[p00 + 2] * w00 + data[p10 + 2] * w10 + data[p01 + 2] * w01 + data[p11 + 2] * w11) * gw;
+        sumW[idx] += wt;
       }
     }
     post({ type: 'progress', phase: 'render', done: k + 1, total: src.length });
   }
-  // 빈 픽셀(위·아래 구멍) — 같은 세로줄의 가까운 색을 위로·아래로 늘여 채운다
+  // 가중 평균으로 확정 (cov 밖의 빈 픽셀은 아래에서 채운다)
+  var out = new Uint8ClampedArray(N * 4);
+  var gR = 0, gG = 0, gB = 0, gN = 0;
+  for (y = 0; y < H; y++){
+    var rowBase = y * W;
+    for (x = 0; x < W; x++){
+      var ii = rowBase + x;
+      if (!cov[ii]) continue;
+      var ww = sumW[ii];
+      var oo = ii * 4;
+      if (ww > 0){
+        var cr = sumR[ii] / ww, cg = sumG[ii] / ww, cb = sumB[ii] / ww;
+        out[oo] = cr; out[oo + 1] = cg; out[oo + 2] = cb;
+        gR += cr; gG += cg; gB += cb; gN++;
+      }
+      out[oo + 3] = 255;
+    }
+  }
+  sumR = null; sumG = null; sumB = null; sumW = null;
+  // ── 안 찍힌 천장·바닥 채우기 ──
+  //  세로줄 색을 그대로 위·아래로 늘이던 방식은 줄무늬가 생긴다 → ① 먼저 세로 방향으로
+  //  가장 가까운 관측 픽셀 색을 채우고(위·아래 둘 다 있으면 거리 비율로 선형 혼합)
+  //  ② 관측에서 멀어진 거리에 따라 가로로 부드럽게 번진 색(가까운 번짐 R1 → 먼 번짐 R2)으로
+  //  서서히 바꾼다 — 날카로운 세로 줄무늬 없이 저주파 색으로 이어진다.
+  var meanR = gN > 0 ? gR / gN : 128, meanG = gN > 0 ? gG / gN : 128, meanB = gN > 0 ? gB / gN : 128;
+  var R1 = Math.max(3, Math.round(W / 36));
+  var R2 = Math.max(R1 * 2, Math.round(W / 9));
+  function smooth(t){ return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t); }
+  var dCov = new Uint16Array(N); // 관측 안 된 픽셀 — 가장 가까운 관측까지 세로 거리(px)
+  var upDist = new Uint16Array(N); // 관측 안 된 픽셀 — 위쪽 관측까지 거리(px)
+  var noData = 30000;
   for (x = 0; x < W; x++){
-    var have = false;
+    var yA = -1;
     for (y = 0; y < H; y++){
-      var ii = (y * W + x) * 4;
-      if (best[y * W + x] > 0){ have = true; }
-      else if (have){
-        var pa = ((y - 1) * W + x) * 4;
-        out[ii] = out[pa]; out[ii + 1] = out[pa + 1]; out[ii + 2] = out[pa + 2]; out[ii + 3] = 255;
+      var ia = y * W + x;
+      if (cov[ia]){ yA = y; continue; }
+      if (yA >= 0) upDist[ia] = y - yA;
+    }
+    var yB = -1; // 이 세로줄에서 아래쪽으로 가장 가까운 관측 행
+    for (y = H - 1; y >= 0; y--){
+      var ib = y * W + x;
+      if (cov[ib]){ yB = y; continue; }
+      var ob = ib * 4;
+      var up = upDist[ib]; // 위쪽으로 가장 가까운 관측까지 거리 (0 = 위에 관측 없음)
+      if (yB < 0){
+        if (up > 0){
+          var oa0 = ((y - up) * W + x) * 4;
+          out[ob] = out[oa0]; out[ob + 1] = out[oa0 + 1]; out[ob + 2] = out[oa0 + 2]; out[ob + 3] = 255;
+          dCov[ib] = up;
+        } else {
+          dCov[ib] = noData; // 이 세로줄은 관측이 하나도 없다 — 전체 평균색
+          out[ob] = meanR; out[ob + 1] = meanG; out[ob + 2] = meanB; out[ob + 3] = 255;
+        }
+        continue;
+      }
+      var obb = (yB * W + x) * 4;
+      if (up === 0){
+        out[ob] = out[obb]; out[ob + 1] = out[obb + 1]; out[ob + 2] = out[obb + 2]; out[ob + 3] = 255;
+        dCov[ib] = yB - y;
+      } else {
+        var dd = yB - y;
+        var oaa = ((y - up) * W + x) * 4;
+        var tt = up / (up + dd);
+        out[ob] = out[oaa] * (1 - tt) + out[obb] * tt;
+        out[ob + 1] = out[oaa + 1] * (1 - tt) + out[obb + 1] * tt;
+        out[ob + 2] = out[oaa + 2] * (1 - tt) + out[obb + 2] * tt;
+        out[ob + 3] = 255;
+        dCov[ib] = up < dd ? up : dd;
       }
     }
-    have = false;
-    for (y = H - 1; y >= 0; y--){
-      var jj = (y * W + x) * 4;
-      if (best[y * W + x] > 0){ have = true; }
-      else if (have){
-        var pb = ((y + 1) * W + x) * 4;
-        out[jj] = out[pb]; out[jj + 1] = out[pb + 1]; out[jj + 2] = out[pb + 2]; out[jj + 3] = 255;
+  }
+  // 가로 번짐 — 한 줄을 원형(좌우 끝이 이어짐)으로 상자 번짐 3번
+  var rowBuf = new Float32Array(W), blurA = new Float32Array(W), blurB = new Float32Array(W);
+  var preBuf = new Float64Array(W + 1);
+  function boxRow(src, r, dst){
+    var jj, sum = 0;
+    preBuf[0] = 0;
+    for (jj = 0; jj < W; jj++){ sum += src[jj]; preBuf[jj + 1] = sum; }
+    var span = 2 * r + 1, total = sum;
+    for (jj = 0; jj < W; jj++){
+      var lo = jj - r, hi = jj + r, val;
+      if (lo < 0) val = preBuf[hi + 1] + (total - preBuf[W + lo]);
+      else if (hi >= W) val = (preBuf[W] - preBuf[lo]) + preBuf[hi - W + 1];
+      else val = preBuf[hi + 1] - preBuf[lo];
+      dst[jj] = val / span;
+    }
+  }
+  for (y = 0; y < H; y++){
+    var baseRow = y * W, hole = false;
+    for (x = 0; x < W; x++){ if (!cov[baseRow + x]){ hole = true; break; } }
+    if (!hole) continue;
+    for (var ch = 0; ch < 3; ch++){
+      for (x = 0; x < W; x++){ rowBuf[x] = out[(baseRow + x) * 4 + ch]; }
+      boxRow(rowBuf, R1, blurA); boxRow(blurA, R1, blurB); boxRow(blurB, R1, blurA); // 가까운 번짐 R1
+      var nearB = blurA;
+      boxRow(rowBuf, R2, blurB); boxRow(blurB, R2, blurA); boxRow(blurA, R2, blurB); // 먼 번짐 R2
+      var farB = blurB;
+      for (x = 0; x < W; x++){
+        var ip = baseRow + x;
+        if (cov[ip]) continue;
+        var dc = dCov[ip];
+        var t1 = smooth(dc / R1), t2 = smooth(dc / R2);
+        var v0 = out[ip * 4 + ch];
+        var v1 = v0 * (1 - t1) + nearB[x] * t1;
+        out[ip * 4 + ch] = v1 * (1 - t2) + farB[x] * t2;
       }
     }
   }

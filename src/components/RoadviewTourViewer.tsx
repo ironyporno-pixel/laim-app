@@ -36,10 +36,31 @@ import {
  *  · 일반 사진은 화면에 맞춰 보여 주고, 화살표는 같은 방식으로 사진 위에 놓인다.
  *  · 화살표(yawDeg)는 사진의 정면(가운데)이 0° 기준 — 보고 있는 방향(화면 가운데)의 각도로
  *    「+ 화살표 놓기」를 누르면 그 자리에 다음 지점으로 가는 화살표가 생긴다.
- *  · 화살표를 누르면 살짝 확대되며 페이드로 다음 지점으로 이동한다.
+ *  · 화살표를 누르면 이전 화면을 그대로 덮은 채 새 파노라마가 로드되면 짧게 크로스페이드로 이동한다
+ *    (검은 화면 없음). 화살표로 이어진 지점·앞뒤 지점 파노라마는 미리 불러 두고 미리 디코드한다.
  */
 
 const ZOOM_STEPS = [1, 1.35, 1.8];
+/** 지점 이동 중 이전 화면을 그대로 덮는 고스트 스냅숏 */
+type GhostSnap = {
+  uri: string;
+  /** 직전 스크롤 위치(px, 가로) */
+  offset: number;
+  imageW: number;
+  imageH: number;
+  contentW: number;
+  imgLeft0: number;
+  imageTop: number;
+  copies: number;
+};
+
+/** 안내를 한 줄 칩에 넣을 짧은 이름 — 상세 카드 제목(title)은 길어도 칩은 접히지 않게 */
+function gapChipLabel(g: TourGap): string {
+  if (g.title === '360°가 덜 찬 지점') return '360° 덜 참';
+  if (g.title === '프레임이 부족한 지점') return '프레임 부족';
+  if (g.title === '시작 쪽 안 찍힌 구간' || g.title === '마무리 쪽 안 찍힌 구간') return '안 찍힌 구간';
+  return g.title;
+}
 
 const HAPTIC_TICK = () => {
   if (Platform.OS !== 'web') {
@@ -89,12 +110,19 @@ export function RoadviewTourViewer({
   const [notice, setNotice] = useState<string | null>(null);
   const [win, setWin] = useState({ width: 390, height: 700 });
   const [ratio, setRatio] = useState(0);
+  /** 안 찍힌 곳 안내 — 기본은 한 줄 칩, 누르면 상세 카드로 펼친다 */
+  const [gapOpen, setGapOpen] = useState(false);
+  /** 지점 이동 중 새 파노라마가 로드될 때까지 이전 화면을 덮는 고스트 */
+  const [ghost, setGhost] = useState<GhostSnap | null>(null);
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const offsetRef = useRef(0);
   const geometryRef = useRef({ contentW: 1, originX: 0, imageW: 1 });
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fade = useRef(new Animated.Value(1)).current;
+  const ghostTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 고스트가 아직 떠 있는지(새 파노라마 로드 전) — onLoad 가 오면 크로스페이드로 걷는다 */
+  const pendingReveal = useRef(false);
+  const ghostOpacity = useRef(new Animated.Value(1)).current;
   const jumpScale = useRef(new Animated.Value(1)).current;
   const pulse = useRef(new Animated.Value(0)).current;
 
@@ -121,8 +149,15 @@ export function RoadviewTourViewer({
     setSpotId((cur) => (cur && tour.spots.some((s) => s.id === cur) ? cur : first));
     setZoomIdx(0);
     setConnectOpen(false);
+    setGapOpen(false);
     setNotice(null);
-    fade.setValue(1);
+    setGhost(null);
+    pendingReveal.current = false;
+    if (ghostTimer.current) {
+      clearTimeout(ghostTimer.current);
+      ghostTimer.current = null;
+    }
+    ghostOpacity.setValue(1);
     jumpScale.setValue(1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, tour?.id]);
@@ -143,6 +178,7 @@ export function RoadviewTourViewer({
   useEffect(
     () => () => {
       if (noticeTimer.current) clearTimeout(noticeTimer.current);
+      if (ghostTimer.current) clearTimeout(ghostTimer.current);
     },
     [],
   );
@@ -153,13 +189,69 @@ export function RoadviewTourViewer({
     noticeTimer.current = setTimeout(() => setNotice(null), 2200);
   }, []);
 
-  // 지점이 바뀌면 비율·스크롤을 새로 잡는다
+  /** 새 파노라마가 로드되면(또는 오래 걸리면) 고스트를 짧게 걷어 낸다 — 지점 이동 중 검은 화면 방지 */
+  const revealGhost = useCallback(() => {
+    if (ghostTimer.current) {
+      clearTimeout(ghostTimer.current);
+      ghostTimer.current = null;
+    }
+    if (!pendingReveal.current) return;
+    pendingReveal.current = false;
+    Animated.timing(ghostOpacity, { toValue: 0, duration: 260, useNativeDriver: true }).start(({ finished }) => {
+      if (finished) setGhost(null);
+    });
+  }, [ghostOpacity]);
+
+  // 지점이 바뀌면 비율·스크롤을 새로 잡고, 펼쳐 둔 안내 카드는 접는다
   useEffect(() => {
     setRatio(current && current.width && current.height ? current.width / current.height : 0);
     offsetRef.current = 0;
+    setGapOpen(false);
   }, [current?.id]);
 
+  // 미리 불러올 이웃 지점 — 화살표로 이어진 지점(먼저 디코드) + 앞뒤 칩 지점(캐시만)
+  const neighborKey = useMemo(() => {
+    if (!visible || !live || !current) return '';
+    const idx = spots.findIndex((s) => s.id === current.id);
+    const linked = new Set<string>();
+    for (const l of current.links) linked.add(l.toSpotId);
+    linked.delete(current.id);
+    const cache = new Set<string>(linked);
+    if (idx > 0) cache.add(spots[idx - 1].id);
+    if (idx >= 0 && idx + 1 < spots.length) cache.add(spots[idx + 1].id);
+    cache.delete(current.id);
+    const decode = spots.filter((s) => linked.has(s.id) && s.photoUri).map((s) => s.photoUri).slice(0, 3);
+    const all = spots.filter((s) => cache.has(s.id) && s.photoUri).map((s) => s.photoUri);
+    return JSON.stringify({ decode, all });
+  }, [visible, live, current, spots]);
+
+  useEffect(() => {
+    if (!neighborKey) return;
+    let all: string[] = [];
+    try {
+      all = (JSON.parse(neighborKey) as { all: string[] }).all;
+    } catch {
+      return;
+    }
+    if (!all.length) return;
+    try {
+      const p = Image.prefetch(all, 'memory-disk');
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {
+      /* 미리 불러오기 실패는 무시 — 이동할 때 그때 불러온다 */
+    }
+  }, [neighborKey]);
+
   if (!visible || !live || !current) return null;
+
+  let preloadUris: string[] = [];
+  if (neighborKey) {
+    try {
+      preloadUris = (JSON.parse(neighborKey) as { decode: string[] }).decode;
+    } catch {
+      preloadUris = [];
+    }
+  }
 
   const loop = isLoopPhotoType(current.photoType);
   const stageW = Math.max(1, win.width);
@@ -203,19 +295,32 @@ export function RoadviewTourViewer({
     if (!nextId || nextId === current.id) return;
     HAPTIC_TICK();
     setConnectOpen(false);
-    Animated.parallel([
-      Animated.timing(fade, { toValue: 0, duration: 150, useNativeDriver: true }),
-      Animated.timing(jumpScale, { toValue: 1.12, duration: 150, useNativeDriver: true }),
-    ]).start(() => {
-      offsetRef.current = 0;
-      setSpotId(nextId);
-      setZoomIdx(0);
-      jumpScale.setValue(0.96);
-      Animated.parallel([
-        Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: true }),
-        Animated.timing(jumpScale, { toValue: 1, duration: 240, useNativeDriver: true }),
-      ]).start();
-    });
+    if (ghostTimer.current) {
+      clearTimeout(ghostTimer.current);
+      ghostTimer.current = null;
+    }
+    // 지금 보이는 화면을 그대로 덮는 고스트로 남긴다 — 새 파노라마가 로드되면 크로스페이드로 걷힌다
+    if (!pendingReveal.current) {
+      setGhost({
+        uri: current.photoUri,
+        offset: offsetRef.current,
+        imageW,
+        imageH,
+        contentW,
+        imgLeft0,
+        imageTop: Math.round((stageH - imageH) / 2),
+        copies,
+      });
+      ghostOpacity.setValue(1);
+    }
+    pendingReveal.current = true;
+    // 로드가 아주 늦어도 검은 화면에 갇히지 않게 — 이 시간이 지나면 고스트를 걷는다
+    ghostTimer.current = setTimeout(() => revealGhost(), 2500);
+    offsetRef.current = 0;
+    setSpotId(nextId);
+    setZoomIdx(0);
+    jumpScale.setValue(0.985);
+    Animated.timing(jumpScale, { toValue: 1, duration: 220, useNativeDriver: true }).start();
   };
 
   const addLinkTo = async (toSpotId: string) => {
@@ -321,7 +426,7 @@ export function RoadviewTourViewer({
           style={styles.stage}
           onLayout={(e) => setWin({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
         >
-          <Animated.View style={[styles.stageInner, { opacity: fade, transform: [{ scale: jumpScale }] }]}>
+          <Animated.View style={[styles.stageInner, { transform: [{ scale: jumpScale }] }]}>
             <ScrollView
               key={`${current.id}-${zoomIdx}-${effRatio.toFixed(2)}`}
               ref={scrollRef}
@@ -347,11 +452,16 @@ export function RoadviewTourViewer({
                     source={{ uri: current.photoUri }}
                     style={[styles.photo, { left: imgLeft0 + c * imageW, width: imageW, height: imageH, top: Math.round((stageH - imageH) / 2) }]}
                     contentFit="fill"
+                    cachePolicy="memory-disk"
                     transition={120}
                     onLoad={(e) => {
                       const w = e.source?.width ?? 0;
                       const h = e.source?.height ?? 0;
                       if (w > 0 && h > 0) setRatio(w / h);
+                      if (c === 0) revealGhost();
+                    }}
+                    onError={() => {
+                      if (c === 0) revealGhost();
                     }}
                   />
                 ))}
@@ -359,6 +469,46 @@ export function RoadviewTourViewer({
               </View>
             </ScrollView>
           </Animated.View>
+
+          {/* 지점 이동 중 — 새 파노라마가 로드될 때까지 이전 화면을 그대로 덮어 검은 화면을 없앤다 */}
+          {ghost ? (
+            <Animated.View pointerEvents="none" style={[styles.ghostLayer, { opacity: ghostOpacity }]}>
+              {Array.from({ length: ghost.copies }).map((_, c) => (
+                <Image
+                  key={`ghost-${c}`}
+                  source={{ uri: ghost.uri }}
+                  style={[
+                    styles.photo,
+                    {
+                      left: ghost.imgLeft0 + c * ghost.imageW - ghost.offset,
+                      top: ghost.imageTop,
+                      width: ghost.imageW,
+                      height: ghost.imageH,
+                    },
+                  ]}
+                  contentFit="fill"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                />
+              ))}
+            </Animated.View>
+          ) : null}
+
+          {/* 다음 지점 파노라마 미리 디코드 — 화살표로 이어진 지점(투명 레이어) */}
+          {preloadUris.length > 0 ? (
+            <View pointerEvents="none" style={styles.preloadLayer}>
+              {preloadUris.map((uri) => (
+                <Image
+                  key={`preload-${uri}`}
+                  source={{ uri }}
+                  style={{ width: stageW, height: stageH }}
+                  contentFit="fill"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                />
+              ))}
+            </View>
+          ) : null}
 
           {/* 위쪽: 현재 지점 · 나오기 */}
           <SafeAreaView edges={['top']} style={styles.topOverlay} pointerEvents="box-none">
@@ -385,46 +535,82 @@ export function RoadviewTourViewer({
               </View>
             ) : null}
             {shownGap ? (
-              <View style={styles.gapCard}>
-                <View style={styles.gapHead}>
-                  <Ionicons name="alert-circle-outline" size={18} color={colors.lime} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.gapTitle} numberOfLines={1}>
-                      {shownGap.floor ? `${shownGap.floor} · ` : ''}
-                      {shownGap.title}
-                    </Text>
-                    <Text style={styles.gapHint}>{shownGap.hint}</Text>
+              gapOpen ? (
+                <View style={styles.gapCard}>
+                  <View style={styles.gapHead}>
+                    <Ionicons name="alert-circle-outline" size={18} color={colors.lime} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.gapTitle} numberOfLines={1}>
+                        {shownGap.floor ? `${shownGap.floor} · ` : ''}
+                        {shownGap.title}
+                      </Text>
+                      <Text style={styles.gapHint}>{shownGap.hint}</Text>
+                    </View>
+                    <View style={styles.gapHeadBtns}>
+                      <PressableScale
+                        onPress={() => {
+                          HAPTIC_TICK();
+                          setGapOpen(false);
+                        }}
+                        style={styles.gapClose}
+                        haptic="light"
+                        accessibilityLabel="안내 접기"
+                      >
+                        <Ionicons name="chevron-up" size={16} color="#FFFFFF" />
+                      </PressableScale>
+                      <PressableScale
+                        onPress={() => void ignoreGap(shownGap.id)}
+                        style={styles.gapClose}
+                        haptic="light"
+                        accessibilityLabel="닫기 — 다시 안 띄우기"
+                      >
+                        <Ionicons name="close" size={16} color="#FFFFFF" />
+                      </PressableScale>
+                    </View>
                   </View>
-                  <PressableScale
-                    onPress={() => void ignoreGap(shownGap.id)}
-                    style={styles.gapClose}
-                    haptic="light"
-                    accessibilityLabel="닫기 — 다시 안 띄우기"
-                  >
-                    <Ionicons name="close" size={16} color="#FFFFFF" />
-                  </PressableScale>
-                </View>
-                <View style={styles.gapBtnRow}>
-                  <PressableScale
-                    onPress={() => void ignoreGap(shownGap.id)}
-                    style={[styles.gapGhost, busy && { opacity: 0.6 }]}
-                    haptic="light"
-                    disabled={busy}
-                  >
-                    <Ionicons name="eye-off-outline" size={14} color="#D9DDE1" />
-                    <Text style={styles.gapGhostText}>여기는 안 찍어요</Text>
-                  </PressableScale>
-                  {onReshoot ? (
-                    <PressableScale onPress={() => onReshoot(live.id)} style={styles.gapLime} haptic="medium">
-                      <Ionicons name="walk-outline" size={15} color={colors.onLime} />
-                      <Text style={styles.gapLimeText}>다시 찍으러 가기</Text>
+                  <View style={styles.gapBtnRow}>
+                    <PressableScale
+                      onPress={() => void ignoreGap(shownGap.id)}
+                      style={[styles.gapGhost, busy && { opacity: 0.6 }]}
+                      haptic="light"
+                      disabled={busy}
+                    >
+                      <Ionicons name="eye-off-outline" size={14} color="#D9DDE1" />
+                      <Text style={styles.gapGhostText}>여기는 안 찍어요</Text>
                     </PressableScale>
+                    {onReshoot ? (
+                      <PressableScale onPress={() => onReshoot(live.id)} style={styles.gapLime} haptic="medium">
+                        <Ionicons name="walk-outline" size={15} color={colors.onLime} />
+                        <Text style={styles.gapLimeText}>다시 찍으러 가기</Text>
+                      </PressableScale>
+                    ) : null}
+                  </View>
+                  {activeGaps.length > 1 ? (
+                    <Text style={styles.gapMore}>안 찍힌 곳이 더 있어요 · {activeGaps.length}곳</Text>
                   ) : null}
                 </View>
-                {activeGaps.length > 1 ? (
-                  <Text style={styles.gapMore}>안 찍힌 곳이 더 있어요 · {activeGaps.length}곳</Text>
-                ) : null}
-              </View>
+              ) : (
+                <View style={styles.gapChipRow}>
+                  <PressableScale
+                    onPress={() => {
+                      HAPTIC_TICK();
+                      setGapOpen(true);
+                    }}
+                    style={styles.gapChip}
+                    haptic="light"
+                    accessibilityRole="button"
+                    accessibilityLabel={`${shownGap.title} 안내 펼치기`}
+                  >
+                    <Ionicons name="alert-circle-outline" size={15} color={colors.lime} />
+                    <Text style={styles.gapChipText} numberOfLines={1}>
+                      {shownGap.floor ? `${shownGap.floor} · ` : ''}
+                      {gapChipLabel(shownGap)}
+                      {activeGaps.length > 1 ? ` · ${activeGaps.length}곳` : ''}
+                    </Text>
+                    <Ionicons name="chevron-down" size={14} color="#B8BEC5" />
+                  </PressableScale>
+                </View>
+              )
             ) : null}
           </SafeAreaView>
 
@@ -573,12 +759,12 @@ export function RoadviewTourViewer({
               )}
             </View>
 
-            <Text style={styles.hint}>
+            <Text style={styles.hint} numberOfLines={1}>
               {current.links.length > 0
                 ? loop
-                  ? '좌우로 밀어 둘러보고, 화살표를 누르면 그 지점으로 걸어갑니다'
+                  ? '좌우로 둘러보고 화살표로 이동해요'
                   : '화살표를 누르면 그 지점으로 이동합니다'
-                : '「화살표 놓기」로 지금 보는 방향에 다음 지점을 연결하세요'}
+                : '「화살표 놓기」로 다음 지점을 이어 주세요'}
             </Text>
           </SafeAreaView>
         </View>
@@ -597,6 +783,8 @@ const styles = StyleSheet.create({
   stage: { flex: 1, overflow: 'hidden', backgroundColor: '#000000' },
   stageInner: { flex: 1 },
   photo: { position: 'absolute' },
+  ghostLayer: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' },
+  preloadLayer: { position: 'absolute', left: 0, top: 0, width: 1, height: 1, overflow: 'hidden', opacity: 0 },
   hotspotWrap: { position: 'absolute', width: 136, alignItems: 'center' },
   hotspot: {
     width: 56,
@@ -679,6 +867,22 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(200,255,62,0.55)',
   },
   noticeText: { color: colors.lime, fontSize: 13, fontWeight: '800' },
+  gapChipRow: { flexDirection: 'row', paddingHorizontal: 14, marginTop: 8 },
+  gapChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 34,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'rgba(14,15,16,0.8)',
+    borderWidth: 1,
+    borderColor: 'rgba(200,255,62,0.45)',
+    maxWidth: '100%',
+  },
+  gapChipText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800', flexShrink: 1 },
+  gapHeadBtns: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   gapCard: {
     marginHorizontal: 14,
     marginTop: 8,

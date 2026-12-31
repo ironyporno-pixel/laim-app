@@ -216,10 +216,16 @@ async function runScript(job, scriptSrc) {
           rot[2] * cx + rot[5] * cy + rot[8] * cz,
         ];
         const rgb = panoScene(dir, job.hx, job.hz, job.sharp === true);
+        // 합성 프레임 보정 — 실기기처럼 프레임별 노출(exposure)·가장자리 비네팅(vignette)을 줄 수 있다 (기본 1·0)
+        const ex = meta.exposure ?? 1;
+        const nu = ((u + 0.5) / sw - 0.5) * 2;
+        const nv = ((v + 0.5) / sh - 0.5) * 2;
+        const vg = 1 - (meta.vignette ?? 0) * (nu * nu + nv * nv) * 0.5;
+        const k = ex * vg;
         const p = (v * sw + u) * 4;
-        data[p] = Math.round(rgb[0]);
-        data[p + 1] = Math.round(rgb[1]);
-        data[p + 2] = Math.round(rgb[2]);
+        data[p] = Math.round(Math.min(255, rgb[0] * k));
+        data[p + 1] = Math.round(Math.min(255, rgb[1] * k));
+        data[p + 2] = Math.round(Math.min(255, rgb[2] * k));
         data[p + 3] = 255;
       }
     }
@@ -633,4 +639,82 @@ test('안 찍힌 곳 — 한 방향만 찍은 지점은 「360°가 덜 찬 지�
   assert.equal(typeof cover.yawDeg, 'number');
   // 지점 2(다 찍음)는 안내가 없다
   assert.ok(!gaps.some((g) => g.nearSeq === 2 && g.title === '360°가 덜 찬 지점'));
+});
+
+/* ── 7. 스티칭 품질 — 페더링 블렌딩(세로 이음새) · 안 찍힌 바닥의 가로 번짐 채움(줄무늬) ── */
+
+/** 위경도 파노라마의 φ(고도) 범위 행 — y = (0.5 − φ/180)·H */
+function panoRows(H, phiHi, phiLo) {
+  return [Math.max(0, Math.ceil((0.5 - phiHi / 180) * H)), Math.min(H - 1, Math.floor((0.5 - phiLo / 180) * H))];
+}
+
+test('스티칭 — 프레임마다 노출이 달라도 겹치는 구간을 가중 평균(페더링)으로 섞어 세로 이음새가 없다', async () => {
+  const W = 360;
+  const H = 180;
+  const hx = 0;
+  const hz = -1;
+  const ax = 1560 / 1440;
+  const ay = 1560 / 1920;
+  const frames = [];
+  // 12방향(30° 간격)으로 돌며 찍은 프레임 — 노출이 번갈아 0.82 / 1.18 로 36% 다르다(실기기 자동노출 흔들림)
+  for (let k = 0; k < 12; k += 1) {
+    frames.push({ src: `data:image/jpeg;base64,X${k}`, rot: rotArkit(k * 30, 0), ax, ay, sw: 96, sh: 128, exposure: k % 2 === 0 ? 0.82 : 1.18 });
+  }
+  const { out } = await runScript({ index: 1, width: W, height: H, quality: 0.78, hx, hz, noGain: true, frames });
+  // 수평 띠(φ ±10°) — 열 평균 밝기의 이웃 열 점프 최대값. 한 프레임만 고르는 하드 컷이면 경계에서 노출 차가 그대로 튄다(~30)
+  const [y0, y1] = panoRows(H, 10, -10);
+  const col = new Float64Array(W);
+  let rows = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = 0; x < W; x += 1) {
+      const p = (y * W + x) * 4;
+      col[x] += 0.299 * out[p] + 0.587 * out[p + 1] + 0.114 * out[p + 2];
+    }
+    rows += 1;
+  }
+  for (let x = 0; x < W; x += 1) col[x] /= rows;
+  // θ=0 자리(정면)는 장면 색 자체가 0°/360° 로 끊기는 자리라 뺀다
+  let maxJump = 0;
+  for (let x = 0; x < W - 1; x += 1) {
+    const j = Math.abs(col[x + 1] - col[x]);
+    if (j > maxJump) maxJump = j;
+  }
+  assert.ok(maxJump < 12, `세로 이음새 최대 점프 ${maxJump.toFixed(1)} < 12 (하드 컷이면 ~30)`);
+});
+
+test('스티칭 — 안 찍힌 바닥은 세로줄 복사 대신 가로로 번진 색으로 채워 줄무늬가 없다', async () => {
+  const W = 360;
+  const H = 180;
+  const hx = 0;
+  const hz = -1;
+  const ax = 1560 / 1440;
+  const ay = 1560 / 1920;
+  const frames = [];
+  // 수평 8방향만 찍었다(아래로 든 프레임 없음) → 바닥(φ < −32°)은 안 찍힌 곳. 가장자리 비네팅 30%.
+  for (let k = 0; k < 8; k += 1) {
+    frames.push({ src: `data:image/jpeg;base64,B${k}`, rot: rotArkit(k * 45, 0), ax, ay, sw: 96, sh: 128, vignette: 0.3, exposure: k % 2 === 0 ? 0.9 : 1.1 });
+  }
+  const { out } = await runScript({ index: 1, width: W, height: H, quality: 0.78, hx, hz, noGain: true, frames });
+  const [y0, y1] = panoRows(H, -68, -85);
+  let sum = 0;
+  let n = 0;
+  let maxDx = 0;
+  let black = 0;
+  for (let y = y0; y <= y1; y += 1) {
+    for (let x = 0; x < W; x += 1) {
+      const p = (y * W + x) * 4;
+      const q = (y * W + ((x + 1) % W)) * 4;
+      const l0 = 0.299 * out[p] + 0.587 * out[p + 1] + 0.114 * out[p + 2];
+      const l1 = 0.299 * out[q] + 0.587 * out[q + 1] + 0.114 * out[q + 2];
+      const dd = Math.abs(l1 - l0);
+      sum += dd;
+      n += 1;
+      if (dd > maxDx) maxDx = dd;
+      if (out[q] + out[q + 1] + out[q + 2] === 0) black += 1;
+    }
+  }
+  assert.equal(black, 0, '안 찍힌 바닥에 검은 픽셀이 없어야 한다');
+  const meanDx = sum / n;
+  assert.ok(meanDx < 0.6, `바닥 채움 이웃 열 밝기 차 평균 ${meanDx.toFixed(2)} < 0.6 (세로줄 복사면 ~1+)`);
+  assert.ok(maxDx < 6, `바닥 채움 이웃 열 밝기 차 최대 ${maxDx.toFixed(1)} < 6 (세로줄 복사면 ~25)`);
 });
