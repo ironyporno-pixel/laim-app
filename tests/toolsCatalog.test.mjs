@@ -42,9 +42,9 @@ const SEED = {
   floorEstimated: false,
 };
 
-test('도구 카탈로그 — 15개 도구(3D 라이다·360° 로드뷰·소음 측정기·채광·방위·높이 포함), id 중복 없음, 라벨·제목이 있다', () => {
-  assert.equal(TOOL_CATALOG.length, 15);
-  assert.equal(new Set(TOOL_IDS).size, 15);
+test('도구 카탈로그 — 22개 도구(3D 라이다·360° 로드뷰·소음 측정기·채광·방위·높이·새 현장 도구 7종 포함), id 중복 없음, 라벨·제목이 있다', () => {
+  assert.equal(TOOL_CATALOG.length, 22);
+  assert.equal(new Set(TOOL_IDS).size, 22);
   assert.equal(getTool('lidar3d').label, '3D 라이다');
   assert.equal(getTool('lidar3d').title, '3D 라이다');
   assert.equal(getTool('lidar3d').open, 'sheet');
@@ -63,6 +63,23 @@ test('도구 카탈로그 — 15개 도구(3D 라이다·360° 로드뷰·소음
   assert.equal(getTool('sun').open, 'sheet');
   assert.equal(isToolId('sun'), true);
   assert.equal(toolRoutePath('sun'), '/tool/sun');
+  // 2026-12-31 대표님 선택 새 현장 도구 7종
+  const NEW_TOOLS = [
+    ['pipemap', '배관·전선 지도'],
+    ['defect', '하자 검수'],
+    ['receipt', '영수증 지출'],
+    ['bolt', '볼트 규격 체커'],
+    ['counter', '자재 카운터'],
+    ['bubble', '물방울 수평계'],
+    ['magnet', '금속 탐지기'],
+  ];
+  for (const [id, label] of NEW_TOOLS) {
+    assert.equal(getTool(id).label, label);
+    assert.equal(getTool(id).title, label);
+    assert.equal(getTool(id).open, 'sheet');
+    assert.equal(isToolId(id), true);
+    assert.equal(toolRoutePath(id), `/tool/${id}`);
+  }
   for (const t of TOOL_CATALOG) {
     assert.ok(t.label.length > 0 && t.label.length <= 8, `짧은 이름: ${t.label}`);
     assert.ok(t.title.length > 0);
@@ -72,14 +89,17 @@ test('도구 카탈로그 — 15개 도구(3D 라이다·360° 로드뷰·소음
   }
 });
 
-test('두 묶음 — 위: 카메라·센서 계기 10개(3D 라이다·문서 스캔·360° 로드뷰·소음 측정기·채광·방위·높이 포함), 아래: 계산·기록 5개', () => {
+test('두 묶음 — 위: 카메라·센서 계기 17개(새 도구 7종 포함), 아래: 계산·기록 5개', () => {
   assert.deepEqual(
     TOOL_GROUPS.map((g) => g.id),
     ['sensor', 'calc'],
   );
   const sensor = TOOL_GROUPS.find((g) => g.id === 'sensor');
   const calc = TOOL_GROUPS.find((g) => g.id === 'calc');
-  assert.deepEqual([...sensor.items], ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise', 'sun']);
+  assert.deepEqual(
+    [...sensor.items],
+    ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise', 'sun', 'pipemap', 'defect', 'receipt', 'bolt', 'counter', 'bubble', 'magnet'],
+  );
   assert.deepEqual([...calc.items], ['pay', 'unit', 'stair', 'tile', 'calc']);
   // 모든 도구가 정확히 한 묶음에만 들어간다
   const all = [...sensor.items, ...calc.items].sort();
@@ -88,7 +108,7 @@ test('두 묶음 — 위: 카메라·센서 계기 10개(3D 라이다·문서 �
   for (const id of calc.items) assert.equal(isSensorTool(id), false);
 });
 
-test('그리드 줄 나누기 — 2열 기본, 카메라·센서 10개는 2·2·2·2·2, 계산·기록 5개는 2·2·1', () => {
+test('그리드 줄 나누기 — 2열 기본, 카메라·센서 17개는 2×8+1, 계산·기록 5개는 2·2·1', () => {
   assert.equal(TOOL_GRID_COLUMNS, 2);
   assert.deepEqual(chunkRows([1, 2, 3, 4, 5]), [[1, 2], [3, 4], [5]]);
   assert.deepEqual(chunkRows([1, 2, 3, 4], 3), [[1, 2, 3], [4]]);
@@ -100,7 +120,7 @@ test('그리드 줄 나누기 — 2열 기본, 카메라·센서 10개는 2·2·
   assert.deepEqual(
     groups.map((g) => g.rows.map((r) => r.length)),
     [
-      [2, 2, 2, 2, 2],
+      [2, 2, 2, 2, 2, 2, 2, 2, 1],
       [2, 2, 1],
     ],
   );
@@ -111,6 +131,13 @@ test('그리드 줄 나누기 — 2열 기본, 카메라·센서 10개는 2·2·
   assert.equal(groups[0].rows[3][1].id, 'tour');
   assert.equal(groups[0].rows[4][0].id, 'noise');
   assert.equal(groups[0].rows[4][1].id, 'sun');
+  assert.equal(groups[0].rows[5][0].id, 'pipemap');
+  assert.equal(groups[0].rows[5][1].id, 'defect');
+  assert.equal(groups[0].rows[6][0].id, 'receipt');
+  assert.equal(groups[0].rows[6][1].id, 'bolt');
+  assert.equal(groups[0].rows[7][0].id, 'counter');
+  assert.equal(groups[0].rows[7][1].id, 'bubble');
+  assert.equal(groups[0].rows[8][0].id, 'magnet');
   assert.equal(groups[1].rows[0][0].id, 'pay');
   assert.equal(gridItemWidthPercent(2), '50%');
   assert.equal(gridItemWidthPercent(4), '25%');
@@ -273,6 +300,14 @@ test('기기 지원 안내 — 계산 도구는 어디서나, 카메라·센서 
   assert.equal(toolFallbackNotice('sun', web), null);
   assert.equal(toolFallbackNotice('sun', iosFull), null);
   assert.equal(toolFallbackNotice('sun', { platform: 'android' }), null);
+
+  // 2026-12-31 새 도구 7종: 사진 고르기(웹 파일 선택)·직접 입력·센서 없음 안내를 화면이 직접 처리 — 어디서도 막지 않는다
+  for (const id of ['pipemap', 'defect', 'receipt', 'bolt', 'counter', 'bubble', 'magnet']) {
+    assert.equal(toolFallbackNotice(id, web), null, id);
+    assert.equal(toolFallbackNotice(id, iosFull), null, id);
+    assert.equal(toolFallbackNotice(id, { platform: 'android' }), null, id);
+    assert.equal(isSensorTool(id), true, id);
+  }
 });
 
 test('3D 라이다 — 새 도구: 카메라·센서 묶음, iOS 앱은 안내 없음, 웹·안드로이드는 안내 + 치수 직접 입력 길', () => {
