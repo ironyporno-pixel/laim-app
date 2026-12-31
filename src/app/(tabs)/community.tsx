@@ -24,6 +24,7 @@ import {
 } from '@/domain/community';
 import { profileRouteForAuthor } from '@/domain/publicProfile';
 import { isReportedHidden } from '@/domain/reports';
+import { isBlockedAuthor } from '@/domain/blocking';
 import { gridItemWidth } from '@/domain/layout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { useLayout } from '@/hooks/useLayout';
@@ -160,10 +161,10 @@ export default function CommunityScreen() {
   }, [params.w, mode]);
 
   const posts = useMemo(() => {
-    const blockedNames = new Set(blocked.map((b) => b.name));
     // 내가 신고한 글은 내 화면에서 바로 숨긴다 (관리자가 기각하면 다시 보인다)
+    // 차단은 서버 계정 id(user_blocks) 가 있으면 id 로, 체험 차단은 이름으로 거른다
     let list = state.community.filter(
-      (p) => !blockedNames.has(p.author) && !isReportedHidden(myReports, 'community', p.id),
+      (p) => !isBlockedAuthor(blocked, p) && !isReportedHidden(myReports, 'community', p.id),
     );
     if (tab !== 'all') list = list.filter((p) => p.kind === tab);
     if (tab === 'market') {
@@ -318,7 +319,15 @@ export default function CommunityScreen() {
                       : undefined
                   }
                   onToggleLike={() => toggleCommunityLike(p.id)}
-                  onMore={() => setReportTarget({ id: p.id, author: p.author, targetType: 'community', label: p.title })}
+                  onMore={() =>
+                    setReportTarget({
+                      id: p.id,
+                      author: p.author,
+                      userId: p.authorId,
+                      targetType: 'community',
+                      label: p.title,
+                    })
+                  }
                 />
               </View>
             ))}

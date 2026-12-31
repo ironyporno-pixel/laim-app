@@ -51,6 +51,7 @@ import type {
   ProcessFilter,
   Profile,
   RoleFilter,
+  RoomCancelKind,
   RoomStatus,
   WorkerRole,
 } from '@/domain/types';
@@ -72,6 +73,7 @@ import {
   removeComment,
 } from '@/domain/community';
 import { localReportBlockReason } from '@/domain/reports';
+import { cancelSystemText, isRoomCancelled } from '@/domain/roomFlow';
 import { CHAT_MAX_PHOTOS, chatMessageFingerprint, demoReplyForMedia } from '@/domain/chatMedia';import * as api from '@/api/client';
 import { publishCallSignal } from '@/call/callSignals';
 import { registerPushTokenForSession, unregisterPushTokenForSession } from '@/utils/push';
@@ -118,10 +120,24 @@ export interface LedgerEntry {
 
 /** 차단 목록 */
 export interface BlockedUser {
+  /** 앱 안 항목 id — 실서버(live) 차단은 상대 계정 id(blockedId)와 같다 */
   id: string;
+  /** 실서버 user_blocks 의 차단 대상 계정 id (특히 live 에서만 채워진다) */
+  userId?: string;
   name: string;
   reason: string;
   blockedAt: number;
+}
+
+/** 서버 GET /api/blocks 항목 → 앱 차단 목록 항목 */
+export function blockedUserFromApi(b: api.ApiBlockItem): BlockedUser {
+  return {
+    id: b.blockedId,
+    userId: b.blockedId,
+    name: b.name,
+    reason: '차단한 회원',
+    blockedAt: b.createdAt,
+  };
 }
 
 /** 안전 · 신고 센터에서 접수한 내 신고 내역 */
@@ -555,8 +571,9 @@ interface AppContextValue {
   addLedgerEntry: (input: { site: string; amount: number; date: string; status: LedgerStatus }) => void;
   toggleLedgerStatus: (id: string) => void;
   removeLedgerEntry: (id: string) => void;
-  blockUser: (input: { name: string; reason: string }) => void;
-  unblockUser: (id: string) => void;
+  /** 회원 차단 — live 는 서버 /api/blocks 에 저장하고, userId 가 없으면(이름만 입력) 체험 모드에서만 저장한다 */
+  blockUser: (input: { name: string; reason: string; userId?: string }) => Promise<void>;
+  unblockUser: (id: string) => Promise<void>;
   submitReport: (input: { reason: string; detail: string; targetType?: string; targetId?: string }) => Promise<{ demo: boolean }>;
   loadMyReports: () => Promise<void>;
   /** 단골과의 채팅방을 연다 — 있으면 그 방, 데모 모드면 새로 만든다 (없으면 null) */
@@ -638,6 +655,8 @@ interface AppContextValue {
   chatWithApplicant: (applicantId: string) => Promise<string | null>;
   passApplicant: (applicantId: string) => void;
   confirmJob: (roomId: string, card: ConfirmCard) => Promise<void>;
+  /** 작업 확정 취소 · 상대 노쇼 신고 (live: POST /api/rooms/:id/cancel) */
+  cancelJob: (roomId: string, input: { kind: RoomCancelKind; reason: string }) => Promise<void>;
   completeJob: (roomId: string) => Promise<void>;
   submitReview: (roomId: string, tags: string[], note?: string) => Promise<void>;
   sendMessage: (roomId: string, text: string, media?: { images?: string[]; video?: PendingChatVideo }) => void;
@@ -784,6 +803,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   modeRef.current = mode;
   const regularsRef = useRef<RegularWorker[]>(regulars);
   regularsRef.current = regulars;
+  const blockedRef = useRef<BlockedUser[]>(blocked);
+  blockedRef.current = blocked;
   const tokenRef = useRef<string | null>(null);
   /** 로그인/로그아웃이 일어날 때마다 올라간다 — 늦게 도착한 토큰 복원 응답이 새 세션을 덮어쓰지 않도록 */
   const sessionEpochRef = useRef(0);
@@ -805,9 +826,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     saveLocal(LS_KEYS.ledger, ledger);
   }, [ledger]);
+  // 차단 목록은 체험 모드에서만 기기에 저장한다 — live 차단은 서버(user_blocks)가 기준이라 데모 저장소를 덮지 않는다
   useEffect(() => {
-    saveLocal(LS_KEYS.blocked, blocked);
-  }, [blocked]);
+    if (mode !== 'live') saveLocal(LS_KEYS.blocked, blocked);
+  }, [blocked, mode]);
   useEffect(() => {
     saveLocal(LS_KEYS.reports, myReports);
   }, [myReports]);
@@ -901,11 +923,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (token: string) => {
       sessionEpochRef.current += 1;
       const epoch = sessionEpochRef.current;
-      const [data, communityRes, reportsRes, alertsResInit] = await Promise.all([
+      const [data, communityRes, reportsRes, alertsResInit, blocksRes] = await Promise.all([
         api.apiSync(token),
         api.apiGetCommunity(token).catch(() => null),
         api.apiMyReports(token).catch(() => null),
         api.apiGetAlerts(token).catch(() => null),
+        api.apiGetBlocks(token).catch(() => null),
       ]);
       // 서버에 알림 기준이 아직 없으면 이 기기에 저장돼 있던 기준을 서버로 올린다 (한 번 옮기기)
       let alertsRes = alertsResInit;
@@ -940,6 +963,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         alerts: alertsRes ? alertsRes.alerts : prev.alerts,
       }));
       if (reportsRes) setMyReports(reportsRes.reports ?? []);
+      // 차단 목록은 서버(user_blocks)가 기준 — 다른 기기에서 차단한 사람도 함께 온다
+      if (blocksRes) setBlocked(blocksRes.blocks.map(blockedUserFromApi));
       setMode('live');
     },
     [applySync],
@@ -952,6 +977,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setMode('demo');
     commentsHydratedRef.current = false;
     setState(createInitialState());
+    setBlocked(loadLocal(LS_KEYS.blocked, defaultBlocked()));
     // 데모로 돌아가도 기기에 저장해 둔 댓글은 다시 불러온다
     loadStoredCommentMap()
       .then((saved) => {
@@ -2010,6 +2036,73 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 1300);
   }, [refresh]);
 
+  /** 작업 확정 취소 · 상대 노쇼 신고 — live 는 서버 cancel.ts, 데모는 같은 규칙으로 방을 '취소'로 닫는다 */
+  const cancelJob = useCallback(
+    async (roomId: string, input: { kind: RoomCancelKind; reason: string }): Promise<void> => {
+      const reason = input.reason.trim();
+      if (reason.length < 2) throw new Error('사유를 두 글자 이상 적어 주세요.');
+      void cancelWorkReminders(roomId);
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        const res = await api.apiCancelRoom(token, roomId, { kind: input.kind, reason });
+        setState((prev) => ({
+          ...prev,
+          rooms: prev.rooms.map((r) => (r.id === roomId ? mergeServerRoom(r, res.room) : r)),
+        }));
+        notify(
+          input.kind === 'noshow'
+            ? '노쇼 신고를 접수했어요 · 운영진이 확인한 뒤 처리돼요'
+            : '작업 확정을 취소했어요 · 공고가 다시 모집중으로 바뀌어요',
+        );
+        refresh().catch(() => {});
+        return;
+      }
+      const before = stateRef.current.rooms.find((r) => r.id === roomId);
+      if (!before || before.kind === 'proposal' || isRoomCancelled(before) || before.status !== '작업확정') {
+        throw new Error('작업 확정 상태일 때만 취소할 수 있어요.');
+      }
+      const now = Date.now();
+      const time = clockLabel(new Date(now));
+      setState((prev) => {
+        const room = prev.rooms.find((r) => r.id === roomId);
+        if (!room) return prev;
+        const newMsgs: ChatMessage[] = [
+          {
+            id: uid('msg'),
+            from: 'system',
+            kind: 'system',
+            text: cancelSystemText(input.kind, reason),
+            time,
+            createdAt: now,
+          },
+        ];
+        const rooms = prev.rooms.map((r) =>
+          r.id === roomId
+            ? {
+                ...r,
+                status: '취소' as RoomStatus,
+                cancelled: true,
+                cancelKind: input.kind,
+                cancelReason: reason,
+                messages: [...r.messages, ...newMsgs],
+                updatedAt: now,
+              }
+            : r,
+        );
+        const jobs = prev.jobs.map((j) =>
+          j.id === room.jobId && j.mine ? { ...j, status: '모집중' as const, confirmedWith: undefined } : j,
+        );
+        return { ...prev, rooms, jobs };
+      });
+      notify(
+        input.kind === 'noshow'
+          ? '노쇼 신고를 접수했어요 · 운영진이 확인한 뒤 처리돼요'
+          : '작업 확정을 취소했어요 · 공고가 다시 모집중으로 바뀌어요',
+      );
+    },
+    [notify, refresh],
+  );
+
   const completeJob = useCallback(
     async (roomId: string): Promise<void> => {
       void cancelWorkReminders(roomId);
@@ -2326,6 +2419,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const images = (media?.images ?? []).filter(Boolean).slice(0, CHAT_MAX_PHOTOS);
       const video = media?.video;
       if (!body && images.length === 0 && !video) return;
+      // 취소된 방은 서버가 409 로 거절한다 — 실패 말풍선이 남지 않게 여기서 먼저 막는다
+      const targetRoom = stateRef.current.rooms.find((r) => r.id === roomId);
+      if (isRoomCancelled(targetRoom)) {
+        notify('취소된 작업의 채팅방에는 메시지를 보낼 수 없어요.');
+        return;
+      }
       const token = tokenRef.current;
       if (modeRef.current === 'live' && token) {
         const now = Date.now();
@@ -3092,19 +3191,61 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const blockUser = useCallback(
-    (input: { name: string; reason: string }) => {
+    async (input: { name: string; reason: string; userId?: string }) => {
       const name = input.name.trim();
       if (!name) return;
-      const item: BlockedUser = { id: uid('blk'), name, reason: (input.reason ?? '').trim() || '직접 차단', blockedAt: Date.now() };
+      const reason = (input.reason ?? '').trim() || '직접 차단';
+      const targetId = (input.userId ?? '').trim();
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        if (!targetId) {
+          // 이름만으로는 서버 회원을 특정할 수 없다 — 글·공고·채팅방의 ⋮ 메뉴에서 차단해야 한다
+          notify('차단은 글 · 공고 · 채팅방의 ⋮ 메뉴에서 그 사람을 눌러 할 수 있어요');
+          return;
+        }
+        try {
+          await api.apiBlockUser(token, targetId);
+        } catch (err) {
+          // 이미 차단한 회원이면(409) 그대로 목록만 맞춘다
+          if (!(err instanceof api.ApiClientError && err.status === 409)) {
+            notify(err instanceof Error && err.message ? err.message : '차단하지 못했어요. 잠시 후 다시 시도해 주세요.');
+            return;
+          }
+        }
+        const item: BlockedUser = { id: targetId, userId: targetId, name, reason, blockedAt: Date.now() };
+        setBlocked((prev) => [item, ...prev.filter((b) => b.id !== targetId)]);
+        notify(`${name}님을 차단했어요 · 서로의 글 · 공고 · 채팅이 더 이상 보이지 않아요`);
+        refresh().catch(() => {});
+        return;
+      }
+      const item: BlockedUser = { id: uid('blk'), name, reason, blockedAt: Date.now() };
       setBlocked((prev) => [item, ...prev.filter((b) => b.name !== name)]);
       notify(`${name}님을 차단 목록에 넣었어요`);
     },
-    [notify],
+    [notify, refresh],
   );
 
-  const unblockUser = useCallback((id: string) => {
-    setBlocked((prev) => prev.filter((b) => b.id !== id));
-  }, []);
+  const unblockUser = useCallback(
+    async (id: string) => {
+      const target = blockedRef.current.find((b) => b.id === id) ?? blockedRef.current.find((b) => b.userId === id);
+      const token = tokenRef.current;
+      if (modeRef.current === 'live' && token) {
+        const targetId = target?.userId ?? target?.id ?? id;
+        try {
+          await api.apiUnblockUser(token, targetId);
+        } catch (err) {
+          notify(err instanceof Error && err.message ? err.message : '차단을 해제하지 못했어요. 잠시 후 다시 시도해 주세요.');
+          return;
+        }
+        setBlocked((prev) => prev.filter((b) => b.id !== id && b.userId !== targetId));
+        notify(`${target?.name ?? '상대'}님 차단을 풀었어요`);
+        refresh().catch(() => {});
+        return;
+      }
+      setBlocked((prev) => prev.filter((b) => b.id !== id));
+    },
+    [notify, refresh],
+  );
 
   const submitReport = useCallback(
     async (input: { reason: string; detail: string; targetType?: string; targetId?: string }): Promise<{ demo: boolean }> => {
@@ -3248,6 +3389,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       chatWithApplicant,
       passApplicant,
       confirmJob,
+      cancelJob,
       completeJob,
       submitReview,
       sendMessage,
@@ -3331,6 +3473,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       chatWithApplicant,
       passApplicant,
       confirmJob,
+      cancelJob,
       completeJob,
       submitReview,
       sendMessage,

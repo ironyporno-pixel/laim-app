@@ -109,7 +109,7 @@ export const MY_SETTINGS_SECTIONS: readonly MySettingsSectionSpec[] = [
     id: 'account',
     title: '계정',
     rows: [
-      { key: 'verify', icon: 'shield-checkmark-outline', label: '인증 센터', route: '/verify', onlyIn: 'demo' },
+      { key: 'verify', icon: 'shield-checkmark-outline', label: '인증 센터', route: '/verify' },
       { key: 'reset-demo', icon: 'refresh-outline', label: '체험 데이터 초기화', onlyIn: 'demo' },
       { key: 'withdraw', icon: 'person-remove-outline', label: '회원 탈퇴', danger: true },
       { key: 'logout', icon: 'log-out-outline', label: '로그아웃' },

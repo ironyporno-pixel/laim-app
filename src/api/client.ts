@@ -36,6 +36,7 @@ import type {
   PayType,
   Process,
   Profile,
+  RoomCancelKind,
   SeekerPost,
   WorkerRole,
 } from '@/domain/types';
@@ -652,6 +653,19 @@ export function apiReadRoom(token: string, roomId: string): Promise<{ room: Chat
   return request(`/rooms/${encodeURIComponent(roomId)}/read`, { method: 'POST', token });
 }
 
+/**
+ * POST /api/rooms/:roomId/cancel — 작업 확정 취소 · 상대 노쇼 신고
+ *  · 작업확정 상태인 일반 공고 방에서만 성공한다 (그 밖은 409)
+ *  · 서버가 공고를 다시 모집중으로 돌리고, 시스템 메시지 · 상대 알림/푸시 · 실시간 갱신까지 처리한다
+ */
+export function apiCancelRoom(
+  token: string,
+  roomId: string,
+  payload: { kind: RoomCancelKind; reason: string },
+): Promise<{ ok: true; kind: RoomCancelKind; status: '취소'; reportId?: string; room: ChatRoom }> {
+  return request(`/rooms/${encodeURIComponent(roomId)}/cancel`, { method: 'POST', token, body: payload });
+}
+
 /* ───────────── 앱 내 1:1 음성 통화 ───────────── */
 
 /** POST /api/rooms/:roomId/call 본문 — invite 는 callId 없이, 나머지는 기존 통화 callId 를 붙인다 */
@@ -860,6 +874,31 @@ export function apiCreateReport(token: string, payload: NewReportPayload): Promi
 /** GET /api/reports — 내가 접수한 신고 내역 */
 export function apiMyReports(token: string): Promise<{ reports: MyReport[] }> {
   return request('/reports', { token });
+}
+
+/** GET /api/blocks — 내가 차단한 회원 목록 (서버 user_blocks) */
+export interface ApiBlockItem {
+  blockedId: string;
+  name: string;
+  initial: string;
+  dong: string;
+  role: string;
+  photoUri: string | null;
+  createdAt: number;
+}
+
+export function apiGetBlocks(token: string): Promise<{ ok: true; blocks: ApiBlockItem[]; count: number }> {
+  return request('/blocks', { token });
+}
+
+/** POST /api/blocks — 회원 차단 (blockedId = 상대 계정 id) */
+export function apiBlockUser(token: string, blockedId: string): Promise<{ ok: true; blockedId: string }> {
+  return request('/blocks', { method: 'POST', token, body: { blockedId } });
+}
+
+/** DELETE /api/blocks/:id — 차단 해제 (:id = 차단한 회원의 user id) */
+export function apiUnblockUser(token: string, blockedId: string): Promise<{ ok: true; unblocked: string }> {
+  return request(`/blocks/${encodeURIComponent(blockedId)}`, { method: 'DELETE', token });
 }
 
 /** POST /api/inquiries — 1:1 문의 등록 (로그인한 사용자 본인) */

@@ -151,6 +151,7 @@ export default function JobDetailScreen() {
                     setReportTarget({
                       id: job.id,
                       author: job.contractor,
+                      userId: job.ownerId,
                       targetType: 'job',
                       label: job.title,
                     })

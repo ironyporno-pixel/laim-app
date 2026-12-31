@@ -55,13 +55,17 @@ test('첨부 요약 라벨', () => {
   assert.equal(chatAttachmentLabel(1, true), '사진 1장 · 영상');
 });
 
-test('보내기 버튼 — 글 또는 사진·영상이 있으면 활성', () => {
+test('보내기 버튼 — 글 또는 사진·영상이 있으면 활성, 취소된 방은 항상 잠금', () => {
   assert.equal(canSendChatMessage('', 0, false), false);
   assert.equal(canSendChatMessage('   ', 0, false), false);
   assert.equal(canSendChatMessage('안녕하세요', 0, false), true);
   assert.equal(canSendChatMessage('', 1, false), true);
   assert.equal(canSendChatMessage('', 0, true), true);
   assert.equal(canSendChatMessage('현장 사진', 2, false), true);
+  // 취소된 방(status '취소')은 서버가 409 로 거절하므로 글·사진이 있어도 보낼 수 없다
+  assert.equal(canSendChatMessage('안녕하세요', 0, false, '취소'), false);
+  assert.equal(canSendChatMessage('', 1, true, '취소'), false);
+  assert.equal(canSendChatMessage('안녕하세요', 0, false, '채팅중'), true);
 });
 
 test('영상 길이 표시 — m:ss', () => {

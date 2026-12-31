@@ -26,6 +26,7 @@ import { LocationSheet } from '@/components/LocationSheet';
 import { HeaderRightActions } from '@/components/HeaderRightActions';
 import { PressableScale } from '@/components/PressableScale';
 import { SpatialHero } from '@/components/SpatialHero';
+import { isBlockedAuthor } from '@/domain/blocking';
 import { timeAgo } from '@/domain/format';
 import { useLayout } from '@/hooks/useLayout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
@@ -161,7 +162,6 @@ export default function HomeScreen() {
     [previewState],
   );
   const seekerItems = useMemo(() => sortedSeekerPosts(previewState, '추천순'), [previewState]);
-  const blockedNames = useMemo(() => new Set(blocked.map((b) => b.name)), [blocked]);
 
   // 구인 · 구직을 최신순으로 섞은 목록
   const hireRows = useMemo<HireRow[]>(() => {
@@ -211,9 +211,9 @@ export default function HomeScreen() {
       myReports.filter((r) => r.targetType === 'community' && r.status !== '기각').map((r) => r.targetId ?? ''),
     );
     return state.community
-      .filter((p) => !blockedNames.has(p.author) && !reported.has(p.id))
+      .filter((p) => !isBlockedAuthor(blocked, p) && !reported.has(p.id))
       .sort((a, b) => b.createdAt - a.createdAt);
-  }, [state.community, blockedNames, myReports]);
+  }, [state.community, blocked, myReports]);
 
   const goJobs = (board: 'jobs' | 'seekers') => {
     router.navigate({ pathname: '/(tabs)/jobs', params: { board, t: String(Date.now()) } } as never);

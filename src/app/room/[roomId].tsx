@@ -43,9 +43,18 @@ import {
   uploadProgressLabel,
 } from '@/domain/chatMedia';
 import { REHIRE_TAG, REVIEW_TAGS, reviewDelta } from '@/domain/levels';
+import {
+  ROOM_CANCEL_QUICK_REASONS,
+  canCancelRoom,
+  cancelBannerLabel,
+  cancelNoticeText,
+  cancelReasonValid,
+  isRoomInputLocked,
+  roomBannerAction,
+} from '@/domain/roomFlow';
 import { profileRouteForRoom } from '@/domain/publicProfile';
 import { suggestReplies } from '@/domain/replies';
-import type { ChatMessage, ChatRoom, ChatVideo, ConfirmCard, Job, PendingChatVideo, ReviewCard } from '@/domain/types';
+import type { ChatMessage, ChatRoom, ChatVideo, ConfirmCard, Job, PendingChatVideo, ReviewCard, RoomCancelKind } from '@/domain/types';
 import { pickChatPhotos, pickChatVideo } from '@/utils/photoPicker';
 import { getJob, getRoom, useApp } from '@/store/AppStore';
 import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
@@ -77,6 +86,7 @@ export default function RoomScreen(
     markRoomRead,
     sendMessage,
     confirmJob,
+    cancelJob,
     completeJob,
     submitReview,
     notify,
@@ -95,6 +105,7 @@ export default function RoomScreen(
 
   const [text, setText] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [demoReadAt, setDemoReadAt] = useState(0);
   const [reportTarget, setReportTarget] = useState<ReportTarget | null>(null);
@@ -207,12 +218,14 @@ export default function RoomScreen(
     return peerReadAt >= m.createdAt ? '읽음' : '전송됨';
   };
 
-  const canSend = canSendChatMessage(text, pendingImages.length, !!pendingVideo);
+  // 취소된 방은 서버가 메시지 전송을 409 로 거절한다 — 입력줄을 잠그고 보내기를 막는다
+  const inputLocked = isRoomInputLocked(room);
+  const canSend = !inputLocked && canSendChatMessage(text, pendingImages.length, !!pendingVideo, room?.status);
 
   /** 글만 보내기 — 퀵 답장 · 현장 도착 · 완료 보고 버튼 */
   const sendText = (body: string) => {
     const value = body.trim();
-    if (!value || !room) return;
+    if (!value || !room || inputLocked) return;
     sendMessage(room.id, value);
   };
 
@@ -298,7 +311,7 @@ export default function RoomScreen(
 
   /** 입력줄 왼쪽 첨부 버튼 — 카메라 · 앨범 사진, (영상이 켜지면) 영상 찍기 · 고르기 */
   const openAttachMenu = () => {
-    if (room?.status === '작업완료') return;
+    if (room?.status === '작업완료' || inputLocked) return;
     if (Platform.OS === 'web') {
       void addPhotos('library');
       return;
@@ -342,6 +355,8 @@ export default function RoomScreen(
   }
 
   const canReview = room.status === '작업완료' && !room.reviewedByMe;
+  const bannerAction = roomBannerAction(room);
+  const cancelled = bannerAction === 'cancelled';
   const regularWorker = regulars.find((r) => r.name === room.peerName);
   /** 공고가 있는 채팅방이면 상단 배너를 눌러 공고 상세로 간다 */
   const canOpenJob = !!room.jobId && !!job;
@@ -431,6 +446,7 @@ export default function RoomScreen(
               setReportTarget({
                 id: room.id,
                 author: room.peerName,
+                userId: room.peerId,
                 targetType: 'chat',
                 label: room.jobTitle,
               })
@@ -468,18 +484,36 @@ export default function RoomScreen(
               </Text>
             </View>
           )}
-          {room.kind === 'proposal' ? null : room.status === '작업확정' ? (
-            <GhostButton label="작업 완료" onPress={onComplete} small icon="checkmark-circle-outline" />
-          ) : room.status === '작업완료' ? (
-            room.reviewedByMe ? (
-              <Text style={styles.reviewDone}>후기 완료</Text>
-            ) : (
-              <PrimaryButton label="후기 남기기" onPress={() => setReviewOpen(true)} style={styles.bannerPrimary} />
-            )
+          {bannerAction === 'none' ? null : bannerAction === 'cancelled' ? (
+            <Text style={styles.cancelledPill}>{cancelBannerLabel(room.cancelKind)}</Text>
+          ) : bannerAction === 'complete' ? (
+            <View style={styles.bannerActions}>
+              {canCancelRoom(room) ? (
+                <GhostButton
+                  label="취소·노쇼"
+                  onPress={() => setCancelOpen(true)}
+                  small
+                  style={styles.bannerCancelBtn}
+                />
+              ) : null}
+              <GhostButton label="작업 완료" onPress={onComplete} small icon="checkmark-circle-outline" />
+            </View>
+          ) : bannerAction === 'reviewed' ? (
+            <Text style={styles.reviewDone}>후기 완료</Text>
+          ) : bannerAction === 'review' ? (
+            <PrimaryButton label="후기 남기기" onPress={() => setReviewOpen(true)} style={styles.bannerPrimary} />
           ) : (
             <PrimaryButton label="작업 확정" onPress={() => setConfirmOpen(true)} style={styles.bannerPrimary} />
           )}
         </View>
+
+        {/* 취소된 작업 안내 — 사유를 보여 주고 다시 '작업 확정' 버튼이 뜨지 않게 한다 */}
+        {cancelled ? (
+          <View style={[styles.cancelledBar, styles.column]}>
+            <Ionicons name="close-circle-outline" size={16} color={colors.ink2} />
+            <Text style={styles.cancelledBarText}>{cancelNoticeText(room)}</Text>
+          </View>
+        ) : null}
 
         {/* 메시지 */}
         <ScrollView
@@ -505,7 +539,8 @@ export default function RoomScreen(
           ))}
         </ScrollView>
 
-        {/* 빠른 문구 · 현장 도착 / 완료 보고 체크 버튼 */}
+        {/* 빠른 문구 · 현장 도착 / 완료 보고 체크 버튼 (취소된 방은 잠금) */}
+        {inputLocked ? null : (
         <View style={[styles.quickWrap, styles.column]}>
           {room.status !== '작업완료' ? (
             <View style={styles.checkRow}>
@@ -535,9 +570,10 @@ export default function RoomScreen(
             ))}
           </ScrollView>
         </View>
+        )}
 
         {/* 보내기 전 사진 · 영상 미리보기 — 빼기 버튼으로 한 장씩 지운다 */}
-        {pendingImages.length > 0 || pendingVideo ? (
+        {!inputLocked && (pendingImages.length > 0 || pendingVideo) ? (
           <View style={styles.pendingRow}>
             {pendingImages.map((uri, i) => (
               <View key={`${i}-${uri.slice(-16)}`} style={styles.pendingThumbWrap}>
@@ -572,7 +608,13 @@ export default function RoomScreen(
           </View>
         ) : null}
 
-        {/* 입력 바 — 왼쪽 사진 첨부 버튼 · 보내기 */}
+        {/* 입력 바 — 왼쪽 사진 첨부 버튼 · 보내기 (취소된 방은 잠금 안내로 바꾼다) */}
+        {inputLocked ? (
+          <View style={[styles.lockedBar, styles.column, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+            <Ionicons name="lock-closed-outline" size={16} color={colors.ink3} />
+            <Text style={styles.lockedBarText}>취소된 작업이에요 · 메시지를 보낼 수 없어요</Text>
+          </View>
+        ) : (
         <View style={[styles.inputBar, styles.column, { paddingBottom: Math.max(insets.bottom, 10) }]}>
           <PressableScale
             onPress={openAttachMenu}
@@ -615,6 +657,7 @@ export default function RoomScreen(
             <Ionicons name="arrow-up" size={22} color={colors.onLime} />
           </PressableScale>
         </View>
+        )}
       </KeyboardAvoidingView>
 
       {/* 사진 · 영상 전체 화면 보기 */}
@@ -638,6 +681,25 @@ export default function RoomScreen(
           }
           setConfirmOpen(false);
           notify('작업 확정 카드를 보냈어요 · 양쪽 내 활동에 표시됩니다');
+        }}
+      />
+
+      {/* 작업 취소 · 노쇼 신고 시트 */}
+      <CancelSheet
+        visible={cancelOpen}
+        onClose={() => setCancelOpen(false)}
+        room={room}
+        onSubmit={async (input) => {
+          try {
+            await cancelJob(room.id, input);
+          } catch (err) {
+            notify(err instanceof Error ? err.message : '작업 취소를 처리하지 못했어요.');
+            return;
+          }
+          if (Platform.OS !== 'web') {
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+          }
+          setCancelOpen(false);
         }}
       />
 
@@ -1112,6 +1174,88 @@ function ReviewSheet({
   );
 }
 
+/* ───────────────────────── 작업 취소 · 노쇼 신고 시트 ───────────────────────── */
+
+function CancelSheet({
+  visible,
+  onClose,
+  room,
+  onSubmit,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  room: ChatRoom;
+  onSubmit: (input: { kind: RoomCancelKind; reason: string }) => Promise<void>;
+}) {
+  const [kind, setKind] = useState<RoomCancelKind>('cancel');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!visible) {
+      setKind('cancel');
+      setReason('');
+      setBusy(false);
+    }
+  }, [visible]);
+
+  const valid = cancelReasonValid(reason);
+  const submit = async () => {
+    if (!valid || busy) return;
+    setBusy(true);
+    try {
+      await onSubmit({ kind, reason: reason.trim() });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <BottomSheet
+      visible={visible}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      title="작업 취소 · 노쇼 신고"
+      subtitle={`${room.peerName}님과 확정한 작업이에요.`}
+      footer={
+        <PrimaryButton
+          label={busy ? '처리 중…' : kind === 'noshow' ? '노쇼 신고 접수' : '작업 확정 취소'}
+          icon={kind === 'noshow' ? 'warning-outline' : 'close-circle-outline'}
+          disabled={!valid || busy}
+          onPress={() => void submit()}
+        />
+      }>
+      <Text style={styles.fieldLabel}>어떻게 할까요?</Text>
+      <View style={styles.chipWrap}>
+        <FilterChip label="작업 취소" active={kind === 'cancel'} onPress={() => setKind('cancel')} compact />
+        <FilterChip label="상대 노쇼 신고" active={kind === 'noshow'} onPress={() => setKind('noshow')} compact />
+      </View>
+      <Text style={styles.cancelHint}>
+        {kind === 'noshow'
+          ? '노쇼 신고는 운영진이 확인한 뒤 처리돼요. 허위 신고는 제재될 수 있어요.'
+          : '취소하면 공고가 다시 모집중으로 바뀌고 상대에게 알림이 가요.'}
+      </Text>
+
+      <Text style={styles.fieldLabel}>사유</Text>
+      <View style={styles.chipWrap}>
+        {ROOM_CANCEL_QUICK_REASONS[kind].map((q) => (
+          <FilterChip key={q} label={q} active={reason === q} onPress={() => setReason(q)} compact />
+        ))}
+      </View>
+      <TextInput
+        value={reason}
+        onChangeText={setReason}
+        style={styles.addressInput}
+        placeholder={kind === 'noshow' ? '어떤 상황이었는지 적어 주세요 (2자 이상)' : '취소 사유를 적어 주세요 (2자 이상)'}
+        placeholderTextColor={colors.ink4}
+        multiline
+        maxLength={300}
+      />
+    </BottomSheet>
+  );
+}
+
 const styles = themedStyles(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   /** 넓은 화면에서 대화 단이 화면 끝까지 늘지 않게 가운데 최대 760 (휴대폰 폭에서는 변화 없음) */
@@ -1196,6 +1340,65 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 13.5,
     color: colors.limeInk,
     paddingHorizontal: 6,
+  },
+  bannerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bannerCancelBtn: {
+    paddingHorizontal: 10,
+    minHeight: 36,
+  },
+  cancelledPill: {
+    ...type.chip,
+    fontSize: 13,
+    color: colors.ink3,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface2,
+    overflow: 'hidden',
+  },
+  cancelledBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface2,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+  },
+  cancelledBarText: {
+    ...type.small,
+    flex: 1,
+    color: colors.ink2,
+    lineHeight: 18,
+  },
+  cancelHint: {
+    ...type.small,
+    color: colors.ink3,
+    marginTop: sp.sm,
+    lineHeight: 18,
+  },
+  lockedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    backgroundColor: colors.bg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  lockedBarText: {
+    ...type.small,
+    color: colors.ink3,
   },
   messages: {
     paddingHorizontal: 16,
