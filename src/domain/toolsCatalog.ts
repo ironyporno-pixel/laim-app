@@ -11,6 +11,7 @@
 import type { CalcSeed } from './roomplan';
 
 export type ToolId =
+  | 'new-3d'
   | 'pay'
   | 'scan'
   | 'lidar3d'
@@ -62,6 +63,27 @@ export type ToolCatalogItem = {
 };
 
 export const TOOL_CATALOG: readonly ToolCatalogItem[] = [
+  {
+    id: 'new-3d',
+    label: 'New 3D',
+    title: 'New 3D',
+    open: 'sheet',
+    guide: {
+      first: [
+        '찍으면 360° 로드뷰까지 한 번에 만들어요.',
+        '위의 「찍기」를 누르고 현장을 걸어 다니세요.',
+      ],
+      manual: [
+        '「찍기」를 누르면 걷기 스캔 화면이 열려요. 시작 지점에 서서 「스캔 시작」을 누르고 천천히 걸어 다니세요.',
+        'AR 라임 표시가 찍힌 곳을 알려 줘요. 빈 곳을 비추며 한 바퀴 돌면 구석까지 찍혀요.',
+        '「스캔 끝내기」 뒤 「360° 로드뷰로 만들기」를 누르면 지점·화살표가 자동으로 붙은 360° 로드뷰가 만들어져요.',
+        '「360° 로드뷰 만들기」는 최근 걷기 스캔 한 번으로 다시 만들 때 눌러요.',
+        '아래 「만든 것」에서 로드뷰를 누르면 그 자리에서 걸어 다니듯 볼 수 있고, 3D 스캔을 누르면 3D로 열려요.',
+        '만든 것은 이 기기에 저장돼요. 3D 스캔 목록은 「3D 라이다」와 같은 목록이에요.',
+      ],
+      caution: '걸으면서 비추세요. 계단은 천천히 오르내리고, 같은 자리를 오래 비추면 흔들려요.',
+    },
+  },
   {
     id: 'pay',
     label: '일당·정산',
@@ -587,7 +609,7 @@ export const TOOL_GROUPS: readonly ToolGroup[] = [
   {
     id: 'sensor',
     title: '카메라·센서 계기',
-    items: ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise', 'sun', 'pipemap', 'defect', 'receipt', 'bolt', 'counter', 'bubble', 'magnet', 'geofence'],
+    items: ['new-3d', 'scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise', 'sun', 'pipemap', 'defect', 'receipt', 'bolt', 'counter', 'bubble', 'magnet', 'geofence'],
   },
   {
     id: 'calc',
@@ -647,6 +669,9 @@ const FALLBACK_TITLE = '이 기기에서는 카메라·센서를 쓸 수 없어�
 export function toolFallbackNotice(id: ToolId, env: ToolRuntimeEnv): ToolFallback | null {
   const web = env.platform === 'web';
   if (!isSensorTool(id)) return null;
+
+  // New 3D — 화면(components/New3DTool.tsx)이 기기 안내를 직접 한 줄로 하고 목록은 그대로 보여 준다
+  if (id === 'new-3d') return null;
 
   if (id === 'scan') {
     if (env.platform === 'ios') return null;

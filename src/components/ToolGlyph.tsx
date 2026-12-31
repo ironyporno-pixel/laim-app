@@ -31,6 +31,8 @@ function renderGlyph(id: ToolId): React.ReactNode {
       return <ScanGlyph />;
     case 'lidar3d':
       return <Lidar3DGlyph />;
+    case 'new-3d':
+      return <New3DGlyph />;
     case 'ruler':
       return (
         <View style={glyphStyles.center}>
@@ -183,6 +185,20 @@ function GeofenceGlyph() {
       </View>
       <View style={glyphStyles.geofenceBell}>
         <Ionicons name="notifications" size={14} color={colors.onLime} />
+      </View>
+    </>
+  );
+}
+
+/* New 3D — 도는 화살표가 감싼 3D 육면체 + NEW 표 */
+function New3DGlyph() {
+  return (
+    <>
+      <View style={glyphStyles.center}>
+        <MaterialCommunityIcons name="rotate-3d" size={54} color={colors.lime} />
+      </View>
+      <View style={glyphStyles.new3dBadge}>
+        <Text style={glyphStyles.new3dBadgeText}>NEW</Text>
       </View>
     </>
   );
@@ -554,6 +570,20 @@ const glyphStyles = themedStyles(() =>
       fontWeight: '900',
       color: colors.limeInk,
     },
+
+    // New 3D — 오른쪽 위 NEW 표
+    new3dBadge: {
+      position: 'absolute',
+      right: 2,
+      top: 6,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 8,
+      backgroundColor: colors.lime,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    new3dBadgeText: { fontSize: 10, lineHeight: 13, fontWeight: '900', letterSpacing: 0.4, color: colors.onLime },
 
     // 360° 로드뷰
     tourArrow: {

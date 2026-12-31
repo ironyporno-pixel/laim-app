@@ -42,9 +42,16 @@ const SEED = {
   floorEstimated: false,
 };
 
-test('도구 카탈로그 — 23개 도구(3D 라이다·360° 로드뷰·소음 측정기·채광·방위·높이·새 현장 도구 7종·출퇴근 알림 포함), id 중복 없음, 라벨·제목이 있다', () => {
-  assert.equal(TOOL_CATALOG.length, 23);
-  assert.equal(new Set(TOOL_IDS).size, 23);
+test('도구 카탈로그 — 24개 도구(New 3D·3D 라이다·360° 로드뷰·소음 측정기·채광·방위·높이·새 현장 도구 7종·출퇴근 알림 포함), id 중복 없음, 라벨·제목이 있다', () => {
+  assert.equal(TOOL_CATALOG.length, 24);
+  assert.equal(new Set(TOOL_IDS).size, 24);
+  // 2026-12-31 대표님 「New 3D」 — 찍기·로드뷰·목록을 한 화면에 모은 새 도구
+  assert.equal(getTool('new-3d').label, 'New 3D');
+  assert.equal(getTool('new-3d').title, 'New 3D');
+  assert.equal(getTool('new-3d').open, 'sheet');
+  assert.equal(isToolId('new-3d'), true);
+  assert.equal(toolRoutePath('new-3d'), '/tool/new-3d');
+  assert.equal(isSensorTool('new-3d'), true);
   assert.equal(getTool('lidar3d').label, '3D 라이다');
   assert.equal(getTool('lidar3d').title, '3D 라이다');
   assert.equal(getTool('lidar3d').open, 'sheet');
@@ -95,7 +102,7 @@ test('도구 카탈로그 — 23개 도구(3D 라이다·360° 로드뷰·소음
   }
 });
 
-test('두 묶음 — 위: 카메라·센서 계기 18개(새 도구 7종·출퇴근 알림 포함), 아래: 계산·기록 5개', () => {
+test('두 묶음 — 위: 카메라·센서 계기 19개(New 3D·새 도구 7종·출퇴근 알림 포함), 아래: 계산·기록 5개', () => {
   assert.deepEqual(
     TOOL_GROUPS.map((g) => g.id),
     ['sensor', 'calc'],
@@ -104,7 +111,7 @@ test('두 묶음 — 위: 카메라·센서 계기 18개(새 도구 7종·출퇴
   const calc = TOOL_GROUPS.find((g) => g.id === 'calc');
   assert.deepEqual(
     [...sensor.items],
-    ['scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise', 'sun', 'pipemap', 'defect', 'receipt', 'bolt', 'counter', 'bubble', 'magnet', 'geofence'],
+    ['new-3d', 'scan', 'lidar3d', 'ruler', 'level', 'stud', 'mapping', 'docscan', 'tour', 'noise', 'sun', 'pipemap', 'defect', 'receipt', 'bolt', 'counter', 'bubble', 'magnet', 'geofence'],
   );
   assert.deepEqual([...calc.items], ['pay', 'unit', 'stair', 'tile', 'calc']);
   // 모든 도구가 정확히 한 묶음에만 들어간다
@@ -114,7 +121,7 @@ test('두 묶음 — 위: 카메라·센서 계기 18개(새 도구 7종·출퇴
   for (const id of calc.items) assert.equal(isSensorTool(id), false);
 });
 
-test('그리드 줄 나누기 — 2열 기본, 카메라·센서 18개는 2×9, 계산·기록 5개는 2·2·1', () => {
+test('그리드 줄 나누기 — 2열 기본, 카메라·센서 19개는 2×9+1, 계산·기록 5개는 2·2·1', () => {
   assert.equal(TOOL_GRID_COLUMNS, 2);
   assert.deepEqual(chunkRows([1, 2, 3, 4, 5]), [[1, 2], [3, 4], [5]]);
   assert.deepEqual(chunkRows([1, 2, 3, 4], 3), [[1, 2, 3], [4]]);
@@ -126,25 +133,30 @@ test('그리드 줄 나누기 — 2열 기본, 카메라·센서 18개는 2×9, 
   assert.deepEqual(
     groups.map((g) => g.rows.map((r) => r.length)),
     [
-      [2, 2, 2, 2, 2, 2, 2, 2, 2],
+      [2, 2, 2, 2, 2, 2, 2, 2, 2, 1],
       [2, 2, 1],
     ],
   );
-  assert.equal(groups[0].rows[0][0].id, 'scan');
-  assert.equal(groups[0].rows[0][1].id, 'lidar3d');
-  assert.equal(groups[0].rows[2][1].id, 'mapping');
-  assert.equal(groups[0].rows[3][0].id, 'docscan');
-  assert.equal(groups[0].rows[3][1].id, 'tour');
-  assert.equal(groups[0].rows[4][0].id, 'noise');
-  assert.equal(groups[0].rows[4][1].id, 'sun');
-  assert.equal(groups[0].rows[5][0].id, 'pipemap');
-  assert.equal(groups[0].rows[5][1].id, 'defect');
-  assert.equal(groups[0].rows[6][0].id, 'receipt');
-  assert.equal(groups[0].rows[6][1].id, 'bolt');
-  assert.equal(groups[0].rows[7][0].id, 'counter');
-  assert.equal(groups[0].rows[7][1].id, 'bubble');
-  assert.equal(groups[0].rows[8][0].id, 'magnet');
-  assert.equal(groups[0].rows[8][1].id, 'geofence');
+  // New 3D 가 맨 앞(첫 칸) — 대표님이 새 도구를 바로 찾아 보실 수 있게
+  assert.equal(groups[0].rows[0][0].id, 'new-3d');
+  assert.equal(groups[0].rows[0][1].id, 'scan');
+  assert.equal(groups[0].rows[1][0].id, 'lidar3d');
+  assert.equal(groups[0].rows[1][1].id, 'ruler');
+  assert.equal(groups[0].rows[2][1].id, 'stud');
+  assert.equal(groups[0].rows[3][0].id, 'mapping');
+  assert.equal(groups[0].rows[3][1].id, 'docscan');
+  assert.equal(groups[0].rows[4][0].id, 'tour');
+  assert.equal(groups[0].rows[4][1].id, 'noise');
+  assert.equal(groups[0].rows[5][0].id, 'sun');
+  assert.equal(groups[0].rows[5][1].id, 'pipemap');
+  assert.equal(groups[0].rows[6][0].id, 'defect');
+  assert.equal(groups[0].rows[6][1].id, 'receipt');
+  assert.equal(groups[0].rows[7][0].id, 'bolt');
+  assert.equal(groups[0].rows[7][1].id, 'counter');
+  assert.equal(groups[0].rows[8][0].id, 'bubble');
+  assert.equal(groups[0].rows[8][1].id, 'magnet');
+  assert.equal(groups[0].rows[9].length, 1);
+  assert.equal(groups[0].rows[9][0].id, 'geofence');
   assert.equal(groups[1].rows[0][0].id, 'pay');
   assert.equal(gridItemWidthPercent(2), '50%');
   assert.equal(gridItemWidthPercent(4), '25%');
@@ -321,6 +333,11 @@ test('기기 지원 안내 — 계산 도구는 어디서나, 카메라·센서 
   assert.equal(toolFallbackNotice('geofence', iosFull), null);
   assert.equal(toolFallbackNotice('geofence', { platform: 'android' }), null);
   assert.equal(isSensorTool('geofence'), true);
+
+  // New 3D: 찍을 수 없는 기기에서도 화면(목록)은 열어야 하므로 어디서도 막지 않는다 — 화면이 한 줄로 안내
+  for (const env of [web, iosFull, iosOld, { platform: 'android' }]) {
+    assert.equal(toolFallbackNotice('new-3d', env), null, JSON.stringify(env));
+  }
 });
 
 test('3D 라이다 — 새 도구: 카메라·센서 묶음, iOS 앱은 안내 없음, 웹·안드로이드는 안내 + 치수 직접 입력 길', () => {
