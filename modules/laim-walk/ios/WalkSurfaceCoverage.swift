@@ -324,9 +324,10 @@ final class WalkSurfaceCoverage {
         let p = fBase.assumingMemoryBound(to: UInt8.self).advanced(by: f * 3)
         i0 = Int(p[0]); i1 = Int(p[1]); i2 = Int(p[2])
       } else {
+        // ARGeometryElement subscript 는 Int32 배열 — Int 로 바꿔 싣는다
         let arr = Array(faces[f])
         if arr.count != 3 { continue }
-        i0 = arr[0]; i1 = arr[1]; i2 = arr[2]
+        i0 = Int(arr[0]); i1 = Int(arr[1]); i2 = Int(arr[2])
       }
       guard let p0 = readVertex(i0), let p1 = readVertex(i1), let p2 = readVertex(i2) else { continue }
       let e1 = p1 - p0
