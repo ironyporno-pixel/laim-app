@@ -467,6 +467,10 @@ export function HomeCommandSheet({
     onOpenJob(jobId);
   };
 
+  // 2027-01-01 긴급 수정 — 보이지 않을 때는 Modal 자체를 그리지 않는다.
+  // (iOS 에서 투명 Modal 이 남아 뒤 화면의 터치·스크롤을 가로채는 일을 원천 차단)
+  if (!visible) return null;
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <KeyboardAvoidingView

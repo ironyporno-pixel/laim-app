@@ -144,6 +144,7 @@ export function OrbQuickMenu({
   bottomSpace,
   reduceMotion,
   onClose,
+  onDismiss,
   onPick,
   onSearch,
 }: {
@@ -152,6 +153,8 @@ export function OrbQuickMenu({
   bottomSpace: number;
   reduceMotion: boolean;
   onClose: () => void;
+  /** iOS Modal 이 완전히 내려간 뒤(UIKit dismiss 완료) 한 번 불린다 — 다음 Modal(AI 검색)을 열 안전한 시점 */
+  onDismiss?: () => void;
   onPick: (key: OrbQuickKey) => void;
   /** 맨 위 AI 검색 바 — 기존 홈 커맨드 시트(HomeCommandSheet: 규칙 파서 + AI 해석 + 음성 마이크)를 연다 */
   onSearch: () => void;
@@ -165,8 +168,6 @@ export function OrbQuickMenu({
   const scrim = useSharedValue(0);
   const panel = useSharedValue(0);
   const glow = useSharedValue(0);
-  /** 메뉴가 열려 있는 동안은 도크가 늘 펴진 상태 — 오브도 펴진 크기로 그린다 */
-  const stillCompact = useSharedValue(0);
   /** 닫힘 모션이 끝날 때까지 Modal 을 붙잡아 두는 상태 */
   const [mounted, setMounted] = useState(open);
 
@@ -225,7 +226,7 @@ export function OrbQuickMenu({
   }));
 
   return (
-    <Modal visible={mounted} transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
+    <Modal visible={mounted} transparent animationType="none" statusBarTranslucent onRequestClose={onClose} onDismiss={onDismiss}>
       <View style={styles.root}>
         {/* 어둡게 깔리는 스크림 — 누르면 닫힌다 */}
         <AnimatedPressable
@@ -280,7 +281,6 @@ export function OrbQuickMenu({
 
         {/* 오브 다시 누르기 → 닫기 (메뉴가 열린 동안 같은 자리의 오브가 × 닫기 버튼이 된다) */}
         <OrbDockButton
-          compactSv={stillCompact}
           bottomSpace={bottomSpace}
           reduceMotion={reduceMotion}
           hot

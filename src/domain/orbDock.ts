@@ -3,9 +3,11 @@
  *
  *  · 도크 5칸: `홈 · 구인구직 · [오브] · 채팅 · 마이`
  *    - `커뮤니티`·`도구` 는 탭 라우트(`(tabs)/community` · `(tabs)/tools`)로는 남아 있고 도크에는 그리지 않는다.
- *  · 활성 탭 표시는 풍선(알약 배경) 없이 **라임 아이콘·라임 라벨 + 아래 얇은 라임 언더라인 + 바닥 라임 글로우**만.
- *  · 가운데 오브가 도크 윗선 위로 17pt 솟아 있고(ORB_METRICS.rise), 누르면 5줄 퀵 액션 메뉴가 아래→위로 올라온다.
+ *  · 활성 탭 표시는 풍선(알약 배경) 없이 **라임 아이콘·라임 라벨 + 아래 작은 라임 점**만.
+ *  · 가운데 오브가 도크 윗선 위로 17pt 솟아 있고(ORB_METRICS.rise), 누르면 3줄 퀵 액션 메뉴가 아래→위로 올라온다.
  *  · 오브는 도크 정중앙(화면 정중앙)에 선다 — orbCenterX === dockCenterX === orbSlotCenterX.
+ *  · 2027-01-01 대표님 "내려가면서 사이즈 줄어드는것도 불필요" — 스크롤 축소(도크 62→50 · 오브 62→48 ·
+ *    콘텐츠 0.806배)는 제거됐다. 사이즈 함수들은 호환을 위해 compact 인자를 받지만 항상 원래 크기(62pt·17pt)를 돌려준다.
  *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/orbDock.test.mjs`.
  */
 
@@ -48,37 +50,22 @@ export const DOCK_METRICS = {
 /**
  * 오브 · 인디케이터 점 · 글로우 크기 (단위 pt)
  *  · 오브 지름 62 · 도크 윗선 위로 17 솟는다 (도크 높이 62 기준 — `IMG_5392` 비율)
- *  · 스크롤로 도크가 줄면(compact 50) 오브는 48 로 줄며 8 만큼만 솟는다 — 48 미만으로는 줄이지 않는다
- *  · 스크롤 축소(62→50) 때는 도크 안 콘텐츠(아이콘·라벨·배지·점)도 50/62 비율로 함께 줄어
- *    알약·오브·콘텐츠가 한 몸처럼 작아진다 (2027-01-01 대표님 "도크가 작아저 / 아니 비율대로")
- *  · 활성 탭 점은 4×4 — 도크 바닥 테두리에 걸치지 않게 안쪽 바닥에서 9.5pt(축소 7.5pt) 위에 뜬다
+ *  · 2027-01-01 스크롤 축소 제거 — 도크·오브는 스크롤과 무관하게 항상 62pt, 17pt 솟음 그대로 고정
+ *  · 활성 탭 점은 4×4 — 도크 바닥 테두리에 걸치지 않게 안쪽 바닥에서 9.5pt 위에 뜬다
  */
 export const ORB_METRICS = {
   size: 62,
   rise: 17,
-  miniSize: 48,
-  miniRise: 8,
   /** 오브 자리(5칸 중 가운데) 너비 */
   slotWidth: 72,
   /** 활성 탭 아래 작은 라임 점 (지름 4 · 막대·알약 풍선 없음 — 2027-01-01 대표님 정확 수치 4×4) */
   dotSize: 4,
-  /** 도크 안쪽(테두리 제외) 바닥에서 점 아래 모서리까지 — 펴짐 9.5 · 축소(0.806배) 약 7.5 */
+  /** 도크 안쪽(테두리 제외) 바닥에서 점 아래 모서리까지 — 9.5 */
   dotBottom: 9.5,
   /** 오브 둘레의 호흡 글로우 — 방사형 그라디언트 PNG 지름 (가장자리 alpha 0) */
   haloSize: 108,
-  /** 스크롤 축소: 도크 높이 62 → 50 (48 미만 금지) */
-  compactHeight: 50,
+  /** 도크 높이 — 항상 62 고정 (스크롤 축소 없음) */
   expandedHeight: 62,
-  minHeight: 48,
-} as const;
-
-/** 스크롤 축소 때 도크 안 콘텐츠(아이콘·라벨·배지·점)가 함께 줄어드는 비율 — 도크 높이 비 50 / 62 ≈ 0.806 */
-export const DOCK_COMPACT_SCALE = ORB_METRICS.compactHeight / ORB_METRICS.expandedHeight;
-
-/** 스크롤 축소/복원 문턱 — 아래로 30 넘게 내리면 줄이고, 10 아래로 올리면 되돌린다 */
-export const DOCK_SHRINK = {
-  shrinkAt: 30,
-  restoreAt: 10,
 } as const;
 
 /**
@@ -97,13 +84,13 @@ export const DOCK_TAB_CELL = {
   backingSize: 8,
 } as const;
 
-/** 도크 안쪽(테두리 제외) 높이 */
-export function dockInnerHeight(compact: boolean): number {
-  return dockHeight(compact) - DOCK_TAB_CELL.border * 2;
+/** 도크 안쪽(테두리 제외) 높이 — compact 인자는 호환용이며 무시된다 (항상 60) */
+export function dockInnerHeight(_compact: boolean = false): number {
+  return dockHeight(_compact) - DOCK_TAB_CELL.border * 2;
 }
 
-/** 점 자리(아이콘·라벨 아래 6pt)의 세로 중심 — 도크 안쪽 좌표 */
-export function dockDotSlotCenterY(compact: boolean): number {
+/** 점 자리(아이콘·라벨 아래 6pt)의 세로 중심 — 도크 안쪽 좌표 (항상 48.5) */
+export function dockDotSlotCenterY(compact: boolean = false): number {
   const c = DOCK_TAB_CELL;
   const contentH = c.iconWrapH + c.gap + c.labelH + c.gap + c.dotSlotH;
   const top = (dockInnerHeight(compact) - contentH) / 2;
@@ -113,58 +100,59 @@ export function dockDotSlotCenterY(compact: boolean): number {
 /** 도크 탭 콘텐츠(아이콘·라벨·점 자리) 높이 — 펴짐 기준 */
 export const DOCK_TAB_CONTENT_H = DOCK_TAB_CELL.iconWrapH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.labelH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.dotSlotH;
 
-/** 점 자리 가운데의 도크 안쪽 세로 중심에서의 오프셋 (펴짐 기준 18.5 — 콘텐츠가 가운데 정렬이라 내려간 거리) */
+/** 점 자리 가운데의 도크 안쪽 세로 중심에서의 오프셋 (18.5 — 콘텐츠가 가운데 정렬이라 내려간 거리) */
 export const DOCK_DOT_SLOT_OFFSET = dockDotSlotCenterY(false) - dockInnerHeight(false) / 2;
 
-/** 스크롤 축소 때 콘텐츠가 줄어드는 배율 — TabBar 의 scale·점 translateY 가 같은 값을 쓴다 */
-export function dockContentScale(compact: boolean): number {
-  return compact ? DOCK_COMPACT_SCALE : 1;
+/** 스크롤 축소 제거 — 콘텐츠 배율은 항상 1 (호환용 compact 인자 무시) */
+export function dockContentScale(_compact: boolean = false): number {
+  return 1;
 }
 
-/** 활성 점의 세로 중심(도크 안쪽, 위→아래) — 콘텐츠와 같은 배율로 중심 주위로 줄어든다 */
-export function dockDotCenterY(compact: boolean): number {
+/** 활성 점의 세로 중심(도크 안쪽, 위→아래) — 항상 48.5 */
+export function dockDotCenterY(compact: boolean = false): number {
   return dockInnerHeight(compact) / 2 + dockContentScale(compact) * DOCK_DOT_SLOT_OFFSET;
 }
 
-/** 점 아래 모서리에서 도크 안쪽 바닥까지의 여유 — 펴짐 9.5 · 축소 약 7.47 (테두리에 걸치지 않는다) */
-export function dockDotBottomGap(compact: boolean): number {
+/** 점 아래 모서리에서 도크 안쪽 바닥까지의 여유 — 항상 9.5 (테두리에 걸치지 않는다) */
+export function dockDotBottomGap(compact: boolean = false): number {
   return dockInnerHeight(compact) - (dockDotCenterY(compact) + (ORB_METRICS.dotSize * dockContentScale(compact)) / 2);
 }
 
-/** 라벨 아래끝에서 점 윗 모서리까지의 여유 (콘텐츠와 같은 배율로 계산) */
-export function dockDotLabelGap(compact: boolean): number {
+/** 라벨 아래끝에서 점 윗 모서리까지의 여유 — 항상 3 */
+export function dockDotLabelGap(compact: boolean = false): number {
   const k = dockContentScale(compact);
-  // 라벨 아래끝 = 점 자리 윗선 − 간격 (펴짐 기준 콘텐츠 중심에서의 오프셋)
+  // 라벨 아래끝 = 점 자리 윗선 − 간격 (콘텐츠 중심에서의 오프셋)
   const labelBottomRel =
     dockDotSlotCenterY(false) - DOCK_TAB_CELL.dotSlotH / 2 - DOCK_TAB_CELL.gap - dockInnerHeight(false) / 2;
   const labelBottom = dockInnerHeight(compact) / 2 + k * labelBottomRel;
   return dockDotCenterY(compact) - (ORB_METRICS.dotSize * k) / 2 - labelBottom;
 }
 
-/** 스크롤 위치 → 도크 축소 여부 (문턱에 걸치면 그대로 둔다 — 히스테리시스) */
-export function nextDockCompact(compact: boolean, y: number): boolean {
-  if (!compact && y > DOCK_SHRINK.shrinkAt) return true;
-  if (compact && y < DOCK_SHRINK.restoreAt) return false;
-  return compact;
+/**
+ * 스크롤 위치 → 도크 축소 여부 — 2027-01-01 대표님 "내려가면서 사이즈 줄어드는것도 불필요" 로 축소 제거.
+ * 호출처(`DockScrollStore`) 호환을 위해 시그니처만 남기고 항상 false(축소 없음)를 돌려준다.
+ */
+export function nextDockCompact(_compact: boolean, _y: number): boolean {
+  return false;
 }
 
-/** 오브가 도크 윗선 위로 솟은 높이 */
-export function orbRise(compact: boolean): number {
-  return compact ? ORB_METRICS.miniRise : ORB_METRICS.rise;
+/** 오브가 도크 윗선 위로 솟은 높이 — 항상 17 (축소 없음) */
+export function orbRise(_compact: boolean = false): number {
+  return ORB_METRICS.rise;
 }
 
-/** 오브 지름 */
-export function orbSize(compact: boolean): number {
-  return compact ? ORB_METRICS.miniSize : ORB_METRICS.size;
+/** 오브 지름 — 항상 62 (축소 없음) */
+export function orbSize(_compact: boolean = false): number {
+  return ORB_METRICS.size;
 }
 
-/** 도크 높이 */
-export function dockHeight(compact: boolean): number {
-  return compact ? ORB_METRICS.compactHeight : ORB_METRICS.expandedHeight;
+/** 도크 높이 — 항상 62 (축소 없음) */
+export function dockHeight(_compact: boolean = false): number {
+  return ORB_METRICS.expandedHeight;
 }
 
-/** 도크 아래 여백(dockBottomSpace)을 아는 상태에서, 오브 아래 모서리가 화면 바닥에서 떠 있는 거리 */
-export function orbBottomOffset(bottomSpace: number, compact: boolean): number {
+/** 도크 아래 여백(dockBottomSpace)을 아는 상태에서, 오브 아래 모서리가 화면 바닥에서 떠 있는 거리 — 항상 bottomSpace + 17 */
+export function orbBottomOffset(bottomSpace: number, compact: boolean = false): number {
   return bottomSpace + dockHeight(compact) - orbSize(compact) + orbRise(compact);
 }
 

@@ -5,10 +5,10 @@ import { nextDockCompact } from '@/domain/orbDock';
 /**
  * 하단 도크 스크롤 축소 상태 (2026-12-31 — IMG_5392 도크)
  *
- *  · 탭 화면(홈·구인구직·채팅)이 스크롤 위치를 `reportDockScroll(y)` 로 알리면
- *    도크 높이가 62 → 50 으로 부드럽게 줄고, 맨 위로 돌아오면 다시 펴진다(문턱은 `@/domain/orbDock`).
- *  · 문턱을 넘을 때만 바뀌므로 구독자(도크)는 그때만 다시 그린다.
- *  · 다른 탭으로 옮기면 `resetDockScroll()` 로 항상 펴진 상태에서 시작한다.
+ *  · 2027-01-01 대표님 "내려가면서 사이즈 줄어드는것도 불필요" — 시각 축소(도크 62→50 · 오브 62→48 ·
+ *    콘텐츠 0.806배) 는 제거됐다. `nextDockCompact` 가 항상 false 를 돌려주므로 상태는 늘 '펴짐'이고,
+ *    탭 화면(홈·구인구직·채팅)의 `reportDockScroll(y)` 호출은 그대로 두어도 아무것도 움직이지 않는다.
+ *  · 호출처 호환을 위해 reportDockScroll · resetDockScroll · useDockCompact 인터페이스만 유지한다.
  */
 
 let compact = false;

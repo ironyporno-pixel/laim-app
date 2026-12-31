@@ -6,11 +6,9 @@ import zlib from 'node:zlib';
 
 import {
   ALL_TAB_NAMES,
-  DOCK_COMPACT_SCALE,
   DOCK_DOT_SLOT_OFFSET,
   DOCK_GEOM,
   DOCK_METRICS,
-  DOCK_SHRINK,
   DOCK_SLOTS,
   DOCK_TAB_CELL,
   DOCK_TAB_NAMES,
@@ -131,21 +129,23 @@ test('도크 5칸 — 홈 · 구인구직 · [오브] · 채팅 · 마이 (도�
   assert.equal(DOCK_TAB_NAMES.length, 4);
 });
 
-test('IMG_5392 크기 — 오브 60~62pt가 도크 윗선 위로 16~18pt 솟고, 스크롤로 줄어도 48pt 미만이 아니다', () => {
+test('IMG_5392 크기 — 도크 62 · 오브 62가 17pt 솟고, 스크롤해도 크기가 변하지 않는다 (2027-01-01 축소 제거)', () => {
   assert.ok(ORB_METRICS.rise >= 16 && ORB_METRICS.rise <= 18, `rise ${ORB_METRICS.rise}`);
   assert.ok(ORB_METRICS.size >= 60 && ORB_METRICS.size <= 62, `size ${ORB_METRICS.size}`);
   assert.equal(ORB_METRICS.size, 62);
   assert.equal(ORB_METRICS.rise, 17);
   assert.equal(ORB_METRICS.expandedHeight, 62);
-  assert.equal(ORB_METRICS.compactHeight, 50);
-  assert.ok(ORB_METRICS.minHeight >= 48);
-  // 축소해도 48 미만으로 줄이지 않는다
-  assert.equal(ORB_METRICS.miniSize, 48);
-  assert.ok(orbSize(true) >= 48 && orbSize(true) < orbSize(false));
-  assert.ok(dockHeight(true) > 48 && dockHeight(false) === 62);
+  // 스크롤 축소 제거 — compact 인자를 줘도 항상 원래 크기 그대로 (도크 62 · 오브 62 · 17pt 솟음)
+  assert.equal('compactHeight' in ORB_METRICS, false, '스크롤 축소 높이(50) 토큰 제거');
+  assert.equal('miniSize' in ORB_METRICS, false, '작아진 오브(48) 토큰 제거');
+  assert.equal(orbSize(true), ORB_METRICS.size);
+  assert.equal(orbSize(false), ORB_METRICS.size);
+  assert.equal(dockHeight(true), 62);
+  assert.equal(dockHeight(false), 62);
+  assert.equal(orbRise(true), ORB_METRICS.rise);
   assert.equal(orbRise(false), ORB_METRICS.rise);
-  assert.equal(orbRise(true), ORB_METRICS.miniRise);
-  assert.ok(orbRise(true) > 0 && orbRise(true) < orbRise(false));
+  assert.equal(dockContentScale(true), 1);
+  assert.equal(dockContentScale(false), 1);
   // 활성 탭 표시는 풍선·막대 없이 작은 라임 점(4×4 원) 하나 — 2027-01-01 대표님 정확 수치
   assert.equal(ORB_METRICS.dotSize, 4);
   assert.ok(ORB_METRICS.dotBottom > 0 && ORB_METRICS.dotBottom < 20);
@@ -178,34 +178,29 @@ test('오브 정중앙 — orbCenterX === dockCenterX === orbSlotCenterX (모든
   assert.equal(tabW * 2 + ORB_METRICS.slotWidth / 2, orbSlotCenterX(winW) - (DOCK_GEOM.side + DOCK_GEOM.border + DOCK_GEOM.padX));
 });
 
-test('오브 위치 — 도크 윗선 위로 rise 만큼 솟는다 (펴짐·축소 모두)', () => {
+test('오브 위치 — 도크 윗선 위로 rise 만큼 솟는다 (스크롤 축소 없이 항상 같은 위치)', () => {
   for (const compact of [false, true]) {
     const bottom = orbBottomOffset(34, compact);
     const orbTop = bottom + orbSize(compact);
     const dockTop = 34 + dockHeight(compact);
     assert.equal(orbTop - dockTop, orbRise(compact), `compact=${compact}`);
+    assert.equal(bottom, 51, `compact=${compact}`);
   }
-  // 아래 여백(dockBottomSpace)이 그대로 더해진다 — 세이프 에어리어 34 기준 펴짐 34+62-62+17=51
+  // 아래 여백(dockBottomSpace)이 그대로 더해진다 — 세이프 에어리어 34 기준 34+62-62+17=51
   assert.equal(orbBottomOffset(34, false), 34 + 62 - 62 + 17);
-  assert.equal(orbBottomOffset(34, true), 34 + 50 - 48 + 8);
+  assert.equal(orbBottomOffset(34, true), 51, '축소 없음 — compact 도 같은 위치');
   // 메뉴 판은 도크 위 14pt
   assert.equal(orbMenuBottom(34), 34 + 62 + 14);
   assert.equal(orbMenuBottom(10), 10 + 62 + 14); // 세이프 에어리어가 없을 때의 최소 아래 여백 10
 });
 
-test('활성 탭 라임 점 — 라벨 아래 점 자리 가운데에 오고 펴짐·축소 모두 라벨·테두리와 안 겹친다', () => {
+test('활성 탭 라임 점 — 라벨 아래 점 자리 가운데에 오고 도크 테두리·라벨과 안 겹친다 (축소 없음)', () => {
   for (const compact of [false, true]) {
     const k = dockContentScale(compact);
+    assert.equal(k, 1, `compact=${compact} 에서도 배율 1`);
     const dot = dockDotCenterY(compact);
-    if (!compact) {
-      // 펴짐 — 점 자리 가운데와 정확히 같다
-      assert.ok(Math.abs(dot - dockDotSlotCenterY(false)) <= 0.5, `dot ${dot} vs slot ${dockDotSlotCenterY(false)}`);
-    } else {
-      // 축소 — 콘텐츠와 같은 배율로 중심 주위를 줄어든 자리 (점 자리 가운데와 배율만큼 가까워진다)
-      const innerH = dockInnerHeight(true);
-      const scaledSlot = innerH / 2 + k * DOCK_DOT_SLOT_OFFSET;
-      assert.ok(Math.abs(dot - scaledSlot) <= 0.5, `compact dot ${dot} vs scaled slot ${scaledSlot}`);
-    }
+    // 점 자리 가운데와 정확히 같다
+    assert.ok(Math.abs(dot - dockDotSlotCenterY(false)) <= 0.5, `dot ${dot} vs slot ${dockDotSlotCenterY(false)}`);
     const innerH = dockHeight(compact) - DOCK_TAB_CELL.border * 2;
     const half = (ORB_METRICS.dotSize * k) / 2;
     // 점 전체(위·아래 모서리)가 도크 안쪽에 들어온다 — 테두리에 닿지 않는다
@@ -213,59 +208,74 @@ test('활성 탭 라임 점 — 라벨 아래 점 자리 가운데에 오고 펴
     // 라벨 아래끝보다 아래에 있다 (라벨을 침범하지 않는다)
     assert.ok(dockDotLabelGap(compact) >= 2, `compact=${compact} label gap ${dockDotLabelGap(compact)}`);
   }
-  // 펴짐: 안쪽 60 가운데 30 + 18.5 = 48.5 · 축소: 안쪽 48 가운데 24 + 0.806×18.5 = 38.92
+  // 도크는 항상 62(안쪽 60) · 가운데 30 + 18.5 = 48.5
   assert.equal(dockDotCenterY(false), 48.5);
-  assert.ok(Math.abs(dockDotCenterY(true) - (24 + (50 / 62) * 18.5)) < 1e-9, `compact dot ${dockDotCenterY(true)}`);
+  assert.equal(dockDotCenterY(true), 48.5, '축소 없음 — compact 도 같은 자리');
   assert.equal(dockDotSlotCenterY(false), 48.5);
-  assert.equal(dockDotSlotCenterY(true), 42.5);
-  // 점 자리 오프셋·축소 배율 — 도크 높이 비 50/62 ≈ 0.806
+  assert.equal(dockDotSlotCenterY(true), 48.5);
+  assert.equal(dockInnerHeight(false), 60);
+  assert.equal(dockInnerHeight(true), 60);
+  // 점 자리 오프셋 18.5 — 스크롤 축소 배율 없음
   assert.equal(DOCK_DOT_SLOT_OFFSET, 18.5);
-  assert.ok(Math.abs(DOCK_COMPACT_SCALE - 50 / 62) < 1e-9);
-  assert.equal(dockContentScale(false), 1);
-  assert.equal(dockContentScale(true), DOCK_COMPACT_SCALE);
-  assert.equal(dockInnerHeight(false) - ORB_METRICS.dotBottom - ORB_METRICS.dotSize / 2, 48.5, 'dotBottom 9.5 와 펴짐 점 중심 일치');
-  // 2027-01-01 IMG_5404 — 점이 도크 바닥 테두리에 걸치지 않는다: 안쪽 바닥 여유 ≥ 6pt (펴짐 9.5 · 축소 약 7.47)
-  assert.ok(dockDotBottomGap(false) >= 6, `expanded bottom gap ${dockDotBottomGap(false)}`);
-  assert.ok(dockDotBottomGap(true) >= 6, `compact bottom gap ${dockDotBottomGap(true)}`);
-  assert.ok(Math.abs(dockDotBottomGap(false) - 9.5) < 1e-9);
-  assert.ok(Math.abs(dockDotBottomGap(true) - 7.4677) < 0.01, `compact bottom gap ${dockDotBottomGap(true)}`);
-  // 라벨 아래끝과 점 윗 모서리 사이 여유 ≥ 2pt — 글씨와 안 겹친다 (펴짐 3 · 축소 약 2.42)
-  assert.ok(dockDotLabelGap(false) >= 2, `expanded label gap ${dockDotLabelGap(false)}`);
-  assert.ok(dockDotLabelGap(true) >= 2, `compact label gap ${dockDotLabelGap(true)}`);
-  assert.ok(Math.abs(dockDotLabelGap(false) - 3) < 1e-9);
-  assert.ok(Math.abs(dockDotLabelGap(true) - 2.4194) < 0.01, `compact label gap ${dockDotLabelGap(true)}`);
+  assert.equal(dockInnerHeight(false) - ORB_METRICS.dotBottom - ORB_METRICS.dotSize / 2, 48.5, 'dotBottom 9.5 와 점 중심 일치');
+  // 2027-01-01 IMG_5404 — 점이 도크 바닥 테두리에 걸치지 않는다: 안쪽 바닥 여유 9.5 (펴짐·축소 동일)
+  assert.equal(dockDotBottomGap(false), 9.5);
+  assert.equal(dockDotBottomGap(true), 9.5);
+  // 라벨 아래끝과 점 윗 모서리 사이 여유 3pt — 글씨와 안 겹친다 (펴짐·축소 동일)
+  assert.equal(dockDotLabelGap(false), 3);
+  assert.equal(dockDotLabelGap(true), 3);
 
   const tab = read('src/components/TabBar.tsx');
   assert.ok(tab.includes('styles.dotSlot'), '탭마다 점 자리를 비워 둔다');
   assert.ok(tab.includes('styles.indicatorBacking'), '유리 테두리·광택과 분리되는 도크 바탕색 받침 위에 점');
   assert.ok(tab.includes('backgroundColor: colors.dockBg') , '받침은 도크 바탕색');
-  assert.ok(tab.includes('translateY: k * DOCK_DOT_SLOT_OFFSET'), '점이 콘텐츠와 같은 배율로 오프셋 따라 중심 이동');
+  assert.ok(tab.includes('translateY: DOCK_DOT_SLOT_OFFSET'), '점은 항상 같은 자리(18.5)에 뜬다');
   assert.ok(tab.includes('shadowOpacity: 0.85'), '점 번짐을 진하게');
 });
 
-test('스크롤 축소 비례 — 도크 62→50 · 오브 62→48 · 탭 콘텐츠(아이콘·라벨·배지)·점 인디케이터가 50/62 배율로 함께 줄어든다', () => {
+test('스크롤 축소 제거 — 도크 62·오브 62·콘텐츠 배율 1·점 위치 고정 (2027-01-01 대표님 "내려가면서 사이즈 줄어드는것도 불필요")', () => {
   const tab = read('src/components/TabBar.tsx');
-  // 콘텐츠 블록이 통째로 scale — 아이콘·라벨·배지·점 자리가 한 몸처럼 줄어든다
-  assert.ok(tab.includes('const tabContentStyle = useAnimatedStyle'));
-  assert.equal((tab.match(/\[1, DOCK_COMPACT_SCALE\]/g) || []).length >= 2, true, '콘텐츠·인디케이터 둘 다 같은 배율');
-  assert.ok(tab.includes('<Animated.View style={[styles.tabContent, tabContentStyle]}>'));
-  assert.ok(tab.includes('{ scale: k }'), '점 인디케이터도 같은 배율로 축소');
-  assert.ok(tab.includes('styles.tabContent') && !/tab: \{[^}]*gap:/.test(tab), 'gap 은 콘텐츠 블록 안으로 (scale 과 함께)');
-  // reduceMotion 이면 compactSv 를 즉시 0/1 로 두어 애니메이션 없이 바로 전환된다
-  assert.ok(tab.includes('compactSv.value = compact ? 1 : 0') || tab.includes('compactSv.value = compact ? 1 : 0;'));
-  assert.ok(tab.includes('withTiming(compact ? 1 : 0, { duration: 180'));
-  // 수치 — 축소 알약(50, 안쪽 48) 안에서 위아래 여유 균형: 콘텐츠 시각 높이 43×0.806≈34.7 → 위 6.7 · 아래(점 아래) 7.5
-  const k = DOCK_COMPACT_SCALE;
+  // 도크 높이·모서리가 스크롤에 따라 변하지 않는다 — 축소 애니메이션·보간 없음
+  assert.ok(!tab.includes('compactSv'));
+  assert.ok(!tab.includes('useDockCompact'));
+  assert.ok(!tab.includes('dockAnimStyle'));
+  assert.ok(!tab.includes('tabContentStyle'));
+  assert.ok(!tab.includes('DOCK_COMPACT_SCALE'));
+  assert.ok(!tab.includes('ORB_METRICS.compactHeight'));
+  assert.ok(!/height: interpolate\(/.test(tab), '도크 높이 보간 제거');
+  assert.ok(tab.includes('height: ORB_METRICS.expandedHeight'), '도크 높이는 항상 62 고정');
+  // 점·콘텐츠는 항상 원래 크기 자리 그대로
+  assert.ok(tab.includes('translateY: DOCK_DOT_SLOT_OFFSET'));
+  assert.ok(!/scale: k/.test(tab));
+  assert.ok(tab.includes('styles.tabContent'));
+  assert.ok(tab.includes('<View style={styles.tabContent}>'), '탭 콘텐츠는 축소 배율 없는 고정 크기');
+  // orbDock 도메인 — 도크·오브 크기 함수는 compact 인자와 무관하게 62/17 고정
+  for (const compact of [false, true]) {
+    assert.equal(orbSize(compact), 62);
+    assert.equal(dockHeight(compact), 62);
+    assert.equal(orbRise(compact), 17);
+    assert.equal(dockContentScale(compact), 1);
+    assert.equal(dockDotCenterY(compact), 48.5);
+    assert.equal(dockDotBottomGap(compact), 9.5);
+    assert.equal(dockDotLabelGap(compact), 3);
+    assert.equal(orbBottomOffset(34, compact), 51);
+  }
+  // 오브 래퍼도 축소 비율을 쓰지 않는다
+  const orb = read('src/components/OrbDockButton.tsx');
+  assert.ok(!orb.includes('compactSv'));
+  assert.ok(!orb.includes('miniSize'));
+  assert.ok(!orb.includes('sizeRatio'));
+  // 고정 수치 — 알약(62, 안쪽 60): 위 8.5 · 점 아래 9.5 · 콘텐츠 높이 43
   const contentH = DOCK_TAB_CELL.iconWrapH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.labelH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.dotSlotH;
   assert.equal(contentH, 43);
-  const innerCompact = 50 - DOCK_TAB_CELL.border * 2;
-  const topGap = (innerCompact - contentH * k) / 2;
-  assert.ok(topGap >= 6, `compact top gap ${topGap}`);
-  assert.ok(dockDotBottomGap(true) >= 6, `compact dot bottom gap ${dockDotBottomGap(true)}`);
-  // 펴짐 알약(62, 안쪽 60): 위 8.5 · 점 아래 9.5
   const innerExpanded = 62 - DOCK_TAB_CELL.border * 2;
   assert.equal((innerExpanded - contentH) / 2, 8.5);
-  assert.ok(dockDotBottomGap(false) >= 9);
+  assert.equal(dockDotBottomGap(false), 9.5);
+  // DockScrollStore 인터페이스는 호출처 호환을 위해 그대로 — 시각 축소만 꺼져 있다
+  const store = read('src/store/DockScrollStore.ts');
+  assert.ok(store.includes('export function reportDockScroll'));
+  assert.ok(store.includes('export function resetDockScroll'));
+  assert.ok(store.includes('export function useDockCompact'));
 });
 
 test('활성 점 가로 정렬 — 점 가운데 === 탭 가운데 (인디케이터 테두리 1px 보정 포함, IMG_5404 쏠림 수정)', () => {
@@ -375,14 +385,15 @@ test('퀵 액션 메뉴 판 — 390×844 화면에서 헤더 아래·도크 위�
   assert.ok(844 - 47 - 54 - orbMenuBottom(34) - h >= 100);
 });
 
-test('스크롤 축소 문턱 — 내리면 62→50, 위로 10 아래로 돌아오면 복원 (문턱 사이는 그대로)', () => {
-  assert.equal(nextDockCompact(false, 0), false);
-  assert.equal(nextDockCompact(false, DOCK_SHRINK.shrinkAt), false);
-  assert.equal(nextDockCompact(false, DOCK_SHRINK.shrinkAt + 1), true);
-  assert.equal(nextDockCompact(true, 20), true, '문턱 사이에서는 그대로');
-  assert.equal(nextDockCompact(true, DOCK_SHRINK.restoreAt), true);
-  assert.equal(nextDockCompact(true, DOCK_SHRINK.restoreAt - 1), false);
-  assert.equal(DOCK_SHRINK.restoreAt < DOCK_SHRINK.shrinkAt, true);
+test('스크롤 축소 문턱 — 제거됨: 어느 스크롤 위치에서도 compact 로 바뀌지 않는다', () => {
+  for (const y of [0, 10, 30, 31, 100, 5000]) {
+    assert.equal(nextDockCompact(false, y), false, `y=${y}`);
+    assert.equal(nextDockCompact(true, y), false, `y=${y}`);
+  }
+  // 스크롤 축소 문턱 상수는 도메인에서 사라졌다
+  const src = read('src/domain/orbDock.ts');
+  assert.ok(!src.includes('DOCK_SHRINK'));
+  assert.ok(!src.includes('DOCK_COMPACT_SCALE'));
 });
 
 test('TabBar — 유리 도크 5칸 · 풍선 없음 · 오브 메뉴 · 글쓰기 FAB 제거 · 채팅 배지 펄스', () => {
@@ -406,8 +417,9 @@ test('TabBar — 유리 도크 5칸 · 풍선 없음 · 오브 메뉴 · 글쓰�
   // 레일 인디케이터도 같은 점
   assert.ok(tab.includes('railUnderline'));
   assert.ok(tab.includes('withTiming(l.x, { duration: 210'), '언더라인이 누른 탭 자리로 슬라이드');
-  // 스크롤 축소 62↔50 + reduceMotion
-  assert.ok(tab.includes('ORB_METRICS.expandedHeight, ORB_METRICS.compactHeight'));
+  // 도크 높이 고정 62 (스크롤 축소 없음) + reduceMotion
+  assert.ok(tab.includes('height: ORB_METRICS.expandedHeight'));
+  assert.ok(!tab.includes('compactHeight'));
   assert.ok(tab.includes('reduceMotion'));
   // 글쓰기 FAB 은 오브로 통일 — TabBar 에서는 더 이상 그리지 않는다
   assert.ok(!tab.includes("from './WriteFab'"));
@@ -462,7 +474,7 @@ test('OrbQuickMenu — 스크림 · 바깥 탭·X·뒤로가기·오브 다시 �
   assert.ok(menu.includes("from 'expo-linear-gradient'"));
 });
 
-test('OrbDockButton — 1번 물결 유리 구슬 PNG(384×384 투명) + 확실히 살아 움직이는 물결·빛줄기 + hot × 모핑', () => {
+test('OrbDockButton — 담백한 물결 유리 구슬 PNG(384×384 투명) + 고요한 이중 물결(빛줄기 스캔 없음) + hot × 모핑', () => {
   const orb = read('src/components/OrbDockButton.tsx');
   assert.ok(orb.includes('testID="orb-dock-button"'));
   assert.ok(orb.includes('accessibilityState={{ expanded: hot }}'));
@@ -506,12 +518,19 @@ test('OrbDockButton — 1번 물결 유리 구슬 PNG(384×384 투명) + 확실�
   // 완만한 sin 가속 + 비정수 주기로 끝점 멈칫 없이 진짜 액체처럼 흐른다
   assert.ok(orb.includes("withTiming(1, { duration: WAVE_FRONT_MS, easing: Easing.inOut(Easing.sin) })"));
   assert.ok(orb.includes("withTiming(1, { duration: WAVE_BACK_MS, easing: Easing.inOut(Easing.sin) })"));
-  // 유리 표면 빛줄기 스캔 (LinearGradient) — 왼쪽 밖 → 오른쪽 밖으로 은은하게 쓸고 지나간다
-  assert.ok(orb.includes('LinearGradient'));
-  assert.ok(orb.includes('from \'expo-linear-gradient\''));
-  assert.ok(orb.includes('sheenTilt') && orb.includes('sheenSweep'));
-  assert.ok(orb.includes('const SHEEN_FROM = -34;') && orb.includes('const SHEEN_TO = 78;'));
-  // hot 열림 시퀀스 4단계 — ① 탭 눌림 스프링 ② 물결 가라앉음(+16 · 0.18) ③ 빛줄기 한 번(260ms) ④ 얇은 × 두 선(2px·20pt)
+  // 2027-01-01 대표님 "한번씩 빛 지나가는것도 이상함" — 유리 표면 빛줄기 스캔(LinearGradient sheen sweep) 완전 제거
+  assert.ok(!orb.includes('LinearGradient'), '빛줄기 LinearGradient 레이어 제거');
+  assert.ok(!orb.includes('expo-linear-gradient'), 'expo-linear-gradient import 제거');
+  assert.ok(!orb.includes('sheen'), '주기적 빛줄기 스캔(sheen) 제거');
+  assert.ok(!orb.includes('SHEEN_'), '빛줄기 주기 상수 제거');
+  assert.ok(!orb.includes('flash'), '열림 때 번쩍이는 빛줄기(flash) 제거');
+  assert.ok(!orb.includes('FLASH_'), '빛줄기 섬광 상수 제거');
+  assert.ok(!orb.includes('sheenTilt') && !orb.includes('sheenSweep') && !orb.includes('flashSweep'));
+  // 평소에는 이중 물결(3.7s / 5.3s)만 고요하게 흐른다
+  assert.ok(orb.includes('withTiming(1, { duration: WAVE_FRONT_MS, easing: Easing.inOut(Easing.sin) })'));
+  assert.ok(orb.includes('withTiming(1, { duration: WAVE_BACK_MS, easing: Easing.inOut(Easing.sin) })'));
+  assert.ok(!/SHEEN_SWEEP_MS|SHEEN_REST_MS/.test(orb));
+  // hot 열림 시퀀스 3단계 — ① 탭 눌림 스프링 ② 물결 가라앉음(+16 · 0.18) ③ 빛줄기 없이 얇은 × 두 선(2px·20pt)
   assert.ok(orb.includes('const PRESS_SQUISH = 0.92;'));
   assert.ok(orb.includes('withSequence(') && orb.includes('withSpring(1, { damping: 10, stiffness: 220, mass: 0.6 })'));
   assert.ok(orb.includes('pressSquish();') && orb.includes('orbScaleStyle'), '탭 순간 구슬 눌림 스케일 적용');
@@ -519,9 +538,6 @@ test('OrbDockButton — 1번 물결 유리 구슬 PNG(384×384 투명) + 확실�
   assert.ok(orb.includes('const WAVE_SINK_OPACITY = 0.18;'));
   assert.ok(orb.includes('interpolate(sink.value, [0, 1], [1, WAVE_SINK_OPACITY])'), '물결이 가라앉으며 흐려진다');
   assert.ok(orb.includes('+ sink.value * WAVE_SINK_Y'), '물결이 바닥으로 +16 가라앉는다');
-  assert.ok(orb.includes('const FLASH_MS = 260;'));
-  assert.ok(orb.includes('flashStyle') && orb.includes('styles.flashSweep'), '열림 때 빛줄기 하이라이트 한 번');
-  assert.ok(orb.includes('withTiming(1, { duration: FLASH_MS, easing: Easing.out(Easing.cubic) })'));
   assert.ok(orb.includes('const MORPH_MS = 220;'));
   assert.ok(orb.includes('const MORPH_CLOSE_MS = 140;'));
   assert.ok(orb.includes('withDelay(90, withTiming(0, { duration: 240, easing: Easing.out(Easing.sin) }))'), '닫힘 — × 가 먼저 접히고 물결이 스르르 차오른다');
@@ -532,10 +548,9 @@ test('OrbDockButton — 1번 물결 유리 구슬 PNG(384×384 투명) + 확실�
   assert.ok(orb.includes('scaleX: interpolate(morph.value, [0, 1], [0, 1])'), '× 두 선이 scaleX 0→1 로 그려진다');
   assert.ok(orb.includes('interpolate(morph.value, [0, 1], [0.82, 1])'));
   assert.ok(orb.includes('withTiming(1, { duration: MORPH_MS, easing: Easing.out(Easing.cubic) })'));
-  // reduceMotion — 즉시 전환 (물결·×·빛줄기 값만 바로 맞춘다)
+  // reduceMotion — 즉시 전환 (물결·× 값만 바로 맞춘다)
   assert.ok(orb.includes('sink.value = hot ? 1 : 0;'));
   assert.ok(orb.includes('morph.value = hot ? 1 : 0;'));
-  assert.ok(orb.includes('flash.value = 0;'));
   assert.ok(orb.includes('if (reduceMotion) return;'), 'reduceMotion 이면 탭 눌림 모션 없음');
   // 예전 직선 타원 물결(borderWidth 타원 2줄) · 알약 glare 제거
   assert.ok(!orb.includes('styles.wave2'));
@@ -597,12 +612,48 @@ test('오브 에셋 — 2번 「이중 반투명 겹침 물결」: 크리스탈 
   assert.ok(fs2.r > bs.r + 40, `앞 물결이 뒤보다 밝은 연라임 (front r ${fs2.r.toFixed(0)} vs back r ${bs.r.toFixed(0)})`);
   assert.ok(fs2.g > 180, `앞 물결 밝은 라임 (g ${fs2.g.toFixed(0)})`);
   assert.ok(bs.a < 250 && fs2.a < 250, `두 물결 모두 반투명 (back ${bs.a.toFixed(0)} · front ${fs2.a.toFixed(0)})`);
-  // 몸통은 맑은 크리스탈 — 가운데가 가장자리보다 훨씬 투명하다
+  // 몸통은 맑고 담백한 스모크 유리 — 가운데가 가장자리보다 훨씬 투명하고 가장자리 두께는 진하다
   const base = decodePng('assets/orb/orb-liquid-dark.png');
   const cx = Math.floor(base.width / 2);
-  assert.ok(base.alphaAt(cx, Math.floor(base.height * 0.30)) < 130, '크리스탈 몸통 가운데는 맑게 비친다');
+  assert.ok(base.alphaAt(cx, Math.floor(base.height * 0.30)) < 130, '유리 몸통 가운데는 맑게 비친다');
   assert.ok(base.alphaAt(cx, Math.floor(base.height * 0.985)) > 150, '가장자리(두께)는 빛이 모여 진하다');
   assert.equal(base.alphaAt(0, 0), 0, '모서리 투명');
+  // 2027-01-01 대표님 "위에 잡른거 유치하고" — 상단 흰 반사 덩어리(창 반사)·스펙 하이라이트 점 완전 제거
+  for (const f of ['assets/orb/orb-liquid-dark.png', 'assets/orb/orb-liquid-light.png']) {
+    const png = decodePng(f);
+    const w = png.width;
+    const h = png.height;
+    // 예전 큰 창 반사 덩어리 중심 (X=-0.30, Y=-0.50) — 이제 알파가 낮고 밝은 흰 덩어리가 없다
+    const gx = Math.round(w * 0.35);
+    const gy = Math.round(h * 0.25);
+    assert.ok(png.alphaAt(gx, gy) < 90, `${f} 창 반사 덩어리 제거 (alpha ${png.alphaAt(gx, gy)})`);
+    // 위쪽 안쪽(반지름 0.78 미만 · 위 반구)의 최대 알파가 낮다 — 흰 반사 덩어리·스펙 점이 없다
+    let maxAlpha = 0;
+    for (let y = Math.round(h * 0.11); y < h * 0.45; y += 2) {
+      for (let x = Math.round(w * 0.11); x < w * 0.89; x += 2) {
+        const dx = (x / w - 0.5) * 2;
+        const dy = (y / h - 0.5) * 2;
+        if (Math.hypot(dx, dy) > 0.78 || dy > -0.1) continue;
+        maxAlpha = Math.max(maxAlpha, png.alphaAt(x, y));
+      }
+    }
+    assert.ok(maxAlpha < 150, `${f} 상단 안쪽 최대 알파 ${maxAlpha} < 150 — 흰 반사 덩어리 없음`);
+  }
+  // 어두운 구슬은 위쪽 안쪽에 흰색(전 채널 200+) 픽셀이 전혀 없다
+  {
+    const dark = decodePng('assets/orb/orb-liquid-dark.png');
+    let whiteCount = 0;
+    for (let y = Math.round(dark.height * 0.1); y < dark.height * 0.5; y += 2) {
+      for (let x = Math.round(dark.width * 0.1); x < dark.width * 0.9; x += 2) {
+        const dx = (x / dark.width - 0.5) * 2;
+        const dy = (y / dark.height - 0.5) * 2;
+        if (Math.hypot(dx, dy) > 0.86) continue;
+        const c = dark.rgbAt(x, y);
+        if (c[3] > 90 && c[0] > 200 && c[1] > 200 && c[2] > 200) whiteCount++;
+      }
+    }
+    assert.equal(whiteCount, 0, '어두운 구슬 위쪽에 흰 반사 픽셀 0');
+  }
 });
 
 test('오브 halo — 방사형 글로우 PNG로 교체 · 가장자리 alpha 0 (딱딱한 원판 경계 없음)', () => {
@@ -665,10 +716,10 @@ test('오브 메뉴 맨 위 AI 검색 — 기존 HomeCommandSheet(규칙 파서 
   assert.ok(tab.includes('onSearch={openOrbSearch}'));
   assert.ok(tab.includes("import { HomeCommandSheet } from './HomeCommandSheet'"));
   assert.ok(tab.includes('useHomeCommandFlow'));
-  assert.ok(tab.includes('<HomeCommandSheet visible={commandOpen}'));
+  assert.ok(tab.includes('<HomeCommandSheet visible'));
   assert.ok(tab.includes('{...commandFlow}'));
   assert.ok(tab.includes('setCommandOpen(true)'));
-  assert.ok(tab.includes('afterClose(() => setCommandOpen(true), 180)'), '메뉴 모달이 내려간 뒤 커맨드 시트');
+  assert.ok(!tab.includes('afterClose(() => setCommandOpen(true), 180)'), '180ms 고정 전환 제거 (Modal 충돌 원인)');
   assert.ok(!tab.includes("search: '1'"), '구인구직 인라인 검색 대신 기존 AI 검색 시트로');
   // HomeCommandSheet · useHomeCommandFlow 는 기존 AI 흐름 그대로 (규칙 파서 · apiHomeCommand · 음성)
   const sheet = read('src/components/HomeCommandSheet.tsx');
@@ -684,6 +735,34 @@ test('오브 메뉴 맨 위 AI 검색 — 기존 HomeCommandSheet(규칙 파서 
   const jobs = read('src/app/(tabs)/jobs.tsx');
   assert.ok(jobs.includes("params.search !== '1'"));
   assert.ok(jobs.includes('setSearchOpen(true)'));
+});
+
+test('AI 검색 먹통·홈 스크롤 잠김 수정 — iOS Modal 이중 충돌 방지: onDismiss 후 전환 · 450ms 가드 · 조건부 마운트', () => {
+  const tab = read('src/components/TabBar.tsx');
+  const menu = read('src/components/OrbQuickMenu.tsx');
+  const sheet = read('src/components/HomeCommandSheet.tsx');
+  // ① OrbQuickMenu Modal 이 UIKit dismiss 완료(onDismiss)를 부모로 올린다
+  assert.ok(menu.includes('onDismiss={onDismiss}'), 'Modal onDismiss 콜백 연결');
+  assert.ok(menu.includes('onDismiss?: () => void'), 'onDismiss prop 타입');
+  // ② TabBar — onDismiss 가 pendingCommandRef 를 한 번만 실행 (ref 가드)
+  assert.ok(tab.includes('onDismiss={flushPendingCommand}'), '메뉴 Modal dismiss 완료 후 커맨드 시트');
+  assert.ok(tab.includes('pendingCommandRef'), '단 한 번만 여는 ref 가드');
+  assert.ok(tab.includes('if (!pendingCommandRef.current) return;'), '중복 실행 가드');
+  assert.ok(tab.includes('pendingCommandRef.current = false;'));
+  // ③ Android·웹 안전 폴백 450ms (onDismiss 가 오지 않는 플랫폼) + 타이머 정리
+  assert.ok(tab.includes("Platform.OS === 'ios' ? 900 : 450"), 'Android·웹 450ms 안전 폴백');
+  assert.ok(tab.includes('clearTimeout(pendingCommandTimerRef.current)'), '폴백 타이머 정리 — 한 번만 실행');
+  // ④ 커맨드 시트는 열려 있을 때만 마운트 — 투명 오버레이·터치 차단 가능성 0
+  assert.ok(tab.includes('{commandOpen ? ('), 'commandOpen && 조건부 마운트');
+  // ⑤ HomeCommandSheet 자신도 visible=false 면 아무것도 그리지 않는다
+  assert.ok(sheet.includes('if (!visible) return null;'), '미표시 시 Modal 자체를 그리지 않는다 (터치 차단 0%)');
+  // ⑥ 닫기 경로 — onRequestClose·배경 탭·닫기 버튼 모두 onClose 로
+  assert.ok(sheet.includes('onRequestClose={onClose}'));
+  assert.ok(sheet.includes('accessibilityLabel="검색 시트 닫기"'));
+  assert.ok(sheet.includes('accessibilityLabel="닫기"'));
+  assert.equal((sheet.match(/onPress=\{onClose\}/g) || []).length >= 2, true, '배경·닫기 버튼 모두 onClose');
+  // ⑦ 이전 위험 패턴(닫힌 뒤 180ms 만에 다음 Modal) 재발 방지
+  assert.ok(!tab.includes('180)'), '180ms 고정 전환 제거');
 });
 
 test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정 · 1px 세로 구분선 · 회전(200ms) · 패널 펼침/접힘(220ms) · withTiming 글로우', () => {

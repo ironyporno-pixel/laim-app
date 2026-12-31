@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import Animated, {
   Easing,
@@ -22,7 +22,6 @@ import { OrbQuickMenu } from './OrbQuickMenu';
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
 import {
-  DOCK_COMPACT_SCALE,
   DOCK_DOT_SLOT_OFFSET,
   DOCK_METRICS,
   DOCK_SLOTS,
@@ -42,7 +41,6 @@ import { useHomeCommandFlow } from '@/hooks/useHomeCommandFlow';
 import { useLayout } from '@/hooks/useLayout';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { unreadTotal, useApp } from '@/store/AppStore';
-import { resetDockScroll, useDockCompact } from '@/store/DockScrollStore';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
 import { GLASS } from '@/theme/spatial';
@@ -102,12 +100,13 @@ function ChatBadge({ count, reduceMotion }: { count: number; reduceMotion: boole
  *  · 풍선(알약 배경) 없음 — 활성 탭은 라임 아이콘·라임 라벨 + 아래 작은 라임 점(4×4)만.
  *    점은 누른 탭 자리까지 210ms 로 미끄러진다(`testID="tabbar-indicator"`).
  *  · 2027-01-01 대표님 `IMG_5404` 정확 수치 — 아이콘 18 · 라벨 10(lineHeight 13) · 배지 14×14(9px) ·
- *    점 4×4는 도크 안쪽 바닥에서 9.5pt(축소 6.5pt) 떠서 유리 테두리·라벨 어느 쪽에도 닿지 않는다.
+ *    점 4×4는 도크 안쪽 바닥에서 9.5pt 떠서 유리 테두리·라벨 어느 쪽에도 닿지 않는다.
  *    점 가운데는 탭 가운데와 정확히 같다(인디케이터 원점이 테두리 안쪽이라 1px 보정 — `dockIndicatorTranslateX`).
- *  · 가운데 오브가 도크 윗선 위로 17pt 솟아 있고(지름 62pt · 도크 정중앙), 누르면 5줄 퀵 액션 메뉴가 아래→위로 올라온다.
+ *  · 가운데 오브가 도크 윗선 위로 17pt 솟아 있고(지름 62pt · 도크 정중앙), 누르면 3줄 퀵 액션 메뉴가 아래→위로 올라온다.
  *  · 오브 래퍼(OrbDockButton)는 left:0·right:0 + alignItems:'center' 로 화면 정중앙에 선다 — 예전 left:'50%' 쏠림 없음.
  *  · 오른쪽에 떠 있던 글쓰기 FAB(WriteFab)은 없앴다 — 구인 등록·구직글 쓰기·새 현장은 오브 메뉴로 통일.
- *  · 스크롤을 내리면 도크가 62→50 으로 살짝 줄고(48 미만 금지) 맨 위로 올리면 펴진다(`DockScrollStore`).
+ *  · 2027-01-01 대표님 "내려가면서 사이즈 줄어드는것도 불필요" — 스크롤 축소(62→50) 제거.
+ *    도크 62 · 오브 62 · 아이콘 18 · 라벨 10 · 배지 14 · 점 4 는 스크롤과 무관하게 항상 이 크기로 고정이다.
  *  · 넓은 화면(≥900 · 태블릿)은 왼쪽 세로 레일 + 같은 오브 메뉴.
  */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
@@ -119,7 +118,6 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const { state: appState, mode } = useApp();
   const unread = unreadTotal(appState);
   const reduceMotion = useReduceMotion();
-  const compact = useDockCompact();
   const { routes } = state;
   const focusedKey = routes[state.index]?.key;
   const focusedName = (routes[state.index]?.name ?? 'home') as LaimTabName;
@@ -135,6 +133,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const commandFlow = useHomeCommandFlow();
   const [tabLayouts, setTabLayouts] = useState<Partial<Record<DockTabName, { x: number; w: number }>>>({});
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  /** AI 검색 — 오브 메뉴 Modal 이 완전히 내려간 뒤(onDismiss) 커맨드 시트를 연다 (단 한 번만) */
+  const pendingCommandRef = useRef(false);
+  const pendingCommandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 체험 모드에서 로그인을 마치면 이어서 열 화면 */
   const pendingActionRef = useRef<(() => void) | null>(null);
 
@@ -150,30 +151,13 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     return () => {
       timersRef.current.forEach(clearTimeout);
       timersRef.current = [];
+      if (pendingCommandTimerRef.current) clearTimeout(pendingCommandTimerRef.current);
+      pendingCommandTimerRef.current = null;
+      pendingCommandRef.current = false;
     };
   }, []);
 
-  // 탭이 바뀌면 도크를 펴진 상태로 되돌린다 (스크롤 축소는 맨 위에서 시작)
-  useEffect(() => {
-    resetDockScroll();
-  }, [focusedName]);
-
-  /* ── 도크 높이 62 ↔ 50 · 오브 58 ↔ 48 ── */
-  const compactSv = useSharedValue(0);
-  useEffect(() => {
-    if (reduceMotion) {
-      cancelAnimation(compactSv);
-      compactSv.value = compact ? 1 : 0;
-      return;
-    }
-    compactSv.value = withTiming(compact ? 1 : 0, { duration: 180, easing: Easing.out(Easing.cubic) });
-  }, [compact, reduceMotion, compactSv]);
-  const dockAnimStyle = useAnimatedStyle(() => ({
-    height: interpolate(compactSv.value, [0, 1], [ORB_METRICS.expandedHeight, ORB_METRICS.compactHeight]),
-    borderRadius: interpolate(compactSv.value, [0, 1], [ORB_METRICS.expandedHeight / 2, ORB_METRICS.compactHeight / 2]),
-  }));
-
-  /* ── 활성 탭 인디케이터(작은 라임 점) — 누른 탭 자리로 미끄러진다 ── */
+  /* ── 활성 탭 인디케이터(작은 라임 점) — 누른 탭 자리로 미끄러진다 · 스크롤 축소 없음(항상 62pt 고정) ── */
   const indX = useSharedValue(0);
   const indW = useSharedValue<number>(ORB_METRICS.dotSize);
   const indOpacity = useSharedValue(0);
@@ -210,23 +194,16 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   }, [focusedLayout, reduceMotion, indX, indW, indOpacity]);
 
   const indStyle = useAnimatedStyle(() => {
-    const k = interpolate(compactSv.value, [0, 1], [1, DOCK_COMPACT_SCALE]);
     return {
       width: indW.value,
       opacity: indOpacity.value,
       transform: [
         { translateX: indX.value },
-        // 점 자리 오프셋도 콘텐츠와 같은 배율로 줄어 중심을 따라간다
-        { translateY: k * DOCK_DOT_SLOT_OFFSET },
-        { scale: k },
+        // 점 자리 오프셋 — 스크롤 축소가 없어 항상 같은 자리(18.5)에 뜬다
+        { translateY: DOCK_DOT_SLOT_OFFSET },
       ],
     };
   });
-
-  /* ── 스크롤 축소(62→50) 때 탭 콘텐츠(아이콘·라벨·배지·점 자리)도 50/62 비율로 함께 줄어든다 ── */
-  const tabContentStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: interpolate(compactSv.value, [0, 1], [1, DOCK_COMPACT_SCALE]) }],
-  }));
 
   const onTabLayout = useCallback((name: DockTabName, x: number, w: number) => {
     setTabLayouts((prev) => {
@@ -321,14 +298,34 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     [afterClose, emitter, headerOverlay, mode, navigateToTab, router, routes, settingsOpen],
   );
 
-  /** 오브 메뉴 맨 위 AI 검색 바 — 메뉴를 닫고 기존 AI 검색·음성 시트(HomeCommandSheet)를 올린다 */
+  /** AI 검색 — 메뉴 Modal 이 완전히 내려간 뒤에만 커맨드 시트를 연다 (중복 실행 방지 ref 가드) */
+  const flushPendingCommand = useCallback(() => {
+    if (pendingCommandTimerRef.current) {
+      clearTimeout(pendingCommandTimerRef.current);
+      pendingCommandTimerRef.current = null;
+    }
+    if (!pendingCommandRef.current) return;
+    pendingCommandRef.current = false;
+    setCommandOpen(true);
+  }, []);
+
+  /**
+   * 오브 메뉴 맨 위 AI 검색 바 — 메뉴를 닫고 기존 AI 검색·음성 시트(HomeCommandSheet)를 올린다.
+   * iOS Modal 이중 충돌(먼저 뜬 Modal 이 내려가는 중에 두 번째 Modal 을 열면 뒤 Modal 이 버려지고
+   * 투명 backdrop 이 터치를 가로채 홈 스크롤·검색이 먹통)을 막기 위해, 메뉴 Modal 의 onDismiss 가 부른다.
+   * Android·웹은 onDismiss 가 오지 않아 450ms 폴백이 대신 부른다 — 어느 쪽이든 ref 가드로 단 한 번만.
+   */
   const openOrbSearch = useCallback(() => {
     setMenuOpen(false);
     if (headerOverlay) setHeaderOverlay(null);
     if (settingsOpen) setSettingsSheetOpen(false);
-    // 메뉴 모달이 완전히 내려간 뒤 AI 커맨드 시트를 띄운다 (iOS 에서 두 Modal 이 겹치지 않게)
-    afterClose(() => setCommandOpen(true), 180);
-  }, [afterClose, headerOverlay, settingsOpen]);
+    pendingCommandRef.current = true;
+    if (pendingCommandTimerRef.current) clearTimeout(pendingCommandTimerRef.current);
+    pendingCommandTimerRef.current = setTimeout(() => {
+      pendingCommandTimerRef.current = null;
+      flushPendingCommand();
+    }, Platform.OS === 'ios' ? 900 : 450);
+  }, [headerOverlay, settingsOpen, flushPendingCommand]);
 
   const bottomSpace = dockBottomSpace(insets.bottom);
 
@@ -360,12 +357,11 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       {railEl}
       {layout.rail ? null : (
         <View style={[styles.dockWrap, { paddingBottom: bottomSpace }]} pointerEvents="box-none">
-          <Animated.View
+          <View
             testID="laim-dock"
             style={[
               styles.dock,
               styles.dockShadow,
-              dockAnimStyle,
               layout.dockMaxWidth > 0 && !layout.phone ? { maxWidth: layout.dockMaxWidth, width: '100%', alignSelf: 'center' } : null,
             ]}>
             {/* 유리 결은 둥근 알약(안쪽 클리핑 래퍼) 안에서만 비친다 */}
@@ -414,7 +410,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
                   accessibilityRole="tab"
                   accessibilityState={{ selected: focused }}
                   accessibilityLabel={label}>
-                  <Animated.View style={[styles.tabContent, tabContentStyle]}>
+                  <View style={styles.tabContent}>
                     <View style={styles.iconWrap}>
                       <Ionicons
                         name={focused ? meta.active : meta.icon}
@@ -426,17 +422,16 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
                     <Text style={[styles.label, focused && styles.labelActive]} numberOfLines={1}>
                       {label}
                     </Text>
-                    {/* 점 자리 — 활성 점이 라벨·테두리와 겹치지 않게 항상 같은 높이를 비워 둔다 (펴짐·축소 모두) */}
+                    {/* 점 자리 — 활성 점이 라벨·테두리와 겹치지 않게 항상 같은 높이를 비워 둔다 */}
                     <View pointerEvents="none" style={styles.dotSlot} />
-                  </Animated.View>
+                  </View>
                 </PressableScale>
               );
             })}
-          </Animated.View>
+          </View>
 
           {/* 도크 윗선 위로 솟은 오브 — 누르면 퀵 액션 메뉴 */}
           <OrbDockButton
-            compactSv={compactSv}
             bottomSpace={bottomSpace}
             reduceMotion={reduceMotion}
             hot={menuOpen}
@@ -445,18 +440,21 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         </View>
       )}
 
-      {/* 중앙 오브 퀵 액션 메뉴 (아래에서 위로 5줄) */}
+      {/* 중앙 오브 퀵 액션 메뉴 (아래에서 위로 3줄) — Modal dismiss 완료(onDismiss) 후에 AI 검색 시트를 연다 */}
       <OrbQuickMenu
         open={menuOpen}
         bottomSpace={bottomSpace}
         reduceMotion={reduceMotion}
         onClose={() => setMenuOpen(false)}
+        onDismiss={flushPendingCommand}
         onPick={pickOrbAction}
         onSearch={openOrbSearch}
       />
 
-      {/* 오브 메뉴 맨 위 AI 검색 → 기존 홈 커맨드 시트 — 어느 탭에서 오브를 열어도 그대로 동작한다 */}
-      <HomeCommandSheet visible={commandOpen} onClose={() => setCommandOpen(false)} {...commandFlow} />
+      {/* 오브 메뉴 맨 위 AI 검색 → 기존 홈 커맨드 시트 — 열려 있을 때만 마운트해 투명 오버레이·터치 차단 가능성을 0으로 */}
+      {commandOpen ? (
+        <HomeCommandSheet visible onClose={() => setCommandOpen(false)} {...commandFlow} />
+      ) : null}
 
       <LoginSheet
         visible={loginOpen}
@@ -489,7 +487,7 @@ const makeStyles = () =>
       paddingTop: DOCK_WRAP_PAD_TOP,
       backgroundColor: 'transparent',
     },
-    /** 유리 알약 — 높이·모서리는 dockAnimStyle 이 62↔50 으로 움직인다 */
+    /** 유리 알약 — 높이·모서리 고정 (스크롤 축소 없음 · 항상 62pt) */
     dock: {
       height: ORB_METRICS.expandedHeight,
       borderRadius: ORB_METRICS.expandedHeight / 2,
@@ -564,12 +562,12 @@ const makeStyles = () =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    /** 탭 안 콘텐츠 — 축소 때 이 블록이 통째로 scale 되어 아이콘·라벨·배지·점 자리가 함께 줄어든다 */
+    /** 탭 안 콘텐츠 — 스크롤 축소 없이 항상 같은 크기·자리 그대로 (아이콘 18 · 라벨 10 · 점 자리 6) */
     tabContent: {
       alignItems: 'center',
       gap: DOCK_METRICS.iconGap,
     },
-    /** 라벨 아래 활성 점이 들어갈 자리 (6pt) — 아이콘·라벨·점 세 줄이 도크 높이 50 에서도 겹치지 않는다 */
+    /** 라벨 아래 활성 점이 들어갈 자리 (6pt) — 아이콘·라벨·점 세 줄이 도크 높이 62 안에서 겹치지 않는다 */
     dotSlot: {
       height: DOCK_TAB_CELL.dotSlotH,
     },
