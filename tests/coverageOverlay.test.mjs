@@ -1,8 +1,8 @@
 // 실행: node --experimental-strip-types --test tests/coverageOverlay.test.mjs
 //
-// 빌드 31 · AR 커버리지 표시(찍은 표면 조각만 라임색) — Swift 소스 정적 검증 + 상수·색 대비 계산.
+// 빌드 32 · AR 커버리지 표시(부드럽게·기준 완화) — Swift 소스 정적 검증 + 상수·색 대비 계산.
 // Xcode(swiftc)가 없는 곳이라 컴파일 대신, Swift 파일에 실제로 들어 있는 상수를 읽어
-// 성능 예산 · 투명도 · 색 대비 · 계단 완화 값(JS 미러와 일치) · 연결 고리를 확인한다.
+// 진하기 단계 · 투명도 · 색 대비 · 맞붙는 조각 크기 · 성능 예산 · 완화 기준(JS 미러와 일치) · 연결 고리를 확인한다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -51,7 +51,7 @@ function composite(fg, alpha, bg) {
   return [0, 1, 2].map((i) => fg[i] * alpha + bg[i] * (1 - alpha));
 }
 
-test('라임색은 앱 LIME(#C8FF3E)과 같고, 어두운 카메라 화면 위에서 충분히 보인다', () => {
+test('라임색은 앱 LIME(#C8FF3E)과 같고, 진하기 4단계가 어두운 카메라 화면 위에서 단계적으로 보인다', () => {
   const r = numConst(overlay, 'limeR');
   const g = numConst(overlay, 'limeG');
   const b = numConst(overlay, 'limeB');
@@ -61,83 +61,119 @@ test('라임색은 앱 LIME(#C8FF3E)과 같고, 어두운 카메라 화면 위�
   assert.ok(Math.abs(b - appLime[2]) < 0.001, `limeB ${b} vs ${appLime[2]}`);
 
   const lime = [r, g, b];
-  const fillAlpha = numConst(overlay, 'fillAlpha');
-  const lineAlpha = numConst(overlay, 'lineAlpha');
-  const fill = composite(lime, fillAlpha, [0, 0, 0]);
-  const line = composite(lime, lineAlpha, [0, 0, 0]);
-  const report = [];
+  const faint = numConst(overlay, 'faintAlpha');
+  const low = numConst(overlay, 'lowAlpha');
+  const mid = numConst(overlay, 'midAlpha');
+  const fill = numConst(overlay, 'fillAlpha');
+  // 흐림 → 진함 순서로 커지고, 모두 0.5 이하(카메라 화면을 가리지 않을 만큼 옅다)
+  assert.ok(faint > 0 && faint < low && low < mid && mid < fill, `단계 ${faint} ${low} ${mid} ${fill}`);
+  assert.ok(fill <= 0.5, `fillAlpha ${fill} ≤ 0.5`);
+  assert.ok(faint >= 0.05, `faintAlpha ${faint} ≥ 0.05 (아주 옅어도 보이게)`);
+
   for (const hex of ['#000000', '#050608', '#1C1C1E', '#303030']) {
     const bg = hexToRgb(hex);
-    const cFill = contrast(composite(lime, fillAlpha, bg), bg);
-    const cLine = contrast(composite(lime, lineAlpha, bg), bg);
-    report.push(`${hex}: 채움 ${cFill.toFixed(2)}:1 · 선 ${cLine.toFixed(2)}:1`);
-    // 그래픽 요소(WCAG 비텍스트 대비) 기준 3:1 — 선은 넘어야 하고, 반투명 채움은 1.5:1 이상(옅은 덮임)
-    assert.ok(cLine >= 3, `테두리 선 대비 ${cLine.toFixed(2)} < 3 (${hex})`);
+    const cFill = contrast(composite(lime, fill, bg), bg);
+    const cMid = contrast(composite(lime, mid, bg), bg);
+    const cFaint = contrast(composite(lime, faint, bg), bg);
+    // 기준을 채운 조각(가장 진함)은 옅은 덮임 기준 1.5:1 이상, 중간 단계는 1.3:1 이상, 가장 흐린 단계도 1.05:1 이상
     assert.ok(cFill >= 1.5, `채움 대비 ${cFill.toFixed(2)} < 1.5 (${hex})`);
+    assert.ok(cMid >= 1.3, `중간 대비 ${cMid.toFixed(2)} < 1.3 (${hex})`);
+    assert.ok(cFaint >= 1.05, `흐림 대비 ${cFaint.toFixed(2)} < 1.05 (${hex})`);
   }
   assert.ok(contrast(lime, [0, 0, 0]) > 15, '라임 원색이 검정 위에서 선명해야');
-  // fillAlpha · lineAlpha · fill 은 계산용
-  assert.ok(fill.every((v) => v >= 0));
-  assert.ok(line.every((v) => v >= 0));
-  // 보고용 수치를 테스트 이름에 남기지 않고 assert 메시지로만 — node --test 출력에서 확인 가능
-  assert.ok(report.length === 4);
 });
 
-test('투명도·크기·부피 — 카메라 화면을 가리지 않을 만큼 옅고, 복셀(0.25m) 안쪽 정사각형', () => {
-  const fillAlpha = numConst(overlay, 'fillAlpha');
-  const lineAlpha = numConst(overlay, 'lineAlpha');
-  assert.ok(fillAlpha > 0 && fillAlpha <= 0.5, `fillAlpha ${fillAlpha} 는 0.5 이하`);
-  assert.ok(lineAlpha > fillAlpha && lineAlpha <= 0.85, `lineAlpha ${lineAlpha}`);
-
+test('블록 대신 연속 면 — 조각 한 변이 격자 칸(0.25m)과 정확히 같고, 접선 중심을 격자에 맞춰 틈 없이 맞붙는다', () => {
   const voxel = numConst(surface, 'voxelSize');
   const half = numConst(overlay, 'quadHalfSize');
-  assert.ok(half * 2 <= voxel + 1e-6, `정사각형 한 변 ${half * 2}m 가 복셀 ${voxel}m 보다 크면 안 됨`);
-  assert.ok(half * 2 >= voxel * 0.6, `정사각형 한 변 ${half * 2}m 가 너무 작음`);
-  // 격자 결이 보일 만큼 칸 경계에 틈이 있어야 (한 변 < 0.25)
-  assert.ok(half * 2 < voxel, '조각 사이에 틈(격자 결)이 있어야');
+  assert.ok(Math.abs(half * 2 - voxel) < 1e-6, `정사각형 한 변 ${half * 2}m 가 복셀 ${voxel}m 와 같아야 (틈·겹침 없음)`);
   const lift = numConst(overlay, 'liftOffset');
-  const lineLift = numConst(overlay, 'lineLiftOffset');
-  assert.ok(lift > 0 && lineLift > lift, '테두리 선은 채움보다 조금 더 띄워야');
+  assert.ok(lift > 0 && lift < 0.02, `liftOffset ${lift} (z-파이팅 방지용 살짝)`);
+  // 격자 결을 강조하던 테두리 선(.line)·낱개 0.225m 사각형은 없앴다
+  assert.ok(!overlay.includes('primitiveType: .line'), '테두리 선분 없음');
+  assert.ok(!overlay.includes('lineLiftOffset'), '선 띄움 상수 없음');
+  assert.ok(!overlay.includes('maxOutlineQuads'), '테두리 상한 없음');
+  // 그릴 위치: 접선 방향은 격자 칸 중심((key + 0.5) * s)으로 맞추고, 깊이(법선 축)만 복셀 중심을 쓴다
+  assert.match(surface, /c\.y = \(Float\(key\.y\) \+ 0\.5\) \* s/);
+  assert.match(surface, /c\.z = \(Float\(key\.z\) \+ 0\.5\) \* s/);
+  assert.match(surface, /c\.x = \(Float\(key\.x\) \+ 0\.5\) \* s/);
+  // 조각이 표면 바깥 방향(법선 주축 부호)으로 띄워진다 — 법선이 뒤집힌 면도 같은 쪽으로
+  assert.match(surface, /var liftSign: Float/);
+  assert.match(overlay, /out = SIMD3<Float>\(cell\.liftSign, 0, 0\)/);
 });
 
-test('성능 예산 — 한 번에 채움 2000조각(삼각형 4000) · 테두리 500조각(선분 2000) 이하', () => {
+test('성능 예산 — 한 번에 8000조각(삼각형 16000 · 꼭짓점 32000) 이하 · 4단계 재질 · 0.3초 이상 간격', () => {
   const maxFill = numConst(overlay, 'maxFillQuads');
-  const maxOutline = numConst(overlay, 'maxOutlineQuads');
-  assert.ok(maxFill <= 2500, `maxFillQuads ${maxFill} ≤ 2500`);
-  assert.ok(maxOutline <= 800, `maxOutlineQuads ${maxOutline} ≤ 800`);
-  assert.ok(maxOutline <= maxFill);
+  assert.equal(maxFill, 8000, '상한 2000 → 8000 (빌드 32)');
+  assert.ok(maxFill <= 10000, `maxFillQuads ${maxFill} ≤ 10000`);
   const triangles = maxFill * 2;
-  const segments = maxOutline * 4;
-  const vertices = maxFill * 4 + maxOutline * 4;
-  assert.ok(triangles <= 6000, `삼각형 ${triangles} ≤ 6000`);
-  assert.ok(segments <= 3000, `선분 ${segments} ≤ 3000`);
-  assert.ok(vertices <= 12000, `꼭짓점 ${vertices} ≤ 12000`);
-  // 예산이 0 이 아니어야 실제로 그린다
-  assert.ok(triangles > 0 && segments > 0);
+  const vertices = maxFill * 4;
+  assert.equal(triangles, 16000);
+  assert.equal(vertices, 32000);
+  assert.ok(triangles <= 20000 && vertices <= 40000);
+  const tiers = numConst(overlay, 'tierCount');
+  assert.equal(tiers, 4, '진하기 4단계(흐림·보통·진함·기준 채움)');
+  assert.match(overlay, /tierNodes\[t\]\.geometry = makeGeometry\(for: list, alpha: WalkCoverageOverlay\.alpha\(forTier: t\)\)/);
+  // 상한을 넘으면 먼 조각부터 지우지 않고 전체에서 같은 간격으로 솎는다
+  assert.ok(!surface.includes('removeLast'), '먼 조각부터 버리지 않음');
+  assert.match(surface, /let jump = max\(1, step\)/);
+  assert.match(surface, /i \+= jump/);
   // 갱신 간격 — 매 프레임 재생성하지 않는다
   const interval = numConst(overlay, 'rebuildInterval');
-  assert.ok(interval >= 0.3, `rebuildInterval ${interval}s ≥ 0.3s`);
-  // 테스트 출력용 계산값 (숫자 검증)
-  assert.deepEqual(
-    { maxFillQuads: maxFill, maxOutlineQuads: maxOutline, triangles, segments, vertices },
-    { maxFillQuads: 2000, maxOutlineQuads: 500, triangles: 4000, segments: 2000, vertices: 10000 },
-  );
+  assert.ok(interval >= 0.3 && interval <= 0.5, `rebuildInterval ${interval}s (0.3~0.5)`);
+  assert.equal(interval, 0.3);
 });
 
-test('찍은 조각만 라임 — 덜 찍힌 곳·완료 배지·다른 색은 그리지 않는다', () => {
-  // 색은 라임 하나뿐 (UIColor 는 makeMaterial 한 곳)
+test('찍은 곳만 라임 — 천장·안 본 곳은 안 그리고, 완료 배지·다른 색은 없다', () => {
   const colorUses = overlay.match(/UIColor\(/g) ?? [];
   assert.equal(colorUses.length, 1, 'UIColor 는 라임색 한 곳에서만');
-  // 미찍힘/완료 관련 그리기·문구가 없어야 (대표님 정정: 덜 찍힌 색 X, "다 찍었어요" X)
   for (const word of ['orange', 'amber', 'yellow', 'pending', 'uncovered', 'SCNText', '다 찍었어요']) {
     assert.ok(!overlay.includes(word), `WalkCoverageOverlay.swift 에 '${word}' 가 없어야`);
   }
-  // 그리는 대상은 covered && grade != skip 뿐
-  assert.match(surface, /for \(_, vox\) in voxels where vox\.covered && vox\.grade != \.skip/);
+  // 표시 대상: 천장(skip)·안 본 조각(frames 0)은 -1, 기준 채움은 3, 부분은 0~2
+  assert.match(surface, /for \(key, vox\) in voxels where vox\.displayTier >= 0/);
+  assert.match(surface, /if grade == \.skip \|\| frames <= 0 \{ return -1 \}/);
+  assert.match(surface, /if covered \{ return 3 \}/);
+  assert.match(surface, /return min\(2, Int\(s \* 3\)\)/);
   assert.match(surface, /func coveredDisplayCells\(limit: Int, camPos: SIMD3<Float>\?\)/);
   // 갱신은 revision 이 바뀔 때만 — update 안에 early return 두 개
   assert.match(overlay, /guard revision != lastRevision else \{ return \}/);
   assert.match(overlay, /guard now - lastBuildTime >= WalkCoverageOverlay\.rebuildInterval else \{ return \}/);
+  // 진하기 단계가 바뀌어도 다시 그린다 (덜 찍힘 → 진함)
+  assert.match(surface, /if vox\.displayTier != wasTier \{ revision &\+=\s*1 \}/);
+});
+
+test('기준 완화 — detail 52°·2.4m·1프레임, normal 70°·4.5m, skip 80°·6m (JS 미러와 같고, 빌드 31보다 넓다)', () => {
+  assert.equal(numConst(surface, 'detailFrames'), SURFACE_GRADE_RULES.detail.frames);
+  assert.equal(numConst(surface, 'detailMaxAngleDeg'), SURFACE_GRADE_RULES.detail.maxAngleDeg);
+  assert.equal(numConst(surface, 'detailMaxDistM'), SURFACE_GRADE_RULES.detail.maxDistM);
+  assert.equal(numConst(surface, 'normalFrames'), SURFACE_GRADE_RULES.normal.frames);
+  assert.equal(numConst(surface, 'normalMaxAngleDeg'), SURFACE_GRADE_RULES.normal.maxAngleDeg);
+  assert.equal(numConst(surface, 'normalMaxDistM'), SURFACE_GRADE_RULES.normal.maxDistM);
+  assert.equal(numConst(surface, 'skipFrames'), SURFACE_GRADE_RULES.skip.frames);
+  assert.equal(numConst(surface, 'skipMaxAngleDeg'), SURFACE_GRADE_RULES.skip.maxAngleDeg);
+  assert.equal(numConst(surface, 'skipMaxDistM'), SURFACE_GRADE_RULES.skip.maxDistM);
+  // 빌드 31(detail 35°·1.8m·2프레임, normal 60°·3.5m)보다 넓다
+  assert.ok(SURFACE_GRADE_RULES.detail.maxAngleDeg > 35 && SURFACE_GRADE_RULES.detail.maxDistM > 1.8);
+  assert.ok(SURFACE_GRADE_RULES.normal.maxAngleDeg > 60 && SURFACE_GRADE_RULES.normal.maxDistM > 3.5);
+  assert.equal(SURFACE_GRADE_RULES.detail.frames, 1);
+  // 부분 찍힘 점수 기울기·보임 검사 처리량
+  assert.ok(numConst(surface, 'scoreAngleRampDeg') >= 15);
+  assert.ok(numConst(surface, 'scoreDistRampM') >= 1.0);
+  assert.equal(numConst(surface, 'visibilityBatch'), 640);
+  assert.equal(numConst(surface, 'visibilityInterval'), 0.12);
+  assert.match(surface, /min\(WalkCoverageRules\.visibilityBatch, keys\.count\)/);
+  assert.match(surface, /now - lastVisibility >= WalkCoverageRules\.visibilityInterval/);
+  // 법선 부호와 무관한 입사각 · 세션 레이캐스트 대신 복셀 격자 가림 검사
+  assert.match(surface, /abs\(simd_dot\(vox\.normal, toCam\)\)/);
+  assert.ok(!surface.includes('session.raycast'), '세션 레이캐스트 제거');
+  assert.match(surface, /private func isOccluded\(camPos: SIMD3<Float>, target: SIMD3<Float>, targetKey: SIMD3<Int32>, dist: Float\) -> Bool/);
+  assert.match(surface, /if isOccluded\(camPos: camPos, target: vox\.center, targetKey: key, dist: dist\) \{ continue \}/);
+});
+
+test('단차 버그 수정 — 위/아래 칸(off.y ≠ 0)은 단차로 세지 않는다 (평평한 벽이 detail 이 되던 것)', () => {
+  assert.match(surface, /if off\.y == 0 \{/);
+  assert.match(surface, /if off\.y == 0 \{\s*\n\s*let horiz = \(d\.x \* d\.x \+ d\.z \* d\.z\)\.squareRoot\(\)/);
 });
 
 test('계단 완화 — Swift 상수가 JS 미러(STAIR_DETAIL_RELAX)와 같고, detail 조각에만 적용', () => {
@@ -148,35 +184,28 @@ test('계단 완화 — Swift 상수가 JS 미러(STAIR_DETAIL_RELAX)와 같고,
   // 기본 detail 기준보다 느슨해야 의미가 있다
   assert.ok(swiftAngle > SURFACE_GRADE_RULES.detail.maxAngleDeg);
   assert.ok(swiftDist > SURFACE_GRADE_RULES.detail.maxDistM);
-  // 완화는 detail 에만 (JS 미러) · Swift 도 g == .detail 일 때만
+  // 완화는 detail 에만 · Swift 도 g == .detail 일 때만
   assert.match(surface, /let relax = stairActive && g == \.detail/);
-  assert.match(surface, /let relax = relaxStairs && g == \.detail/);
+  assert.match(surface, /let relax = stairRelax && g == \.detail/);
   // 완화 기준으로 찍힌 조각은 계단 구역을 벗어나도 계속 찍힌 것으로 남는다
   assert.match(surface, /vox\.stairRelax = true/);
   assert.match(surface, /var stairRelax: Bool = false/);
-  // 프레임 수 기준은 완화하지 않는다 (JS 미러)
-  assert.equal(SURFACE_GRADE_RULES.detail.frames, 2);
+  assert.match(surface, /func isStairZone\(now: TimeInterval\) -> Bool/);
 });
 
 test('연결 고리 — WalkCaptureView 가 표시 노드를 scene 에 넣고, revision 바뀔 때만 갱신하고, 리셋한다', () => {
   assert.match(capture, /scene\.rootNode\.addChildNode\(coverageOverlay\.root\)/);
   assert.match(capture, /private let coverageOverlay = WalkCoverageOverlay\(\)/);
-  assert.match(
-    capture,
-    /coverageOverlay\.update\(revision: surfaceCoverage\.revision, now: now, camPos: pos\)/,
-  );
+  assert.match(capture, /coverageOverlay\.update\(revision: surfaceCoverage\.revision, now: now, camPos: pos\)/);
   assert.match(capture, /surfaceCoverage\.tick\(frame: frame, session: session, now: now, stairActive: stairDetector\.isStairZone\(now: now\)\)/);
   const resets = capture.match(/coverageOverlay\.reset\(\)/g) ?? [];
   assert.ok(resets.length >= 3, `coverageOverlay.reset() ${resets.length}곳 (startARSession · stopCapture · resetCoverage)`);
-  // 계단 감지 갱신은 한 곳에서만 (tick 전에)
   const stairUpdates = capture.match(/_ = stairDetector\.update\(pos: pos, now: now\)/g) ?? [];
   assert.equal(stairUpdates.length, 1, 'stairDetector.update 는 한 곳');
   const idxStair = capture.indexOf('_ = stairDetector.update(pos: pos, now: now)');
   const idxTick = capture.indexOf('surfaceCoverage.tick(frame: frame');
   assert.ok(idxStair >= 0 && idxTick > idxStair, '계단 판정을 표면 판정보다 먼저 갱신');
-  // 줄자 표시(overlayRoot)와 따로 — rebuildMeasureNodes 가 지우지 않는다
-  assert.match(surface, /func isStairZone\(now: TimeInterval\) -> Bool/);
-  // revision 은 찍힘 전환 · 새 조각 · 등급 변화에서 오른다
+  // revision 은 새 조각(ingest) · 등급 변화(features) · 찍힘/진하기 변화(visibility)에서 오른다
   const revBumps = surface.match(/revision &\+=\s*1/g) ?? [];
   assert.ok(revBumps.length >= 3, `revision 증가 지점 ${revBumps.length}곳`);
 });
@@ -262,21 +291,30 @@ function braceBalance(src, label) {
   assert.ok(!inStr && !inBlock && !inMulti, `${label}: 닫히지 않은 문자열·주석`);
 }
 
-test('Swift 정적 안전 점검 — 중괄호 짝 · 새 파일 구조', () => {
+test('Swift 정적 안전 점검 — 중괄호 짝 · 파일 구조', () => {
   braceBalance(overlay, 'WalkCoverageOverlay.swift');
   braceBalance(surface, 'WalkSurfaceCoverage.swift');
   braceBalance(capture, 'WalkCaptureView.swift');
 
-  // 새 파일 구조: WalkCoverageOverlay 클래스 · reset · update · rebuild · makeMaterial
   assert.match(overlay, /final class WalkCoverageOverlay \{/);
   assert.match(overlay, /func reset\(\)/);
   assert.match(overlay, /func update\(/);
   assert.match(overlay, /private func rebuild\(/);
+  assert.match(overlay, /private func makeGeometry\(for cells: \[WalkCoverageDisplayCell\], alpha: CGFloat\) -> SCNGeometry/);
   assert.match(overlay, /SCNGeometryElement\(/);
   assert.match(overlay, /primitiveType: \.triangles/);
-  assert.match(overlay, /primitiveType: \.line/);
   assert.match(overlay, /material\.lightingModel = \.constant/);
   assert.match(overlay, /material\.writesToDepthBuffer = false/);
+  // 빌드 32: 진하기 단계별 노드 4개(tierNodes) · 단계별 투명도 함수
+  assert.match(overlay, /private var tierNodes: \[SCNNode\] = \[\]/);
+  assert.match(overlay, /private static func alpha\(forTier tier: Int\) -> CGFloat/);
+  assert.match(overlay, /case 0: return faintAlpha/);
+  assert.match(overlay, /default: return fillAlpha/);
+  // 조각 표시 자료구조: tier · liftSign 포함
+  assert.match(surface, /struct WalkCoverageDisplayCell \{/);
+  assert.match(surface, /var tier: Int/);
+  assert.match(surface, /func coverScore\(\) -> Float/);
+  assert.match(surface, /var displayTier: Int/);
   // podspec 이 ios 폴더의 모든 swift 를 잡는다
   const podspec = read('LaimWalk.podspec');
   assert.match(podspec, /source_files.*swift/);

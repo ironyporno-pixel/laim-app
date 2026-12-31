@@ -6,7 +6,7 @@
  *  · 영상: 60초 이하 · 30MB 이하 · MP4/QuickTime — R2(CHAT_MEDIA)가 켜졌을 때만 앱이 보여 준다
  */
 
-import type { ChatMessage, PendingChatVideo } from './types';
+import type { ChatMessage, PendingChatVideo, RoomStatus } from './types';
 
 export const CHAT_MAX_PHOTOS = 3;
 export const CHAT_PHOTO_MAX_SIDE = 1600;
@@ -48,8 +48,17 @@ export function chatAttachmentLabel(imageCount: number, hasVideo: boolean): stri
   return parts.join(' · ');
 }
 
-/** 입력줄 보내기 버튼 활성 여부 — 글이 있거나 사진·영상이 붙어 있으면 보낼 수 있다 */
-export function canSendChatMessage(text: string, imageCount: number, hasVideo: boolean): boolean {
+/**
+ * 입력줄 보내기 버튼 활성 여부 — 글이 있거나 사진·영상이 붙어 있으면 보낼 수 있다.
+ * 취소된 방(status '취소')은 서버가 409 로 거절하므로 보내기 전에 잠근다.
+ */
+export function canSendChatMessage(
+  text: string,
+  imageCount: number,
+  hasVideo: boolean,
+  roomStatus?: RoomStatus,
+): boolean {
+  if (roomStatus === '취소') return false;
   return text.trim().length > 0 || imageCount > 0 || hasVideo;
 }
 

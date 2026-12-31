@@ -225,7 +225,13 @@ export default function CommunityPostDetailScreen() {
             <CircleIconButton
               icon="ellipsis-horizontal"
               onPress={() =>
-                setReportTarget({ id: post.id, author: post.author, targetType: 'community', label: post.title })
+                setReportTarget({
+                  id: post.id,
+                  author: post.author,
+                  userId: post.authorId,
+                  targetType: 'community',
+                  label: post.title,
+                })
               }
               accessibilityLabel="신고 또는 차단"
               size={40}
@@ -448,6 +454,7 @@ export default function CommunityPostDetailScreen() {
                             setReportTarget({
                               id: c.id,
                               author: c.author,
+                              userId: c.authorId,
                               targetType: 'comment',
                               label: c.body.length > 24 ? `${c.body.slice(0, 24)}…` : c.body,
                             })

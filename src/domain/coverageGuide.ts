@@ -154,6 +154,7 @@ export function coverageZoneLabel(level: number): string {
  *  · skip   : 평평한 천장 — 한 번 훑으면 넘어간다
  *  · normal : 그 밖의 평평한 벽·바닥 — 한 장이면 된다
  *  등급별로 "찍었다" 고 인정하는 프레임 수·각도·거리 기준도 함께 둔다 (Swift WalkSurfaceCoverage 와 같은 값).
+ *  빌드 32 (대표님 "안 잡히는 부분이 많아") — detail 52°·2.4m·1프레임, normal 70°·4.5m, skip 80°·6m 로 완화.
  */
 export type CoverageGrade = 'detail' | 'normal' | 'skip';
 
@@ -172,8 +173,8 @@ export function gradeSurface(s: SurfaceSample): CoverageGrade {
 }
 
 export const SURFACE_GRADE_RULES: Record<CoverageGrade, { frames: number; maxAngleDeg: number; maxDistM: number }> = {
-  detail: { frames: 2, maxAngleDeg: 35, maxDistM: 1.8 },
-  normal: { frames: 1, maxAngleDeg: 60, maxDistM: 3.5 },
+  detail: { frames: 1, maxAngleDeg: 52, maxDistM: 2.4 },
+  normal: { frames: 1, maxAngleDeg: 70, maxDistM: 4.5 },
   skip: { frames: 1, maxAngleDeg: 80, maxDistM: 6 },
 };
 
@@ -183,10 +184,10 @@ export const SURFACE_GRADE_RULES: Record<CoverageGrade, { frames: number; maxAng
  * 계단 구역에 있는 동안(단차를 연달아 지나는 중 + 1.5초)은 detail 조각을 이 기준까지 인정한다.
  * (Swift `WalkCoverageRules.stairDetailMaxAngleDeg · stairDetailMaxDistM` 과 같은 값)
  */
-export const STAIR_DETAIL_RELAX = { maxAngleDeg: 50, maxDistM: 2.4 } as const;
+export const STAIR_DETAIL_RELAX = { maxAngleDeg: 65, maxDistM: 3.2 } as const;
 
 /** 이 표면 조각을 등급 기준으로 "찍었다" 고 볼 수 있는지 (본 횟수 · 가장 잘 본 입사각 · 가장 가까운 거리)
- *  · opts.stair 가 true 면 detail 조각에만 계단 완화 기준(50° · 2.4m)을 쓴다 */
+ *  · opts.stair 가 true 면 detail 조각에만 계단 완화 기준(65° · 3.2m)을 쓴다 */
 export function surfaceCovered(
   grade: CoverageGrade,
   obs: { frames: number; bestAngleDeg: number; minDistM: number },

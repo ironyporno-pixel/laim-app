@@ -6,6 +6,7 @@ import {
   COVERAGE_CAPTURED_MS,
   COVERAGE_DETAIL_MS,
   STAIR_DETAIL_RELAX,
+  SURFACE_GRADE_RULES,
   coverageZoneLabel,
   floorFromLevel,
   gradeSurface,
@@ -115,31 +116,40 @@ test('표면 등급 — 단차·모서리·구멍은 detail, 평평한 천장은
   assert.equal(gradeSurface({ heightStepM: 0, normalBendDeg: 0, edge: true, hole: false, ceiling: false }), 'detail');
   assert.equal(gradeSurface({ heightStepM: 0, normalBendDeg: 0, edge: false, hole: false, ceiling: true }), 'skip');
   assert.equal(gradeSurface({ heightStepM: 0, normalBendDeg: 5, edge: false, hole: false, ceiling: false }), 'normal');
-  assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 10, minDistM: 1 }), false);
-  assert.equal(surfaceCovered('detail', { frames: 2, bestAngleDeg: 20, minDistM: 1.5 }), true);
+  assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 20, minDistM: 1.5 }), true);
+  assert.equal(surfaceCovered('detail', { frames: 0, bestAngleDeg: 10, minDistM: 1 }), false);
+  assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 52, minDistM: 2.4 }), true);
+  assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 52.5, minDistM: 1.0 }), false);
+  assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 20, minDistM: 2.41 }), false);
+  assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 70, minDistM: 4.5 }), true);
+  assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 70.5, minDistM: 1.0 }), false);
+  assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 20, minDistM: 4.51 }), false);
+  assert.equal(surfaceCovered('skip', { frames: 1, bestAngleDeg: 80, minDistM: 6 }), true);
   assert.equal(surfaceCovered('skip', { frames: 1, bestAngleDeg: 70, minDistM: 5 }), true);
+  assert.deepEqual(SURFACE_GRADE_RULES.detail, { frames: 1, maxAngleDeg: 52, maxDistM: 2.4 });
+  assert.deepEqual(SURFACE_GRADE_RULES.normal, { frames: 1, maxAngleDeg: 70, maxDistM: 4.5 });
   assert.deepEqual(
     summarizeSurfaces([{ grade: 'detail', covered: false }, { grade: 'detail', covered: true }, { grade: 'skip', covered: true }]),
     { detailPending: 1, normalPending: 0, detailTotal: 2, normalTotal: 0, skipTotal: 1 },
   );
 });
 
-test('빌드 31 계단 구역 완화 — 단·디딤판(detail)은 위에서 내려다보는 50° · 2.4m 까지 인정', () => {
-  assert.deepEqual(STAIR_DETAIL_RELAX, { maxAngleDeg: 50, maxDistM: 2.4 });
-  // 계단 밖: 입사각 40° · 1.6m 는 detail 기준(35° · 1.8m)을 못 채운다
-  const steep = { frames: 2, bestAngleDeg: 40, minDistM: 1.6 };
+test('빌드 32 계단 구역 완화 — 단·디딤판(detail)은 위에서 내려다보는 65° · 3.2m 까지 인정', () => {
+  assert.deepEqual(STAIR_DETAIL_RELAX, { maxAngleDeg: 65, maxDistM: 3.2 });
+  // 계단 밖: 입사각 60° · 2.0m 는 detail 기준(52° · 2.4m)을 못 채운다
+  const steep = { frames: 1, bestAngleDeg: 60, minDistM: 2.0 };
   assert.equal(surfaceCovered('detail', steep), false);
   // 계단 구역: 같은 관측이 인정된다
   assert.equal(surfaceCovered('detail', steep, { stair: true }), true);
-  // 프레임 수 기준(2장)은 계단에서도 그대로
-  assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 20, minDistM: 1.2 }, { stair: true }), false);
-  // 완화 상한: 50° · 2.4m 안쪽만
-  assert.equal(surfaceCovered('detail', { frames: 2, bestAngleDeg: 50, minDistM: 2.4 }, { stair: true }), true);
-  assert.equal(surfaceCovered('detail', { frames: 2, bestAngleDeg: 50.5, minDistM: 1.5 }, { stair: true }), false);
-  assert.equal(surfaceCovered('detail', { frames: 2, bestAngleDeg: 30, minDistM: 2.41 }, { stair: true }), false);
+  // 프레임 수 기준(1장)은 계단에서도 그대로 — 0장은 안 된다
+  assert.equal(surfaceCovered('detail', { frames: 0, bestAngleDeg: 20, minDistM: 1.2 }, { stair: true }), false);
+  // 완화 상한: 65° · 3.2m 안쪽만
+  assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 65, minDistM: 3.2 }, { stair: true }), true);
+  assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 65.5, minDistM: 1.5 }, { stair: true }), false);
+  assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 30, minDistM: 3.21 }, { stair: true }), false);
   // 계단 완화는 detail 에만 — normal·skip 기준은 바뀌지 않는다
-  assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 55, minDistM: 3.0 }), true);
-  assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 61, minDistM: 1.0 }, { stair: true }), false);
+  assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 65, minDistM: 4.0 }), true);
+  assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 71, minDistM: 1.0 }, { stair: true }), false);
   assert.equal(surfaceCovered('skip', { frames: 1, bestAngleDeg: 85, minDistM: 4.0 }, { stair: true }), false);
 });
 

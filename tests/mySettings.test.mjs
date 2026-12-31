@@ -65,10 +65,11 @@ test('마이 탭에서 옮긴 줄이 설정 카드에 모두 있다 (약관 · �
   assert.equal(routes.verify, '/verify');
 });
 
-test('모드별로 보이는 줄 — 체험 전용(인증 센터 · 체험 데이터 초기화)은 live 에서 숨는다', () => {
+test('모드별로 보이는 줄 — 인증 센터는 live·demo 모두 보이고, 체험 데이터 초기화만 live 에서 숨는다', () => {
   const live = settingsSectionsForMode('live').flatMap((s) => s.rows.map((r) => r.key));
   const demo = settingsSectionsForMode('demo').flatMap((s) => s.rows.map((r) => r.key));
-  assert.equal(live.includes('verify'), false);
+  // 실서버(live) 계정도 사업자·자격 인증을 신청할 수 있게 인증 센터 입구를 연다 (F-01)
+  assert.equal(live.includes('verify'), true);
   assert.equal(live.includes('reset-demo'), false);
   assert.equal(live.includes('withdraw'), true);
   assert.equal(live.includes('logout'), true);

@@ -12,6 +12,8 @@ export type ReportTarget = {
   id: string;
   /** 신고 대상 작성자 이름 */
   author: string;
+  /** 차단·신고 대상의 계정 id (서버 회원 차단 /api/blocks 에 쓴다 · 글·공고·채팅방에서 채운다) */
+  userId?: string;
   /** 'community' | 'job' | 'seeker' | 'comment' | 'chat' | 'user' | 'etc' — 서버 reports.target_type 값 */
   targetType: ReportTargetType;
   /** 시트에 보여 줄 한 줄 설명 (예: 글 제목) */
@@ -62,10 +64,18 @@ export function PostActionSheet({
     }
   };
 
-  const handleBlock = () => {
-    if (!target) return;
-    blockUser({ name: target.author, reason: `${target.targetType}에서 차단` });
-    close();
+  const handleBlock = async () => {
+    if (!target || busy) return;
+    setBusy(true);
+    try {
+      // live 는 서버 차단(user_blocks) → 서버가 글·공고·채팅에서 서로의 내용을 가린다
+      await blockUser({ name: target.author, reason: `${target.targetType}에서 차단`, userId: target.userId });
+      close();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : '차단하지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -115,7 +125,8 @@ export function PostActionSheet({
       <GhostButton
         label={`${target?.author ?? '이 사람'} 차단하기`}
         icon="ban-outline"
-        onPress={handleBlock}
+        disabled={busy}
+        onPress={() => void handleBlock()}
         style={{ marginTop: sp.sm }}
       />
     </BottomSheet>

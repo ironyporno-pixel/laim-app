@@ -288,7 +288,11 @@ export interface ChatVideo {
 
 export type ChatMessagePending = 'uploading' | 'sending' | 'failed';
 
-export type RoomStatus = '지원완료' | '채팅중' | '작업확정' | '작업완료';
+/** 채팅방 상태 — 서버 DTO 는 취소된 방을 status '취소' 로 내려준다 (rooms.cancelled_at 기준) */
+export type RoomStatus = '지원완료' | '채팅중' | '작업확정' | '작업완료' | '취소';
+
+/** 작업 확정 취소 · 상대 노쇼 신고 종류 (서버 POST /api/rooms/:id/cancel 의 kind) */
+export type RoomCancelKind = 'cancel' | 'noshow';
 
 export interface ChatRoom {
   id: string;
@@ -311,6 +315,12 @@ export interface ChatRoom {
   jobTitle: string;
   payLabel: string;
   status: RoomStatus;
+  /** 작업이 취소·노쇼 신고로 닫혔는지 (서버 DTO cancelled) */
+  cancelled?: boolean;
+  /** 취소 종류 — 'cancel' 작업 취소 · 'noshow' 상대 노쇼 신고 */
+  cancelKind?: RoomCancelKind | null;
+  /** 취소·노쇼 사유 */
+  cancelReason?: string | null;
   unread: number;
   messages: ChatMessage[];
   updatedAt: number;

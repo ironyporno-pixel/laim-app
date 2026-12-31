@@ -179,6 +179,7 @@ export default function SeekerDetailScreen() {
                       setReportTarget({
                         id: post.id,
                         author: post.name,
+                        userId: post.userId,
                         targetType: 'seeker',
                         label: post.title,
                       })

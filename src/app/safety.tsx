@@ -60,7 +60,7 @@ export default function SafetyScreen() {
       notify('차단할 이름을 입력해 주세요');
       return;
     }
-    blockUser({ name: blockName, reason: blockReason });
+    void blockUser({ name: blockName, reason: blockReason });
     setBlockName('');
     setBlockReason('');
   };
@@ -93,15 +93,13 @@ export default function SafetyScreen() {
                 <Text style={styles.infoStrong}>사업자 인증</Text> — 사업자등록번호가 확인된 업체 · 팀에 달려요.{'\n'}· 인증 배지는 운영진 확인 후 부여되며, 인증 센터에서
                 신청할 수 있어요.
               </Text>
-              {mode === 'live' ? null : (
-                <GhostButton
-                  label="인증 센터로 가기"
-                  icon="chevron-forward"
-                  small
-                  onPress={() => router.push('/verify' as never)}
-                  style={{ alignSelf: 'flex-start', marginTop: sp.sm }}
-                />
-              )}
+              <GhostButton
+                label="인증 센터로 가기"
+                icon="chevron-forward"
+                small
+                onPress={() => router.push('/verify' as never)}
+                style={{ alignSelf: 'flex-start', marginTop: sp.sm }}
+              />
             </View>
 
             {/* 신고 접수 */}
@@ -163,6 +161,11 @@ export default function SafetyScreen() {
             {/* 차단 목록 */}
             <Text style={styles.sectionTitle}>차단 목록</Text>
             <View style={styles.card}>
+              {mode === 'live' ? (
+                <Text style={styles.helper}>
+                  실서버에서는 글 · 공고 · 채팅방의 ⋮ 메뉴에서 그 사람을 눌러 차단해요. 차단하면 서로의 글 · 공고 · 채팅이 보이지 않아요.
+                </Text>
+              ) : null}
               <View style={styles.blockForm}>
                 <TextInput
                   value={blockName}
