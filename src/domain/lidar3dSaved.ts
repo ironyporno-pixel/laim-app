@@ -26,6 +26,9 @@ export const SAVED_3D_NAME_MAX = 60;
 
 const KST_OFFSET_MS = 9 * 3600 * 1000;
 
+/** 빌드 31: 스캔 시작 카메라 자세 [px, py, pz, fx, fy, fz] — ARKit 월드 미터 · f = 보는 방향 */
+export type StartPose6 = [number, number, number, number, number, number];
+
 export interface Saved3dScan {
   /** 's3d-<시각>-<난수>' */
   id: string;
@@ -40,6 +43,8 @@ export interface Saved3dScan {
   bytes: number;
   /** [가로, 높이, 깊이] m — 없으면 null */
   sizeM: [number, number, number] | null;
+  /** 빌드 31: 1인칭 로드뷰 시작 자세 [px,py,pz, fx,fy,fz] — 빌드 30에서 저장한 항목은 null (모델 가운데에서 시작) */
+  startPose: StartPose6 | null;
   triangles: number | null;
   vertices: number | null;
   frames: number | null;
@@ -138,6 +143,22 @@ function normalizeSizeM(value: unknown): [number, number, number] | null {
   return [dims[0], dims[1], dims[2]];
 }
 
+/** 시작 자세 6개 숫자 정리 — 모양이 어긋나거나 방향이 0 벡터면 null */
+export function normalizeStartPose(value: unknown): StartPose6 | null {
+  if (!Array.isArray(value) || value.length !== 6) return null;
+  const nums = value.map(Number);
+  if (!nums.every((v) => Number.isFinite(v))) return null;
+  if (nums[3] === 0 && nums[4] === 0 && nums[5] === 0) return null;
+  return [nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]];
+}
+
+/** 시작 자세 → 네이티브 뷰어 startPose prop 문자열 "px,py,pz,fx,fy,fz" (없으면 undefined) */
+export function formatStartPoseProp(pose: unknown): string | undefined {
+  const p = normalizeStartPose(pose);
+  if (!p) return undefined;
+  return p.map((v) => Number(v.toFixed(4))).join(',');
+}
+
 function normNumber(value: unknown): number | null {
   const n = Number(value);
   return Number.isFinite(n) && n >= 0 ? n : null;
@@ -174,6 +195,7 @@ export function normalizeSaved3dScan(raw: unknown): Saved3dScan | null {
     thumbnailUri: typeof r.thumbnailUri === 'string' && r.thumbnailUri.trim() ? r.thumbnailUri.trim() : null,
     bytes: normNumber(r.bytes) ?? 0,
     sizeM: normalizeSizeM(r.sizeM),
+    startPose: normalizeStartPose(r.startPose),
     triangles: normNumber(r.triangles),
     vertices: normNumber(r.vertices),
     frames: normNumber(r.frames),

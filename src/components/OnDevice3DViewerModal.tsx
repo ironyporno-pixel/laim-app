@@ -23,10 +23,12 @@ import { PressableScale } from '@/components/PressableScale';
 import {
   formatSaved3dSizeLine,
   formatSaved3dTriangles,
+  formatStartPoseProp,
   sanitizeNewSiteName,
   saved3dSitesLine,
   viewer3dErrorText,
   type Saved3dScan,
+  type StartPose6,
 } from '@/domain/lidar3dSaved';
 import { deleteSaved3dScan, saveSaved3dScan, updateSaved3dScanSites } from '@/domain/lidar3dSavedStorage';
 import { sheetMaxHeightWithKeyboard } from '@/domain/keyboardLayout';
@@ -35,13 +37,17 @@ import { useApp } from '@/store/AppStore';
 import { colors, radius } from '@/theme/tokens';
 
 /**
- * OnDevice3DViewerModal — 앱 안 3D 뷰어 (빌드 30 · AR 없이 손으로 돌려 보기)
+ * OnDevice3DViewerModal — 앱 안 3D 뷰어 (빌드 30 도입 · 빌드 31에서 **1인칭 로드뷰형**으로 개편)
  *
- *  · SceneKit SCNView(Walk3DViewer)로 로컬 USDZ 를 띄운다 — 한 손가락: 돌리기 · 두 손가락: 옮기기 · 핀치: 확대·축소.
- *    AR 빠른 보기(AR Quick Look)와 달리 카메라 권한·바닥 인식이 필요 없고, 그냥 손으로 돌려 본다.
- *  · 위: 닫기 · 「3D로 보기」 · 크기(sizeM)/삼각형 수 요약 · 자동 회전 토글 (SafeAreaView top inset — Dynamic Island 안 겹침)
- *  · 아래: [저장] — 누르면 「내 현장」(현장 노트 sites) 목록에서 하나/여러 개 체크(또는 새 현장 이름으로 만들기) →
- *    이 기기 저장 목록(문서 폴더 laim-3d-saved/)에 USDZ 사본·썸네일·요약을 남기고, 체크한 현장에도 연결한다.
+ *  · 기본은 「안에서 보기」: 스캔을 시작한 자리(첫 카메라 프레임 · startPose)에 눈높이 1.5m 로 서서 시작한다.
+ *    화면을 끌면 둘러보기(위아래 ±60°), 아래 「앞으로·뒤로」를 누르고 있으면 걷는다 — 두 손가락 위/아래로도 걷는다.
+ *    (계산·카메라·천장 숨기기는 네이티브 SceneKit 뷰 Walk3DViewer · Walk3DWalkCore)
+ *  · 작은 칩 「밖에서 보기」로 빌드 30의 궤도 보기(돌리기·옮기기·핀치·자동 회전)로 바꾼다. 「천장 숨기기」 칩은
+ *    천장 삼각형을 가려낸 지오메트리가 만들어졌을 때만 보인다.
+ *  · 위: 닫기 · 「3D로 보기」 · 크기/삼각형 요약 · 모드·천장 칩 (SafeAreaView top inset — Dynamic Island 안 겹침)
+ *  · 아래: 손동작 안내 · (안에서 보기) 앞으로/뒤로 버튼 · [저장] — 누르면 「내 현장」(현장 노트 sites) 목록에서
+ *    하나/여러 개 체크(또는 새 현장 이름으로 만들기) → 이 기기 저장 목록(문서 폴더 laim-3d-saved/)에 USDZ 사본·
+ *    썸네일·요약·시작 자세를 남기고, 체크한 현장에도 연결한다.
  *  · 이미 저장된 항목이면 [현장 연결] · [삭제].
  *  · 저장된 항목 목록은 「3D 라이다」 도구 화면 아래쪽(및 현장 상세)에서 다시 열 수 있다.
  *
@@ -53,6 +59,8 @@ export interface Fresh3dMeta {
   name?: string;
   summary?: string;
   sizeM?: [number, number, number] | null;
+  /** 빌드 31: 스캔 시작 카메라 자세 [px,py,pz, fx,fy,fz] */
+  startPose?: StartPose6 | null;
   triangles?: number | null;
   vertices?: number | null;
   frames?: number | null;
@@ -91,17 +99,29 @@ export function OnDevice3DViewerModal({
   const [phase, setPhase] = useState<ViewerPhase>('loading');
   const [reason, setReason] = useState<string | null>(null);
   const [autoRotate, setAutoRotate] = useState(false);
+  /** 빌드 31: 안에서 보기(1인칭 로드뷰 · 기본) / 밖에서 보기(궤도) */
+  const [mode, setMode] = useState<'walk' | 'orbit'>('walk');
+  /** 빌드 31: 천장 보이기(기본 true) / 숨기기 */
+  const [showCeiling, setShowCeiling] = useState(true);
+  /** 빌드 31: 누르고 있는 동안 걷기 */
+  const [move, setMove] = useState<'forward' | 'back' | null>(null);
+  /** 빌드 31: 천장 숨기기를 쓸 수 있는 USDZ 인지 (네이티브 onState.ceiling) */
+  const [ceilingAvailable, setCeilingAvailable] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [savingBusy, setSavingBusy] = useState(false);
 
   const usdz = t?.usdz ?? '';
 
-  // 새 3D 를 열 때마다 상태 초기화
+  // 새 3D 를 열 때마다 상태 초기화 — 기본은 1인칭(안에서 보기)
   useEffect(() => {
     if (!usdz) return;
     setPhase('loading');
     setReason(null);
     setAutoRotate(false);
+    setMode('walk');
+    setShowCeiling(true);
+    setMove(null);
+    setCeilingAvailable(false);
     setPickerOpen(false);
     if (!nativeOk) {
       setPhase('error');
@@ -109,12 +129,18 @@ export function OnDevice3DViewerModal({
     }
   }, [usdz, nativeOk]);
 
+  // 모달을 닫으면 걷기 정지
+  useEffect(() => {
+    if (!target) setMove(null);
+  }, [target]);
+
   const onViewerState = useCallback((e: { nativeEvent: Walk3DViewerStateEvent }) => {
     const ev = e?.nativeEvent;
     if (!ev) return;
     if (ev.state === 'loaded') {
       setPhase('loaded');
       setReason(null);
+      setCeilingAvailable(!!ev.ceiling);
     } else if (ev.state === 'error') {
       setPhase('error');
       setReason(ev.reason ?? null);
@@ -124,6 +150,7 @@ export function OnDevice3DViewerModal({
   }, []);
 
   const saved = t?.saved ?? null;
+  const startPoseProp = formatStartPoseProp(saved ? saved.startPose : (t?.fresh?.startPose ?? null));
   const sizeLine = formatSaved3dSizeLine(saved ? saved.sizeM : (t?.fresh?.sizeM ?? null));
   const triLine = formatSaved3dTriangles(saved ? saved.triangles : (t?.fresh?.triangles ?? null));
   const headline =
@@ -175,6 +202,7 @@ export function OnDevice3DViewerModal({
             name: t.fresh?.name,
             summary: t.fresh?.summary,
             sizeM: t.fresh?.sizeM ?? null,
+            startPose: t.fresh?.startPose ?? null,
             triangles: t.fresh?.triangles ?? null,
             vertices: t.fresh?.vertices ?? null,
             frames: t.fresh?.frames ?? null,
@@ -219,7 +247,16 @@ export function OnDevice3DViewerModal({
       <View style={styles.root}>
         <StatusBar style="light" />
         {t && Viewer3D && usdz ? (
-          <Viewer3D url={usdz} autoRotate={autoRotate} onState={onViewerState} style={StyleSheet.absoluteFill} />
+          <Viewer3D
+            url={usdz}
+            autoRotate={autoRotate && mode === 'orbit'}
+            mode={mode}
+            startPose={startPoseProp}
+            move={mode === 'walk' ? move : null}
+            showCeiling={showCeiling}
+            onState={onViewerState}
+            style={StyleSheet.absoluteFill}
+          />
         ) : null}
 
         {/* 로딩 · 오류 */}
@@ -262,7 +299,7 @@ export function OnDevice3DViewerModal({
                 3D로 보기
               </Text>
               <Text style={styles.subtitle} numberOfLines={2}>
-                {saved ? saved.name : headline || '손으로 돌려 보세요'}
+                {saved ? saved.name : headline || '시작한 자리에서 둘러보세요'}
               </Text>
               {saved && headline ? (
                 <Text style={styles.subtitle2} numberOfLines={1}>
@@ -270,24 +307,102 @@ export function OnDevice3DViewerModal({
                 </Text>
               ) : null}
             </View>
-            <PressableScale
-              onPress={() => setAutoRotate((v) => !v)}
-              style={[styles.iconBtn, autoRotate && styles.iconBtnOn]}
-              haptic="light"
-              accessibilityRole="button"
-              accessibilityState={{ selected: autoRotate }}
-              accessibilityLabel={autoRotate ? '자동 회전 끄기' : '자동 회전 켜기'}>
-              <Ionicons name="sync-outline" size={20} color={autoRotate ? colors.onLime : '#FFFFFF'} />
-            </PressableScale>
+            {mode === 'orbit' ? (
+              <PressableScale
+                onPress={() => setAutoRotate((v) => !v)}
+                style={[styles.iconBtn, autoRotate && styles.iconBtnOn]}
+                haptic="light"
+                accessibilityRole="button"
+                accessibilityState={{ selected: autoRotate }}
+                accessibilityLabel={autoRotate ? '자동 회전 끄기' : '자동 회전 켜기'}>
+                <Ionicons name="sync-outline" size={20} color={autoRotate ? colors.onLime : '#FFFFFF'} />
+              </PressableScale>
+            ) : null}
           </View>
+
+          {/* 빌드 31: 작은 칩 — 「밖에서 보기/안에서 보기」 모드 전환 · 「천장 숨기기」 */}
+          {phase === 'loaded' ? (
+            <View style={styles.chipRow} pointerEvents="box-none">
+              <PressableScale
+                onPress={() => {
+                  setMove(null);
+                  setMode((m) => {
+                    const next = m === 'walk' ? 'orbit' : 'walk';
+                    if (next === 'walk') setAutoRotate(false);
+                    return next;
+                  });
+                }}
+                style={[styles.chip, mode === 'orbit' && styles.chipOn]}
+                haptic="light"
+                accessibilityRole="button"
+                accessibilityLabel={mode === 'walk' ? '밖에서 보기로 바꾸기' : '안에서 보기로 바꾸기'}>
+                <Ionicons
+                  name={mode === 'walk' ? 'cube-outline' : 'walk-outline'}
+                  size={15}
+                  color={mode === 'orbit' ? colors.onLime : '#FFFFFF'}
+                />
+                <Text style={[styles.chipText, mode === 'orbit' && styles.chipTextOn]}>
+                  {mode === 'walk' ? '밖에서 보기' : '안에서 보기'}
+                </Text>
+              </PressableScale>
+              {ceilingAvailable ? (
+                <PressableScale
+                  onPress={() => setShowCeiling((v) => !v)}
+                  style={[styles.chip, !showCeiling && styles.chipOn]}
+                  haptic="light"
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !showCeiling }}
+                  accessibilityLabel={showCeiling ? '천장 숨기기' : '천장 다시 보이기'}>
+                  <Ionicons
+                    name={showCeiling ? 'eye-off-outline' : 'eye-outline'}
+                    size={15}
+                    color={!showCeiling ? colors.onLime : '#FFFFFF'}
+                  />
+                  <Text style={[styles.chipText, !showCeiling && styles.chipTextOn]}>
+                    {showCeiling ? '천장 숨기기' : '천장 보이기'}
+                  </Text>
+                </PressableScale>
+              ) : null}
+            </View>
+          ) : null}
         </SafeAreaView>
 
-        {/* 하단 — 손동작 안내 + 저장/삭제 */}
+        {/* 하단 — 손동작 안내 + 걷기 버튼 + 저장/삭제 */}
         <SafeAreaView edges={['bottom']} style={styles.bottomWrap} pointerEvents="box-none">
           <View style={styles.hintRow}>
             <Ionicons name="hand-left-outline" size={14} color="rgba(255,255,255,0.78)" />
-            <Text style={styles.hintText}>한 손가락: 돌리기 · 두 손가락: 옮기기 · 핀치: 확대·축소</Text>
+            <Text style={styles.hintText}>
+              {mode === 'walk'
+                ? '끌면 둘러보기 · 앞으로/뒤로는 누르고 있기'
+                : '한 손가락: 돌리기 · 두 손가락: 옮기기 · 핀치: 확대·축소'}
+            </Text>
           </View>
+
+          {/* 빌드 31: 안에서 보기 — 누르고 있는 동안 걷기 (두 손가락 위/아래로도 걷는다) */}
+          {mode === 'walk' && phase === 'loaded' ? (
+            <View style={styles.walkRow}>
+              <PressableScale
+                onPressIn={() => setMove('back')}
+                onPressOut={() => setMove(null)}
+                style={styles.walkBtn}
+                haptic="light"
+                accessibilityRole="button"
+                accessibilityLabel="뒤로 걷기 — 누르고 있는 동안">
+                <Ionicons name="arrow-down" size={19} color="#FFFFFF" />
+                <Text style={styles.walkBtnText}>뒤로</Text>
+              </PressableScale>
+              <PressableScale
+                onPressIn={() => setMove('forward')}
+                onPressOut={() => setMove(null)}
+                style={[styles.walkBtn, styles.walkBtnPrimary]}
+                haptic="medium"
+                accessibilityRole="button"
+                accessibilityLabel="앞으로 걷기 — 누르고 있는 동안">
+                <Ionicons name="arrow-up" size={19} color={colors.onLime} />
+                <Text style={styles.walkBtnTextPrimary}>앞으로</Text>
+              </PressableScale>
+            </View>
+          ) : null}
 
           {saved ? (
             <>
@@ -679,6 +794,48 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: 'rgba(255,255,255,0.86)' },
   subtitle2: { fontSize: 11.5, lineHeight: 16, fontWeight: '600', color: 'rgba(255,255,255,0.66)' },
 
+  /* 빌드 31: 작은 칩 — 모드 전환(밖에서 보기/안에서 보기) · 천장 숨기기 */
+  chipRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingBottom: 4,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: radius.pill,
+    backgroundColor: 'rgba(10,14,10,0.62)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
+  chipOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+  chipText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
+  chipTextOn: { color: colors.onLime },
+
+  /* 빌드 31: 안에서 보기 — 누르고 있는 동안 걷는 버튼 */
+  walkRow: { flexDirection: 'row', gap: 8 },
+  walkBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    minHeight: 50,
+    borderRadius: radius.lg,
+    backgroundColor: 'rgba(10,14,10,0.66)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  walkBtnPrimary: { backgroundColor: colors.lime, borderColor: colors.lime },
+  walkBtnText: { fontSize: 16, fontWeight: '800', color: '#FFFFFF' },
+  walkBtnTextPrimary: { fontSize: 16, fontWeight: '800', color: colors.onLime },
+
   bottomWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14, paddingBottom: 8, gap: 8 },
   hintRow: {
     flexDirection: 'row',
@@ -691,7 +848,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(10,14,10,0.58)',
     alignSelf: 'center',
   },
-  hintText: { fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.82)' },
+  hintText: { fontSize: 12, fontWeight: '600', color: 'rgba(255,255,255,0.82)', flexShrink: 1 },
   saveBtn: {
     flexDirection: 'row',
     alignItems: 'center',

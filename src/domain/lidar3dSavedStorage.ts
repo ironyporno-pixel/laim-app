@@ -20,6 +20,7 @@ import {
   SAVED_3D_NAME_MAX,
   defaultSaved3dName,
   makeSaved3dId,
+  normalizeStartPose,
   parseSaved3dList,
   pruneSaved3dScans,
   removeSaved3dScan,
@@ -80,6 +81,8 @@ export interface Save3dScanInput {
   name?: string;
   summary?: string;
   sizeM?: [number, number, number] | null;
+  /** 빌드 31: 1인칭 로드뷰 시작 자세 [px,py,pz, fx,fy,fz] */
+  startPose?: number[] | null;
   triangles?: number | null;
   vertices?: number | null;
   frames?: number | null;
@@ -160,6 +163,7 @@ export async function saveSaved3dScan(input: Save3dScanInput): Promise<Save3dSca
     thumbnailUri,
     bytes,
     sizeM: Array.isArray(input.sizeM) && input.sizeM.length === 3 ? input.sizeM : null,
+    startPose: normalizeStartPose(input.startPose),
     triangles: input.triangles ?? null,
     vertices: input.vertices ?? null,
     frames: input.frames ?? null,

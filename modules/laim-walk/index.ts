@@ -564,6 +564,8 @@ export interface BakeWalkScan3DResult {
   atlasFill?: number;
   /** 빌드 29: 메시 바운딩 박스 [가로x, 높이y, 깊이z] m */
   sizeM?: [number, number, number];
+  /** 빌드 31: 스캔 시작 카메라(첫 프레임) 자세 [px, py, pz, fx, fy, fz] — ARKit 월드 미터 · f = 보는 방향 */
+  startPose?: [number, number, number, number, number, number];
 }
 
 /** 이 바이너리(LaimWalk 빌드 28+)에 온디바이스 3D 텍스처 베이크가 들어 있는지 */
@@ -614,6 +616,10 @@ export async function bakeWalkScan3D(dir: string, maxSeconds?: number): Promise<
         Array.isArray(raw.sizeM) && raw.sizeM.length === 3 && raw.sizeM.every((v: any) => Number.isFinite(Number(v)))
           ? ([Number(raw.sizeM[0]), Number(raw.sizeM[1]), Number(raw.sizeM[2])] as [number, number, number])
           : undefined,
+      startPose:
+        Array.isArray(raw.startPose) && raw.startPose.length === 6 && raw.startPose.every((v: any) => Number.isFinite(Number(v)))
+          ? ([...raw.startPose.map((v: any) => Number(v))] as [number, number, number, number, number, number])
+          : undefined,
     };
   } catch {
     return { ok: false, reason: 'failed' };
@@ -632,13 +638,26 @@ export interface Walk3DViewerStateEvent {
   reason?: string;
   triangles?: number;
   sizeM?: [number, number, number];
+  /** 빌드 31: 「천장 숨기기」를 쓸 수 있는지 (천장 삼각형을 가려낸 지오메트리를 만들었으면 true) */
+  ceiling?: boolean;
 }
+
+/** 빌드 31: 1인칭 로드뷰(기본) | 밖에서 돌려 보기 */
+export type Walk3DViewerMode = 'walk' | 'orbit';
 
 export type Walk3DViewerProps = {
   /** 로컬 USDZ file:// 주소 */
   url?: string | null;
-  /** 천천히 자동 회전 (기본 false) */
+  /** 천천히 자동 회전 (기본 false) — 밖에서 보기(orbit)에서만 돈다 */
   autoRotate?: boolean;
+  /** 빌드 31: 'walk' 1인칭 로드뷰(기본) | 'orbit' 밖에서 보기. 이전 빌드(30)는 이 prop 을 무시한다 */
+  mode?: Walk3DViewerMode;
+  /** 빌드 31: 스캔 시작 카메라 자세 "px,py,pz,fx,fy,fz" (ARKit 월드 · 미터). 없으면 모델 가운데에서 시작 */
+  startPose?: string | null;
+  /** 빌드 31: 누르고 있는 동안 걷기 — "forward" | "back" | null(멈춤) */
+  move?: 'forward' | 'back' | null;
+  /** 빌드 31: 천장 보이기(true · 기본) / 숨기기(false) */
+  showCeiling?: boolean;
   onState?: (event: { nativeEvent: Walk3DViewerStateEvent }) => void;
   style?: any;
 };
@@ -656,7 +675,8 @@ let cached3DView: React.ComponentType<Walk3DViewerProps> | null = null;
 
 /**
  * 앱 안 3D 뷰어 네이티브 뷰 (LaimWalk_Walk3DViewer). 빌드 30 이전 바이너리·웹에서는 null.
- *  · 한 손가락: 돌리기 · 두 손가락: 이동 · 핀치: 확대/축소 (SceneKit built-in 카메라 컨트롤)
+ *  · 빌드 31: 기본이 1인칭 로드뷰 — 스캔 시작 자리에 서서 한 손가락 드래그로 둘러보고,
+ *    move("forward"/"back")·두 손가락 위/아래로 걷는다. mode "orbit" 이면 밖에서 돌려 본다(SceneKit 카메라 컨트롤).
  *  · 카메라 권한 없이(AR 아님) 로컬 USDZ 를 그대로 연다.
  */
 export function get3DViewerView(): React.ComponentType<Walk3DViewerProps> | null {

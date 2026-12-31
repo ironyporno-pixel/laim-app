@@ -107,6 +107,7 @@ export function Lidar3DTool({ onClose }: { onClose: () => void }) {
       fresh: {
         summary: onDevice3dSummary(bakeResult),
         sizeM: bakeResult.sizeM ?? null,
+        startPose: bakeResult.startPose ?? null,
         triangles: bakeResult.triangles ?? null,
         vertices: bakeResult.vertices ?? null,
         frames: bakeResult.frames ?? null,
