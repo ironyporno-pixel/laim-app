@@ -149,7 +149,7 @@ export function settingsRowSub(
     case 'reset-demo':
       return '처음 상태로 되돌리기';
     case 'withdraw':
-      return ctx.mode === 'live' ? '계정과 연결된 데이터를 함께 삭제' : '체험 데이터를 처음 상태로';
+      return ctx.mode === 'live' ? '30일 안에 같은 번호로 다시 로그인하면 복구할 수 있어요' : '체험 데이터를 처음 상태로';
     default:
       return undefined;
   }

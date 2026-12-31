@@ -573,7 +573,8 @@ interface AppContextValue {
   register: (phone: string, name: string, pin: string) => Promise<void>;
   /** 휴대폰 번호로 6자리 인증번호 요청 (문자 미연동 동안에는 devCode 도 돌려준다) */
   requestOtp: (phone: string) => Promise<{ smsSent: boolean; devCode?: string }>;
-  /** 인증번호 확인 → 기존 번호면 로그인, 새 번호면 needsName:true (그 뒤 이름과 함께 다시 부르면 가입 완료) */
+  /** 인증번호 확인 → 기존 번호면 로그인, 새 번호면 needsName:true (그 뒤 이름과 함께 다시 부르면 가입 완료)
+   *  탈퇴 유예 중인 번호면 withdrawPending(ticket · purgeAt · nameMasked)을 돌려준다 → 복구 화면으로 */
   verifyOtp: (
     phone: string,
     code: string,
@@ -581,7 +582,17 @@ interface AppContextValue {
     accountType?: string,
     role?: WorkerRole,
     socialTicket?: string,
-  ) => Promise<{ needsName: boolean; isNew?: boolean }>;
+  ) => Promise<{
+    needsName: boolean;
+    isNew?: boolean;
+    withdrawPending?: { ticket: string; ticketExpiresAt: number; requestedAt: number; purgeAt: number; nameMasked: string };
+  }>;
+  /** 탈퇴 유예 중인 계정 되살리기('restore') 또는 탈퇴 계정을 버리고 같은 번호로 새 가입('new') */
+  recoverAccount: (
+    ticket: string,
+    action: 'restore' | 'new',
+    opts?: { name?: string; accountType?: string; role?: WorkerRole },
+  ) => Promise<{ isNew: boolean; restored: boolean }>;
   /**
    * 소셜 로그인(네이티브 SDK) 시작.
    *  · 'signed-in'  — 바로 로그인 완료(실서버 모드)
@@ -595,8 +606,8 @@ interface AppContextValue {
   clearSocialPending: () => void;
   /** 로그아웃 → 체험 모드로 돌아간다 */
   logout: () => Promise<void>;
-  /** 회원 탈퇴 — 계정과 연결된 공고·지원·채팅·후기·사진을 서버에서 지우고 체험 모드로 돌아간다 */
-  deleteAccount: () => Promise<void>;
+  /** 회원 탈퇴 — 30일 유예로 접수하고 체험 모드로 돌아간다 (유예 안에 같은 번호로 다시 로그인하면 복구) */
+  deleteAccount: (reason?: string) => Promise<void>;
   /** 실서버 상태를 다시 불러온다 (채팅방·알림 새로고침) */
   refresh: () => Promise<void>;
   /** 채팅방 하나만 새로고침 (채팅 화면 폴링) */
@@ -976,10 +987,39 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const verifyOtp = useCallback(
     async (phone: string, code: string, name?: string, accountType?: string, role?: WorkerRole, socialTicket?: string) => {
       const res = await api.apiOtpVerify({ phone, code, name, accountType, role, socialTicket });
-      if (res.needsName) return { needsName: true };
+      if (res.needsName === true) return { needsName: true };
+      if ('withdrawPending' in res && res.withdrawPending) {
+        return {
+          needsName: false,
+          withdrawPending: {
+            ticket: res.ticket,
+            ticketExpiresAt: res.ticketExpiresAt,
+            requestedAt: res.requestedAt,
+            purgeAt: res.purgeAt,
+            nameMasked: res.nameMasked,
+          },
+        };
+      }
+      if (!('token' in res) || !res.token) return { needsName: false };
       await enterLive(res.token);
       setSocialPending(null);
       return { needsName: false, isNew: res.isNew };
+    },
+    [enterLive],
+  );
+
+  const recoverAccount = useCallback(
+    async (ticket: string, action: 'restore' | 'new', opts: { name?: string; accountType?: string; role?: WorkerRole } = {}) => {
+      const res = await api.apiRecoverWithdraw({
+        ticket,
+        action,
+        name: opts.name,
+        accountType: opts.accountType,
+        role: opts.role,
+      });
+      await enterLive(res.token);
+      setSocialPending(null);
+      return { isNew: res.isNew, restored: res.restored };
     },
     [enterLive],
   );
@@ -1027,13 +1067,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notify(wasLive ? '로그아웃했어요' : '체험 모드에서 나왔어요');
   }, [leaveLive, notify]);
 
-  const deleteAccount = useCallback(async () => {
-    const token = tokenRef.current;
-    if (!token) throw new Error('로그인 상태가 아니에요');
-    await api.apiDeleteMe(token);
-    leaveLive();
-    notify('라임 계정을 삭제했어요');
-  }, [leaveLive, notify]);
+  const deleteAccount = useCallback(
+    async (reason?: string) => {
+      const token = tokenRef.current;
+      if (!token) throw new Error('로그인 상태가 아니에요');
+      unregisterPushTokenForSession(token).catch(() => {});
+      await api.apiDeleteMe(token, reason);
+      leaveLive();
+      notify('탈퇴 신청을 접수했어요 · 30일 안에 같은 번호로 다시 로그인하면 복구할 수 있어요');
+    },
+    [leaveLive, notify],
+  );
 
   const refresh = useCallback(async () => {
     const token = tokenRef.current;
@@ -3178,6 +3222,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       register,
       requestOtp,
       verifyOtp,
+      recoverAccount,
       logout,
       deleteAccount,
       refresh,
@@ -3260,6 +3305,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       register,
       requestOtp,
       verifyOtp,
+      recoverAccount,
       logout,
       deleteAccount,
       refresh,
@@ -3313,6 +3359,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toggleAlert,
       resetDemo,
       deleteAccount,
+      recoverAccount,
       startSocialLogin,
       socialPending,
       clearSocialPending,

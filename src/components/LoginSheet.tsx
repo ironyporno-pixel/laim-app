@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
-import { PrimaryButton } from './Buttons';
+import { GhostButton, PrimaryButton } from './Buttons';
 import { SocialLoginButtons } from './SocialLoginButtons';
 import { ApiClientError } from '@/api/client';
 import { useApp } from '@/store/AppStore';
@@ -30,6 +30,16 @@ export function formatPhoneInput(raw: string): string {
   return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7, 11)}`;
 }
 
+/** 탈퇴 유예 만료일 — '2027년 1월 30일' (KST) */
+export function formatWithdrawDay(ms: number): string {
+  try {
+    const d = new Date(ms + 9 * 3600 * 1000);
+    return `${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
+  } catch {
+    return '';
+  }
+}
+
 /**
  * 휴대폰 번호 + 인증번호 로그인 · 회원가입 시트.
  * 번호를 넣고 인증번호 한 번만 받으면 로그인(새 번호면 이름만 정하고 가입)까지 끝난다 — 비밀번호 없음.
@@ -53,7 +63,7 @@ export function LoginSheet({
   aboveDock?: boolean;
 }) {
   const router = useRouter();
-  const { requestOtp, verifyOtp, notify, socialPending, clearSocialPending } = useApp();
+  const { requestOtp, verifyOtp, recoverAccount, notify, socialPending, clearSocialPending } = useApp();
   const showSocial = Platform.OS !== 'web';
   /** 숫자만 저장한다 — 화면에는 formatPhoneInput 으로 하이픈을 붙여 보여 준다 */
   const [phone, setPhone] = useState('');
@@ -69,6 +79,14 @@ export function LoginSheet({
   const [agreed, setAgreed] = useState(false);
   /** 인증번호를 다시 받을 때까지 남은 초 (0이면 다시 받기 가능) */
   const [cooldown, setCooldown] = useState(0);
+  /** 탈퇴 유예 중인 번호로 OTP 확인을 마쳤을 때 — 복구 / 새 가입을 고르는 단계 */
+  const [withdrawPending, setWithdrawPending] = useState<{
+    ticket: string;
+    ticketExpiresAt: number;
+    requestedAt: number;
+    purgeAt: number;
+    nameMasked: string;
+  } | null>(null);
   const cooldownRef = useRef(0);
   cooldownRef.current = cooldown;
 
@@ -91,6 +109,7 @@ export function LoginSheet({
       setRole('기공');
       setDevCode(null);
       setCooldown(0);
+      setWithdrawPending(null);
       // 시트를 닫으면 남아 있는 소셜 가입 티켓은 버린다 — 다시 소셜 버튼을 누르면 새 티켓을 받는다
       clearSocialPending();
     }
@@ -178,6 +197,23 @@ export function LoginSheet({
     setBusy(true);
     setError('');
     try {
+      // 탈퇴한 번호인데 '새로 가입'을 고른 경우 — 탈퇴 계정을 버리고 그 번호로 새 계정을 만든다
+      if (withdrawPending && needsName) {
+        await recoverAccount(withdrawPending.ticket, 'new', {
+          name: name.trim(),
+          accountType,
+          role,
+        });
+        notify('새 계정으로 가입했어요 · 라임을 시작해요');
+        setWithdrawPending(null);
+        setPhone('');
+        setCode('');
+        setName('');
+        setCodeSent(false);
+        setCooldown(0);
+        onDone(true);
+        return;
+      }
       const res = await verifyOtp(
         phoneDigits,
         code,
@@ -188,6 +224,10 @@ export function LoginSheet({
       );
       if (res.needsName) {
         setNeedsName(true);
+        return;
+      }
+      if (res.withdrawPending) {
+        setWithdrawPending(res.withdrawPending);
         return;
       }
       notify(res.isNew ? '가입 완료! 라임을 시작해요' : '로그인했어요 · 라임 서버에 연결됐어요');
@@ -204,6 +244,28 @@ export function LoginSheet({
     }
   };
 
+  /** 탈퇴 유예 중인 계정 되살리기 */
+  const restoreWithdrawAccount = async () => {
+    if (!withdrawPending || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await recoverAccount(withdrawPending.ticket, 'restore');
+      notify('계정을 되살렸어요 · 다시 오신 걸 환영해요');
+      setWithdrawPending(null);
+      setNeedsName(false);
+      setPhone('');
+      setCode('');
+      setCodeSent(false);
+      setCooldown(0);
+      onDone(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '계정을 되살리지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const submit = async () => {
     if (!codeSent) return sendCode();
     return confirm();
@@ -212,6 +274,7 @@ export function LoginSheet({
   const editPhone = () => {
     setCodeSent(false);
     setNeedsName(false);
+    setWithdrawPending(null);
     setCode('');
     setDevCode(null);
     setError('');
@@ -224,36 +287,63 @@ export function LoginSheet({
       glass
       aboveDock={aboveDock}
       title={
-        socialMode
-          ? `${SOCIAL_PROVIDER_LABEL[socialPending.provider]} 계정으로 시작하기`
-          : needsName
-            ? '라임 회원가입'
-            : '휴대폰 번호로 시작하기'
+        withdrawPending
+          ? needsName
+            ? '새 계정으로 가입하기'
+            : '탈퇴한 계정이 있어요'
+          : socialMode
+            ? `${SOCIAL_PROVIDER_LABEL[socialPending.provider]} 계정으로 시작하기`
+            : needsName
+              ? '라임 회원가입'
+              : '휴대폰 번호로 시작하기'
       }
       subtitle={
-        socialMode
-          ? '활동명과 휴대폰 번호만 확인하면 가입이 끝나요. 이미 가입한 번호면 그 계정에 연결돼요'
-          : needsName
-            ? '거의 다 됐어요. 이름(활동명)만 정하면 가입 끝이에요'
-            : '휴대폰 번호를 넣고 인증번호 한 번만 받으면 돼요. 비밀번호는 없어요'
+        withdrawPending
+          ? needsName
+            ? '이름(활동명)만 정하면 새 계정으로 가입 끝이에요'
+            : '탈퇴한 계정을 되살리거나, 새 계정으로 새로 시작할 수 있어요'
+          : socialMode
+            ? '활동명과 휴대폰 번호만 확인하면 가입이 끝나요. 이미 가입한 번호면 그 계정에 연결돼요'
+            : needsName
+              ? '거의 다 됐어요. 이름(활동명)만 정하면 가입 끝이에요'
+              : '휴대폰 번호를 넣고 인증번호 한 번만 받으면 돼요. 비밀번호는 없어요'
       }
       footer={
-        <PrimaryButton
-          style={{ backgroundColor: GLASS.lime }}
-          label={
-            busy
-              ? '처리 중…'
-              : !codeSent
-                ? cooldown > 0
-                  ? `인증번호 받기 (${cooldown}초)`
-                  : '인증번호 받기'
-                : profileFields
-                  ? '가입하고 시작하기'
-                  : '인증번호 확인'
-          }
-          onPress={submit}
-          disabled={busy || (!codeSent && cooldown > 0) || (profileFields && !agreed)}
-        />
+        withdrawPending && !needsName ? (
+          <View style={{ gap: 8 }}>
+            <PrimaryButton
+              style={{ backgroundColor: GLASS.lime }}
+              label={busy ? '처리 중…' : '계정 되살리기'}
+              disabled={busy}
+              onPress={restoreWithdrawAccount}
+            />
+            <GhostButton
+              label="탈퇴한 계정 대신 새로 가입하기"
+              disabled={busy}
+              onPress={() => {
+                setError('');
+                setNeedsName(true);
+              }}
+            />
+          </View>
+        ) : (
+          <PrimaryButton
+            style={{ backgroundColor: GLASS.lime }}
+            label={
+              busy
+                ? '처리 중…'
+                : !codeSent
+                  ? cooldown > 0
+                    ? `인증번호 받기 (${cooldown}초)`
+                    : '인증번호 받기'
+                  : profileFields
+                    ? '가입하고 시작하기'
+                    : '인증번호 확인'
+            }
+            onPress={submit}
+            disabled={busy || (!codeSent && cooldown > 0) || (profileFields && !agreed)}
+          />
+        )
       }>
       {/* 소셜 로그인 4종 — 시트 첫 단계에만. 같은 크기 타일로 Apple·카카오·네이버·구글 (지침 4.8) */}
       {showSocialSection ? (
@@ -305,7 +395,22 @@ export function LoginSheet({
         ) : null}
       </View>
 
-      {codeSent ? (
+      {withdrawPending && !needsName ? (
+        <View style={styles.withdrawCard}>
+          <Ionicons name="time-outline" size={18} color={GLASS.lime} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.withdrawCardTitle}>
+              {withdrawPending.nameMasked}님, 탈퇴하신 계정이 있어요
+            </Text>
+            <Text style={styles.withdrawCardSub}>
+              {formatWithdrawDay(withdrawPending.purgeAt)}까지 같은 번호로 다시 로그인하면 계정을 되살릴 수 있어요. 지나면 계정과
+              연결된 공고·지원·채팅·후기·사진이 모두 지워져요.
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      {codeSent && !withdrawPending ? (
         <>
           <Text style={styles.label}>인증번호 6자리</Text>
           <TextInput
@@ -495,6 +600,30 @@ const styles = themedStyles(() =>
       fontSize: 12.5,
       lineHeight: 17,
       marginTop: 1,
+    },
+    withdrawCard: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      borderRadius: radius.lg,
+      backgroundColor: GLASS.limeDim,
+      borderWidth: 1,
+      borderColor: 'rgba(200,255,62,0.32)',
+      marginTop: 8,
+    },
+    withdrawCardTitle: {
+      color: GLASS.lime,
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '800',
+    },
+    withdrawCardSub: {
+      color: GLASS.text2,
+      fontSize: 13,
+      lineHeight: 19,
+      marginTop: 3,
     },
     label: {
       color: GLASS.text,
