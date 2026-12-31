@@ -25,7 +25,12 @@ export type TourShareManifestSpot = {
   name: string;
   /** 그 지점 파노라마 JPEG 크기(바이트) */
   bytes: number;
-  links: { to: number; yaw: number; label: string }[];
+  /** 층 표시(1층·2층·계단실 …) — 웹 뷰어 층 칩 (선택) */
+  floor?: string;
+  /** 지점 위치(m) — 웹 뷰어 「지도 · 자동 연결」 시트 (선택) */
+  x?: number;
+  z?: number;
+  links: { to: number; yaw: number; label: string; kind?: 'stairs_up' | 'stairs_down' }[];
 };
 
 export type TourShareManifest = {
@@ -59,9 +64,25 @@ export function buildTourShareManifest(tour: Tour, photoBytes: number[]): TourSh
       const to = indexById.get(l.toSpotId);
       if (to === undefined || to === i || seen.has(to)) continue;
       seen.add(to);
-      links.push({ to, yaw: Math.round(normalizeYaw(l.yawDeg)), label: clean(l.label || spots[to].name, TOUR_SHARE_SPOT_NAME_MAX) });
+      const link: TourShareManifestSpot['links'][number] = {
+        to,
+        yaw: Math.round(normalizeYaw(l.yawDeg)),
+        label: clean(l.label || spots[to].name, TOUR_SHARE_SPOT_NAME_MAX),
+      };
+      if (l.kind === 'stairs_up' || l.kind === 'stairs_down') link.kind = l.kind;
+      links.push(link);
     }
-    out.push({ name: clean(s.name || `지점 ${i + 1}`, TOUR_SHARE_SPOT_NAME_MAX) || `지점 ${i + 1}`, bytes, links });
+    const spot: TourShareManifestSpot = {
+      name: clean(s.name || `지점 ${i + 1}`, TOUR_SHARE_SPOT_NAME_MAX) || `지점 ${i + 1}`,
+      bytes,
+      links,
+    };
+    if (s.floor) spot.floor = s.floor;
+    if (typeof s.wx === 'number' && Number.isFinite(s.wx) && typeof s.wz === 'number' && Number.isFinite(s.wz)) {
+      spot.x = Math.round(s.wx * 100) / 100;
+      spot.z = Math.round(s.wz * 100) / 100;
+    }
+    out.push(spot);
   }
   const total = photoBytes.reduce((a, b) => a + (Number.isFinite(b) && b > 0 ? b : 0), 0);
   if (total > TOUR_SHARE_MAX_BYTES) return null;

@@ -91,10 +91,21 @@ export async function uploadTourShare(tour: Tour, opts?: TourShareUploadOptions)
   const sizes: number[] = [];
   for (const s of spots) {
     let f: File | null = null;
-    try {
-      f = new File(s.photoUri);
-    } catch {
-      f = null;
+    // 공유용 축소본(2048×1024)이 있으면 그것을 올린다 — 4096×2048 원본은 폰에만 둔다
+    if (s.shareUri) {
+      try {
+        const small = new File(s.shareUri);
+        if (small.exists) f = small;
+      } catch {
+        f = null;
+      }
+    }
+    if (!f) {
+      try {
+        f = new File(s.photoUri);
+      } catch {
+        f = null;
+      }
     }
     if (!f || !f.exists) throw new TourShareError(400, 'file_missing', '지점 사진을 찾지 못했어요. 다시 만들어 주세요.');
     const size = Number(f.size);

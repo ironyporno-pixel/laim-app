@@ -114,6 +114,10 @@ export function RoadviewTourViewer({
   const [gapOpen, setGapOpen] = useState(false);
   /** 지점 이동 중 새 파노라마가 로드될 때까지 이전 화면을 덮는 고스트 */
   const [ghost, setGhost] = useState<GhostSnap | null>(null);
+  /** 도착했을 때 바라볼 방향(도) — 걸어간 방향을 그대로 본 채 도착한다 (지점마다 같은 월드 방위) */
+  const [arrivalYaw, setArrivalYaw] = useState(0);
+  /** 「지도 · 자동 연결」 시트 */
+  const [mapOpen, setMapOpen] = useState(false);
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const offsetRef = useRef(0);
@@ -150,6 +154,8 @@ export function RoadviewTourViewer({
     setZoomIdx(0);
     setConnectOpen(false);
     setGapOpen(false);
+    setMapOpen(false);
+    setArrivalYaw(0);
     setNotice(null);
     setGhost(null);
     pendingReveal.current = false;
@@ -197,7 +203,7 @@ export function RoadviewTourViewer({
     }
     if (!pendingReveal.current) return;
     pendingReveal.current = false;
-    Animated.timing(ghostOpacity, { toValue: 0, duration: 260, useNativeDriver: true }).start(({ finished }) => {
+    Animated.timing(ghostOpacity, { toValue: 0, duration: 420, useNativeDriver: true }).start(({ finished }) => {
       if (finished) setGhost(null);
     });
   }, [ghostOpacity]);
@@ -276,9 +282,15 @@ export function RoadviewTourViewer({
   const copies = loop ? 3 : 1;
   const contentW = loop ? imageW * 3 : Math.max(stageW, imageW);
   const imgLeft0 = loop ? 0 : Math.round((contentW - imageW) / 2);
-  const originX = loop ? imageW : contentW / 2;
-  const initOffset = Math.max(0, originX - stageW / 2);
-  geometryRef.current = { contentW, originX, imageW };
+  // 지점 이동으로 들어오면 걸어간 방향(arrivalYaw)이 화면 가운데 오게, 처음/칩 이동은 정면(0°)이 오게 연다
+  const initOffset = Math.max(
+    0,
+    Math.min(
+      Math.max(0, contentW - stageW),
+      imgLeft0 + yawFraction(arrivalYaw) * imageW - stageW / 2,
+    ),
+  );
+  geometryRef.current = { contentW, originX: imgLeft0, imageW };
 
   const currentYaw = () => {
     const g = geometryRef.current;
@@ -291,15 +303,17 @@ export function RoadviewTourViewer({
     else if (x > imageW * 1.5) scrollRef.current?.scrollTo({ x: x - imageW, animated: false });
   };
 
-  const jumpToSpot = (nextId: string) => {
+  /** 화살표로 이동 — arrivalDeg 는 도착한 뒤 바라볼 방향(걸어간 방향). 칩 이동은 null(정면 0°) */
+  const jumpToSpot = (nextId: string, arrivalDeg: number | null = null) => {
     if (!nextId || nextId === current.id) return;
     HAPTIC_TICK();
     setConnectOpen(false);
+    setMapOpen(false);
     if (ghostTimer.current) {
       clearTimeout(ghostTimer.current);
       ghostTimer.current = null;
     }
-    // 지금 보이는 화면을 그대로 덮는 고스트로 남긴다 — 새 파노라마가 로드되면 크로스페이드로 걷힌다
+    // 지금 보이는 화면을 그대로 덮는 고스트로 남긴다 — 새 파노라마가 로드되면 350~500ms 크로스페이드로 걷힌다
     if (!pendingReveal.current) {
       setGhost({
         uri: current.photoUri,
@@ -316,6 +330,7 @@ export function RoadviewTourViewer({
     pendingReveal.current = true;
     // 로드가 아주 늦어도 검은 화면에 갇히지 않게 — 이 시간이 지나면 고스트를 걷는다
     ghostTimer.current = setTimeout(() => revealGhost(), 2500);
+    setArrivalYaw(normalizeYaw(arrivalDeg ?? 0));
     offsetRef.current = 0;
     setSpotId(nextId);
     setZoomIdx(0);
@@ -369,6 +384,11 @@ export function RoadviewTourViewer({
   };
 
   const otherSpots = spots.filter((s) => s.id !== current.id);
+  const floors = Array.from(new Set(spots.map((s) => s.floor).filter((f) => !!f)));
+  const autoWalk = spots.reduce((n, s) => n + s.links.filter((l) => !l.kind || l.kind === 'walk').length, 0);
+  const autoStairs = spots.reduce((n, s) => n + s.links.filter((l) => l.kind === 'stairs_up' || l.kind === 'stairs_down').length, 0);
+  const spotIndexNow = Math.max(0, spots.findIndex((s) => s.id === current.id));
+  const hasMap = spots.some((s) => typeof s.wx === 'number' && typeof s.wz === 'number');
   const existingTargets = new Set(current.links.map((l) => l.toSpotId));
   const pulseScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] });
   const pulseOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] });
@@ -388,7 +408,7 @@ export function RoadviewTourViewer({
         ]}
       >
         <PressableScale
-          onPress={() => jumpToSpot(link.toSpotId)}
+          onPress={() => jumpToSpot(link.toSpotId, link.yawDeg)}
           style={styles.hotspot}
           haptic="medium"
           pressedScale={0.9}
@@ -528,6 +548,25 @@ export function RoadviewTourViewer({
                 <Text style={styles.exitText}>나오기</Text>
               </PressableScale>
             </View>
+            <View style={styles.subRow} pointerEvents="box-none">
+              <Text style={styles.subText} numberOfLines={1}>
+                지점 {spotIndexNow + 1} / {spots.length} · 켜진 화살표 {current.links.length}개 ({autoWalk + autoStairs > 0 ? '위치로 자동' : '직접'})
+              </Text>
+              <PressableScale
+                onPress={() => {
+                  HAPTIC_TICK();
+                  setConnectOpen(false);
+                  setMapOpen((v) => !v);
+                }}
+                style={[styles.mapBtn, mapOpen && styles.mapBtnOn]}
+                haptic="light"
+                accessibilityRole="button"
+                accessibilityLabel="지도 · 자동 연결"
+              >
+                <Ionicons name="map-outline" size={14} color={mapOpen ? colors.onLime : '#FFFFFF'} />
+                <Text style={[styles.mapBtnText, mapOpen && styles.mapBtnTextOn]}>지도 · 자동 연결</Text>
+              </PressableScale>
+            </View>
             {notice ? (
               <View style={styles.notice}>
                 <Ionicons name="checkmark-circle" size={15} color={colors.lime} />
@@ -616,6 +655,138 @@ export function RoadviewTourViewer({
 
           {/* 아래쪽: 지점 칩 · 줌 · 화살표 놓기 */}
           <SafeAreaView edges={['bottom']} style={styles.bottomOverlay} pointerEvents="box-none">
+            {mapOpen ? (
+              <View style={styles.sheet}>
+                <View style={styles.sheetHead}>
+                  <Text style={styles.sheetTitle}>지점 지도 · 화살표 자동 연결</Text>
+                  <PressableScale onPress={() => setMapOpen(false)} style={styles.sheetClose} haptic="light" accessibilityLabel="지도 닫기">
+                    <Ionicons name="close" size={16} color="#FFFFFF" />
+                  </PressableScale>
+                </View>
+                <Text style={styles.mapLead}>
+                  촬영 때 폰이 기록한 위치·높이(ARKit 자세)로 2.4m 안 이웃 지점을 자동으로 잇고, 높이가 0.6m 이상 다르면{' '}
+                  <Text style={styles.mapLeadOn}>계단 ↑/↓</Text>로 판단해요. 화살표를 손으로 그리지 않아요.
+                </Text>
+                {hasMap ? (
+                  (() => {
+                    const MAP_W = Math.max(240, stageW - 60);
+                    const MAP_H = 250;
+                    const pts = spots
+                      .filter((sp) => typeof sp.wx === 'number' && typeof sp.wz === 'number')
+                      .map((sp) => ({ sp, x: sp.wx as number, z: sp.wz as number }));
+                    const xs = pts.map((q) => q.x);
+                    const zs = pts.map((q) => q.z);
+                    const minX = Math.min(...xs);
+                    const maxX = Math.max(...xs);
+                    const minZ = Math.min(...zs);
+                    const maxZ = Math.max(...zs);
+                    const pad = 34;
+                    const spanX = Math.max(0.5, maxX - minX);
+                    const spanZ = Math.max(0.5, maxZ - minZ);
+                    const sc = Math.min((MAP_W - pad * 2) / spanX, (MAP_H - pad * 2) / spanZ);
+                    const ox = (MAP_W - spanX * sc) / 2;
+                    const oz = (MAP_H - spanZ * sc) / 2;
+                    const P = (q: { x: number; z: number }) => ({
+                      x: ox + (q.x - minX) * sc,
+                      y: oz + (q.z - minZ) * sc, // 월드 −Z(정면)가 위
+                    });
+                    const posById = new Map<string, { x: number; y: number }>();
+                    for (const q of pts) posById.set(q.sp.id, P(q));
+                    const segs: React.ReactNode[] = [];
+                    const drawn = new Set<string>();
+                    for (const q of pts) {
+                      for (const l of q.sp.links) {
+                        const a = posById.get(q.sp.id);
+                        const b = posById.get(l.toSpotId);
+                        if (!a || !b) continue;
+                        const key = q.sp.id < l.toSpotId ? `${q.sp.id}|${l.toSpotId}` : `${l.toSpotId}|${q.sp.id}`;
+                        if (drawn.has(key)) continue;
+                        drawn.add(key);
+                        const dx = b.x - a.x;
+                        const dy = b.y - a.y;
+                        const len = Math.hypot(dx, dy);
+                        const ang = (Math.atan2(dy, dx) * 180) / Math.PI;
+                        const stair = l.kind === 'stairs_up' || l.kind === 'stairs_down';
+                        const mx = (a.x + b.x) / 2;
+                        const my = (a.y + b.y) / 2;
+                        if (!stair) {
+                          segs.push(
+                            <View
+                              key={`seg-${key}`}
+                              pointerEvents="none"
+                              style={[styles.mapLine, { left: mx - len / 2, top: my - 1, width: len, transform: [{ rotate: `${ang}deg` }] }]}
+                            />,
+                          );
+                        } else {
+                          const dots = Math.max(3, Math.round(len / 12));
+                          for (let k = 0; k < dots; k += 1) {
+                            const t = (k + 0.5) / dots;
+                            segs.push(
+                              <View
+                                key={`dot-${key}-${k}`}
+                                pointerEvents="none"
+                                style={[styles.mapDot, { left: a.x + dx * t - 2.5, top: a.y + dy * t - 2.5 }]}
+                              />,
+                            );
+                          }
+                        }
+                      }
+                    }
+                    return (
+                      <View style={[styles.mapBox, { width: MAP_W, height: MAP_H }]}>
+                        {segs}
+                        {pts.map((q) => {
+                          const p = posById.get(q.sp.id)!;
+                          const on = q.sp.id === current.id;
+                          return (
+                            <PressableScale
+                              key={`node-${q.sp.id}`}
+                              onPress={() => jumpToSpot(q.sp.id, null)}
+                              style={[styles.mapNode, on && styles.mapNodeOn, { left: p.x - 16, top: p.y - 16 }]}
+                              haptic="light"
+                              accessibilityLabel={`${q.sp.name} 로 이동`}
+                            >
+                              <Text style={[styles.mapNodeText, on && styles.mapNodeTextOn]}>{q.sp.order + 1}</Text>
+                            </PressableScale>
+                          );
+                        })}
+                      </View>
+                    );
+                  })()
+                ) : (
+                  <Text style={styles.sheetHint}>이 투어에는 지점 위치가 없어 지도를 그릴 수 없어요.</Text>
+                )}
+                <View style={styles.mapLegendRow}>
+                  <View style={styles.mapLegendLine} />
+                  <Text style={styles.mapLegendText}>걷기 화살표 {autoWalk}개</Text>
+                  <View style={styles.mapLegendDots}>
+                    <View style={styles.mapDot} />
+                    <View style={styles.mapDot} />
+                    <View style={styles.mapDot} />
+                  </View>
+                  <Text style={styles.mapLegendText}>계단 {autoStairs}개 (높이 차 ≥ 0.6m)</Text>
+                </View>
+                {floors.length > 1 ? (
+                  <View style={styles.mapFloorRow}>
+                    {floors.map((f) => {
+                      const first = spots.find((sp) => sp.floor === f);
+                      const on = current.floor === f;
+                      return (
+                        <PressableScale
+                          key={`mapfloor-${f}`}
+                          onPress={() => first && jumpToSpot(first.id, null)}
+                          style={[styles.floorChip, on && styles.floorChipOn]}
+                          haptic="light"
+                        >
+                          <Text style={[styles.floorChipText, on && styles.floorChipTextOn]}>{f}</Text>
+                        </PressableScale>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
             {connectOpen ? (
               <View style={styles.sheet}>
                 <View style={styles.sheetHead}>
@@ -683,6 +854,34 @@ export function RoadviewTourViewer({
               </View>
             ) : null}
 
+            {floors.length > 1 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.floorRow}
+                style={styles.chipScroll}
+              >
+                {floors.map((f) => {
+                  const on = current.floor === f;
+                  return (
+                    <PressableScale
+                      key={`floor-${f}`}
+                      onPress={() => {
+                        const first = spots.find((sp) => sp.floor === f);
+                        if (first) jumpToSpot(first.id, null);
+                      }}
+                      style={[styles.floorChip, on && styles.floorChipOn]}
+                      haptic="light"
+                      accessibilityRole="button"
+                      accessibilityLabel={`${f} 보기`}
+                    >
+                      <Text style={[styles.floorChipText, on && styles.floorChipTextOn]}>{f}</Text>
+                    </PressableScale>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -694,7 +893,7 @@ export function RoadviewTourViewer({
                 return (
                   <PressableScale
                     key={s.id}
-                    onPress={() => jumpToSpot(s.id)}
+                    onPress={() => jumpToSpot(s.id, null)}
                     style={[styles.chip, on && styles.chipOn]}
                     haptic="light"
                   >
@@ -1042,4 +1241,72 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 6,
   },
+  subRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 14,
+    marginTop: 6,
+  },
+  subText: { flex: 1, color: 'rgba(255,255,255,0.86)', fontSize: 12.5, fontWeight: '700', textShadowColor: 'rgba(0,0,0,0.9)', textShadowRadius: 4 },
+  mapBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 34,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    backgroundColor: 'rgba(14,15,16,0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.26)',
+  },
+  mapBtnOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+  mapBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' },
+  mapBtnTextOn: { color: colors.onLime },
+  mapLead: { color: '#C9CED4', fontSize: 13, fontWeight: '600', lineHeight: 19 },
+  mapLeadOn: { color: colors.lime, fontWeight: '800' },
+  mapBox: {
+    alignSelf: 'center',
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.12)',
+    overflow: 'hidden',
+  },
+  mapLine: { position: 'absolute', height: 2, backgroundColor: 'rgba(255,255,255,0.62)' },
+  mapDot: { position: 'absolute', width: 5, height: 5, borderRadius: 3, backgroundColor: 'rgba(200,255,62,0.9)' },
+  mapNode: {
+    position: 'absolute',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(14,15,16,0.92)',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.7)',
+  },
+  mapNodeOn: { backgroundColor: colors.lime, borderColor: '#FFFFFF' },
+  mapNodeText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+  mapNodeTextOn: { color: colors.onLime },
+  mapLegendRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  mapLegendLine: { width: 22, height: 2, backgroundColor: 'rgba(255,255,255,0.62)' },
+  mapLegendDots: { flexDirection: 'row', gap: 3, marginLeft: 6 },
+  mapLegendText: { color: '#B8BEC5', fontSize: 12, fontWeight: '700' },
+  mapFloorRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  floorRow: { gap: 8, paddingHorizontal: 14, paddingBottom: 6 },
+  floorChip: {
+    minHeight: 34,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(14,15,16,0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.24)',
+  },
+  floorChipOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+  floorChipText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
+  floorChipTextOn: { color: colors.onLime },
 });

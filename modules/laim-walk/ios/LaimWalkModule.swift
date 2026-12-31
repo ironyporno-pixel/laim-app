@@ -256,6 +256,14 @@ public class LaimWalkModule: Module {
       return WalkOnDevice3D.bake(dirPath: dir, maxSeconds: maxSeconds)
     }
 
+    // 지점 촬영 폴더(laim-walk/roadview-<ts>/)의 프레임 + path.json 으로 equirect 파노라마를 만든다 (빌드 35)
+    //  · jobJson = { width, height, shareWidth, shareHeight, quality, hx, hz, spots: [{ seq, frames: [i,…] }] }
+    //  → { ok: true, spots: [{ seq, ok, pano, share, width, height, framesUsed, covered, ms }], durationMs }
+    //  | { ok: false, reason: "bad_job" | "no_path" | "no_frames" | "io_failed" }
+    AsyncFunction("stitchRoadviewPanorama") { (dir: String, jobJson: String) -> [String: Any] in
+      return WalkPointStitcher.stitch(dirPath: dir, jobJson: jobJson)
+    }
+
     // ⚠️ View 순서 중요: 정의에서 **첫 번째 View 가 기본 뷰(모듈 이름 `LaimWalk`)** 가 된다
     //    (ModuleDefinition.views[DEFAULT_MODULE_VIEW] = viewDefinitions.first).
     //    JS getWalkCaptureView() 가 requireNativeViewManager('LaimWalk') 로 기본 뷰를 잡으므로 WalkCaptureView 가 먼저다.
@@ -309,6 +317,37 @@ public class LaimWalkModule: Module {
 
       AsyncFunction("resetMeasure") { (view) in
         view.resetMeasure()
+      }
+    }
+
+    // 지점 360° 로드뷰 촬영 (빌드 35) — 제자리 3링(가운데·위·아래) 가이드 + 자동 셔터 + 프레임 자세 기록
+    //  · 이 뷰는 맨 뒤에 등록한다(첫 번째 뷰만 기본 뷰가 되므로) — JS 는 getPointCaptureView() 로 이름으로 잡는다
+    View(WalkPointCaptureView.self) {
+      ViewName("PointCaptureView")
+      Events("onPoint", "onPointStatus")
+
+      // true 면 카메라(ARKit) 세션 시작, false 면 정지
+      Prop("active") { (view, value: Bool?) in
+        view.setActive(value ?? false)
+      }
+
+      AsyncFunction("startSession") { (view: WalkPointCaptureView, maxEdge: Double, quality: Double, promise: Promise) in
+        DispatchQueue.main.async { view.startSession(maxEdge: maxEdge, quality: quality, promise: promise) }
+      }
+      AsyncFunction("beginPoint") { (view: WalkPointCaptureView, promise: Promise) in
+        DispatchQueue.main.async { view.beginPoint(promise: promise) }
+      }
+      AsyncFunction("captureNow") { (view: WalkPointCaptureView, promise: Promise) in
+        DispatchQueue.main.async { view.captureNow(promise: promise) }
+      }
+      AsyncFunction("finishPoint") { (view: WalkPointCaptureView, promise: Promise) in
+        DispatchQueue.main.async { view.finishPoint(promise: promise) }
+      }
+      AsyncFunction("redoPoint") { (view: WalkPointCaptureView, promise: Promise) in
+        DispatchQueue.main.async { view.redoPoint(promise: promise) }
+      }
+      AsyncFunction("stopSession") { (view: WalkPointCaptureView, promise: Promise) in
+        DispatchQueue.main.async { view.stopSession(promise: promise) }
       }
     }
 

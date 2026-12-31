@@ -57,6 +57,12 @@ export type TourSpot = {
   createdAt: string;
   /** 찍은 순서 (작을수록 먼저) */
   order: number;
+  /** 지점 촬영 위치 — AR 월드 좌표(m). 자동 화살표·지도에 쓴다 (없으면 생략) */
+  wx?: number;
+  wy?: number;
+  wz?: number;
+  /** 공유 링크(/s/<token>)에 올리는 축소본(2048×1024) 주소 — 없으면 photoUri 를 올린다 */
+  shareUri?: string;
 };
 
 /**
@@ -312,6 +318,12 @@ export type AddSpotInput = {
   height?: number;
   now?: Date;
   id?: string;
+  /** 지점 촬영 위치 (AR 월드 m) */
+  wx?: number;
+  wy?: number;
+  wz?: number;
+  /** 공유용 축소본 주소 */
+  shareUri?: string;
 };
 
 export function addSpot(
@@ -338,6 +350,10 @@ export function addSpot(
   };
   if (typeof input.width === 'number' && Number.isFinite(input.width)) spot.width = input.width;
   if (typeof input.height === 'number' && Number.isFinite(input.height)) spot.height = input.height;
+  if (typeof input.wx === 'number' && Number.isFinite(input.wx)) spot.wx = input.wx;
+  if (typeof input.wy === 'number' && Number.isFinite(input.wy)) spot.wy = input.wy;
+  if (typeof input.wz === 'number' && Number.isFinite(input.wz)) spot.wz = input.wz;
+  if (typeof input.shareUri === 'string' && input.shareUri) spot.shareUri = input.shareUri;
   const nextTour: Tour = { ...target, spots: [...target.spots, spot], updatedAt: iso };
   const list = tours.map((t) => (t.id === tourId ? nextTour : t));
   return { list, tour: nextTour, spot, full: false };
@@ -350,6 +366,10 @@ export type SpotPatch = {
   photoType?: TourPhotoType;
   width?: number;
   height?: number;
+  wx?: number;
+  wy?: number;
+  wz?: number;
+  shareUri?: string;
 };
 
 export function updateSpot(
@@ -371,6 +391,10 @@ export function updateSpot(
   if (patch.photoType !== undefined) next.photoType = patch.photoType;
   if (patch.width !== undefined) next.width = patch.width;
   if (patch.height !== undefined) next.height = patch.height;
+  if (patch.wx !== undefined && Number.isFinite(patch.wx)) next.wx = patch.wx;
+  if (patch.wy !== undefined && Number.isFinite(patch.wy)) next.wy = patch.wy;
+  if (patch.wz !== undefined && Number.isFinite(patch.wz)) next.wz = patch.wz;
+  if (patch.shareUri !== undefined) next.shareUri = patch.shareUri;
   const nextTour: Tour = {
     ...target,
     spots: target.spots.map((s) => (s.id === spotId ? next : s)),
@@ -562,6 +586,10 @@ function parseSpot(raw: unknown, index: number): TourSpot | null {
   };
   if (typeof o.width === 'number' && Number.isFinite(o.width) && o.width > 0) spot.width = o.width;
   if (typeof o.height === 'number' && Number.isFinite(o.height) && o.height > 0) spot.height = o.height;
+  if (typeof o.wx === 'number' && Number.isFinite(o.wx)) spot.wx = o.wx;
+  if (typeof o.wy === 'number' && Number.isFinite(o.wy)) spot.wy = o.wy;
+  if (typeof o.wz === 'number' && Number.isFinite(o.wz)) spot.wz = o.wz;
+  if (typeof o.shareUri === 'string' && o.shareUri) spot.shareUri = o.shareUri;
   return spot;
 }
 

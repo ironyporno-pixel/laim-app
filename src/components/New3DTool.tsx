@@ -39,7 +39,7 @@ import { isArWorldTrackingSupported, isWalkNativeAvailable } from '../../modules
  */
 
 type WalkScanModule = typeof import('@/components/WalkScanModal');
-type AutoRoadviewModule = typeof import('@/components/AutoRoadviewModal');
+type PointCaptureModule = typeof import('@/components/PointRoadviewCapture');
 type ViewerModule = typeof import('@/components/RoadviewTourViewer');
 type Viewer3dModule = typeof import('@/components/OnDevice3DViewerModal');
 type Viewer3dTarget = import('@/components/OnDevice3DViewerModal').Viewer3dTarget;
@@ -75,10 +75,10 @@ export function New3DTool() {
   const [scans, setScans] = useState<Saved3dScan[]>([]);
   const [lastWalk, setLastWalk] = useState<WalkSavedScan | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  /** 걷기 스캔 화면(찍기) — 열려 있을 때만 렌더 */
+  /** 걷기 스캔 화면(걷기 3D 찍기) — 열려 있을 때만 렌더 */
   const [walkOpen, setWalkOpen] = useState(false);
-  /** 자동 360° 로드뷰 만들기 */
-  const [autoOpen, setAutoOpen] = useState(false);
+  /** 지점 360° 로드뷰 촬영(빌드 35 · 3링 가이드 + 온디바이스 스티칭 + 자동 화살표) */
+  const [pointOpen, setPointOpen] = useState(false);
   /** 360° 로드뷰 뷰어 */
   const [viewer, setViewer] = useState<{ tourId: string; spotId: string | null } | null>(null);
   /** 3D 뷰어 */
@@ -134,26 +134,26 @@ export function New3DTool() {
     setWalkOpen(true);
   }, [entry, showNotice]);
 
-  /* ───────── 360° 로드뷰 만들기 ───────── */
+  /* ───────── 360° 로드뷰 찍기 (지점 360° · 세 바퀴 → 자동 화살표) ───────── */
 
-  const openRoadview = useCallback(() => {
+  const openPointCapture = useCallback(() => {
     tick('medium');
-    if (!walkLine.ready) {
-      showNotice('먼저 위에서 찍어 주세요');
+    if (!entry.canScan) {
+      showNotice(entry.notice ?? '이 기기에서는 찍을 수 없어요');
       return;
     }
-    setAutoOpen(true);
-  }, [showNotice, walkLine.ready]);
+    setPointOpen(true);
+  }, [entry, showNotice]);
 
-  const handleAutoCreated = useCallback(async () => {
+  const handlePointCreated = useCallback(async () => {
     await refresh();
-    showNotice('360° 로드뷰를 만들었어요', 3000);
-  }, [refresh, showNotice]);
+  }, [refresh]);
 
-  const handleAutoOpenTour = useCallback((tourId: string) => {
-    setAutoOpen(false);
+  const handlePointOpenTour = useCallback((tourId: string) => {
+    setPointOpen(false);
+    void refresh();
     setViewer({ tourId, spotId: null });
-  }, []);
+  }, [refresh]);
 
   /* ───────── 목록 열기 ───────── */
 
@@ -205,17 +205,18 @@ export function New3DTool() {
     return res.tour;
   }, []);
 
-  /** 「다시 찍으러 가기」 — 이 도구 안에서 바로 걷기 스캔을 다시 연다 */
+  /** 「다시 찍으러 가기」 — 이 도구 안에서 바로 지점 360° 촬영을 다시 연다 */
   const handleReshoot = useCallback(() => {
+    tick('tick');
     setViewer(null);
-    setWalkOpen(true);
+    setPointOpen(true);
   }, []);
 
   /* ───────── 지연 로드한 화면들 ───────── */
 
   const WalkScan = walkOpen ? lazyRequire<WalkScanModule>('walkscan', () => require('@/components/WalkScanModal') as WalkScanModule)?.WalkScanModal : null;
-  const AutoRoadview = autoOpen
-    ? lazyRequire<AutoRoadviewModule>('autoroadview', () => require('@/components/AutoRoadviewModal') as AutoRoadviewModule)?.AutoRoadviewModal
+  const PointCapture = pointOpen
+    ? lazyRequire<PointCaptureModule>('pointcapture', () => require('@/components/PointRoadviewCapture') as PointCaptureModule)?.PointRoadviewCapture
     : null;
   const viewerTour = viewer ? tours.find((t) => t.id === viewer.tourId) ?? null : null;
   const RoadviewViewer = viewerTour
@@ -245,39 +246,39 @@ export function New3DTool() {
         </View>
       ) : null}
 
-      {/* ① 찍기 — 이 도구의 주 버튼 */}
+      {/* ① 360° 로드뷰 찍기 — 이 도구의 주 버튼 (빌드 35: 한 자리씩 세 바퀴 → 파노라마·화살표 자동) */}
       <PressableScale
-        onPress={openWalkScan}
+        onPress={openPointCapture}
         style={styles.scanBtn}
         haptic="medium"
         accessibilityRole="button"
-        accessibilityLabel="찍기">
-        <Ionicons name="walk-outline" size={28} color={colors.onLime} />
+        accessibilityLabel="360° 로드뷰 찍기">
+        <Ionicons name="camera-outline" size={28} color={colors.onLime} />
         <View style={styles.btnTextWrap}>
-          <Text style={styles.scanTitle}>찍기</Text>
+          <Text style={styles.scanTitle}>360° 로드뷰 찍기</Text>
           <Text style={styles.scanSub} numberOfLines={1}>
-            걸으며 찍으면 360° 로드뷰까지
+            한 자리씩 세 바퀴 · 화살표 자동
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={22} color={colors.onLime} />
       </PressableScale>
 
-      {/* ② 360° 로드뷰 만들기 — 최근 걷기 스캔에서 */}
+      {/* ② 걷기 3D 찍기 — 최근 걷기 스캔(AR 커버리지)으로 3D 스캔 */}
       <PressableScale
-        onPress={openRoadview}
-        style={[styles.roadBtn, !walkLine.ready && styles.btnOff]}
+        onPress={openWalkScan}
+        style={styles.roadBtn}
         haptic="medium"
         accessibilityRole="button"
-        accessibilityLabel="360° 로드뷰 만들기">
+        accessibilityLabel="걷기 3D 찍기">
         <View style={styles.roadIcon}>
-          <Ionicons name="footsteps-outline" size={20} color={colors.limeInk} />
+          <Ionicons name="walk-outline" size={20} color={colors.limeInk} />
         </View>
         <View style={styles.btnTextWrap}>
           <Text style={styles.roadTitle} numberOfLines={1}>
-            360° 로드뷰 만들기
+            걷기 3D 찍기
           </Text>
           <Text style={styles.roadMeta} numberOfLines={1}>
-            {walkLine.ready ? `${walkLine.title} · ${walkLine.meta}` : '먼저 위에서 찍어 주세요'}
+            {walkLine.ready ? `${walkLine.title} · ${walkLine.meta}` : '걸으며 찍어 3D 스캔까지'}
           </Text>
         </View>
         <Ionicons name="chevron-forward" size={20} color={colors.ink3} />
@@ -326,22 +327,25 @@ export function New3DTool() {
           }}
           onMakeRoadview={() => {
             setWalkOpen(false);
-            setAutoOpen(true);
+            setPointOpen(true);
           }}
           roomSummary={null}
         />
       ) : null}
 
-      {/* 자동 360° 로드뷰 — 스티칭 · 지점 · 화살표 */}
-      {autoOpen && AutoRoadview ? (
-        <AutoRoadview
+      {/* 지점 360° 로드뷰 촬영 — 3링 가이드 · 자동 셔터 · 온디바이스 스티칭 · 자동 화살표 */}
+      {pointOpen && PointCapture ? (
+        <PointCapture
           visible
           onClose={() => {
-            setAutoOpen(false);
+            setPointOpen(false);
             void refresh();
           }}
-          onCreated={() => void handleAutoCreated()}
-          onOpenTour={handleAutoOpenTour}
+          onCreated={(tourId) => {
+            void handlePointCreated();
+            void tourId;
+          }}
+          onOpenTour={handlePointOpenTour}
         />
       ) : null}
 

@@ -746,3 +746,172 @@ export async function makeUsdzThumbnail(url: string, outPath: string, maxEdge: n
     return { ok: false, reason: 'thumbnail_failed' };
   }
 }
+
+/* ───────────────────────── 지점 360° 로드뷰 촬영 (빌드 35) ───────────────────────── */
+
+/**
+ * 지점 촬영 안내 이벤트 (`onPoint`, 10Hz) — WalkPointCaptureCore.PointGuideEngine 스냅숏.
+ *  · state: idle | pitch(기울기 맞추기) | turn(목표 방향) | hold(찍음·잠깐 멈춤) | ring_done | point_done | limited | move
+ *  · ring: 0 가운데 · 1 위 · 2 아래 · ringFrames/ringTotal: 지금 링에서 찍은 장 / 10장
+ *  · targetDeltaDeg: 다음 프레임 목표까지 남은 방향(오른쪽 +, 도) · pitchDeltaDeg: 목표 기울기까지(+ 위로)
+ *  · speed: 지금 도는 속도(도/초) · ready: 기울기 OK · hint: 한 줄 안내(네이티브가 만든 한국어)
+ */
+export interface PointGuideEvent {
+  state: string;
+  seq: number;
+  ring: number;
+  ringLabel: string;
+  ringFrames: number;
+  ringTotal: number;
+  turnDeg: number;
+  targetDeltaDeg: number;
+  hasTarget: boolean;
+  pitchDeg: number;
+  pitchTargetDeg: number;
+  pitchDeltaDeg: number;
+  ready: boolean;
+  speed: number;
+  tracking: boolean;
+  hint: string;
+  frames: number;
+  pointsDone: number;
+  /** 마지막으로 끝낸 지점 중심에서 지금 자리까지 수평 거리(m) */
+  distance: number;
+  ar: boolean;
+}
+
+export interface PointStatusEvent {
+  state: 'running' | 'stopped' | 'denied' | 'unsupported' | 'failed' | 'frame' | 'frame_failed' | 'point_done' | string;
+  seq?: number;
+  index?: number;
+  count?: number;
+  ring?: number;
+  frames?: number;
+  points?: number;
+  mode?: string;
+  message?: string;
+}
+
+export interface PointSessionStartResult {
+  ok: boolean;
+  reason?: string;
+  /** 세션 폴더 경로 (file:// 없이 — path.json 은 walkPathJsonUri(dir) 로) */
+  dir?: string;
+  framesDir?: string;
+  mode?: string;
+}
+
+export interface PointSessionStopResult {
+  ok: boolean;
+  dir: string;
+  /** path.json 의 file:// 주소 */
+  path: string;
+  count: number;
+  points: number;
+}
+
+export interface PointCaptureRef {
+  startSession: (maxEdge: number, quality: number) => Promise<PointSessionStartResult>;
+  beginPoint: () => Promise<{ ok: boolean; reason?: string; seq?: number }>;
+  captureNow: () => Promise<{ ok: boolean; reason?: string; seq?: number; state?: string }>;
+  finishPoint: () => Promise<{ ok: boolean; reason?: string; seq?: number }>;
+  redoPoint: () => Promise<{ ok: boolean; reason?: string; removed?: number }>;
+  stopSession: () => Promise<PointSessionStopResult>;
+}
+
+export type PointCaptureViewProps = {
+  active: boolean;
+  onPoint?: (event: { nativeEvent: PointGuideEvent }) => void;
+  onPointStatus?: (event: { nativeEvent: PointStatusEvent }) => void;
+  style?: any;
+  ref?: React.Ref<PointCaptureRef>;
+};
+
+/** 이 바이너리(LaimWalk 빌드 35+)에 지점 360° 촬영·스티칭이 들어 있는지 */
+export function isPointCaptureAvailable(): boolean {
+  try {
+    return !!(Native && typeof Native.stitchRoadviewPanorama === 'function');
+  } catch {
+    return false;
+  }
+}
+
+let cachedPointView: React.ComponentType<PointCaptureViewProps> | null = null;
+
+/** 지점 360° 촬영 네이티브 뷰 (LaimWalk_PointCaptureView). 빌드 35 이전 바이너리·웹에서는 null */
+export function getPointCaptureView(): React.ComponentType<PointCaptureViewProps> | null {
+  if (!Native || !isPointCaptureAvailable()) return null;
+  if (!cachedPointView) {
+    try {
+      cachedPointView = requireNativeViewManager('LaimWalk', 'PointCaptureView') as React.ComponentType<PointCaptureViewProps>;
+    } catch {
+      cachedPointView = null;
+    }
+  }
+  return cachedPointView;
+}
+
+export interface StitchRoadviewSpotResult {
+  seq: number;
+  ok: boolean;
+  reason?: string;
+  /** 4096×2048 파노라마 파일(file://…) */
+  pano?: string;
+  /** 2048×1024 공유용 축소본(file://…) */
+  share?: string;
+  width?: number;
+  height?: number;
+  shareWidth?: number;
+  shareHeight?: number;
+  framesUsed?: number;
+  covered?: number;
+  ms?: number;
+}
+
+export interface StitchRoadviewResult {
+  ok: boolean;
+  reason?: string;
+  spots?: StitchRoadviewSpotResult[];
+  durationMs?: number;
+}
+
+/**
+ * 지점 촬영 폴더(dir = startSession().dir)의 프레임 + path.json 으로 지점마다 equirect 파노라마를 만든다 (빌드 35+).
+ *  · jobJson 은 src/domain/roadviewPoint.ts buildPointStitchJob() 결과를 JSON.stringify 한 것
+ *  · 실패는 크래시 없이 { ok:false, reason } · 빌드 35 이전 바이너리에서는 reason:'unsupported'
+ */
+export async function stitchRoadviewPanorama(dir: string, jobJson: string): Promise<StitchRoadviewResult> {
+  if (!dir || typeof dir !== 'string' || !jobJson) return { ok: false, reason: 'bad_dir' };
+  if (!isPointCaptureAvailable()) return { ok: false, reason: 'unsupported' };
+  try {
+    const raw = await Native.stitchRoadviewPanorama(dir, jobJson);
+    if (!raw || typeof raw !== 'object') return { ok: false, reason: 'failed' };
+    const num = (v: any) => (Number.isFinite(Number(v)) ? Number(v) : undefined);
+    const spots: StitchRoadviewSpotResult[] = Array.isArray(raw.spots)
+      ? raw.spots
+          .filter((s: any) => s && typeof s === 'object')
+          .map((s: any) => ({
+            seq: Number(s.seq) || 0,
+            ok: !!s.ok,
+            reason: typeof s.reason === 'string' ? s.reason : undefined,
+            pano: typeof s.pano === 'string' ? s.pano : undefined,
+            share: typeof s.share === 'string' ? s.share : undefined,
+            width: num(s.width),
+            height: num(s.height),
+            shareWidth: num(s.shareWidth),
+            shareHeight: num(s.shareHeight),
+            framesUsed: num(s.framesUsed),
+            covered: num(s.covered),
+            ms: num(s.ms),
+          }))
+      : [];
+    return {
+      ok: !!raw.ok,
+      reason: typeof raw.reason === 'string' ? raw.reason : undefined,
+      spots,
+      durationMs: num(raw.durationMs),
+    };
+  } catch {
+    return { ok: false, reason: 'failed' };
+  }
+}

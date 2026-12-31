@@ -138,12 +138,25 @@ export type AddTourSpotOutcome = {
   full: boolean;
 };
 
+export type AddSpotExtra = {
+  name?: string;
+  floor?: TourFloor;
+  photoType?: TourPhotoType;
+  now?: Date;
+  /** 지점 촬영 위치 (AR 월드 m) — 자동 화살표·지도 시트에 쓴다 */
+  wx?: number;
+  wy?: number;
+  wz?: number;
+  /** 공유용 축소본(2048×1024) 원본 주소 — 문서 폴더로 함께 복사해 spot.shareUri 에 둔다 */
+  shareUri?: string;
+};
+
 /** 사진을 문서 폴더로 복사한 뒤 새 지점으로 붙인다 */
 export async function addSpotToStore(
   list: Tour[],
   tourId: string,
   pick: TourPhotoPick,
-  input?: { name?: string; floor?: TourFloor; photoType?: TourPhotoType; now?: Date },
+  input?: AddSpotExtra,
 ): Promise<AddTourSpotOutcome> {
   if (!pick?.uri) return { list, tour: null, spot: null, stored: false, full: false };
   const now = input?.now ?? new Date();
@@ -156,14 +169,44 @@ export async function addSpotToStore(
     width: pick.width,
     height: pick.height,
     now,
+    wx: input?.wx,
+    wy: input?.wy,
+    wz: input?.wz,
   });
   if (!probe.spot || !probe.tour) {
     return { list, tour: probe.tour, spot: null, stored: false, full: probe.full };
   }
   const uri = await copyTourPhoto(tourId, pick.uri, probe.spot.id);
+  // 공유용 축소본도 문서 폴더에 함께 복사한다 (실패하면 원본 주소 그대로)
+  let shareUri: string | undefined;
+  if (input?.shareUri) {
+    const dir = toursDirectory();
+    try {
+      if (dir) {
+        const safeTour = tourId.replace(/[^a-zA-Z0-9_-]/g, '_') || 'tour';
+        const safeSpot = probe.spot.id.replace(/[^a-zA-Z0-9_-]/g, '_') || 'spot';
+        const dest = new File(dir, `${safeTour}-${safeSpot}-s.jpg`);
+        const src = new File(input.shareUri);
+        await src.copy(dest, { overwrite: true });
+        shareUri = dest.uri;
+      } else {
+        shareUri = input.shareUri;
+      }
+    } catch {
+      shareUri = input.shareUri;
+    }
+  }
   const nextList = probe.list.map((t) =>
     t.id === tourId
-      ? { ...t, spots: t.spots.map((s) => (s.id === probe.spot!.id ? { ...s, photoUri: uri } : s)) }
+      ? {
+          ...t,
+          spots: t.spots.map((s) => {
+            if (s.id !== probe.spot!.id) return s;
+            const next = { ...s, photoUri: uri };
+            if (shareUri) next.shareUri = shareUri;
+            return next;
+          }),
+        }
       : t,
   );
   const nextTour = nextList.find((t) => t.id === tourId) ?? null;
@@ -222,6 +265,7 @@ export async function removeSpotFromStore(
   if (!res.removed) return { list, tour: res.tour, removed: null, stored: false };
   const stored = await persistTours(res.list);
   await deleteTourPhotoIfPersisted(res.removed.photoUri);
+  if (res.removed.shareUri) await deleteTourPhotoIfPersisted(res.removed.shareUri);
   return { list: res.list, tour: res.tour, removed: res.removed, stored };
 }
 
