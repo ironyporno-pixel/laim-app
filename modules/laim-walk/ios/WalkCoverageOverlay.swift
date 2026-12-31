@@ -3,7 +3,7 @@ import SceneKit
 import UIKit
 import simd
 
-/// AR 커버리지 표시 — LiDAR 표면 조각 위에 라임색 덮임을 그린다 (빌드 32 · 부드럽게)
+/// AR 커버리지 표시 — LiDAR 표면 조각 위에 라임색 덮임을 그린다 (빌드 32 · 부드럽게 · 빌드 33: 갱신 0.12초 · 천장 포함)
 ///
 ///  · 대표님 지시(2026-12-31): "찍힌 데는 표시가 되면 좋을 것 같아 … 찍은 데만 라임색으로 바뀌고"
 ///    → 기준을 채운 조각(covered)은 진한 라임으로, 조금 못 미친 조각은 흐린 라임에서 진하게 이어지게 그린다.
@@ -14,15 +14,15 @@ import simd
 ///    같은 면의 조각들이 틈 없이 한 장으로 이어진다. 표면 깊이(법선 축)만 복셀 중심을 쓴다.
 ///    진하기는 4단계(흐림 → 보통 → 진함 → 기준 채움)로 나눠 단계마다 다른 반투명 재질로 그린다.
 ///  · 색은 앱 LIME #C8FF3E 하나 — 단계마다 투명도만 다르다.
-///  · 성능 예산: 한 번에 채움 ≤ maxFillQuads 8000조각 (삼각형 16000 · 꼭짓점 32000)
+///  · 성능 예산: 한 번에 채움 ≤ maxFillQuads 10000조각 (삼각형 20000 · 꼭짓점 40000)
 ///    카메라에서 가까운 조각부터 고른다. 상한을 넘으면 먼 것을 지우지 않고 전체에서 고르게 솎아 낸다.
-///  · 갱신: WalkSurfaceCoverage.revision 이 바뀐 때만, 최소 rebuildInterval(0.3초) 간격으로 geometry 를 새로 만든다.
-///    매 프레임 만들지 않는다. 바뀐 게 없으면 노드를 그대로 둔다.
+///  · 갱신: WalkSurfaceCoverage.revision 이 바뀐 때만, 최소 rebuildInterval(0.12초) 간격으로 geometry 를 새로 만든다.
+///    (빌드 33 · 전 0.3초 → 0.12초: 보임 검사 0.06초와 합쳐 화면 반응 0.18초 안) 바뀐 게 없으면 노드를 그대로 둔다.
 ///
 /// ⚠️ 이 파일은 Xcode 가 없어 컴파일 검증을 못 하므로 iOS 17 SDK 의 공개 API 만 보수적으로 쓴다.
 final class WalkCoverageOverlay {
   // 성능 예산 (한 번에 그리는 최대치) — 8000조각 = 16000삼각형
-  static let maxFillQuads = 8000
+  static let maxFillQuads = 10000
   // 진하기 단계 수
   static let tierCount = 4
   // 조각 정사각형 한 변의 절반 (m) — 격자 칸(0.25m)에 정확히 맞붙인다
@@ -39,7 +39,7 @@ final class WalkCoverageOverlay {
   static let midAlpha: CGFloat = 0.18
   static let fillAlpha: CGFloat = 0.26
   // 갱신 최소 간격 (초)
-  static let rebuildInterval: TimeInterval = 0.3
+  static let rebuildInterval: TimeInterval = 0.12
 
   let root = SCNNode()
   private var tierNodes: [SCNNode] = []

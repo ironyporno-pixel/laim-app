@@ -328,12 +328,10 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
   // 360° 가이드 커버리지 (빌드 23)
   private var guidePitch: Float = 0              // 지금 카메라 위아래 기울기 (도, + 위)
   private var captureLastPitch: Float?           // 마지막 캡처 때 기울기 — 15° 바뀌면 pitch 캡처
-  private let surfaceCoverage = WalkSurfaceCoverage()   // 빌드 26: LiDAR 표면 조각 판정 (detail/normal/skip)
+  private let surfaceCoverage = WalkSurfaceCoverage()   // 빌드 26: LiDAR 표면 조각 판정 (빌드 33: 벽·천장·바닥·계단 표면 기준)
   private var stairDetector = WalkStairDetector()       // 빌드 26: 단차 연속 → 계단 구역
-  private var surfaceDetailPending = 0
-  private var surfaceDetailYaw: Float = 0
-  private var surfaceDetailPitch: Float = 0
-  private var surfaceHasDetail = false
+  private var surfaceSummary = WalkSurfaceSummary()     // 빌드 33: 아직 안 본 표면 조각 요약 (0.2초마다 계산)
+  private var lastSurfaceSummaryTime: TimeInterval = 0
   private var coverageCells: [String: WalkCoverageCell] = [:]
   private var guideStartHeading: Float?
   private var guideStartPos: SIMD3<Float>?
@@ -1082,30 +1080,26 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     guidePitch = WalkCoverage.pitchDegrees(of: frame.camera.transform)
     // 빌드 31 · 계단 구역 판정을 먼저 갱신 — 계단 표면(detail)은 계단 구역에서 완화 기준(50°·2.4m)으로 찍힘을 인정한다
     _ = stairDetector.update(pos: pos, now: now)
-    // 빌드 26 · LiDAR 표면 판정 — 안에서 0.5s/1s/0.15s 간격으로 나눠 돌린다
+    // 빌드 33 · LiDAR 표면 커버리지 — 벽·천장·바닥·계단 조각이 화각·입사각·거리·가림 안에 들어왔나로 센다
+    // (안에서 0.1초 메시 / 0.05초 특징 / 0.06초 전수 보임 검사로 나눠 돌린다 — 라운드로빈 배치 없음)
     if meshCaptureActive {
-      surfaceCoverage.tick(frame: frame, session: session, now: now, stairActive: stairDetector.isStairZone(now: now))
-      // 빌드 31 · AR 커버리지 표시 — 기준을 채운 조각만 라임색으로 그린다 (revision 바뀔 때만 · 0.4초 간격)
+      let viewSize = bounds.size.width > 1 && bounds.size.height > 1 ? bounds.size : UIScreen.main.bounds.size
+      surfaceCoverage.tick(frame: frame, now: now, stairActive: stairDetector.isStairZone(now: now), viewSize: viewSize)
+      // AR 커버리지 표시 — 본 조각을 라임색 진하기 단계로 그린다 (revision 바뀔 때만 · 0.12초 간격)
       coverageOverlay.update(revision: surfaceCoverage.revision, now: now, camPos: pos) { limit, cam in
         self.surfaceCoverage.coveredDisplayCells(limit: limit, camPos: cam)
       }
-      let pending = surfaceCoverage.pendingCounts()
-      if pending.detail > 0,
-        let target = surfaceCoverage.nearestTarget(
+      // 안내용 요약(아직 안 본 조각 수 · 가장 가까운 안 본 조각 방향) — 0.2초마다 (전에는 매 프레임)
+      if now - lastSurfaceSummaryTime >= WalkCoverageRules.targetInterval {
+        lastSurfaceSummaryTime = now
+        surfaceSummary = surfaceCoverage.guideSummary(
           camPos: pos,
           startHeading: guideStartHeading ?? 0,
-          currentRelYaw: guideRelYaw,
-          currentPitchDeg: guidePitch,
-          preferDetail: true
-        ) {
-        surfaceDetailPending = pending.detail
-        surfaceDetailYaw = target.yawDeltaDeg
-        surfaceDetailPitch = target.targetPitchDeg
-        surfaceHasDetail = true
-      } else {
-        surfaceDetailPending = 0
-        surfaceHasDetail = false
+          currentRelYaw: guideRelYaw
+        )
       }
+    } else {
+      surfaceSummary = WalkSurfaceSummary()
     }
     if let base = guideStartPos {
       guideLevel = Int(((pos.y - base.y) / WalkCoverage.levelHeight).rounded(.down))
@@ -1219,8 +1213,8 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     surfaceCoverage.reset()
     coverageOverlay.reset()
     stairDetector.reset()
-    surfaceDetailPending = 0
-    surfaceHasDetail = false
+    surfaceSummary = WalkSurfaceSummary()
+    lastSurfaceSummaryTime = 0
   }
 
   private func applyCoverage(key: String, sector: Int) {
@@ -1240,11 +1234,16 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
       filled += cell.filledCount
     }
     let visited = coverageCells.count
+    // 빌드 33 · 표면 기준 커버리지 요약 (LiDAR 메시가 있을 때만 — 벽·천장·바닥·계단 조각 수)
+    var sc = (total: 0, covered: 0)
+    if meshCaptureActive { sc = surfaceCoverage.surfaceCounts() }
     return [
       "cellsVisited": visited,
       "cellsComplete": complete,
       "sectorsFilled": filled,
       "sectorsTotal": visited * WalkCoverage.sectorCount,
+      "surfaceTotal": sc.total,
+      "surfaceCovered": sc.covered,
     ]
   }
 
@@ -1395,11 +1394,17 @@ class WalkCaptureView: ExpoView, ARSessionDelegate, AVCaptureVideoDataOutputSamp
     if let md = s.moveDeg {
       payload["moveDeg"] = Double(md)
     }
-    // 빌드 26: LiDAR 표면 판정 — 아직 못 찍은 디테일 지점이 있으면 방향·기울기를 함께 보낸다 (JS 가 우선 안내)
-    if meshCaptureActive && surfaceHasDetail {
-      payload["detailPending"] = surfaceDetailPending
-      payload["detailYaw"] = Double(surfaceDetailYaw)
-      payload["detailPitch"] = Double(surfaceDetailPitch)
+    // 빌드 33 · 표면 기준 커버리지 — 아직 안 본 표면 조각 수와 가장 가까운 안 본 조각의 방향·기울기 (JS 가 우선 안내)
+    if meshCaptureActive && surfaceSummary.total > 0 {
+      payload["surfaceMode"] = true
+      payload["surfaceTotal"] = surfaceSummary.total
+      payload["surfaceCovered"] = surfaceSummary.covered
+      payload["surfacePending"] = surfaceSummary.pending
+      if let t = surfaceSummary.target {
+        payload["surfaceYaw"] = Double(t.yawDeltaDeg)
+        payload["surfacePitch"] = Double(t.targetPitchDeg)
+        payload["surfaceDist"] = Double(t.distanceM)
+      }
     }
     lastCoveragePayload = payload
     onGuide(payload)
