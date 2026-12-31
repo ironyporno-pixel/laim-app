@@ -1,20 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LinearGradient } from 'expo-linear-gradient';
 
 import { BrandFoot } from '@/components/BrandFoot';
-import { CircleIconButton, FilterChip, PrimaryButton } from '@/components/Buttons';
+import { FilterChip, PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
 import { JobDetailSheet } from '@/components/JobDetailSheet';
 import { LocationSheet } from '@/components/LocationSheet';
 import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { ProcessBar } from '@/components/ProcessBar';
+import { ProcessGlow } from '@/components/ProcessGlow';
 import { SeekerCard } from '@/components/SeekerCard';
 import { SeekerDetailSheet } from '@/components/SeekerDetailSheet';
-import { SlidingTabs } from '@/components/SlidingTabs';
 import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { formatRadiusLabel } from '@/domain/format';
 import { gridItemWidth } from '@/domain/layout';
@@ -30,13 +31,19 @@ import {
   type SeekerSortMode,
 } from '@/store/AppStore';
 import { isReportedHidden } from '@/domain/reports';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, getThemeSkin, radius, type, themedStyles } from '@/theme/tokens';
 
 const SEEKER_SORTS: { key: SeekerSortMode; icon: 'sparkles-outline' | 'speedometer-outline' | 'briefcase-outline' | 'calendar-outline' }[] = [
   { key: '추천순', icon: 'sparkles-outline' },
   { key: '신뢰도 순', icon: 'speedometer-outline' },
   { key: '경력 순', icon: 'briefcase-outline' },
   { key: '날짜 순', icon: 'calendar-outline' },
+];
+
+/** 상단 왼쪽 유리 세그먼트 — 구인 | 구직 (2027-01-01 대표님, 글씨만 띄운 탭 대신 유리 캡슐 안 세그먼트) */
+const BOARD_TABS: { key: 'jobs' | 'seekers'; label: string; a11y: string }[] = [
+  { key: 'jobs', label: '구인', a11y: '구인 탭' },
+  { key: 'seekers', label: '구직', a11y: '구직 탭' },
 ];
 
 /** 구인구직 — 구인(공고)과 구직(작업자)을 한 탭에서. 구직은 추천·신뢰도·경력·날짜 순으로 정렬 */
@@ -70,8 +77,8 @@ export default function JobsScreen() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  // 공정 '전체' 타일을 눌러 '공정 선택' 패널이 펼쳐지는 상태 (2026-12-28: 등록 버튼은 하단 탭 바 중앙 + 로 옮겼다)
-  const [, setProcessOpen] = useState(false);
+  // 공정 '전체'를 누르면 캡슐 아래로 격자가 펼쳐지는 상태 — 화면이 소유한다(바깥 탭으로 닫는 배경을 이 화면에 그린다)
+  const [processOpen, setProcessOpen] = useState(false);
   /** 목록에서 누른 공고·구직글 — 페이지로 넘어가지 않고 아래에서 올라오는 시트로 보여 준다 (2026-12-31) */
   const [sheetJobId, setSheetJobId] = useState<string | null>(null);
   const [sheetSeekerId, setSheetSeekerId] = useState<string | null>(null);
@@ -191,43 +198,56 @@ export default function JobsScreen() {
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} tintColor={colors.limeInk} />
           }>
-          {/* 상단 바 — 검색만 (동네 칩은 고정 헤더의 라임 로고 옆으로 올라갔고, 큰 제목은 고정 헤더 LAIM 으로 대체) */}
+          {/* 상단 바 — 왼쪽 유리 세그먼트(구인 | 구직) · 오른쪽 유리 검색 버튼.
+              내 공고 버튼은 뺐다 (2027-01-01 대표님 — 진입은 다른 곳에 그대로). */}
           <View style={styles.topBar}>
-            <PressableScale
-              onPress={() => router.push('/work?seg=posted' as never)}
-              style={styles.myJobsBtn}
-              haptic="selection"
-              accessibilityRole="button"
-              accessibilityLabel="내 공고 관리">
-              <Ionicons name="briefcase-outline" size={16} color={colors.limeInk} />
-              <Text style={styles.myJobsText}>내 공고</Text>
-            </PressableScale>
+            <View style={styles.boardSeg}>
+              {/* 유리 결(위→아래 은은한 광택) */}
+              <LinearGradient
+                pointerEvents="none"
+                colors={['rgba(255,255,255,0.07)', 'rgba(255,255,255,0.015)', 'rgba(255,255,255,0)']}
+                locations={[0, 0.45, 1]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 0, y: 1 }}
+                style={StyleSheet.absoluteFill}
+              />
+              {BOARD_TABS.map((t) => {
+                const active = board === t.key;
+                return (
+                  <PressableScale
+                    key={t.key}
+                    onPress={() => setBoard(t.key)}
+                    haptic="selection"
+                    pressedScale={0.96}
+                    style={styles.boardSegBtn}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
+                    accessibilityLabel={t.a11y}>
+                    {active ? (
+                      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.boardSegGlow]}>
+                        <ProcessGlow size={40} />
+                      </View>
+                    ) : null}
+                    <Text style={[styles.boardSegText, active && styles.boardSegTextOn]} numberOfLines={1}>
+                      {t.label}
+                    </Text>
+                  </PressableScale>
+                );
+              })}
+            </View>
             <View style={{ flex: 1 }} />
-            <CircleIconButton
-              icon={searchOpen ? 'close' : 'search'}
+            <PressableScale
               onPress={() => {
                 setSearchOpen((v) => !v);
                 if (searchOpen) setQuery('');
               }}
-              accessibilityLabel={searchOpen ? '검색 닫기' : '검색'}
-              variant="plain"
-              size={42}
-            />
+              haptic="selection"
+              style={styles.searchGlass}
+              accessibilityRole="button"
+              accessibilityLabel={searchOpen ? '검색 닫기' : '검색'}>
+              <Ionicons name={searchOpen ? 'close' : 'search'} size={19} color={colors.ink} />
+            </PressableScale>
           </View>
-
-          <SlidingTabs
-            options={[
-              { key: 'jobs', label: '구인', accessibilityLabel: '구인 탭' },
-              { key: 'seekers', label: '구직', accessibilityLabel: '구직 탭' },
-            ]}
-            value={board}
-            onChange={(k) => setBoard(k)}
-            variant="underline"
-            gap={22}
-            style={styles.boardTabs}
-            tabStyle={styles.boardTab}
-            textStyle={styles.boardTabText}
-          />
 
           {searchOpen ? (
             <View style={styles.searchRow}>
@@ -261,6 +281,7 @@ export default function JobsScreen() {
             key={board}
             value={state.process}
             onChange={setProcess}
+            expanded={processOpen}
             onExpandedChange={setProcessOpen}
           />
 
@@ -280,6 +301,7 @@ export default function JobsScreen() {
                     active
                     onPress={() => setDongFilter([])}
                     compact
+                    glass
                   />
                 ) : null}
                 <FilterChip
@@ -288,6 +310,7 @@ export default function JobsScreen() {
                   active={state.sortMode === '추천순'}
                   onPress={() => setSortMode('추천순')}
                   compact
+                  glass
                 />
                 <FilterChip
                   label="가까운 순"
@@ -295,6 +318,7 @@ export default function JobsScreen() {
                   active={state.sortMode === '가까운 순'}
                   onPress={() => setSortMode('가까운 순')}
                   compact
+                  glass
                 />
                 <FilterChip
                   label="날짜 순"
@@ -302,6 +326,7 @@ export default function JobsScreen() {
                   active={state.sortMode === '날짜 순'}
                   onPress={() => setSortMode('날짜 순')}
                   compact
+                  glass
                 />
                 <FilterChip
                   label="급구만"
@@ -309,6 +334,7 @@ export default function JobsScreen() {
                   active={state.urgentOnly}
                   onPress={() => setUrgentOnly(!state.urgentOnly)}
                   compact
+                  glass
                 />
               </ScrollView>
 
@@ -384,6 +410,7 @@ export default function JobsScreen() {
                     active
                     onPress={() => setDongFilter([])}
                     compact
+                    glass
                   />
                 ) : null}
                 {SEEKER_SORTS.map((s) => (
@@ -394,6 +421,7 @@ export default function JobsScreen() {
                     active={seekerSort === s.key}
                     onPress={() => setSeekerSort(s.key)}
                     compact
+                    glass
                   />
                 ))}
               </ScrollView>
@@ -432,6 +460,16 @@ export default function JobsScreen() {
               </View>
             </>
           )}
+
+          {/* 공정 격자가 펼쳐진 동안 — 바깥 아무 곳이나 누르면 닫힌다 (공정 바는 zIndex 10 으로 이 위에 선다) */}
+          {processOpen ? (
+            <Pressable
+              style={styles.panelBackdrop}
+              onPress={() => setProcessOpen(false)}
+              accessibilityRole="button"
+              accessibilityLabel="공정 선택 닫기"
+            />
+          ) : null}
         </ScrollView>
       </SafeAreaView>
 
@@ -464,7 +502,13 @@ export default function JobsScreen() {
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const styles = themedStyles(() => {
+  /** 화이트 라임은 밝은 프로스티드 유리, 나머지는 짙은 다크 유리 — 상단 세그먼트·검색 버튼이 같은 톤 */
+  const light = getThemeSkin() === 'white-lime';
+  const boardGlass = light
+    ? { bg: 'rgba(255,255,255,0.90)', border: 'rgba(60,48,28,0.12)' }
+    : { bg: 'rgba(9,15,12,0.80)', border: 'rgba(200,255,62,0.20)' };
+  return StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: {
@@ -478,26 +522,13 @@ const styles = themedStyles(() => StyleSheet.create({
   footWrap: {
     marginTop: 'auto',
   },
-  /** 검색 버튼만 남은 줄 — 버튼 높이(42)에 맞춰 줄을 줄이고 아래 탭 줄과 붙지 않게 여백을 둔다 */
-  myJobsBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: radius.pill,
-    backgroundColor: colors.limeDim,
-    borderWidth: 1,
-    borderColor: colors.cardAccent,
-  },
-  myJobsText: { ...type.chip, color: colors.limeInk, fontSize: 13.5 },
+  /** 상단 한 줄 — 2027-01-01: 왼쪽 유리 세그먼트(구인 | 구직) · 오른쪽 유리 검색 버튼 (내 공고 버튼은 뺐다) */
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     minHeight: 42,
     marginBottom: 2,
-    backgroundColor: colors.bg,
   },
   brandKo: {
     fontSize: 24,
@@ -506,19 +537,61 @@ const styles = themedStyles(() => StyleSheet.create({
     color: colors.limeInk,
     letterSpacing: -0.8,
   },
-  boardTabs: {
-    alignSelf: 'flex-start',
-    marginBottom: 8,
+  /** 구인 | 구직 — 하나의 유리 캡슐 세그먼트 (흐린 유리 바탕 + 1px 얇은 림, 과한 네온 없음) */
+  boardSeg: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 40,
+    paddingHorizontal: 3,
+    borderRadius: radius.pill,
+    backgroundColor: boardGlass.bg,
+    borderWidth: 1,
+    borderColor: boardGlass.border,
+    overflow: 'hidden',
   },
-  boardTab: {
-    minHeight: 38,
-    paddingHorizontal: 0,
+  boardSegBtn: {
+    height: 34,
+    paddingHorizontal: 15,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  boardTabText: {
-    fontSize: 16,
-    lineHeight: 21,
-    color: colors.ink2,
-    fontWeight: '700',
+  /** 고른 쪽 뒤에서 퍼지는 동그란 라임 빛 */
+  boardSegGlow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boardSegText: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+    color: colors.ink3,
+  },
+  boardSegTextOn: {
+    color: colors.ink,
+    fontWeight: '800',
+  },
+  /** 같은 유리 톤의 원형 검색 버튼 — 상단 오른쪽이 비어 보이지 않게 */
+  searchGlass: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: boardGlass.bg,
+    borderWidth: 1,
+    borderColor: boardGlass.border,
+    overflow: 'hidden',
+  },
+  /** 펼친 공정 격자 바깥을 누르면 닫히는 투명 배경 — 공정 바(zIndex 10) 아래에 깔린다 */
+  panelBackdrop: {
+    position: 'absolute',
+    left: -24,
+    right: -24,
+    top: 0,
+    bottom: 0,
+    zIndex: 5,
   },
   searchRow: {
     flexDirection: 'row',
@@ -627,4 +700,5 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 14.5,
     color: colors.ink,
   },
-}));
+  });
+});

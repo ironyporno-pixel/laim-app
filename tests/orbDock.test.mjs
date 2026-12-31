@@ -47,6 +47,7 @@ import {
 } from '../src/domain/orbDock.ts';
 import { DOCK_SIDE } from '../src/domain/plusMenuLayout.ts';
 import {
+  PROCESS_BAR_ABOVE,
   PROCESS_BAR_METRICS,
   processPanelBottom,
   processPanelFits,
@@ -828,20 +829,13 @@ test('AI 검색 먹통·홈 스크롤 잠김 수정 — iOS Modal 이중 충돌 
   assert.ok(!tab.includes('180)'), '180ms 고정 전환 제거');
 });
 
-test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정 · 1px 세로 구분선 · 회전(200ms) · 패널 펼침/접힘(220ms) · withTiming 글로우', () => {
+test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정(왼쪽 여백 10) · 1px 구분선 · 칸 글씨 10 · 동그란 빛이 220ms 로 따라감', () => {
   const bar = read('src/components/ProcessBar.tsx');
   assert.ok(bar.includes('const CAP_H = 60'));
   assert.ok(bar.includes('const DIV_W = 1'));
-  assert.ok(bar.includes('const ARROW_MS = 200'));
   assert.ok(bar.includes('const PANEL_MS = 220'));
-  // 화살표 0°↔180° 회전
-  assert.ok(bar.includes('interpolate(arrow.value, [0, 1], [0, 180])'));
-  assert.ok(bar.includes('withTiming(1, { duration: ARROW_MS'));
-  // 패널 opacity + translateY + scale 펼침/접힘
-  assert.ok(bar.includes('opacity: panel.value'));
-  assert.ok(bar.includes('translateY: interpolate(panel.value, [0, 1], [-14, 0])'));
-  assert.ok(bar.includes('scale: interpolate(panel.value, [0, 1], [0.97, 1])'));
-  // 선택 글로우가 withTiming 으로 따라간다
+  assert.ok(bar.includes('const PANEL_CLOSE_MS = 160'));
+  // 선택 빛이 withTiming 으로 따라간다
   assert.ok(bar.includes('withTiming(x, { duration: 220'));
   assert.ok(bar.includes('testID="process-indicator"'));
   assert.ok(bar.includes('testID="process-more-panel"'));
@@ -852,17 +846,33 @@ test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정 ·
   assert.ok(bar.includes('reduceMotion'));
   // 전체 ⌄ 는 캡슐 왼쪽 고정 칸(스크롤 밖) — 가로로 넘겨도 사라지지 않는다 (IMG_5401)
   assert.ok(bar.includes('const ALL_W = 66;'));
+  assert.ok(bar.includes('const ALL_INSET = 10;'), '왼쪽 벽에 붙지 않게 안쪽 여백 10 (2027-01-01 01:17)');
+  assert.ok(bar.includes('marginLeft: ALL_INSET'), '전체 칸이 여백만큼 들어와 선다');
   assert.ok(bar.includes('REST_FILTERS = PROCESS_FILTERS.filter((p) => p !== \'전체\')'));
   assert.ok(bar.includes('testID="process-all"'));
-  assert.ok(bar.includes('styles.allCell') && bar.includes('styles.allSel') && bar.includes('styles.allBtn'));
+  assert.ok(bar.includes('styles.allCell') && bar.includes('styles.allBtn'));
   assert.ok(bar.indexOf('testID="process-all"') < bar.indexOf('<ScrollView\n'), '전체 칸이 ScrollView 바깥(왼쪽 고정)');
   assert.ok(bar.includes('REST_FILTERS.map'), '스크롤 영역은 나머지 공정만 그린다');
-  assert.ok(bar.includes('opacity: anyOn ? 1 : 0'), '전체 선택 시 스크롤 영역 글로우는 숨김');
+  assert.ok(bar.includes('opacity: anyOn ? 1 : 0'), '전체 선택 시 스크롤 영역 빛은 숨김');
   assert.ok(bar.includes('PROCESS_FILTERS.indexOf(value) - 1'), '전체가 빠진 만큼 선택 인덱스 보정');
+  // 전체 포함 모든 칸 글씨 10 통일 (2027-01-01 01:31)
+  assert.ok(bar.includes('fontSize: 10,'), '칸 글씨 10');
+  assert.ok(!bar.includes('11.5'), '11.5 제거');
+  assert.ok(bar.includes('const ICON = 18;'), '아이콘 18');
+  // 펼침 상태에서 화살표가 × 로 바뀐다 (01:26)
+  assert.ok(bar.includes("expanded ? 'close' : 'chevron-down'"));
+  // 펼침은 캡슐 아래로 이어지는 한 덩어리 — 별도 박스·헤더 없음
+  assert.ok(bar.includes('const EXPAND_H = processPanelHeight()'));
+  assert.ok(bar.includes('height: interpolate(expand.value, [0, 1], [0, EXPAND_H])'));
+  assert.ok(bar.includes('opacity: expand.value'));
+  assert.ok(!bar.includes('panelTitle') && !bar.includes('공정 선택"'), '공정 선택 제목·헤더 없음');
+  assert.ok(!bar.includes('panelAll') && !bar.includes('panelClose'), '전체 칩·닫기 버튼 없음');
+  assert.ok(bar.includes('variant="bar"'), '펼침 격자는 공정 바 전용 규칙');
   // 구인·구직 공통 — jobs.tsx 의 두 보드가 같은 ProcessBar(key={board}) 를 쓴다
   const jobs = read('src/app/(tabs)/jobs.tsx');
   assert.equal((jobs.match(/<ProcessBar/g) || []).length, 1);
   assert.ok(jobs.includes('key={board}'));
+  assert.ok(jobs.includes('expanded={processOpen}') && jobs.includes('onExpandedChange={setProcessOpen}'));
   // 브랜드 문구 도크 겹침 (IMG_5401) — 짧은 목록에서도 도크 위로 올라오게 flexGrow + marginTop auto
   assert.ok(jobs.includes('flexGrow: 1'));
   assert.ok(jobs.includes("marginTop: 'auto'"));
@@ -870,25 +880,40 @@ test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정 ·
   assert.equal((jobs.match(/<View style=\{styles\.footWrap\}>/g) || []).length, 2, '구인·구직 둘 다 footWrap');
 });
 
-test('공정 바 선택 표시 — 풍선(배경 채움·밑줄) 제거 → 1px 라임 선택 테두리만 (절제된 미래 감성)', () => {
+test('공정 바 선택 표시 — 테두리 상자 없이 칸 뒤 동그란 라임 빛 + 흰 아이콘·글씨 (라임 절제)', () => {
   const bar = read('src/components/ProcessBar.tsx');
-  // 풍선 채움·밑줄·번지는 글로우 제거
-  assert.ok(!bar.includes('indicatorBar'), '밑줄(인디케이터 바) 제거');
-  assert.ok(!bar.includes('limeDim'), '반투명 라임 풍선 채움 제거');
-  assert.ok(!bar.includes('justifyContent: \'flex-end\''), '아래로 붙는 풍선 정렬 제거');
-  assert.ok(!bar.includes('styles.allGlow'), 'allGlow 풍선 제거');
-  // 선택 테두리 — 투명 바탕 + 1px 라임 헤어라인 + 낮고 좁은 번짐
-  assert.ok(bar.includes('backgroundColor: \'transparent\''));
-  assert.ok(bar.includes('borderWidth: 1,'));
-  assert.ok(bar.includes('borderColor: colors.limeInk'));
-  assert.ok(!/shadowOpacity: 0\.[3-9]/.test(bar), '과한 네온 글로우 금지 (shadowOpacity ≤ 0.3)');
-  assert.ok(!/shadowRadius: (?:[6-9]|\d\d)/.test(bar), '넓은 번짐 금지 (shadowRadius < 6)');
-  assert.ok(bar.includes('borderWidth: 1,') && bar.includes('panelRim'), '정밀한 1px 유리 테두리 + 패널 림 하이라이트');
-  assert.ok(bar.includes('capsuleGlass') && bar.includes('panelGlass'), '스킨별 깨끗한 글래스 톤');
-  assert.ok(bar.includes("getThemeSkin() === 'white-lime'"), '화이트 라임은 밝고 정갈한 프로스티드 글래스');
+  const glow = read('src/components/ProcessGlow.tsx');
+  const grid = read('src/components/ProcessGrid.tsx');
+  // 예전 테두리 상자·풍선·밑줄 표시는 모두 없다 (2027-01-01 01:20 "테두리 상자 안 두고")
+  assert.ok(!bar.includes('process-all-sel'));
+  assert.ok(!bar.includes('SEL_W') && !bar.includes('SEL_H') && !bar.includes('styles.allSel'));
+  assert.ok(!bar.includes('styles.indicator'), '테두리 인디케이터 제거');
+  assert.ok(!bar.includes('indicatorBar') && !bar.includes('limeDim'), '밑줄·라임 풍선 없음');
+  assert.ok(!bar.includes('borderColor: colors.limeInk'), '선택 테두리 상자 없음');
+  // 대신 동그란 라임 빛 — 동심원을 겹쳐 가운데가 밝고 바깥으로 사라진다
+  assert.ok(bar.includes("import { ProcessGlow } from './ProcessGlow'"));
+  assert.ok(bar.includes('<ProcessGlow />'));
+  assert.ok(glow.includes('export const PROCESS_GLOW = 54;'));
+  assert.ok(glow.includes('borderRadius: d / 2'), '동그란 빛');
+  assert.ok((glow.match(/\[0\.\d+, 0\.\d+\]/g) || []).length >= 4, '여러 겹 동심원으로 부드럽게');
+  assert.ok(!/0\.[2-9]\d*\]/.test(glow), '과한 네온 금지 — 링 알파는 옅게');
+  assert.ok(glow.includes("getThemeSkin() === 'white-lime'"), '화이트 라임은 밝은 바탕용 라임 톤');
+  // 고른 칸은 흰 아이콘·흰 글씨, 나머지는 차분한 톤 (라임을 다 칠하지 않는다)
+  assert.ok(bar.includes('color={on ? colors.ink : colors.ink2}'), '고른 칸만 흰 아이콘');
+  assert.ok(bar.includes('allActive ? colors.ink : colors.ink2'), '전체 칸도 같은 규칙');
+  assert.ok(bar.includes('itemLabelOn') && bar.includes('color: colors.ink,'));
+  assert.ok(bar.includes('color: colors.ink2,'), '비선택 라벨은 차분한 톤');
+  // 펼침 격자 — 공정 바 전용(variant='bar'): 칸 테두리 없음 · 고른 칸만 빛 + 흰 아이콘·글씨
+  assert.ok(grid.includes("variant?: 'default' | 'bar'"));
+  assert.ok(grid.includes("const bar = variant === 'bar'"));
+  assert.ok(grid.includes('cellBare') && grid.includes('borderWidth: 0'));
+  assert.ok(grid.includes('barLabelOn') && grid.includes('color: colors.ink,'));
+  assert.ok(grid.includes('<ProcessGlow />'), '펼침 격자 고른 칸도 같은 동그란 빛');
+  assert.ok(grid.includes('on ? colors.onLime : colors.limeInk'), '다른 화면 격자 기본 규칙은 그대로');
+  assert.ok(grid.includes('rowChipOn'), '글쓰기 칩 줄은 그대로');
 });
 
-test('공정 선택 펼침 패널 — 아이콘 17 · 칸 54 · 간격 6 으로 24개 전부 390×844 · 402×874 도크 위로 피트', () => {
+test('공정 선택 펼침 — 캡슐 아래로 이어지는 4×6 격자(헤더·박스 없음) · 24개 전부 390×844 · 402×874 도크 위로 피트', () => {
   const bar = read('src/components/ProcessBar.tsx');
   const grid = read('src/components/ProcessGrid.tsx');
   // 그리드에 컴팩트 크기 전달 — 아이콘 17~18 · 칸 높이 · 줄 간격을 조인다
@@ -903,28 +928,63 @@ test('공정 선택 펼침 패널 — 아이콘 17 · 칸 54 · 간격 6 으로 
   assert.ok(PROCESS_BAR_METRICS.gridCellH <= 56 && PROCESS_BAR_METRICS.gridCellH >= 48, `cell ${PROCESS_BAR_METRICS.gridCellH}`);
   assert.ok(PROCESS_BAR_METRICS.gridGap <= 6, `gap ${PROCESS_BAR_METRICS.gridGap}`);
   assert.equal(PROCESS_BAR_METRICS.gridRows * 4, 24, '24개 공정');
-  // 390×844 (세이프 에어리어 위 47 · 아래 34) — 패널 아랫선이 도크 윗선(748)과 오브 윗선(731)보다 위
+  // 390×844 (세이프 에어리어 위 47 · 아래 34) — 격자 아랫선이 도크 윗선(748)과 오브 윗선(731)보다 위
   assert.equal(PROCESS_BAR_METRICS.capsuleH, 60);
   assert.equal(PROCESS_BAR_METRICS.allW, 66);
+  assert.equal(PROCESS_BAR_METRICS.allInset, 10);
+  assert.equal(PROCESS_BAR_METRICS.glow, 54);
+  assert.equal(PROCESS_BAR_METRICS.labelSize, 10);
   assert.equal(PROCESS_BAR_METRICS.divW, 1);
-  assert.equal(PROCESS_BAR_METRICS.selW, 56);
-  assert.equal(PROCESS_BAR_METRICS.selH, 44);
+  // 헤더·별도 박스 지표는 사라졌다 (01:23 · 01:26)
+  assert.equal('selW' in PROCESS_BAR_METRICS, false);
+  assert.equal('selH' in PROCESS_BAR_METRICS, false);
+  assert.equal('panelHeadH' in PROCESS_BAR_METRICS, false);
+  assert.equal('panelBorder' in PROCESS_BAR_METRICS, false);
+  assert.equal('panelMarginTop' in PROCESS_BAR_METRICS, false);
+  // 상단 바 한 줄(구인|구직 + 검색)로 구인·구직 탭 줄이 올라갔다 — 그만큼 격자가 위에서 시작
+  assert.equal('boardTabsH' in PROCESS_BAR_ABOVE, false, '따로 놓인 구인·구직 탭 줄 제거');
+  assert.equal(processPanelTop(62), 62 + 60 + 42 + 2 + 14 + 60, '402×874 격자 윗선');
+  assert.equal(processPanelTop(47), 47 + 60 + 42 + 2 + 14 + 60, '390×844 격자 윗선');
+  assert.equal(processPanelHeight(), 4 + 354 + 14, '헤더 없이 위아래 여백 + 4×6 격자');
+  assert.equal(processPanelHeight(), 372);
+  assert.equal(processPanelBottom(47), processPanelTop(47) + processPanelHeight());
   assert.equal(processPanelFits(844, 47, 34), true);
   assert.ok(processPanelOrbClearance(844, 47, 34) >= 20, `390×844 orb clearance ${processPanelOrbClearance(844, 47, 34)}`);
-  assert.equal(processPanelBottom(47), processPanelTop(47) + processPanelHeight());
   // 대표님 실기기 402×874 (위 62 · 아래 34 — IMG_5402)
-  assert.equal(processPanelTop(62), 296, 'IMG_5402 패널 윗선 296pt 와 일치');
   assert.equal(processPanelFits(874, 62, 34), true);
   assert.ok(processPanelOrbClearance(874, 62, 34) >= 30, `402×874 orb clearance ${processPanelOrbClearance(874, 62, 34)}`);
-  // 예전 크기(칸 74 · 간격 8)는 도크에 걸렸다 — 조인 것이 피트의 이유
-  assert.equal(processPanelFits(844, 47, 34, 62, 74, 8), false);
-  assert.equal(processPanelFits(874, 62, 34, 62, 74, 8), false);
-  // 도크 축소(50) 상태에서도 당연히 피트
-  assert.equal(processPanelFits(844, 47, 34, 50), true);
-  // 실기기에서 잰 패널 높이(554pt, 칸 74)가 이제 4×6 전체가 도크 위로 올라온다
+  // 예전 크기(칸 74 · 간격 8)보다 훨씬 낮아졌다 — 도크 위로 넉넉히 올라온다
   const h = processPanelHeight();
-  assert.ok(h < 554, `panel ${h}`);
-  assert.ok(844 - 34 - 62 + 17 - (processPanelTop(47) + h) >= 20, '오브 윗선까지 여유');
+  assert.ok(h < 400, `panel ${h}`);
+  assert.equal(processPanelFits(844, 47, 34, 62, 74, 8), true, '예전 칸 크기여도 이제는 도크 위로 피트');
+  // 펼침 배경 — 바깥 아무 곳이나 누르면 닫힌다 (jobs.tsx 의 투명 배경, 공정 바는 zIndex 10 으로 그 위)
+  const jobs = read('src/app/(tabs)/jobs.tsx');
+  assert.ok(jobs.includes('styles.panelBackdrop') && jobs.includes('onPress={() => setProcessOpen(false)}'));
+  assert.ok(bar.includes('zIndex: 10'), '공정 바가 펼침 배경 위에 선다');
+  assert.ok(jobs.includes('zIndex: 5'), '펼침 배경은 그 아래');
+});
+
+test('구인구직 상단 — 내 공고 버튼 제거 · 구인|구직 유리 세그먼트 + 유리 검색 버튼 · 정렬 칩 유리 톤(글씨 10)', () => {
+  const jobs = read('src/app/(tabs)/jobs.tsx');
+  const buttons = read('src/components/Buttons.tsx');
+  // 내 공고 버튼 제거 · 따로 놓인 구인·구직 탭 줄 제거
+  assert.ok(!jobs.includes('myJobsBtn') && !jobs.includes('myJobsText'));
+  assert.ok(!jobs.includes('내 공고') || jobs.includes('내 공고 버튼은 뺐다'), '내 공고 버튼 없음');
+  assert.ok(!jobs.includes('<SlidingTabs'), '구인·구직 탭이 상단 한 줄로 올라갔다');
+  // 상단 한 줄 — 왼쪽 유리 세그먼트 · 오른쪽 유리 검색 버튼
+  assert.ok(jobs.includes('styles.boardSeg') && jobs.includes('styles.boardSegBtn'));
+  assert.ok(jobs.includes('BOARD_TABS.map'));
+  assert.ok(jobs.includes('<ProcessGlow size={40} />'), '고른 쪽 뒤 은은한 라임 빛');
+  assert.ok(jobs.includes('styles.boardSegTextOn') && jobs.includes('color: colors.ink,'));
+  assert.ok(jobs.includes('styles.searchGlass'), '같은 유리 톤 원형 검색 버튼');
+  assert.ok(jobs.includes('boardGlass') && jobs.includes("getThemeSkin() === 'white-lime'"));
+  // 정렬 칩 — jobs.tsx 정렬 줄에만 유리 톤(glass) 적용, 글씨 10
+  assert.ok(buttons.includes('glass?: boolean'));
+  assert.ok(buttons.includes('styles.chipGlass') && buttons.includes('chipTextGlass'));
+  assert.ok(buttons.includes('fontSize: 10,'));
+  assert.ok(buttons.includes('<ProcessGlow size={36} />'), '고른 칩도 라임 알약 대신 뒤에서 퍼지는 빛');
+  assert.ok(buttons.includes('!glass && active && { backgroundColor: colors.lime'), '다른 화면 기본 칩 규칙은 그대로');
+  assert.equal((jobs.match(/^\s+glass$/gm) || []).length, 7, '구인 5 + 구직 2 정렬 칩');
 });
 
 test('카드 스타일 — 구인·구직 모두 얇은 반투명 유리 테두리 + 하단 라임 림 글로우 · 배경 빛줄기 없음', () => {

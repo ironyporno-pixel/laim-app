@@ -3,7 +3,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 import { PressableScale } from './PressableScale';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { ProcessGlow } from './ProcessGlow';
+import { colors, getThemeSkin, radius, type, themedStyles } from '@/theme/tokens';
 
 export type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -70,14 +71,21 @@ export function FilterChip({
   onPress,
   icon,
   compact,
+  glass,
 }: {
   label: string;
   active?: boolean;
   onPress: () => void;
   icon?: IoniconName;
   compact?: boolean;
+  /**
+   * 유리 톤 칩 — 흐린 유리 바탕 + 1px 얇은 림, 글씨 10.
+   * 고르면 라임 꽉 찬 알약 대신 **뒤에서 퍼지는 은은한 라임 빛 + 흰 글씨·아이콘** (2027-01-01 대표님, 구인구직 정렬 줄).
+   */
+  glass?: boolean;
 }) {
-  const color = active ? colors.onLime : colors.ink2;
+  const color = glass ? (active ? colors.ink : colors.ink3) : active ? colors.onLime : colors.ink2;
+  const iconColor = glass ? (active ? colors.ink : colors.ink3) : active ? colors.onLime : colors.ink3;
   return (
     <PressableScale
       accessibilityRole="button"
@@ -88,10 +96,19 @@ export function FilterChip({
       style={[
         styles.chip,
         compact && { minHeight: 36, paddingHorizontal: 10, gap: 4 },
-        active && { backgroundColor: colors.lime, borderColor: 'transparent' },
+        glass && styles.chipGlass,
+        glass && active && styles.chipGlassOn,
+        !glass && active && { backgroundColor: colors.lime, borderColor: 'transparent' },
       ]}>
-      {icon ? <Ionicons name={icon} size={compact ? 14 : 15} color={active ? colors.onLime : colors.ink3} /> : null}
-      <Text style={[styles.chipText, compact && { fontSize: 13 }, { color }]} numberOfLines={1}>
+      {glass && active ? (
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.chipGlowCenter]}>
+          <ProcessGlow size={36} />
+        </View>
+      ) : null}
+      {icon ? (
+        <Ionicons name={icon} size={glass ? 12 : compact ? 14 : 15} color={iconColor} />
+      ) : null}
+      <Text style={[styles.chipText, compact && { fontSize: 13 }, glass && styles.chipTextGlass, { color }]} numberOfLines={1}>
         {label}
       </Text>
     </PressableScale>
@@ -136,7 +153,10 @@ export function Divider({ style }: { style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.divider, style]} />;
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const styles = themedStyles(() => {
+  /** 화이트 라임은 밝은 프로스티드 유리, 나머지는 짙은 다크 유리 */
+  const light = getThemeSkin() === 'white-lime';
+  return StyleSheet.create({
   primary: {
     minHeight: 52,
     borderRadius: radius.pill,
@@ -190,6 +210,29 @@ const styles = themedStyles(() => StyleSheet.create({
     ...type.chip,
     fontWeight: '700',
   },
+  /** 구인구직 정렬 칩 — 흐린 유리 바탕 + 1px 얇은 유리 림, 납작하게 (글씨 10) */
+  chipGlass: {
+    minHeight: 30,
+    paddingHorizontal: 10,
+    gap: 4,
+    backgroundColor: light ? 'rgba(255,255,255,0.90)' : 'rgba(9,15,12,0.72)',
+    borderColor: light ? 'rgba(60,48,28,0.12)' : 'rgba(200,255,62,0.18)',
+    overflow: 'hidden',
+  },
+  /** 고른 칩 — 라임 알약 채움 대신 라임 림만 남기고 빛은 뒤에서 퍼진다 */
+  chipGlassOn: {
+    borderColor: colors.limeLine,
+  },
+  chipGlowCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chipTextGlass: {
+    fontSize: 10,
+    lineHeight: 14,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+  },
   circle: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -198,4 +241,5 @@ const styles = themedStyles(() => StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.line,
   },
-}));
+  });
+});

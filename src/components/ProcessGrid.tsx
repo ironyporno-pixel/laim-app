@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 
 import { PressableScale } from './PressableScale';
+import { ProcessGlow } from './ProcessGlow';
 import { processIcon } from './ProcessIcon';
 import { PROCESS_FILTERS } from '@/data/seed';
 import type { ProcessFilter } from '@/domain/types';
@@ -29,6 +30,12 @@ interface Props {
    * 'row' — 한 줄 가로 스크롤 칩 (글쓰기 화면: 구인 등록 · 구직 등록 · 커뮤니티 글쓰기 — 화면을 길게 차지하지 않게)
    */
   layout?: 'grid' | 'row';
+  /**
+   * 'bar' — 공정 바(ProcessBar) 펼침 격자 전용. 테두리·바탕 없이 아이콘·글씨만 두고,
+   *          고른 칸은 뒤에서 동그란 라임 빛이 퍼지며 아이콘·글씨가 흰색이 된다 (2027-01-01 대표님).
+   *          비선택 칸은 라임을 빼고 차분한 톤.
+   */
+  variant?: 'default' | 'bar';
 }
 
 const GAP = 8;
@@ -44,7 +51,9 @@ export function ProcessGrid({
   iconSize = 22,
   iconGap = 6,
   layout = 'grid',
+  variant = 'default',
 }: Props) {
+  const bar = variant === 'bar';
   const { width: winW } = useWindowDimensions();
   const [gridW, setGridW] = useState(0);
 
@@ -66,13 +75,31 @@ export function ProcessGrid({
             onPress={() => onToggle(p)}
             haptic="selection"
             pressedScale={0.95}
-            style={[styles.cell, { width: cellW, height, gap: iconGap }, on && styles.cellOn]}
+            style={[
+              styles.cell,
+              { width: cellW, height, gap: iconGap },
+              bar ? styles.cellBare : on && styles.cellOn,
+            ]}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             accessibilityLabel={`${p} 공정`}>
-            <Ionicons name={processIcon(p)} size={iconSize} color={on ? colors.onLime : colors.limeInk} />
+            {bar && on ? (
+              <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.cellGlow]}>
+                <ProcessGlow />
+              </View>
+            ) : null}
+            <Ionicons
+              name={processIcon(p)}
+              size={iconSize}
+              color={bar ? (on ? colors.ink : colors.ink2) : on ? colors.onLime : colors.limeInk}
+            />
             <Text
-              style={[styles.label, on && { color: colors.onLime }]}
+              style={[
+                styles.label,
+                bar ? styles.barLabel : null,
+                bar && on ? styles.barLabelOn : null,
+                !bar && on ? { color: colors.onLime } : null,
+              ]}
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.8}>
@@ -176,12 +203,29 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.lime,
     borderColor: 'transparent',
   },
+  /** 공정 바 펼침 전용 — 테두리·바탕 없이 담백한 칸 (라임은 고른 칸의 빛에만) */
+  cellBare: {
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+  },
+  /** 고른 칸 뒤에서 퍼지는 동그란 라임 빛 — 칸 가운데에 놓는다 */
+  cellGlow: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   label: {
     ...type.badge,
     fontSize: 13,
     lineHeight: 17,
     fontWeight: '700',
     color: colors.limeInk,
+  },
+  barLabel: {
+    color: colors.ink2,
+  },
+  barLabelOn: {
+    color: colors.ink,
+    fontWeight: '800',
   },
   /* ── 한 줄 가로 스크롤 칩 (글쓰기 화면) ── */
   rowContent: {
