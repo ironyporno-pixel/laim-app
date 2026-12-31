@@ -23,7 +23,7 @@ import simd
  *    5) 못 본 면은 메시 이웃 색(면적 가중 BFS)으로 채움 — 중성 회색 대신 주변 색 존중
  *    6) USD(usda) + texture.jpg 를 64바이트 정렬 ZIP(USDZ 규격)으로 묶어 lidar3d.usdz 로 저장
  *  출력: { ok, usdz(file://…), durationMs, frames, triangles, vertices, texture, coverage, bytes,
- *          texturedFaces, atlasFill, sizeM:[x,y,z] }
+ *          texturedFaces, atlasFill, sizeM:[x,y,z], startPose:[px,py,pz, fx,fy,fz] }
  *
  *  · 서버·네트워크 통신 0 — 과금 없음. GPU(SaladCloud) 업로드 없음.
  *  · 시간 상한(maxSeconds, 기본 90초) 안에서만 동작(초과 시 timeout) · 프레임은 한 장씩만 디코드.
@@ -77,6 +77,10 @@ enum WalkOnDevice3D {
     if poses.isEmpty {
       return fail("no_poses", started)
     }
+    // 빌드 31: 스캔을 시작한 자리(첫 카메라 프레임)의 자세 — 1인칭 로드뷰 시작점.
+    //  path.json 의 첫 pose(위치 + 카메라→월드 회전 셋째 열 c2)에서 보는 방향(−c2)을 뽑아
+    //  [px, py, pz, fx, fy, fz] 로 돌려준다. USDZ 안 기하·질감은 건드리지 않는다.
+    let startPose = Walk3DWalkCore.startPoseArray(position: poses[0].position, c2: poses[0].c2)
 
     let framesDir = dirURL.appendingPathComponent("frames", isDirectory: true)
     let frameItemNames = (try? fm.contentsOfDirectory(atPath: framesDir.path)) ?? []
@@ -213,6 +217,7 @@ enum WalkOnDevice3D {
       "texturedFaces": baker.texturedFaces,
       "atlasFill": Double(baker.atlasFill),
       "sizeM": sizeM,
+      "startPose": startPose,
     ]
   }
 

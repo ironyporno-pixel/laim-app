@@ -10,7 +10,9 @@ import {
   formatSaved3dSizeLine,
   formatSaved3dTriangles,
   formatSaved3dWhen,
+  formatStartPoseProp,
   makeSaved3dId,
+  normalizeStartPose,
   parseSaved3dList,
   pruneSaved3dScans,
   removeSaved3dScan,
@@ -172,4 +174,35 @@ test('새 현장 이름 다듬기 · 뷰어 오류 문구', () => {
   assert.match(viewer3dErrorText('file_missing'), /찾지 못했어요/);
   assert.match(viewer3dErrorText('unsupported'), /빌드\(30\)/);
   assert.match(viewer3dErrorText(null), /열지 못했어요/);
+});
+
+test('빌드 31: 시작 자세(startPose) — 정리·prop 문자열·저장 목록 왕복', () => {
+  // 6개 숫자 · 방향이 0 벡터가 아니면 그대로
+  assert.deepEqual(normalizeStartPose([0.1, 0.2, -3.5, 0, 0, -1]), [0.1, 0.2, -3.5, 0, 0, -1]);
+  // 모양이 어긋나면 null
+  assert.equal(normalizeStartPose(null), null);
+  assert.equal(normalizeStartPose(undefined), null);
+  assert.equal(normalizeStartPose([1, 2, 3]), null);
+  assert.equal(normalizeStartPose([1, 2, 3, 0, 0, -1, 9]), null);
+  assert.equal(normalizeStartPose([1, 2, 3, 0, 0, 'abc']), null);
+  assert.equal(normalizeStartPose([0, 0, 0, 0, 0, 0]), null); // 방향이 0 벡터
+  assert.equal(normalizeStartPose([Infinity, 0, 0, 0, 0, -1]), null);
+
+  // 네이티브 뷰어 startPose prop 문자열 — 소수 넷째 자리까지, 뒤의 0 은 떼고
+  assert.equal(formatStartPoseProp([0, 0, 0, 0, 0, -1]), '0,0,0,0,0,-1');
+  assert.equal(formatStartPoseProp([1.23456, 0.2, -3.00001, 0.70710678, 0, -0.70710678]), '1.2346,0.2,-3,0.7071,0,-0.7071');
+  assert.equal(formatStartPoseProp(null), undefined);
+  assert.equal(formatStartPoseProp([1, 2, 3]), undefined);
+
+  // 저장 목록 왕복 — startPose 가 있는 항목은 그대로, 빌드 30 항목(없음)은 null 로 채워진다
+  const withPose = item({ id: 's3d-new', startPose: [0, 0, 0, 0, 0, -1] });
+  const legacy = item({ id: 's3d-old', createdAt: T - 1000 });
+  const parsed = parseSaved3dList(serializeSaved3dList([withPose, legacy]));
+  const byId = Object.fromEntries(parsed.map((x) => [x.id, x]));
+  assert.deepEqual(byId['s3d-new'].startPose, [0, 0, 0, 0, 0, -1]);
+  assert.equal(byId['s3d-old'].startPose, null);
+  // 망가진 startPose 는 null 로 — 목록에서 버리지는 않는다
+  const broken = parseSaved3dList(JSON.stringify({ v: 1, items: [{ ...legacy, startPose: [1, 2] }] }));
+  assert.equal(broken.length, 1);
+  assert.equal(broken[0].startPose, null);
 });

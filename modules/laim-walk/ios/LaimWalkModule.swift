@@ -312,8 +312,11 @@ public class LaimWalkModule: Module {
       }
     }
 
-    // 앱 안 3D 뷰어 (빌드 30) — AR 없이 손가락으로 USDZ 를 돌려 보는 SceneKit 뷰 (기본 뷰 뒤에 둔다 — 위 주석 참고)
-    //  props: url(로컬 USDZ file://) · autoRotate(천천히 자동 회전) · event onState { state: loading|loaded|error, reason?, triangles?, sizeM? }
+    // 앱 안 3D 뷰어 (빌드 30 · 빌드 31 1인칭 로드뷰 개편) — AR 없이 USDZ 를 걸어 보는 SceneKit 뷰 (기본 뷰 뒤에 둔다 — 위 주석 참고)
+    //  props: url(로컬 USDZ file://) · autoRotate(밖에서 보기에서만 천천히 자동 회전)
+    //         · mode("walk" 기본 1인칭 | "orbit" 밖에서 보기) · startPose("px,py,pz,fx,fy,fz")
+    //         · move("forward" | "back" | 기타=멈춤) · showCeiling(Bool · 기본 true)
+    //         · event onState { state: loading|loaded|error, reason?, triangles?, sizeM?, ceiling? }
     View(Walk3DViewer.self) {
       ViewName("Walk3DViewer")
       Events("onState")
@@ -323,6 +326,18 @@ public class LaimWalkModule: Module {
       }
       Prop("autoRotate") { (view, value: Bool?) in
         view.setAutoRotate(value ?? false)
+      }
+      Prop("mode") { (view, value: String?) in
+        view.setMode(value)
+      }
+      Prop("startPose") { (view, value: String?) in
+        view.setStartPose(value)
+      }
+      Prop("move") { (view, value: String?) in
+        view.setMove(value)
+      }
+      Prop("showCeiling") { (view, value: Bool?) in
+        view.setShowCeiling(value)
       }
     }
   }
