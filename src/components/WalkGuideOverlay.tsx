@@ -69,6 +69,8 @@ function WalkGuideOverlayImpl({ guide, prompt }: Props) {
   const total = guide.total > 0 ? guide.total : WALK_COVERAGE_SECTORS;
   const complete = !!guide.cellComplete;
   const yaw = normalizeAngle(guide.yaw);
+  // 빌드 33 · 표면 기준 커버리지 — LiDAR 메시가 있으면 12방향 노란 막 대신 표면 조각(벽·천장·바닥·계단) 기준으로 안내한다
+  const surfaceMode = guide.surfaceMode === true;
   // 빌드 27: 초광각·줌 방향 가이드 — 네이티브가 알려 준 가로 시야각(도)으로 띠 폭을 맞춘다 (없으면 1× 기준 64°)
   const hfov = guide.hfov && Number.isFinite(guide.hfov) && guide.hfov > 1 ? guide.hfov : WALK_GUIDE_HFOV_DEG;
 
@@ -104,7 +106,11 @@ function WalkGuideOverlayImpl({ guide, prompt }: Props) {
     return () => loop.stop();
   }, [pulse]);
 
-  const remaining = prompt ? prompt.remaining : Math.max(0, total - (Number(guide.filled) || 0));
+  const remaining = prompt
+    ? prompt.remaining
+    : surfaceMode
+      ? Math.max(0, Number(guide.surfacePending) || 0)
+      : Math.max(0, total - (Number(guide.filled) || 0));
   const arrow = prompt?.arrow ?? null;
   const kind = prompt?.kind ?? null;
   const nudgeX = pulse.interpolate({ inputRange: [0, 1], outputRange: [0, 12] });
@@ -119,12 +125,15 @@ function WalkGuideOverlayImpl({ guide, prompt }: Props) {
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {/* 전체화면 노란 막 — 안 찍은 방향은 덮고, 찍은 방향은 걷혀서 카메라 색이 그대로 보인다 */}
-      <View style={StyleSheet.absoluteFill}>
-        {spans.map((s) => (
-          <VeilBand key={s.sector} x={s.x} width={bandWidth} height={height} filled={s.filled} isTarget={s.isTarget} />
-        ))}
-      </View>
+      {/* 전체화면 노란 막 — 안 찍은 방향은 덮고, 찍은 방향은 걷혀서 카메라 색이 그대로 보인다.
+          빌드 33 표면 모드에서는 방향 막을 그리지 않는다 (초록 표면 모자이크 + 안내 카드가 기준을 보여 준다) */}
+      {!surfaceMode ? (
+        <View style={StyleSheet.absoluteFill}>
+          {spans.map((s) => (
+            <VeilBand key={s.sector} x={s.x} width={bandWidth} height={height} filled={s.filled} isTarget={s.isTarget} />
+          ))}
+        </View>
+      ) : null}
 
       {/* 아주 작은 가운데 점 — 시야를 가리지 않는 조용한 기준점 */}
       <View style={styles.dotWrap}>
@@ -136,7 +145,11 @@ function WalkGuideOverlayImpl({ guide, prompt }: Props) {
         <View style={styles.pill}>
           <View style={[styles.pillDot, remaining === 0 && styles.pillDotDone]} />
           <Text style={styles.pillText}>
-            {remaining > 0 ? `남은 곳 ${remaining}` : '이 구역 완료'}
+            {remaining > 0
+              ? `${surfaceMode ? '아직 안 본 칸' : '남은 곳'} ${remaining}`
+              : surfaceMode
+                ? '다 찍었어요'
+                : '이 구역 완료'}
             {prompt ? ` · ${prompt.zoneLabel}` : ''}
             {prompt && prompt.zonesDone > 0 ? ` · 구역 ${prompt.zonesDone} 완료` : ''}
           </Text>
@@ -296,7 +309,10 @@ function sameGuide(a: Props, b: Props): boolean {
     g1.filled !== g2.filled ||
     g1.minFrames !== g2.minFrames ||
     g1.total !== g2.total ||
-    g1.hfov !== g2.hfov
+    g1.hfov !== g2.hfov ||
+    g1.surfaceMode !== g2.surfaceMode ||
+    g1.surfacePending !== g2.surfacePending ||
+    g1.surfaceTotal !== g2.surfaceTotal
   ) {
     return false;
   }

@@ -538,6 +538,10 @@ export function WalkScanModal({ onClose, roomSummary, onMakeRoadview }: Props) {
   const covFilled = cov ? Math.max(0, Number(cov.sectorsFilled) || 0) : 0;
   const covTotal = cov ? Math.max(0, Number(cov.sectorsTotal) || 0) : 0;
   const covPct = covTotal > 0 ? Math.max(0, Math.min(100, Math.round((covFilled / covTotal) * 100))) : 0;
+  // 빌드 33 · 표면 기준 커버리지 (벽·천장·바닥·계단 조각) — LiDAR 메시가 있을 때만
+  const covSurfaceTotal = cov ? Math.max(0, Number(cov.surfaceTotal) || 0) : 0;
+  const covSurfaceCovered = cov ? Math.min(covSurfaceTotal, Math.max(0, Number(cov.surfaceCovered) || 0)) : 0;
+  const covSurfacePct = covSurfaceTotal > 0 ? Math.round((covSurfaceCovered / covSurfaceTotal) * 100) : 0;
   const showCoverageCard = covVisited > 0 && covTotal > 0;
   const savedChips: string[] = [];
   if (stopResult?.worldMap) savedChips.push('공간지도');
@@ -695,9 +699,9 @@ export function WalkScanModal({ onClose, roomSummary, onMakeRoadview }: Props) {
               ) : null}
               <Text style={styles.sheetTitle}>시작 지점에 서서 [스캔 시작]</Text>
               <Text style={styles.sheetText}>
-                현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 노란 막이 덮인 곳으로 가 화면을 비추면
-                ‘잠깐 멈추세요’가 뜨고 그 방향을 알아서 찍어요. 다 찍은 방향은 막이 걷혀 카메라 화면이 그대로 보여요.
-                지하부터 위층까지 이어 걸어도 장수 상한 없이 계속 모아요 — 다 찍으면 [스캔 끝내기]를 누르면 돼요.
+                {caps.lidarMeshSupported
+                  ? '현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 비춘 벽·천장·바닥·계단 조각이 초록(라임)으로 차오르고, 아직 안 본 곳이 남아 있으면 ‘잠깐 멈추세요’ · ‘오른쪽으로 N°’ 로 알려 줘요. 다 찍은 곳은 막이 걷혀 카메라 화면이 그대로 보이고, 다 찍으면 [스캔 끝내기]를 누르면 돼요.'
+                  : '현관이나 시작 지점에서 시작해 문을 지나 계단까지 천천히 걸어 다니세요. 노란 막이 덮인 곳으로 가 화면을 비추면 ‘잠깐 멈추세요’가 뜨고 그 방향을 알아서 찍어요. 다 찍은 방향은 막이 걷혀 카메라 화면이 그대로 보여요. 지하부터 위층까지 이어 걸어도 장수 상한 없이 계속 모아요 — 다 찍으면 [스캔 끝내기]를 누르면 돼요.'}
               </Text>
               {hasUltraWide ? (
                 <Text style={styles.lensHint}>
@@ -967,6 +971,7 @@ export function WalkScanModal({ onClose, roomSummary, onMakeRoadview }: Props) {
                     </View>
                     <Text style={styles.confirmCardSub}>
                       구역 {covComplete}/{covVisited} · 방향 {covFilled}/{covTotal}
+                      {covSurfaceTotal > 0 ? ` · 표면 ${covSurfacePct}%` : ''}
                     </Text>
                   </View>
                 ) : null}

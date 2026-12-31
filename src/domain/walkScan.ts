@@ -759,6 +759,9 @@ export interface WalkScanCoverage {
   cellsComplete?: number;
   sectorsFilled?: number;
   sectorsTotal?: number;
+  /** 빌드 33 · 표면 기준 커버리지 — 찍을 대상 표면 조각 수 · 기준을 채운 조각 수 (LiDAR 메시가 있을 때만) */
+  surfaceTotal?: number;
+  surfaceCovered?: number;
 }
 
 /** 모은 프레임 요약 — 네이티브 stopWalk 결과 중 화면·재시도에 쓰는 필드 */
@@ -857,6 +860,8 @@ export function deserializeWalkSavedScan(raw: string | null | undefined, now: nu
         cellsComplete: coverageNum(rawCoverage.cellsComplete),
         sectorsFilled: coverageNum(rawCoverage.sectorsFilled),
         sectorsTotal: coverageNum(rawCoverage.sectorsTotal),
+        surfaceTotal: coverageNum(rawCoverage.surfaceTotal),
+        surfaceCovered: coverageNum(rawCoverage.surfaceCovered),
       }
     : undefined;
   const jobId = typeof p.jobId === 'string' && /^[0-9a-f]{24}$/.test(p.jobId) ? p.jobId : null;
@@ -966,7 +971,14 @@ export function nextCoverageSector(
 
 /** 스캔 결과의 커버리지 요약 → '360° 다 찍은 구역 2/3 · 방향 28/36' (없으면 '') */
 export function walkCoverageSummary(
-  coverage?: { cellsVisited?: number; cellsComplete?: number; sectorsFilled?: number; sectorsTotal?: number } | null,
+  coverage?: {
+    cellsVisited?: number;
+    cellsComplete?: number;
+    sectorsFilled?: number;
+    sectorsTotal?: number;
+    surfaceTotal?: number;
+    surfaceCovered?: number;
+  } | null,
 ): string {
   if (!coverage) return '';
   const visited = Math.max(0, Number(coverage.cellsVisited) || 0);
@@ -976,6 +988,12 @@ export function walkCoverageSummary(
   const total = Math.max(0, Number(coverage.sectorsTotal) || 0);
   const parts = [`360° 다 찍은 구역 ${complete}/${visited}`];
   if (total > 0) parts.push(`방향 ${filled}/${total}`);
+  // 빌드 33 · 표면 기준 커버리지 (벽·천장·바닥·계단 조각)
+  const surfaceTotal = Math.max(0, Number(coverage.surfaceTotal) || 0);
+  if (surfaceTotal > 0) {
+    const surfaceCovered = Math.min(surfaceTotal, Math.max(0, Number(coverage.surfaceCovered) || 0));
+    parts.push(`표면 ${surfaceCovered}/${surfaceTotal}칸 (${Math.round((surfaceCovered / surfaceTotal) * 100)}%)`);
+  }
   return parts.join(' · ');
 }
 

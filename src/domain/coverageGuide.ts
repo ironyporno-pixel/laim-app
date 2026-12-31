@@ -65,6 +65,20 @@ export interface CoverageGuideSample {
   detailPitch?: number;
   /** 빌드 26+ · 지금 카메라 위아래 기울기 (도, + 위) */
   pitch?: number;
+  /** 빌드 33 · 표면 기준 커버리지 — 벽·천장·바닥·계단 조각이 화각·입사각·거리 안에 들어왔을 때만 "찍힘" */
+  surfaceMode?: boolean;
+  /** 찍을 대상 표면 조각 수 (전체) */
+  surfaceTotal?: number;
+  /** 기준을 채운 조각 수 */
+  surfaceCovered?: number;
+  /** 아직 못 찍은 조각 수 */
+  surfacePending?: number;
+  /** 가장 가까운 '안 본 조각'까지 회전각 (오른쪽 +, 도) — 닿는 곳이 없으면 없음 */
+  surfaceYaw?: number;
+  /** 그 조각을 보려면 들어야 하는 위아래 기울기 (도, + 위) */
+  surfacePitch?: number;
+  /** 그 조각까지 거리 (m) */
+  surfaceDist?: number;
 }
 
 export interface CoveragePromptState {
@@ -150,32 +164,32 @@ export function coverageZoneLabel(level: number): string {
 }
 
 /* ───────────────────── 표면(LiDAR 메시) 판정 등급 — 빌드 26+ Swift 와 같은 규칙 ─────────────────────
- *  · detail : 높이 단차 ≥ 6cm (간접등 단차·선반·문틀) · 법선 꺽임 ≥ 30° (모서리) · 경계 모서리 · 구멍(가구 뒤·틈새)
- *  · skip   : 평평한 천장 — 한 번 훑으면 넘어간다
- *  · normal : 그 밖의 평평한 벽·바닥 — 한 장이면 된다
- *  등급별로 "찍었다" 고 인정하는 프레임 수·각도·거리 기준도 함께 둔다 (Swift WalkSurfaceCoverage 와 같은 값).
- *  빌드 32 (대표님 "안 잡히는 부분이 많아") — detail 52°·2.4m·1프레임, normal 70°·4.5m, skip 80°·6m 로 완화.
+ *  빌드 33 (대표님 2026-12-31 18:2x "천장이랑 바닥이랑 계단까지 다 해서 그렇게 짜자") 재설계:
+ *   · 카메라 위치·방향(2m 칸 × 12방향)을 세지 않고 **표면 조각 하나하나**가 카메라 화각 안에
+ *     · 충분히 곧은 입사각 · 가까운 거리 · 가림 없이 들어왔을 때만 "찍힘"으로 센다.
+ *  · detail : 높이 단차 ≥ 6cm (간접등 단차·선반·계단 단) · 법선 꺽임 ≥ 30° (벽 모서리·벽-바닥 경계) · 경계·구멍
+ *  · normal : 평평한 벽 · 바닥 · 천장 (빌드 33 부터 천장도 skip 없이 찍을 대상)
+ *  등급별로 "찍었다" 고 인정하는 프레임 수·각도·거리 기준도 함께 둔다 (Swift WalkCoverageRules 와 같은 값).
  */
-export type CoverageGrade = 'detail' | 'normal' | 'skip';
+export type CoverageGrade = 'detail' | 'normal';
 
 export interface SurfaceSample {
   heightStepM: number;
   normalBendDeg: number;
   edge: boolean;
   hole: boolean;
+  /** 천장도 normal 등급으로 찍을 대상이 됐다 (빌드 33 — 예전엔 skip) */
   ceiling: boolean;
 }
 
 export function gradeSurface(s: SurfaceSample): CoverageGrade {
   if (s.heightStepM >= 0.06 || s.normalBendDeg >= 30 || s.edge || s.hole) return 'detail';
-  if (s.ceiling) return 'skip';
   return 'normal';
 }
 
 export const SURFACE_GRADE_RULES: Record<CoverageGrade, { frames: number; maxAngleDeg: number; maxDistM: number }> = {
   detail: { frames: 1, maxAngleDeg: 52, maxDistM: 2.4 },
   normal: { frames: 1, maxAngleDeg: 70, maxDistM: 4.5 },
-  skip: { frames: 1, maxAngleDeg: 80, maxDistM: 6 },
 };
 
 /**
@@ -186,6 +200,27 @@ export const SURFACE_GRADE_RULES: Record<CoverageGrade, { frames: number; maxAng
  */
 export const STAIR_DETAIL_RELAX = { maxAngleDeg: 65, maxDistM: 3.2 } as const;
 
+/**
+ * 빌드 33 · 계단 단(디딤판)으로 보는 높이 차 — 이 조각은 계단 완화 기준(65° · 3.2m)을 쓴다
+ * (Swift `WalkCoverageRules.stairTreadMinM · stairTreadMaxM` 과 같은 값)
+ */
+export const STAIR_TREAD_STEP = { minM: 0.08, maxM: 0.3 } as const;
+
+/**
+ * 빌드 33 · 갱신 속도 값 미러 — Swift `WalkCoverageRules` · `WalkCoverageOverlay` 와 같은 값.
+ * (전: 보임 검사 0.12초마다 640개 라운드로빈 + 표시 재생성 0.3초 → 8,000조각이면 한 바퀴 1.5초 + 0.3초)
+ */
+export const COVERAGE_TIMING = {
+  visibilityIntervalS: 0.06,
+  ingestIntervalS: 0.1,
+  ingestFaceBudget: 12000,
+  featureIntervalS: 0.05,
+  featureBudget: 3000,
+  targetIntervalS: 0.2,
+  overlayRebuildIntervalS: 0.12,
+  maxFillQuads: 10000,
+} as const;
+
 /** 이 표면 조각을 등급 기준으로 "찍었다" 고 볼 수 있는지 (본 횟수 · 가장 잘 본 입사각 · 가장 가까운 거리)
  *  · opts.stair 가 true 면 detail 조각에만 계단 완화 기준(65° · 3.2m)을 쓴다 */
 export function surfaceCovered(
@@ -194,6 +229,7 @@ export function surfaceCovered(
   opts?: { stair?: boolean },
 ): boolean {
   const r = SURFACE_GRADE_RULES[grade];
+  if (!r) return false;
   if (!obs || obs.frames < r.frames) return false;
   const stairRelax = !!opts?.stair && grade === 'detail';
   const maxAngle = stairRelax ? STAIR_DETAIL_RELAX.maxAngleDeg : r.maxAngleDeg;
@@ -206,24 +242,21 @@ export function surfaceCovered(
 /** 표면 조각 목록 요약 → 아직 못 찍은 디테일·보통 개수 */
 export function summarizeSurfaces(
   list: { grade: CoverageGrade; covered: boolean }[],
-): { detailPending: number; normalPending: number; detailTotal: number; normalTotal: number; skipTotal: number } {
+): { detailPending: number; normalPending: number; detailTotal: number; normalTotal: number } {
   let detailPending = 0;
   let normalPending = 0;
   let detailTotal = 0;
   let normalTotal = 0;
-  let skipTotal = 0;
   for (const it of Array.isArray(list) ? list : []) {
     if (it.grade === 'detail') {
       detailTotal += 1;
       if (!it.covered) detailPending += 1;
-    } else if (it.grade === 'normal') {
+    } else {
       normalTotal += 1;
       if (!it.covered) normalPending += 1;
-    } else {
-      skipTotal += 1;
     }
   }
-  return { detailPending, normalPending, detailTotal, normalTotal, skipTotal };
+  return { detailPending, normalPending, detailTotal, normalTotal };
 }
 
 /* ───────────────────── 안내 상태 판정 ───────────────────── */
@@ -253,10 +286,14 @@ export function judgeCoveragePrompt(
   now: number,
   prev: CoveragePromptState,
 ): { prompt: CoveragePrompt | null; state: CoveragePromptState } {
-  const total = sample.total > 0 ? sample.total : 12;
-  const remaining = Math.max(0, total - (Number(sample.filled) || 0));
   // 빌드 27: 초광각·줌 카메라 모드 — AR 위치 추적 대신 자이로 방향만으로 360° 한 칸을 채운다
   const isMotion = !sample.ar && sample.motion === true;
+  // 빌드 33 · 표면 기준 커버리지 (벽·천장·바닥·계단 조각) — 12방향/위치 칸 대신 아직 안 본 조각을 가리킨다
+  const surfaceTotal = Math.max(0, Math.round(Number(sample.surfaceTotal) || 0));
+  const surfacePending = Math.max(0, Math.round(Number(sample.surfacePending) || 0));
+  const surfaceMode = !isMotion && sample.ar !== false && sample.surfaceMode === true && surfaceTotal > 0;
+  const total = surfaceMode ? surfaceTotal : sample.total > 0 ? sample.total : 12;
+  const remaining = surfaceMode ? surfacePending : Math.max(0, total - (Number(sample.filled) || 0));
   const zoneLabel = isMotion ? '360° 한 바퀴' : coverageZoneLabel(sample.level);
   const next: CoveragePromptState = { ...prev };
 
@@ -321,6 +358,62 @@ export function judgeCoveragePrompt(
     };
   } else if (sample.hint === 'slow_down') {
     cand = { kind: 'warning', title: '천천히 걸어가요', sub: '조금 빠르면 사진이 흐려져요', arrow: null, arrowDeg: 0, urgent: true };
+  } else if (surfaceMode) {
+    // 빌드 33 · 표면 기준 — 벽·천장·바닥·계단 조각 중 아직 화각·입사각 안에 안 들어온 곳을 가리킨다
+    if (now < next.stairsUntil) {
+      cand = {
+        kind: 'stairs',
+        title: '계단이에요',
+        sub: '계단참에서 위·아래를 한 번씩 비춰 보세요',
+        arrow: 'up',
+        arrowDeg: 0,
+        urgent: true,
+      };
+    } else {
+      const sy = sample.surfaceYaw;
+      const upHint = (sample.surfacePitch ?? 0) >= COVERAGE_PITCH_UP_DEG ? ' · 위로 들고' : '';
+      if (surfacePending > 0 && typeof sy === 'number' && Number.isFinite(sy)) {
+        if (Math.abs(sy) <= COVERAGE_ALIGN_DEG) {
+          cand = {
+            kind: 'pause',
+            title: '잠깐 멈추세요',
+            sub: `아직 안 본 곳 ${surfacePending}칸${upHint}`,
+            arrow: upHint ? 'up' : null,
+            arrowDeg: 0,
+            urgent: true,
+          };
+        } else {
+          const right = sy > 0;
+          cand = {
+            kind: 'detail',
+            title: `${right ? '오른쪽' : '왼쪽'}으로 ${roundCoverageDeg(sy)}°`,
+            sub: `아직 안 본 곳 ${surfacePending}칸${upHint}`,
+            arrow: right ? 'right' : 'left',
+            arrowDeg: sy,
+            urgent: false,
+          };
+        }
+      } else if (surfacePending > 0) {
+        // 지금 닿는 곳엔 안 본 조각이 없다 — 걸어가서 이어 찍는다
+        cand = {
+          kind: 'move',
+          title: '앞으로 걸어가세요',
+          sub: '아직 안 본 곳이 남아 있어요',
+          arrow: 'up',
+          arrowDeg: 0,
+          urgent: false,
+        };
+      } else {
+        cand = {
+          kind: 'done',
+          title: '이 공간을 다 찍었어요',
+          sub: '안 본 곳 없이 다 채웠어요 — 스캔 끝내기',
+          arrow: null,
+          arrowDeg: 0,
+          urgent: false,
+        };
+      }
+    }
   } else if (
     !isMotion &&
     typeof sample.detailPending === 'number' &&

@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import {
   COVERAGE_CAPTURED_MS,
   COVERAGE_DETAIL_MS,
+  COVERAGE_TIMING,
   STAIR_DETAIL_RELAX,
+  STAIR_TREAD_STEP,
   SURFACE_GRADE_RULES,
   coverageZoneLabel,
   floorFromLevel,
@@ -110,11 +112,14 @@ test('층·구역 이름', () => {
   assert.equal(coverageZoneLabel(-4), '지하 2층 구역');
 });
 
-test('표면 등급 — 단차·모서리·구멍은 detail, 평평한 천장은 skip', () => {
+test('표면 등급 (빌드 33) — 단차·모서리·구멍은 detail, 천장도 skip 없이 normal 로 찍을 대상', () => {
   assert.equal(gradeSurface({ heightStepM: 0.1, normalBendDeg: 0, edge: false, hole: false, ceiling: false }), 'detail');
   assert.equal(gradeSurface({ heightStepM: 0, normalBendDeg: 35, edge: false, hole: false, ceiling: false }), 'detail');
   assert.equal(gradeSurface({ heightStepM: 0, normalBendDeg: 0, edge: true, hole: false, ceiling: false }), 'detail');
-  assert.equal(gradeSurface({ heightStepM: 0, normalBendDeg: 0, edge: false, hole: false, ceiling: true }), 'skip');
+  // 빌드 33 · 대표님 "천장이랑 바닥이랑 계단까지 다 해서" — 천장도 normal 등급으로 센다 (예전엔 skip)
+  assert.equal(gradeSurface({ heightStepM: 0, normalBendDeg: 0, edge: false, hole: false, ceiling: true }), 'normal');
+  // 천장이라도 단차(간접등 단차)·꺾임이 있으면 detail
+  assert.equal(gradeSurface({ heightStepM: 0.1, normalBendDeg: 0, edge: false, hole: false, ceiling: true }), 'detail');
   assert.equal(gradeSurface({ heightStepM: 0, normalBendDeg: 5, edge: false, hole: false, ceiling: false }), 'normal');
   assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 20, minDistM: 1.5 }), true);
   assert.equal(surfaceCovered('detail', { frames: 0, bestAngleDeg: 10, minDistM: 1 }), false);
@@ -124,13 +129,14 @@ test('표면 등급 — 단차·모서리·구멍은 detail, 평평한 천장은
   assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 70, minDistM: 4.5 }), true);
   assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 70.5, minDistM: 1.0 }), false);
   assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 20, minDistM: 4.51 }), false);
-  assert.equal(surfaceCovered('skip', { frames: 1, bestAngleDeg: 80, minDistM: 6 }), true);
-  assert.equal(surfaceCovered('skip', { frames: 1, bestAngleDeg: 70, minDistM: 5 }), true);
+  // 빌드 33 · skip 등급 제거 — 천장은 normal 기준(70°·4.5m)으로 본다
+  assert.equal(SURFACE_GRADE_RULES.skip, undefined);
+  assert.deepEqual(Object.keys(SURFACE_GRADE_RULES).sort(), ['detail', 'normal']);
   assert.deepEqual(SURFACE_GRADE_RULES.detail, { frames: 1, maxAngleDeg: 52, maxDistM: 2.4 });
   assert.deepEqual(SURFACE_GRADE_RULES.normal, { frames: 1, maxAngleDeg: 70, maxDistM: 4.5 });
   assert.deepEqual(
-    summarizeSurfaces([{ grade: 'detail', covered: false }, { grade: 'detail', covered: true }, { grade: 'skip', covered: true }]),
-    { detailPending: 1, normalPending: 0, detailTotal: 2, normalTotal: 0, skipTotal: 1 },
+    summarizeSurfaces([{ grade: 'detail', covered: false }, { grade: 'detail', covered: true }, { grade: 'normal', covered: true }]),
+    { detailPending: 1, normalPending: 0, detailTotal: 2, normalTotal: 1 },
   );
 });
 
@@ -147,10 +153,11 @@ test('빌드 32 계단 구역 완화 — 단·디딤판(detail)은 위에서 내
   assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 65, minDistM: 3.2 }, { stair: true }), true);
   assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 65.5, minDistM: 1.5 }, { stair: true }), false);
   assert.equal(surfaceCovered('detail', { frames: 1, bestAngleDeg: 30, minDistM: 3.21 }, { stair: true }), false);
-  // 계단 완화는 detail 에만 — normal·skip 기준은 바뀌지 않는다
+  // 계단 완화는 detail 에만 — normal 기준은 바뀌지 않는다
   assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 65, minDistM: 4.0 }), true);
   assert.equal(surfaceCovered('normal', { frames: 1, bestAngleDeg: 71, minDistM: 1.0 }, { stair: true }), false);
-  assert.equal(surfaceCovered('skip', { frames: 1, bestAngleDeg: 85, minDistM: 4.0 }, { stair: true }), false);
+  // 빌드 33 · 계단 단(높이 단차 8~30cm) 상수 미러
+  assert.deepEqual(STAIR_TREAD_STEP, { minM: 0.08, maxM: 0.3 });
 });
 
 /* ───────────── 빌드 27: 0.5× 초광각·줌 — 자이로 방향(360° 한 바퀴) 커버리지 가이드 ───────────── */
@@ -239,4 +246,85 @@ test('빌드 27 초광각 방향 모드 — 위치·계단·디테일 안내는 
   r = judgeCoveragePrompt(motionSample({ hint: 'motion_limited' }), 3, 3000, initialCoveragePromptState());
   assert.equal(r.prompt.kind, 'warning');
   assert.match(r.prompt.sub, /방향 센서/);
+});
+
+/* ───────────── 빌드 33: 표면 기준 커버리지 — 벽·천장·바닥·계단 조각이 기준 ───────────── */
+
+function surfaceSample(over) {
+  return sample({
+    surfaceMode: true,
+    surfaceTotal: 800,
+    surfaceCovered: 500,
+    surfacePending: 300,
+    surfaceYaw: 35,
+    surfacePitch: 0,
+    surfaceDist: 1.8,
+    // 12방향/위치 칸 값은 엉뚱하게 둬도 표면 모드가 이긴다 (단순 카운트를 쓰지 않는다)
+    cellComplete: true,
+    filled: 12,
+    hint: 'move_next',
+    ...over,
+  });
+}
+
+test('빌드 33 표면 모드 — 안 본 조각이 남아 있으면 방향 안내, 칸 완료(cellComplete)는 무시', () => {
+  const st = initialCoveragePromptState();
+  const r = judgeCoveragePrompt(surfaceSample({ surfaceYaw: 35 }), 3, 1000, st);
+  assert.equal(r.prompt.kind, 'detail');
+  assert.equal(r.prompt.title, '오른쪽으로 35°');
+  assert.equal(r.prompt.arrow, 'right');
+  assert.equal(r.prompt.remaining, 300);
+  assert.equal(r.prompt.total, 800);
+  assert.match(r.prompt.sub, /아직 안 본 곳 300칸/);
+  // 15° 안이면 잠깐 멈추세요 · 위로 들어야 하면 '위로 들고' + 위 화살표
+  const p = judgeCoveragePrompt(surfaceSample({ surfaceYaw: -8, surfacePitch: 24 }), 3, 1000, initialCoveragePromptState());
+  assert.equal(p.prompt.kind, 'pause');
+  assert.equal(p.prompt.title, '잠깐 멈추세요');
+  assert.equal(p.prompt.arrow, 'up');
+  assert.match(p.prompt.sub, /위로 들고/);
+});
+
+test('빌드 33 표면 모드 — 닿는 안 본 조각이 없으면 이동, 남은 조각 0이면 다 찍었어요', () => {
+  const st = initialCoveragePromptState();
+  const move = judgeCoveragePrompt(surfaceSample({ surfaceYaw: undefined, surfacePending: 120 }), 3, 1000, st);
+  assert.equal(move.prompt.kind, 'move');
+  assert.equal(move.prompt.title, '앞으로 걸어가세요');
+  const done = judgeCoveragePrompt(surfaceSample({ surfacePending: 0, surfaceCovered: 800, surfaceYaw: undefined }), 3, 1000, st);
+  assert.equal(done.prompt.kind, 'done');
+  assert.match(done.prompt.title, /다 찍었어요/);
+  assert.equal(done.prompt.remaining, 0);
+});
+
+test('빌드 33 표면 모드 — 잠깐 멈추세요 상태에서 장수가 늘면 찍었어요, 계단은 계단 안내', () => {
+  let st = initialCoveragePromptState();
+  const pause = surfaceSample({ surfaceYaw: 5, cellComplete: false });
+  let r = judgeCoveragePrompt(pause, 10, 1000, st);
+  assert.equal(r.prompt.kind, 'pause');
+  st = r.state;
+  r = judgeCoveragePrompt(pause, 11, 1300, st);
+  assert.equal(r.prompt.kind, 'captured');
+  assert.equal(r.prompt.title, '찍었어요');
+  // 계단(level 변화)이면 표면 안내보다 계단 안내가 먼저
+  let s2 = initialCoveragePromptState();
+  s2.lastCount = 5;
+  r = judgeCoveragePrompt(surfaceSample({ level: 2, cellsVisited: 2, surfaceYaw: 40 }), 5, 2000, s2);
+  assert.equal(r.prompt.kind, 'stairs');
+});
+
+test('빌드 33 표면 모드 — 규칙 값 미러(COVERAGE_TIMING)와 계단 완화 상한', () => {
+  assert.deepEqual(COVERAGE_TIMING, {
+    visibilityIntervalS: 0.06,
+    ingestIntervalS: 0.1,
+    ingestFaceBudget: 12000,
+    featureIntervalS: 0.05,
+    featureBudget: 3000,
+    targetIntervalS: 0.2,
+    overlayRebuildIntervalS: 0.12,
+    maxFillQuads: 10000,
+  });
+  // 반응 지연 예산: 보임 검사 0.06 + 표시 재생성 0.12 = 0.18초 (전: 0.12×ceil(8000/640) + 0.3 = 1.8초)
+  const before = 0.12 * Math.ceil(8000 / 640) + 0.3;
+  const after = COVERAGE_TIMING.visibilityIntervalS + COVERAGE_TIMING.overlayRebuildIntervalS;
+  assert.ok(after <= 0.2, `after ${after} ≤ 0.2초`);
+  assert.ok(before / after >= 8, `${before.toFixed(2)}초 → ${after}초 (${(before / after).toFixed(1)}배)`);
 });

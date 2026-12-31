@@ -128,6 +128,20 @@ export interface WalkGuideEvent {
   detailPitch?: number;
   /** 빌드 26+ · 감지된 계단 구역 수 */
   stairs?: number;
+  /** 빌드 33 · 표면 기준 커버리지 — 벽·천장·바닥·계단 조각이 화각·입사각·거리 안에 들어왔을 때만 "찍힘" */
+  surfaceMode?: boolean;
+  /** 찍을 대상 표면 조각 수 (전체) */
+  surfaceTotal?: number;
+  /** 기준을 채운 조각 수 */
+  surfaceCovered?: number;
+  /** 아직 못 찍은 조각 수 */
+  surfacePending?: number;
+  /** 가장 가까운 '안 본 조각'까지 회전각 (오른쪽 +, 도) — 닿는 곳이 없으면 없음 */
+  surfaceYaw?: number;
+  /** 그 조각을 보려면 들어야 하는 위아래 기울기 (도, + 위) */
+  surfacePitch?: number;
+  /** 그 조각까지 거리 (m) */
+  surfaceDist?: number;
 }
 
 export interface WalkCoverageSummary {
@@ -135,6 +149,9 @@ export interface WalkCoverageSummary {
   cellsComplete: number;
   sectorsFilled: number;
   sectorsTotal: number;
+  /** 빌드 33 · 표면 기준 커버리지 — 찍을 대상 표면 조각 수 · 기준을 채운 조각 수 (LiDAR 메시가 있을 때만) */
+  surfaceTotal?: number;
+  surfaceCovered?: number;
 }
 
 export interface WalkProgressEvent {
