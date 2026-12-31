@@ -45,11 +45,46 @@ export interface PublicProfileReview {
   time: string;
 }
 
+/** 프로필 페이지 v2 — 포트폴리오 항목 1개 (작업자·업체 시공 사례 / 셀프 결과 사진) */
+export interface PublicPortfolioItem {
+  id: string;
+  title: string;
+  caption: string;
+  category: string;
+  imageUrl: string;
+  sortOrder: number;
+  createdAt: number;
+}
+
+/** 셀프 공사 기록 4칸 — 계획 · 기간 · 예산 · 참여 작업자 */
+export interface SelfProjectSummary {
+  plan: string;
+  period: string;
+  budget: string;
+  workers: string;
+}
+
+export const EMPTY_SELF_PROJECT: SelfProjectSummary = { plan: '', period: '', budget: '', workers: '' };
+
+/** 받은 평판 태그 집계 1개 */
+export interface ReviewTagCount {
+  tag: string;
+  count: number;
+}
+
+/** 받은 반응 합계 — 공개 글의 좋아요 · 찜 */
+export interface PublicReactionCounts {
+  helpful: number;
+  scrap: number;
+}
+
 export interface PublicProfileCounts {
   reviews: number;
   jobs: number;
   seekerPosts: number;
   posts: number;
+  /** 포트폴리오 전체 장수 (v2) */
+  portfolio: number;
 }
 
 export interface PublicProfileResponse {
@@ -61,9 +96,20 @@ export interface PublicProfileResponse {
   jobs: Job[];
   seekerPosts: SeekerPost[];
   posts: CommunityPost[];
+  // ── 프로필 페이지 v2 (서버 구버전 응답에는 없을 수 있어 normalize 가 기본값을 채운다) ──
+  coverUrl: string | null;
+  headline: string;
+  specialties: string[];
+  selfProject: SelfProjectSummary;
+  portfolioItems: PublicPortfolioItem[];
+  portfolioOffset: number;
+  portfolioHasMore: boolean;
+  reviewTagCounts: ReviewTagCount[];
+  rating: number | null;
+  reactions: PublicReactionCounts;
 }
 
-export const EMPTY_COUNTS: PublicProfileCounts = { reviews: 0, jobs: 0, seekerPosts: 0, posts: 0 };
+export const EMPTY_COUNTS: PublicProfileCounts = { reviews: 0, jobs: 0, seekerPosts: 0, posts: 0, portfolio: 0 };
 
 /** 공개 프로필 경로 — /api/users/:id 와 같은 id 를 그대로 쓴다 */
 export function profileHref(userId: string): string {
@@ -203,11 +249,73 @@ export function normalizePublicProfile(res: Partial<PublicProfileResponse> | nul
   const seekerPosts = Array.isArray(res.seekerPosts) ? res.seekerPosts : [];
   const posts = Array.isArray(res.posts) ? res.posts : [];
   const c = res.counts;
+  const portfolioItems = Array.isArray(res.portfolioItems) ? res.portfolioItems.filter((x) => x && x.id && x.imageUrl) : [];
   const counts: PublicProfileCounts = {
     reviews: Number(c?.reviews ?? reviews.length),
     jobs: Number(c?.jobs ?? jobs.length),
     seekerPosts: Number(c?.seekerPosts ?? seekerPosts.length),
     posts: Number(c?.posts ?? posts.length),
+    portfolio: Number(c?.portfolio ?? portfolioItems.length),
   };
-  return { ok: true, mine: res.mine === true, profile, counts, reviews, jobs, seekerPosts, posts };
+  const sp = res.selfProject;
+  const selfProject: SelfProjectSummary = {
+    plan: typeof sp?.plan === 'string' ? sp.plan : '',
+    period: typeof sp?.period === 'string' ? sp.period : '',
+    budget: typeof sp?.budget === 'string' ? sp.budget : '',
+    workers: typeof sp?.workers === 'string' ? sp.workers : '',
+  };
+  const tagCounts = Array.isArray(res.reviewTagCounts)
+    ? res.reviewTagCounts
+        .filter((t) => t && typeof t.tag === 'string' && t.tag.trim())
+        .map((t) => ({ tag: t.tag, count: Math.max(0, Number(t.count ?? 0)) }))
+    : [];
+  const ratingRaw = res.rating;
+  const rating = ratingRaw === null || ratingRaw === undefined || !Number.isFinite(Number(ratingRaw)) ? null : Number(ratingRaw);
+  const reactions: PublicReactionCounts = {
+    helpful: Math.max(0, Number(res.reactions?.helpful ?? 0)),
+    scrap: Math.max(0, Number(res.reactions?.scrap ?? 0)),
+  };
+  return {
+    ok: true,
+    mine: res.mine === true,
+    profile,
+    counts,
+    reviews,
+    jobs,
+    seekerPosts,
+    posts,
+    coverUrl: typeof res.coverUrl === 'string' && res.coverUrl.trim() ? res.coverUrl : null,
+    headline: typeof res.headline === 'string' ? res.headline : '',
+    specialties: Array.isArray(res.specialties) ? res.specialties.filter((s): s is string => typeof s === 'string' && !!s.trim()) : [],
+    selfProject,
+    portfolioItems,
+    portfolioOffset: Math.max(0, Number(res.portfolioOffset ?? 0)),
+    portfolioHasMore: res.portfolioHasMore === true,
+    reviewTagCounts: tagCounts,
+    rating,
+    reactions,
+  };
+}
+
+/** 공유 링크 — 라임 웹 공개 프로필 주소 */
+export function profileShareUrl(userId: string): string {
+  return `https://laim.co.kr${profileHref(userId)}`;
+}
+
+/**
+ * 받은 후기 목록에서 태그 집계를 만든다 — 서버(reviewTagCounts)가 없거나 비어 있을 때의 안전망.
+ * 많은 순, 같으면 이름순.
+ */
+export function countReviewTags(reviews: Array<Pick<PublicProfileReview, 'tags'>> | null | undefined): ReviewTagCount[] {
+  const map = new Map<string, number>();
+  for (const r of reviews ?? []) {
+    for (const raw of r?.tags ?? []) {
+      const tag = String(raw ?? '').trim();
+      if (!tag) continue;
+      map.set(tag, (map.get(tag) ?? 0) + 1);
+    }
+  }
+  return Array.from(map.entries())
+    .map(([tag, count]) => ({ tag, count }))
+    .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'ko'));
 }

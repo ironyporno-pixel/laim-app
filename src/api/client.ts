@@ -24,7 +24,11 @@ import type {
   WalletResponse,
 } from '@/domain/siteMoney';
 import type { CommunityApiComment, CommunityApiPost } from '@/domain/community';
-import type { PublicProfileResponse } from '@/domain/publicProfile';
+import type {
+  PublicPortfolioItem,
+  PublicProfileResponse,
+  SelfProjectSummary,
+} from '@/domain/publicProfile';
 import type {
   AlertRule,
   AppNotice,
@@ -724,8 +728,61 @@ export function apiDeleteSeeker(token: string, id: string): Promise<{ ok: true }
 export function apiGetPublicProfile(
   userId: string,
   token?: string | null,
+  opts?: { portfolioOffset?: number; portfolioLimit?: number },
 ): Promise<PublicProfileResponse> {
-  return request(`/users/${encodeURIComponent(userId)}`, { token });
+  const q: string[] = [];
+  if (opts?.portfolioOffset !== undefined) q.push(`portfolioOffset=${Math.max(0, Math.floor(opts.portfolioOffset))}`);
+  if (opts?.portfolioLimit !== undefined) q.push(`portfolioLimit=${Math.max(1, Math.floor(opts.portfolioLimit))}`);
+  return request(`/users/${encodeURIComponent(userId)}${q.length ? `?${q.join('&')}` : ''}`, { token });
+}
+
+/* ───────────── 프로필 페이지 v2 — 본인 꾸미기(커버 · 소개 · 시공 분야 · 공사 기록 · 포트폴리오) ───────────── */
+
+export interface ProfilePagePatch {
+  coverUrl?: string | null;
+  headline?: string;
+  specialties?: string[];
+  selfProject?: Partial<SelfProjectSummary> | null;
+}
+
+export interface ProfilePageState {
+  coverUrl: string | null;
+  headline: string;
+  specialties: string[];
+  selfProject: SelfProjectSummary;
+}
+
+/** PATCH /api/me/profile-page — 내 프로필 꾸미기 (보낸 항목만 저장) */
+export function apiUpdateProfilePage(
+  token: string,
+  patch: ProfilePagePatch,
+): Promise<{ ok: true; profilePage: ProfilePageState }> {
+  return request('/me/profile-page', { method: 'PATCH', token, body: patch, timeoutMs: 30000 });
+}
+
+/** POST /api/me/portfolio — 내 포트폴리오 사진 추가 */
+export function apiAddPortfolioItem(
+  token: string,
+  payload: { imageUrl: string; caption?: string; title?: string; category?: string },
+): Promise<{ ok: true; item: PublicPortfolioItem; counts: { portfolio: number } }> {
+  return request('/me/portfolio', { method: 'POST', token, body: payload, timeoutMs: 40000 });
+}
+
+/** PATCH /api/me/portfolio/:id — 내 포트폴리오 항목 수정 (설명·제목·분류·순서·사진) */
+export function apiUpdatePortfolioItem(
+  token: string,
+  id: string,
+  patch: { caption?: string; title?: string; category?: string; sortOrder?: number; imageUrl?: string },
+): Promise<{ ok: true; item: PublicPortfolioItem }> {
+  return request(`/me/portfolio/${encodeURIComponent(id)}`, { method: 'PATCH', token, body: patch, timeoutMs: 40000 });
+}
+
+/** DELETE /api/me/portfolio/:id — 내 포트폴리오 항목 삭제(소프트 삭제) */
+export function apiDeletePortfolioItem(
+  token: string,
+  id: string,
+): Promise<{ ok: true; deleted: true; counts: { portfolio: number } }> {
+  return request(`/me/portfolio/${encodeURIComponent(id)}`, { method: 'DELETE', token });
 }
 
 /* ───────────── 커뮤니티 글 · 댓글 ───────────── */

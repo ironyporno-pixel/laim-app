@@ -82,6 +82,33 @@ function contrast(fgRaw, bgRaw, baseRaw) {
 
 // ───────────────────────── 팔레트 읽기 ─────────────────────────
 
+/** 어두운 유리 화면(홈 캔버스 · 프로필 페이지 v2)이 쓰는 GLASS 팔레트 — 스킨과 무관하게 한 가지 */
+function loadGlassPalette() {
+  const src = fs.readFileSync(path.join(ROOT, 'src/theme/spatial.ts'), 'utf8');
+  const m = /export const GLASS = \{([\s\S]*?)\n\} as const;/.exec(src);
+  if (!m) throw new Error('spatial.ts 에서 GLASS 팔레트를 읽지 못했습니다');
+  const tokens = {};
+  const re = /(\w+):\s*'([^']+)'/g;
+  let t;
+  while ((t = re.exec(m[1]))) tokens[t[1]] = t[2];
+  return tokens;
+}
+
+const GLASS_PALETTE = loadGlassPalette();
+
+/** GLASS 토큰 쌍의 대비 — 반투명은 GLASS.bg 위에 합성해 계산한다 */
+function glassRatio(fgToken, bgToken) {
+  const fg = parseColor(GLASS_PALETTE[fgToken]);
+  const bg = parseColor(GLASS_PALETTE[bgToken]);
+  if (!fg || !bg) return null;
+  return contrast(fg, bg, parseColor(GLASS_PALETTE.bg));
+}
+
+/** 색 토큰 이름 — colors.X 는 X(스킨별), GLASS.X 는 'GLASS.X'(유리 고정 팔레트) */
+function tokenKey(prefix, name) {
+  return prefix === 'GLASS' ? `GLASS.${name}` : name;
+}
+
 function loadPalettes() {
   const src = fs.readFileSync(path.join(ROOT, 'src/theme/tokens.ts'), 'utf8');
   const skins = {};
@@ -185,6 +212,33 @@ const KNOWN_LOW = [
 const paletteFails = [];
 console.log('■ 팔레트 조합 검사 (스킨 ' + SKIN_NAMES.join(' · ') + ')');
 console.log('  ' + '글씨'.padEnd(10) + '바탕'.padEnd(10) + SKIN_NAMES.map((s) => s.padStart(11)).join('') + '  기준');
+// 어두운 유리(GLASS) 화면의 글씨·바탕 쌍 — 스킨과 무관한 고정 팔레트
+const GLASS_PAIRS = [
+  ['text', 'card', AA_TEXT],
+  ['text2', 'card', AA_TEXT],
+  ['text3', 'card', AA_TEXT],
+  ['text4', 'card', AA_TEXT],
+  ['text', 'cardStrong', AA_TEXT],
+  ['text2', 'cardStrong', AA_TEXT],
+  ['text3', 'cardStrong', AA_TEXT],
+  ['text4', 'cardStrong', AA_TEXT],
+  ['text', 'inset', AA_TEXT],
+  ['text2', 'inset', AA_TEXT],
+  ['text3', 'inset', AA_TEXT],
+  ['text4', 'inset', AA_TEXT],
+  ['text', 'bg', AA_TEXT],
+  ['text2', 'bg', AA_TEXT],
+  ['text3', 'bg', AA_TEXT],
+  ['text4', 'bg', AA_TEXT],
+  ['lime', 'card', AA_TEXT],
+  ['lime', 'cardStrong', AA_TEXT],
+  ['lime', 'inset', AA_TEXT],
+  ['lime', 'limeDim', AA_LARGE],
+  ['onLime', 'lime', AA_TEXT],
+  ['danger', 'card', AA_TEXT],
+  ['danger', 'dangerDim', AA_TEXT],
+];
+const glassFails = [];
 for (const [fg, bg, min] of PALETTE_PAIRS) {
   const w = worst(fg, bg);
   const ok = w.min >= min;
@@ -198,6 +252,22 @@ for (const [fg, bg, min] of PALETTE_PAIRS) {
       min.toFixed(1) +
       (ok ? ' ✓' : ' ✗'),
   );
+}
+
+console.log('\n  —— 어두운 유리(GLASS) 고정 팔레트 ——');
+console.log('  ' + '글씨'.padEnd(16) + '바탕'.padEnd(18) + '대비'.padStart(8) + '  기준');
+for (const [fg, bg, min] of GLASS_PAIRS) {
+  const r = glassRatio(fg, bg);
+  const ok = r !== null && r >= min;
+  glassFails.push({ fg, bg, min, r });
+  console.log(
+    '  ' + ('GLASS.' + fg).padEnd(16) + ('GLASS.' + bg).padEnd(18) + fmt(r).padStart(8) + '  ' + min.toFixed(1) + (ok ? ' ✓' : ' ✗'),
+  );
+}
+for (const f of glassFails) {
+  if (f.r === null || f.r < f.min) {
+    paletteFails.push({ fg: `GLASS.${f.fg}`, bg: `GLASS.${f.bg}`, min: f.min, minSkin: 'glass', per: {}, min: f.r ?? 0 });
+  }
 }
 
 console.log('\n  ── 쓰면 안 되는(또는 규격상 그대로 두는) 낮은 대비 조합 참고 ──');
@@ -228,8 +298,11 @@ const DEFAULT_FILES = [
   'src/components/MaterialCounterTool.tsx',
   'src/components/BubbleLevelTool.tsx',
   'src/components/MetalDetectorTool.tsx',
-  // 2026-12-31 다른 회원 공개 프로필 (/user/:id)
+  // 2026-12-31 다른 회원 공개 프로필 (/user/:id) — v2 개인 프로필 페이지(시안 3종)
   'src/components/PublicProfileScreen.tsx',
+  'src/components/profile/ProfileCards.tsx',
+  'src/components/profile/ProfileEditSheet.tsx',
+  'src/components/profile/ProfilePortfolioViewer.tsx',
   'src/app/user/[id].tsx',
   // 32번 현장 출퇴근 지오펜스 알림 도구
   'src/components/GeofenceTool.tsx',
@@ -246,10 +319,10 @@ function parseStyleRules(src) {
     const body = m[2];
     if (!/(backgroundColor|color|fontSize|tintColor|borderColor)/.test(body)) continue;
     const rule = {};
-    let t = /backgroundColor:\s*colors\.(\w+)/.exec(body);
-    if (t) rule.bg = t[1];
-    t = /(?:^|[,\s{])color:\s*colors\.(\w+)/.exec(body);
-    if (t) rule.color = t[1];
+    let t = /backgroundColor:\s*(colors|GLASS)\.(\w+)/.exec(body);
+    if (t) rule.bg = tokenKey(t[1], t[2]);
+    t = /(?:^|[,\s{])color:\s*(colors|GLASS)\.(\w+)/.exec(body);
+    if (t) rule.color = tokenKey(t[1], t[2]);
     t = /fontSize:\s*([\d.]+)/.exec(body);
     if (t) rule.fontSize = +t[1];
     if (rule.bg || rule.color || rule.fontSize) rules[name] = rule;
@@ -260,9 +333,9 @@ function parseStyleRules(src) {
 /** 표현식(style={...} / color={...})에서 colors.X 토큰 나열 (등장 순) */
 function tokensIn(expr) {
   const out = [];
-  const re = /colors\.(\w+)/g;
+  const re = /(colors|GLASS)\.(\w+)/g;
   let m;
-  while ((m = re.exec(expr))) out.push(m[1]);
+  while ((m = re.exec(expr))) out.push(tokenKey(m[1], m[2]));
   return out;
 }
 
@@ -364,13 +437,14 @@ function scanJsx(src, rules) {
         for (const ex of styleExprs) {
           for (const part of splitTop(ex)) {
             const cond = part.includes('&&') || part.includes('?');
-            const ib = /backgroundColor:\s*colors\.(\w+)/.exec(part);
+            const ib = /backgroundColor:\s*(colors|GLASS)\.(\w+)/.exec(part);
             if (ib) {
-              if (cond) bgOn = ib[1];
-              else bgOff = ib[1];
+              const key = tokenKey(ib[1], ib[2]);
+              if (cond) bgOn = key;
+              else bgOff = key;
             }
-            const ic = /(?:^|[,\s{?:(])color:\s*colors\.(\w+)/.exec(part);
-            if (ic) ownColor = ic[1];
+            const ic = /(?:^|[,\s{?:(])color:\s*(colors|GLASS)\.(\w+)/.exec(part);
+            if (ic) ownColor = tokenKey(ic[1], ic[2]);
             const fs2 = /fontSize:\s*([\d.]+)/.exec(part);
             if (fs2) fontSize = Math.max(fontSize, +fs2[1]);
             const refs = [...part.matchAll(/styles\.(\w+)/g)].map((x) => x[1]);
@@ -457,6 +531,19 @@ function checkScreen(relPath) {
     if (!f.bgToken) continue; // 배경 토큰이 없는 곳(카메라 화면 위 흰 글씨 등)은 토큰으로 검사할 수 없어 건너뜀
     rows++;
     const min = f.kind === 'icon' ? AA_ICON : f.fontSize >= 24 ? AA_LARGE : AA_TEXT;
+    const fgGlass = f.colorToken.startsWith('GLASS.');
+    const bgGlass = f.bgToken.startsWith('GLASS.');
+    if (fgGlass || bgGlass) {
+      // 어두운 유리(GLASS) 화면 — 스킨과 무관한 고정 팔레트로 계산한다 (둘 중 하나만 GLASS 면 계산하지 않는다)
+      if (!fgGlass || !bgGlass) continue;
+      const r = glassRatio(f.colorToken.slice(6), f.bgToken.slice(6));
+      if (r === null) continue;
+      if (r < min) {
+        fails.push({ file: relPath, line: f.line, tag: f.tag, color: f.colorToken, bg: f.bgToken, min, minSkin: 'glass', per: {}, min: r });
+        console.log(`  ✗ ${relPath}:${f.line} <${f.tag}> bg=${f.bgToken} color=${f.colorToken}  GLASS ${fmt(r)}  (기준 ${min})`);
+      }
+      continue;
+    }
     const w = worst(f.colorToken, f.bgToken);
     const ok = w.min >= min;
     if (!ok) {

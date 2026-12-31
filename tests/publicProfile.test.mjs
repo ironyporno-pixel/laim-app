@@ -8,6 +8,7 @@ import {
   careerLabel,
   chatPlanForProfile,
   chatRoomIdWithPeer,
+  countReviewTags,
   defaultProfileTab,
   normalizePublicProfile,
   profileHref,
@@ -17,6 +18,7 @@ import {
   profileRouteForJob,
   profileRouteForRoom,
   profileRouteForSeeker,
+  profileShareUrl,
   profileTabs,
   verifiedBadges,
 } from '../src/domain/publicProfile.ts';
@@ -118,10 +120,74 @@ test('normalizePublicProfile — 빠진 배열·카운트를 안전하게 채운
   });
   assert.ok(res);
   assert.equal(res.mine, false);
-  assert.deepEqual(res.counts, { reviews: 1, jobs: 0, seekerPosts: 0, posts: 0 });
+  assert.deepEqual(res.counts, { reviews: 1, jobs: 0, seekerPosts: 0, posts: 0, portfolio: 0 });
   assert.deepEqual(res.jobs, []);
   assert.deepEqual(res.seekerPosts, []);
   assert.deepEqual(res.posts, []);
+  // 프로필 페이지 v2 필드 기본값
+  assert.equal(res.coverUrl, null);
+  assert.equal(res.headline, '');
+  assert.deepEqual(res.specialties, []);
+  assert.deepEqual(res.selfProject, { plan: '', period: '', budget: '', workers: '' });
+  assert.deepEqual(res.portfolioItems, []);
+  assert.equal(res.portfolioOffset, 0);
+  assert.equal(res.portfolioHasMore, false);
+  assert.deepEqual(res.reviewTagCounts, []);
+  assert.equal(res.rating, null);
+  assert.deepEqual(res.reactions, { helpful: 0, scrap: 0 });
+});
+
+test('normalizePublicProfile — v2 필드를 그대로 싣고 이상한 값은 걸러 낸다', () => {
+  const res = normalizePublicProfile({
+    mine: true,
+    profile: { userId: 'seed-u-21', name: '김서윤' },
+    counts: { reviews: 2, portfolio: 3 },
+    coverUrl: 'data:image/jpeg;base64,AAAA',
+    headline: '목공 16년 · 대치동',
+    specialties: ['목공', '', '도배', 3],
+    selfProject: { plan: '2026.04 시작', period: '6주', budget: null, workers: '4명' },
+    portfolioItems: [
+      { id: 'pf_1', title: '', caption: '32평 전체 리모델링', category: '', imageUrl: 'data:image/jpeg;base64,AAAA', sortOrder: 1, createdAt: 1 },
+      { id: '', imageUrl: 'x' },
+      null,
+    ],
+    portfolioOffset: 0,
+    portfolioHasMore: true,
+    reviewTagCounts: [{ tag: '마감이 깔끔해요', count: 4 }, { tag: ' ', count: 1 }],
+    rating: 4.9,
+    reactions: { helpful: 7, scrap: 2 },
+  });
+  assert.ok(res);
+  assert.equal(res.mine, true);
+  assert.equal(res.coverUrl, 'data:image/jpeg;base64,AAAA');
+  assert.equal(res.headline, '목공 16년 · 대치동');
+  assert.deepEqual(res.specialties, ['목공', '도배']);
+  assert.deepEqual(res.selfProject, { plan: '2026.04 시작', period: '6주', budget: '', workers: '4명' });
+  assert.equal(res.portfolioItems.length, 1);
+  assert.equal(res.portfolioItems[0].caption, '32평 전체 리모델링');
+  assert.equal(res.counts.portfolio, 3);
+  assert.equal(res.portfolioHasMore, true);
+  assert.deepEqual(res.reviewTagCounts, [{ tag: '마감이 깔끔해요', count: 4 }]);
+  assert.equal(res.rating, 4.9);
+  assert.deepEqual(res.reactions, { helpful: 7, scrap: 2 });
+});
+
+test('countReviewTags — 후기 목록에서 태그 집계 (많은 순 · 같으면 이름순)', () => {
+  assert.deepEqual(countReviewTags(null), []);
+  const out = countReviewTags([
+    { tags: ['마감이 깔끔해요', '친절해요'] },
+    { tags: ['마감이 깔끔해요', '시간 약속을 잘 지켜요'] },
+    { tags: ['  ', ''] },
+  ]);
+  assert.deepEqual(out[0], { tag: '마감이 깔끔해요', count: 2 });
+  assert.equal(out.length, 3);
+  assert.equal(out[1].count, 1);
+  assert.equal(out[2].count, 1);
+});
+
+test('profileShareUrl — 라임 웹 공개 프로필 주소', () => {
+  assert.equal(profileShareUrl('seed-u-21'), 'https://laim.co.kr/user/seed-u-21');
+  assert.equal(profileShareUrl('a b'), 'https://laim.co.kr/user/a%20b');
 });
 
 test('진입 연결 소스 확인 — 익명 글은 profileRouteForAuthor 를 거치고, 공개 프로필 라우트가 있다', () => {
