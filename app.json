@@ -24,7 +24,9 @@
         "NSLocationAlwaysAndWhenInUseUsageDescription": "등록한 인테리어 현장 반경 안 진입·이탈 시 출근 체크와 작업 일보 알림을 보내기 위해 백그라운드 위치를 사용합니다.",
         "NSLocationAlwaysUsageDescription": "등록한 인테리어 현장 반경 안 진입·이탈 시 출근 체크와 작업 일보 알림을 보내기 위해 백그라운드 위치를 사용합니다.",
         "UIBackgroundModes": [
-          "location"
+          "location",
+          "fetch",
+          "audio"
         ],
         "CFBundleDevelopmentRegion": "ko",
         "CFBundleLocalizations": [
