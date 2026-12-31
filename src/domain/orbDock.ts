@@ -35,20 +35,23 @@ export const TAB_LABELS: Record<LaimTabName, string> = {
 };
 
 /**
- * 도크 4탭 크기 토큰 (`IMG_5392` — 5칸이 되며 탭 한 칸이 넓어져 아이콘·라벨을 키웠다)
- *  · 아이콘 22 · 라벨 10.5 · 아이콘–라벨 간격 2
+ * 도크 4탭 크기 토큰 (2027-01-01 대표님 `IMG_5404` — "아이콘도 너무커서 / 도크에 다")
+ *  · 아이콘 18 · 라벨 10(lineHeight 13) · 아이콘–라벨 간격 2 — 62pt 유리 알약 안에서 여백이 숨 쉰다
  */
 export const DOCK_METRICS = {
-  labelSize: 10.5,
+  labelSize: 10,
   labelLineHeight: 13,
-  iconSize: 21,
+  iconSize: 18,
   iconGap: 2,
 } as const;
 
 /**
- * 오브 · 언더라인 · 글로우 크기 (단위 pt)
+ * 오브 · 인디케이터 점 · 글로우 크기 (단위 pt)
  *  · 오브 지름 62 · 도크 윗선 위로 17 솟는다 (도크 높이 62 기준 — `IMG_5392` 비율)
  *  · 스크롤로 도크가 줄면(compact 50) 오브는 48 로 줄며 8 만큼만 솟는다 — 48 미만으로는 줄이지 않는다
+ *  · 스크롤 축소(62→50) 때는 도크 안 콘텐츠(아이콘·라벨·배지·점)도 50/62 비율로 함께 줄어
+ *    알약·오브·콘텐츠가 한 몸처럼 작아진다 (2027-01-01 대표님 "도크가 작아저 / 아니 비율대로")
+ *  · 활성 탭 점은 4×4 — 도크 바닥 테두리에 걸치지 않게 안쪽 바닥에서 9.5pt(축소 7.5pt) 위에 뜬다
  */
 export const ORB_METRICS = {
   size: 62,
@@ -57,10 +60,10 @@ export const ORB_METRICS = {
   miniRise: 8,
   /** 오브 자리(5칸 중 가운데) 너비 */
   slotWidth: 72,
-  /** 활성 탭 아래 작은 라임 점 (지름 5 · 막대·알약 풍선 없음 — 2026-12-31 대표님 "원래있던 점이 더 예뻐") */
-  dotSize: 5,
-  /** 도크 안쪽(테두리 제외) 바닥에서 점 아래 모서리까지 — 라벨 아래 6pt 자리(dotSlot)의 가운데에 온다 */
-  dotBottom: 7.5,
+  /** 활성 탭 아래 작은 라임 점 (지름 4 · 막대·알약 풍선 없음 — 2027-01-01 대표님 정확 수치 4×4) */
+  dotSize: 4,
+  /** 도크 안쪽(테두리 제외) 바닥에서 점 아래 모서리까지 — 펴짐 9.5 · 축소(0.806배) 약 7.5 */
+  dotBottom: 9.5,
   /** 오브 둘레의 호흡 글로우 — 방사형 그라디언트 PNG 지름 (가장자리 alpha 0) */
   haloSize: 108,
   /** 스크롤 축소: 도크 높이 62 → 50 (48 미만 금지) */
@@ -68,6 +71,9 @@ export const ORB_METRICS = {
   expandedHeight: 62,
   minHeight: 48,
 } as const;
+
+/** 스크롤 축소 때 도크 안 콘텐츠(아이콘·라벨·배지·점)가 함께 줄어드는 비율 — 도크 높이 비 50 / 62 ≈ 0.806 */
+export const DOCK_COMPACT_SCALE = ORB_METRICS.compactHeight / ORB_METRICS.expandedHeight;
 
 /** 스크롤 축소/복원 문턱 — 아래로 30 넘게 내리면 줄이고, 10 아래로 올리면 되돌린다 */
 export const DOCK_SHRINK = {
@@ -85,12 +91,10 @@ export const DOCK_TAB_CELL = {
   labelH: DOCK_METRICS.labelLineHeight,
   /** 라벨 아래 활성 점이 들어가는 자리 높이 */
   dotSlotH: 6,
-  /** 도크가 50 으로 줄 때 점이 함께 올라오는 거리 (점 자리 중심 유지) */
-  dotLiftCompact: 6,
   /** 도크 테두리 두께 */
   border: 1,
-  /** 활성 점 받침 지름 — 도크 바탕색 원 위에 5×5 점이 얹힌다 */
-  backingSize: 9,
+  /** 활성 점 받침 지름 — 도크 바탕색 원 위에 4×4 점이 얹힌다 */
+  backingSize: 8,
 } as const;
 
 /** 도크 안쪽(테두리 제외) 높이 */
@@ -106,10 +110,35 @@ export function dockDotSlotCenterY(compact: boolean): number {
   return top + c.iconWrapH + c.gap + c.labelH + c.gap + c.dotSlotH / 2;
 }
 
-/** 활성 점의 세로 중심 — 도크 안쪽 바닥에서 dotBottom 만큼 띄운 위치 (축소 시 dotLiftCompact 만큼 내려온다) */
+/** 도크 탭 콘텐츠(아이콘·라벨·점 자리) 높이 — 펴짐 기준 */
+export const DOCK_TAB_CONTENT_H = DOCK_TAB_CELL.iconWrapH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.labelH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.dotSlotH;
+
+/** 점 자리 가운데의 도크 안쪽 세로 중심에서의 오프셋 (펴짐 기준 18.5 — 콘텐츠가 가운데 정렬이라 내려간 거리) */
+export const DOCK_DOT_SLOT_OFFSET = dockDotSlotCenterY(false) - dockInnerHeight(false) / 2;
+
+/** 스크롤 축소 때 콘텐츠가 줄어드는 배율 — TabBar 의 scale·점 translateY 가 같은 값을 쓴다 */
+export function dockContentScale(compact: boolean): number {
+  return compact ? DOCK_COMPACT_SCALE : 1;
+}
+
+/** 활성 점의 세로 중심(도크 안쪽, 위→아래) — 콘텐츠와 같은 배율로 중심 주위로 줄어든다 */
 export function dockDotCenterY(compact: boolean): number {
-  const lift = compact ? DOCK_TAB_CELL.dotLiftCompact : 0;
-  return dockInnerHeight(compact) - (ORB_METRICS.dotBottom - lift) - ORB_METRICS.dotSize / 2;
+  return dockInnerHeight(compact) / 2 + dockContentScale(compact) * DOCK_DOT_SLOT_OFFSET;
+}
+
+/** 점 아래 모서리에서 도크 안쪽 바닥까지의 여유 — 펴짐 9.5 · 축소 약 7.47 (테두리에 걸치지 않는다) */
+export function dockDotBottomGap(compact: boolean): number {
+  return dockInnerHeight(compact) - (dockDotCenterY(compact) + (ORB_METRICS.dotSize * dockContentScale(compact)) / 2);
+}
+
+/** 라벨 아래끝에서 점 윗 모서리까지의 여유 (콘텐츠와 같은 배율로 계산) */
+export function dockDotLabelGap(compact: boolean): number {
+  const k = dockContentScale(compact);
+  // 라벨 아래끝 = 점 자리 윗선 − 간격 (펴짐 기준 콘텐츠 중심에서의 오프셋)
+  const labelBottomRel =
+    dockDotSlotCenterY(false) - DOCK_TAB_CELL.dotSlotH / 2 - DOCK_TAB_CELL.gap - dockInnerHeight(false) / 2;
+  const labelBottom = dockInnerHeight(compact) / 2 + k * labelBottomRel;
+  return dockDotCenterY(compact) - (ORB_METRICS.dotSize * k) / 2 - labelBottom;
 }
 
 /** 스크롤 위치 → 도크 축소 여부 (문턱에 걸치면 그대로 둔다 — 히스테리시스) */
@@ -169,105 +198,120 @@ export function orbCenterX(winW: number): number {
   return winW / 2;
 }
 
+/** 도크 탭 한 칸의 너비 (px) — 도크 안쪽에서 오브 자리를 뺀 나머지를 4등분 */
+export function dockTabWidth(winW: number): number {
+  const dockW = winW - DOCK_GEOM.side * 2;
+  const innerW = dockW - DOCK_GEOM.border * 2 - DOCK_GEOM.padX * 2;
+  return (innerW - ORB_METRICS.slotWidth) / DOCK_TAB_NAMES.length;
+}
+
+/** 탭 칸 onLayout x (도크 border-box 기준) — padding·테두리·오브 자리 건너뛰기를 포함 */
+export function dockTabLayoutX(winW: number, name: DockTabName): number {
+  const i = DOCK_TAB_NAMES.indexOf(name);
+  const before = i >= DOCK_TAB_NAMES.indexOf('chats') ? ORB_METRICS.slotWidth : 0;
+  return DOCK_GEOM.border + DOCK_GEOM.padX + i * dockTabWidth(winW) + before;
+}
+
+/** 탭 한 칸의 가운데 x (화면 기준, 도크 border-box 좌표) */
+export function dockTabCenterX(winW: number, name: DockTabName): number {
+  return DOCK_GEOM.side + dockTabLayoutX(winW, name) + dockTabWidth(winW) / 2;
+}
+
+/**
+ * onLayout 이 주는 탭 x → 인디케이터 translateX.
+ * 인디케이터는 도크 안쪽(padding box)에 absolute 로 놓여 원점이 테두리 두께만큼 오른쪽이다 —
+ * 그 1px 을 빼야 점 가운데가 탭 가운데와 정확히 맞는다 (2027-01-01 `IMG_5404` 구인구직 점 1pt 쏠림 수정).
+ */
+export function dockIndicatorTranslateX(tabLayoutX: number): number {
+  return tabLayoutX - DOCK_TAB_CELL.border;
+}
+
+/** 인디케이터 점의 가운데 x (화면 기준) — 탭 가운데와 같아야 한다 */
+export function dockDotCenterX(winW: number, name: DockTabName): number {
+  const layoutX = dockTabLayoutX(winW, name);
+  const origin = DOCK_GEOM.side + DOCK_GEOM.border;
+  return origin + dockIndicatorTranslateX(layoutX) + dockTabWidth(winW) / 2;
+}
+
 /** 퀵 액션 메뉴 판의 바닥(화면 바닥 기준) — 도크 위 14pt */
 export const ORB_MENU_GAP_ABOVE = 14;
 export function orbMenuBottom(bottomSpace: number): number {
   return bottomSpace + ORB_METRICS.expandedHeight + ORB_MENU_GAP_ABOVE;
 }
 
-/** 오브 퀵 액션 5줄 — 위→아래 순서 (이동 2 · 쓰기 3) */
+/** 오브 퀵 액션 3줄 — 위→아래 순서 (도구 · 커뮤니티 · 현장노트 — 2027-01-01 대표님 확정 5번 에디토리얼: 큰 제목 왼쪽 · 라임 선 아이콘 오른쪽) */
 export const ORB_QUICK_ACTIONS = [
   {
-    key: 'community',
-    group: '이동',
-    label: '커뮤니티',
-    sub: '현장 이야기·질문 나누기',
-    icon: 'people-outline',
-    route: '/(tabs)/community',
-  },
-  {
     key: 'tools',
-    group: '이동',
     label: '도구',
-    sub: '현장 도구 열기',
     icon: 'construct-outline',
     route: '/(tabs)/tools',
   },
   {
-    key: 'register',
-    group: '쓰기',
-    label: '구인 등록',
-    sub: '일당 공고 올리기',
-    icon: 'briefcase-outline',
-    route: '/register',
-  },
-  {
-    key: 'seeker',
-    group: '쓰기',
-    label: '구직글 쓰기',
-    sub: '작업자 구직 등록',
-    icon: 'person-add-outline',
-    route: '/seeker',
+    key: 'community',
+    label: '커뮤니티',
+    icon: 'people-outline',
+    route: '/(tabs)/community',
   },
   {
     key: 'site',
-    group: '쓰기',
-    label: '새 현장',
-    sub: '내 현장 노트 만들기',
-    icon: 'add-circle-outline',
-    route: '/site?new=1',
+    label: '현장노트',
+    icon: 'document-text-outline',
+    route: '/site',
   },
 ] as const;
 export type OrbQuickKey = (typeof ORB_QUICK_ACTIONS)[number]['key'];
 
-/** 쓰기 3줄은 체험 모드에서 회원가입(LoginSheet)부터 — 탭 라우트 이동(커뮤니티·도구)은 누구나 */
-export const ORB_WRITE_KEYS: OrbQuickKey[] = ['register', 'seeker', 'site'];
+/** 체험 모드에서 회원가입(LoginSheet)을 먼저 거치는 줄 — 탭 라우트 이동(도구·커뮤니티)은 누구나 */
+export const ORB_WRITE_KEYS: OrbQuickKey[] = ['site'];
 
-/** 퀵 액션 모션 — 줄은 아래→위 순서로 200ms 안에 떠오른다 (총 ~260ms) */
+/** 퀵 액션 모션 — 아래 줄부터 위로 45ms 간격(현장노트 → 커뮤니티 → 도구 → 검색창), 닫힘 160ms */
 export const ORB_MENU_MOTION = {
   fromY: 24,
   fromScale: 0.96,
   durationMs: 200,
-  staggerMs: 14,
+  staggerMs: 45,
   closeMs: 160,
 } as const;
 
-/** 위→아래 index 기준 지연 — 맨 아래 줄(4)이 0ms, 맨 위 줄(0)이 가장 늦다 */
+/** 위→아래 index 기준 지연 — 맨 아래 줄(현장노트)이 0ms, 위로 갈수록 45ms 씩 늦다 */
 export function orbRowDelayMs(indexFromTop: number, count: number = ORB_QUICK_ACTIONS.length): number {
   return (count - 1 - indexFromTop) * ORB_MENU_MOTION.staggerMs;
 }
 
-/** 메뉴가 다 올라오는 데 걸리는 시간 (가장 늦은 줄의 지연 + 줄 모션) */
-export function orbMenuTotalMs(count: number = ORB_QUICK_ACTIONS.length): number {
-  return (count - 1) * ORB_MENU_MOTION.staggerMs + ORB_MENU_MOTION.durationMs;
+/** 맨 위 검색 바는 마지막에 안착 — 줄 3개 뒤 45ms 간격 */
+export function orbMenuSearchDelayMs(count: number = ORB_QUICK_ACTIONS.length): number {
+  return count * ORB_MENU_MOTION.staggerMs;
 }
 
-/** 퀵 액션 메뉴 판 크기 — 맨 위 검색 바(44) + 이동 2줄 + 쓰기 3줄(줄 52 + 그룹 머리 26) + 여백 */
+/** 메뉴가 다 올라오는 데 걸리는 시간 (검색창까지 포함한 가장 늦은 지연 + 모션) */
+export function orbMenuTotalMs(count: number = ORB_QUICK_ACTIONS.length): number {
+  return count * ORB_MENU_MOTION.staggerMs + ORB_MENU_MOTION.durationMs;
+}
+
+/** 퀵 액션 메뉴 판 크기 — 맨 위 검색 바(44) + 3줄(줄 60) + 여백 — 5번 에디토리얼 다크 유리 카드 (2027-01-01) */
 export const ORB_MENU_METRICS = {
-  rowHeight: 52,
-  rowGap: 4,
-  rowIcon: 34,
-  rowIconGlyph: 18,
-  groupHead: 26,
-  /** 맨 위 검색 바 + 닫기(X) 한 줄 */
+  rowHeight: 60,
+  rowGap: 2,
+  /** 오른쪽 라임 선 아이콘 크기 */
+  rowIconGlyph: 21,
+  /** 맨 위 검색 바 한 줄 — X 버튼 없이 가로를 꽉 채운다 */
   head: 44,
-  searchHeight: 38,
-  panelPadTop: 4,
-  panelPadBottom: 10,
+  searchHeight: 40,
+  panelPadTop: 14,
+  panelPadBottom: 12,
   panelGapAboveDock: ORB_MENU_GAP_ABOVE,
-  radius: 26,
+  radius: 24,
 } as const;
 
-/** 퀵 액션 메뉴 판 전체 높이 (그룹 머리 2개 + 줄 5개) */
+/** 퀵 액션 메뉴 판 전체 높이 (검색 바 + 줄 3개, 섹션 헤더·행 박스 없음) */
 export function orbMenuPanelHeight(): number {
-  const groups = new Set(ORB_QUICK_ACTIONS.map((a) => a.group)).size;
   const rows = ORB_QUICK_ACTIONS.length;
   return (
-    ORB_MENU_METRICS.head +
     ORB_MENU_METRICS.panelPadTop +
-    ORB_MENU_METRICS.groupHead * groups +
+    ORB_MENU_METRICS.head +
     ORB_MENU_METRICS.rowHeight * rows +
-    ORB_MENU_METRICS.rowGap * rows +
+    ORB_MENU_METRICS.rowGap * (rows - 1) +
     ORB_MENU_METRICS.panelPadBottom
   );
 }

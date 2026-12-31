@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -18,22 +18,94 @@ import {
   ORB_MENU_MOTION,
   ORB_QUICK_ACTIONS,
   orbMenuBottom,
+  orbMenuSearchDelayMs,
   orbRowDelayMs,
   type OrbQuickKey,
 } from '@/domain/orbDock';
-import { colors, radius, useThemedStyles } from '@/theme/tokens';
+import { colors, useThemedStyles } from '@/theme/tokens';
 
 /**
- * 중앙 오브 퀵 액션 메뉴 (2026-12-31 대표님 확정 — `IMG_5392` + 실제 앱 기능 5줄)
+ * 중앙 오브 퀵 액션 메뉴 (2027-01-01 대표님 확정 — 5번 에디토리얼 레이아웃 + 검색창 맨 위)
  *
- *  · 오브를 누르면 배경이 어둡게 살짝 깔리고(스크림), 오브에서 라임 빛이 은은하게 퍼지며
- *    `커뮤니티 · 도구 · 구인 등록 · 구직글 쓰기 · 새 현장` 5줄이 아래→위 순서로 떠오른다(Reanimated, ~260ms).
- *  · 바깥(스크림) 탭 · 오브 다시 누르기 · X · 안드로이드 뒤로가기(onRequestClose)로 닫힌다.
- *  · '동작 줄이기'면 모션 없이 바로 나타난다.
+ *  · 차분하고 절제된 다크 유리 카드(화이트 라임 스킨은 밝은 프로스티드 글래스), 1px 유리 테두리,
+ *    행별 개별 박스·섹션 헤더·서브텍스트·화살표 없이 여백만으로 나눈다.
+ *  · 맨 위(가로 꽉 참, X 버튼 없음): `✨ 무엇이든 말하거나 검색...  [🎤 AI]` — 누르면 기존 HomeCommandSheet.
+ *  · 아래 3줄(비대칭 에디토리얼 — 큰 제목 왼쪽 21px bold · 얇은 라임 선 아이콘 오른쪽):
+ *      도구 ─── construct-outline · 커뮤니티 ─── people-outline · 현장노트 ─── document-text-outline
+ *  · 펼침: 오브 위에서 유리 판이 솟아오르며(opacity+translateY+scale) 아래 줄부터 위로
+ *      `현장노트 → 커뮤니티 → 도구 → 검색창` 45ms 간격으로 우아하게 안착, 닫힘은 부드럽게 접힌다.
+ *  · 바깥(스크림) 탭 · 오브 다시 누르기(×) · 안드로이드 뒤로가기로 닫힌다.
+ *  · '동작 줄이기'면 모션 없이 바로 나타나고 사라진다.
  */
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+/** 아래에서 위로 스르륵 — 한 요소용 등장 모션 */
+function useStaggerIn(open: boolean, reduceMotion: boolean, delay: number) {
+  const y = useSharedValue<number>(ORB_MENU_MOTION.fromY);
+  const scale = useSharedValue<number>(ORB_MENU_MOTION.fromScale);
+  const opacity = useSharedValue<number>(0);
+
+  useEffect(() => {
+    if (!open) return;
+    if (reduceMotion) {
+      cancelAnimation(y);
+      cancelAnimation(scale);
+      cancelAnimation(opacity);
+      y.value = 0;
+      scale.value = 1;
+      opacity.value = 1;
+      return;
+    }
+    const dur = ORB_MENU_MOTION.durationMs;
+    y.value = ORB_MENU_MOTION.fromY;
+    scale.value = ORB_MENU_MOTION.fromScale;
+    opacity.value = 0;
+    const ease = Easing.out(Easing.cubic);
+    y.value = withDelay(delay, withTiming(0, { duration: dur, easing: ease }));
+    scale.value = withDelay(delay, withTiming(1, { duration: dur, easing: ease }));
+    opacity.value = withDelay(Math.round(delay * 0.6), withTiming(1, { duration: Math.round(dur * 0.7), easing: Easing.linear }));
+    return () => {
+      cancelAnimation(y);
+      cancelAnimation(scale);
+      cancelAnimation(opacity);
+    };
+  }, [open, reduceMotion, delay, y, scale, opacity]);
+
+  return useAnimatedStyle(() => ({
+    opacity: opacity.value,
+    transform: [{ translateY: y.value }, { scale: scale.value }],
+  }));
+}
+
+/** 맨 위 검색 바 — 마지막에 안착한다 (줄 3개 뒤 45ms 간격) */
+function SearchHead({ open, reduceMotion, onSearch }: { open: boolean; reduceMotion: boolean; onSearch: () => void }) {
+  const styles = useThemedStyles(makeStyles);
+  const headStyle = useStaggerIn(open, reduceMotion, orbMenuSearchDelayMs());
+  return (
+    <Animated.View style={[styles.head, headStyle]}>
+      <PressableScale
+        onPress={onSearch}
+        haptic="selection"
+        pressedScale={0.98}
+        style={styles.searchPill}
+        testID="orb-menu-search"
+        accessibilityRole="button"
+        accessibilityLabel="AI 검색 — 무엇이든 말하거나 검색">
+        <Ionicons name="sparkles" size={16} color={colors.limeInk} />
+        <Text style={styles.searchText} numberOfLines={1}>
+          무엇이든 말하거나 검색...
+        </Text>
+        <View style={styles.searchGo}>
+          <Ionicons name="mic" size={13} color={colors.limeInk} />
+          <Text style={styles.searchGoText}>AI</Text>
+        </View>
+      </PressableScale>
+    </Animated.View>
+  );
+}
+
+/** 에디토리얼 한 줄 — 큰 제목 왼쪽 · 얇은 라임 선 아이콘 오른쪽 (개별 박스 없음) */
 function QuickRow({
   index,
   open,
@@ -47,61 +119,21 @@ function QuickRow({
 }) {
   const styles = useThemedStyles(makeStyles);
   const action = ORB_QUICK_ACTIONS[index];
-  const y = useSharedValue<number>(ORB_MENU_MOTION.fromY);
-  const scale = useSharedValue<number>(ORB_MENU_MOTION.fromScale);
-  const opacity = useSharedValue<number>(0);
-  const delay = orbRowDelayMs(index);
-
-  useEffect(() => {
-    if (!open) return;
-    const dur = reduceMotion ? 0 : ORB_MENU_MOTION.durationMs;
-    const d = reduceMotion ? 0 : delay;
-    y.value = ORB_MENU_MOTION.fromY;
-    scale.value = ORB_MENU_MOTION.fromScale;
-    opacity.value = 0;
-    if (reduceMotion) {
-      y.value = 0;
-      scale.value = 1;
-      opacity.value = 1;
-      return;
-    }
-    const ease = Easing.out(Easing.cubic);
-    y.value = withDelay(d, withTiming(0, { duration: dur, easing: ease }));
-    scale.value = withDelay(d, withTiming(1, { duration: dur, easing: ease }));
-    opacity.value = withDelay(Math.round(d * 0.6), withTiming(1, { duration: Math.round(dur * 0.7), easing: Easing.linear }));
-    return () => {
-      cancelAnimation(y);
-      cancelAnimation(scale);
-      cancelAnimation(opacity);
-    };
-  }, [open, reduceMotion, delay, y, scale, opacity]);
-
-  const rowStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-    transform: [{ translateY: y.value }, { scale: scale.value }],
-  }));
+  const rowStyle = useStaggerIn(open, reduceMotion, orbRowDelayMs(index));
 
   return (
     <Animated.View style={rowStyle}>
       <PressableScale
         onPress={onPress}
         haptic="selection"
-        pressedScale={0.97}
+        pressedScale={0.985}
         style={styles.row}
         accessibilityRole="button"
-        accessibilityLabel={`${action.label} — ${action.sub}`}>
-        <View style={styles.rowIcon}>
-          <Ionicons name={action.icon} size={ORB_MENU_METRICS.rowIconGlyph} color={colors.limeInk} />
-        </View>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={styles.rowLabel} numberOfLines={1}>
-            {action.label}
-          </Text>
-          <Text style={styles.rowSub} numberOfLines={1}>
-            {action.sub}
-          </Text>
-        </View>
-        <Ionicons name="chevron-forward" size={17} color={colors.ink4} />
+        accessibilityLabel={action.label}>
+        <Text style={styles.rowLabel} numberOfLines={1}>
+          {action.label}
+        </Text>
+        <Ionicons name={action.icon} size={ORB_MENU_METRICS.rowIconGlyph} color={colors.limeInk} />
       </PressableScale>
     </Animated.View>
   );
@@ -127,33 +159,60 @@ export function OrbQuickMenu({
   const styles = useThemedStyles(makeStyles);
   const { width: winW } = useWindowDimensions();
   const wide = winW >= 600;
+  /** 윗선 림 하이라이트 색 — 밝은 스킨은 흰빛, 어두운 스킨은 옅은 흰빛 */
+  const rimHi = colors.bg === '#F1EADB' ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.10)';
 
   const scrim = useSharedValue(0);
   const panel = useSharedValue(0);
   const glow = useSharedValue(0);
   /** 메뉴가 열려 있는 동안은 도크가 늘 펴진 상태 — 오브도 펴진 크기로 그린다 */
   const stillCompact = useSharedValue(0);
+  /** 닫힘 모션이 끝날 때까지 Modal 을 붙잡아 두는 상태 */
+  const [mounted, setMounted] = useState(open);
 
   useEffect(() => {
-    if (!open) return;
-    if (reduceMotion) {
-      scrim.value = 1;
-      panel.value = 1;
-      glow.value = 1;
-      return;
+    if (open) {
+      setMounted(true);
+      if (reduceMotion) {
+        cancelAnimation(scrim);
+        cancelAnimation(panel);
+        cancelAnimation(glow);
+        scrim.value = 1;
+        panel.value = 1;
+        glow.value = 1;
+        return;
+      }
+      scrim.value = 0;
+      panel.value = 0;
+      glow.value = 0;
+      scrim.value = withTiming(1, { duration: 200, easing: Easing.out(Easing.quad) });
+      panel.value = withTiming(1, { duration: 220, easing: Easing.out(Easing.cubic) });
+      glow.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
+      return () => {
+        cancelAnimation(scrim);
+        cancelAnimation(panel);
+        cancelAnimation(glow);
+      };
     }
-    scrim.value = 0;
-    panel.value = 0;
-    glow.value = 0;
-    scrim.value = withTiming(1, { duration: 200, easing: Easing.out(Easing.quad) });
-    panel.value = withTiming(1, { duration: 200, easing: Easing.out(Easing.cubic) });
-    glow.value = withTiming(1, { duration: 260, easing: Easing.out(Easing.cubic) });
-    return () => {
+    if (!mounted) return;
+    if (reduceMotion) {
       cancelAnimation(scrim);
       cancelAnimation(panel);
       cancelAnimation(glow);
-    };
-  }, [open, reduceMotion, scrim, panel, glow]);
+      scrim.value = 0;
+      panel.value = 0;
+      glow.value = 0;
+      setMounted(false);
+      return;
+    }
+    // 닫힘 — 유리 판·스크림이 160ms 동안 부드럽게 접힌다
+    const closeMs = ORB_MENU_MOTION.closeMs;
+    scrim.value = withTiming(0, { duration: closeMs, easing: Easing.in(Easing.quad) });
+    panel.value = withTiming(0, { duration: closeMs, easing: Easing.in(Easing.cubic) });
+    glow.value = 0;
+    const t = setTimeout(() => setMounted(false), closeMs + 20);
+    return () => clearTimeout(t);
+  }, [open, mounted, reduceMotion, scrim, panel, glow]);
 
   const scrimStyle = useAnimatedStyle(() => ({ opacity: scrim.value }));
   const panelStyle = useAnimatedStyle(() => ({
@@ -165,16 +224,8 @@ export function OrbQuickMenu({
     transform: [{ scale: 0.6 + glow.value * 0.4 }],
   }));
 
-  // 그룹(이동 / 쓰기)별로 줄을 묶는다 — 위→아래 순서 그대로
-  const groups: { name: string; rows: number[] }[] = [];
-  ORB_QUICK_ACTIONS.forEach((a, i) => {
-    const last = groups[groups.length - 1];
-    if (last && last.name === a.group) last.rows.push(i);
-    else groups.push({ name: a.group, rows: [i] });
-  });
-
   return (
-    <Modal visible={open} transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
+    <Modal visible={mounted} transparent animationType="none" statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.root}>
         {/* 어둡게 깔리는 스크림 — 누르면 닫힌다 */}
         <AnimatedPressable
@@ -195,7 +246,7 @@ export function OrbQuickMenu({
           />
         </Animated.View>
 
-        {/* 5줄 메뉴 판 */}
+        {/* 5번 에디토리얼 유리 카드 — 검색창 맨 위 + 도구 · 커뮤니티 · 현장노트 3줄 */}
         <Animated.View
           testID="orb-quick-menu"
           style={[
@@ -205,56 +256,29 @@ export function OrbQuickMenu({
             wide && { left: Math.max(16, Math.round((winW - 420) / 2)), right: Math.max(16, Math.round((winW - 420) / 2)) },
             panelStyle,
           ]}>
-          {/* 맨 위 AI 검색 바 — 누르면 기존 AI 검색·음성 시트(HomeCommandSheet)가 바로 올라온다 */}
-          <View style={styles.head}>
-            <PressableScale
-              onPress={onSearch}
-              haptic="selection"
-              pressedScale={0.98}
-              style={styles.searchPill}
-              testID="orb-menu-search"
-              accessibilityRole="button"
-              accessibilityLabel="AI 검색 — 무엇이든 말하거나 검색">
-              <Ionicons name="sparkles" size={16} color={colors.limeInk} />
-              <Text style={styles.searchText} numberOfLines={1}>
-                무엇이든 말하거나 검색...
-              </Text>
-              <View style={styles.searchGo}>
-                <Ionicons name="mic" size={13} color={colors.limeInk} />
-                <Text style={styles.searchGoText}>AI</Text>
-              </View>
-            </PressableScale>
-            <PressableScale
-              onPress={onClose}
-              haptic="light"
-              hitSlop={8}
-              style={styles.closeBtn}
-              accessibilityRole="button"
-              accessibilityLabel="빠른 실행 메뉴 닫기 X">
-              <Ionicons name="close" size={18} color={colors.ink2} />
-            </PressableScale>
+          {/* 윗선 림 하이라이트 — 유리 판 모서리를 가볍게 받는 1px 선 */}
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(255,255,255,0)', rimHi, 'rgba(255,255,255,0)']}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={styles.panelRim}
+          />
+          <SearchHead open={open} reduceMotion={reduceMotion} onSearch={onSearch} />
+          <View style={styles.rows}>
+            {ORB_QUICK_ACTIONS.map((action, i) => (
+              <QuickRow
+                key={action.key}
+                index={i}
+                open={open}
+                reduceMotion={reduceMotion}
+                onPress={() => onPick(action.key)}
+              />
+            ))}
           </View>
-
-          {groups.map((g) => (
-            <View key={g.name}>
-              <View style={styles.groupHead}>
-                <Text style={styles.groupLabel}>{g.name}</Text>
-                <View style={styles.groupLine} />
-              </View>
-              {g.rows.map((i) => (
-                <QuickRow
-                  key={ORB_QUICK_ACTIONS[i].key}
-                  index={i}
-                  open={open}
-                  reduceMotion={reduceMotion}
-                  onPress={() => onPick(ORB_QUICK_ACTIONS[i].key)}
-                />
-              ))}
-            </View>
-          ))}
         </Animated.View>
 
-        {/* 오브 다시 누르기 → 닫기 (메뉴가 열린 동안 같은 자리의 오브가 닫기 버튼이 된다) */}
+        {/* 오브 다시 누르기 → 닫기 (메뉴가 열린 동안 같은 자리의 오브가 × 닫기 버튼이 된다) */}
         <OrbDockButton
           compactSv={stillCompact}
           bottomSpace={bottomSpace}
@@ -267,8 +291,8 @@ export function OrbQuickMenu({
   );
 }
 
-const makeStyles = () =>
-  StyleSheet.create({
+const makeStyles = () => {
+  return StyleSheet.create({
     root: { flex: 1 },
     scrim: { backgroundColor: colors.scrim },
     glowWrap: {
@@ -292,7 +316,8 @@ const makeStyles = () =>
       borderColor: colors.dockPanelBorder,
       paddingTop: ORB_MENU_METRICS.panelPadTop,
       paddingBottom: ORB_MENU_METRICS.panelPadBottom,
-      paddingHorizontal: 8,
+      paddingHorizontal: 10,
+      overflow: 'hidden',
     },
     panelShadow: {
       shadowColor: '#000000',
@@ -301,40 +326,45 @@ const makeStyles = () =>
       shadowOffset: { width: 0, height: 14 },
       elevation: 18,
     },
-    head: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      height: ORB_MENU_METRICS.head,
-      paddingHorizontal: 4,
-      marginBottom: 2,
+    panelRim: {
+      position: 'absolute',
+      top: 0,
+      left: 22,
+      right: 22,
+      height: 1,
     },
-    /** 맨 위 검색 바 — 얇은 유리 테두리 + 라임 돋보기 */
+    head: {
+      height: ORB_MENU_METRICS.head,
+      paddingHorizontal: 6,
+      marginBottom: 4,
+      justifyContent: 'center',
+    },
+    /** 맨 위 검색 바 — 가로 꽉 참, 얇은 유리 테두리 + 라임 반짝이 */
     searchPill: {
       flex: 1,
       height: ORB_MENU_METRICS.searchHeight,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      paddingLeft: 12,
+      paddingLeft: 14,
       paddingRight: 6,
-      borderRadius: 19,
+      borderRadius: 20,
       backgroundColor: colors.surface2,
       borderWidth: 1,
       borderColor: colors.line2,
     },
     searchText: {
       flex: 1,
-      fontSize: 14,
+      fontSize: 14.5,
       lineHeight: 19,
       fontWeight: '600',
       letterSpacing: -0.2,
       color: colors.ink3,
     },
     searchGo: {
-      height: 26,
-      paddingHorizontal: 9,
-      borderRadius: 13,
+      height: 28,
+      paddingHorizontal: 10,
+      borderRadius: 14,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -349,45 +379,23 @@ const makeStyles = () =>
       fontWeight: '800',
       color: colors.limeInk,
     },
-    closeBtn: {
-      width: 28,
-      height: 28,
-      borderRadius: 14,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.surface2,
-      borderWidth: 1,
-      borderColor: colors.cardBorder2,
+    rows: {
+      gap: ORB_MENU_METRICS.rowGap,
     },
-    groupHead: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      height: ORB_MENU_METRICS.groupHead,
-      paddingHorizontal: 8,
-    },
-    groupLabel: { fontSize: 11.5, lineHeight: 14, fontWeight: '800', letterSpacing: -0.1, color: colors.ink4 },
-    groupLine: { flex: 1, height: 1, backgroundColor: colors.line },
+    /** 에디토리얼 줄 — 큰 제목 왼쪽 · 라임 선 아이콘 오른쪽, 행 박스 없음 */
     row: {
       height: ORB_MENU_METRICS.rowHeight,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 11,
-      paddingHorizontal: 8,
-      marginBottom: ORB_MENU_METRICS.rowGap,
-      borderRadius: radius.lg,
-      backgroundColor: colors.dockPanel,
+      justifyContent: 'space-between',
+      paddingHorizontal: 12,
     },
-    rowIcon: {
-      width: ORB_MENU_METRICS.rowIcon,
-      height: ORB_MENU_METRICS.rowIcon,
-      borderRadius: 11,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: colors.limeDim,
-      borderWidth: 1,
-      borderColor: colors.cardAccent,
+    rowLabel: {
+      fontSize: 21,
+      lineHeight: 27,
+      fontWeight: '800',
+      letterSpacing: -0.5,
+      color: colors.ink,
     },
-    rowLabel: { fontSize: 15.5, lineHeight: 20, fontWeight: '800', letterSpacing: -0.3, color: colors.ink },
-    rowSub: { fontSize: 12, lineHeight: 16, fontWeight: '500', letterSpacing: -0.1, color: colors.ink3, marginTop: 1 },
   });
+};

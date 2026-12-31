@@ -18,6 +18,12 @@ interface Props {
   items?: ProcessFilter[];
   /** 칸 높이 (격자일 때) */
   height?: number;
+  /** 격자 줄·칸 사이 간격 (기본 8) */
+  gap?: number;
+  /** 공정 아이콘 크기 (기본 22) */
+  iconSize?: number;
+  /** 아이콘과 이름 사이 간격 (기본 6) */
+  iconGap?: number;
   /**
    * 'grid' — 4열 24칸 격자 (프로필·알림·필터 시트 등 기존 화면)
    * 'row' — 한 줄 가로 스크롤 칩 (글쓰기 화면: 구인 등록 · 구직 등록 · 커뮤니티 글쓰기 — 화면을 길게 차지하지 않게)
@@ -34,6 +40,9 @@ export function ProcessGrid({
   includeAll = false,
   items: itemsProp,
   height = 74,
+  gap = GAP,
+  iconSize = 22,
+  iconGap = 6,
   layout = 'grid',
 }: Props) {
   const { width: winW } = useWindowDimensions();
@@ -48,7 +57,7 @@ export function ProcessGrid({
   }
 
   return (
-    <View style={styles.grid} onLayout={(e) => setGridW(e.nativeEvent.layout.width)}>
+    <View style={[styles.grid, { rowGap: gap, columnGap: gap }]} onLayout={(e) => setGridW(e.nativeEvent.layout.width)}>
       {items.map((p) => {
         const on = selected.includes(p);
         return (
@@ -57,11 +66,11 @@ export function ProcessGrid({
             onPress={() => onToggle(p)}
             haptic="selection"
             pressedScale={0.95}
-            style={[styles.cell, { width: cellW, height }, on && styles.cellOn]}
+            style={[styles.cell, { width: cellW, height, gap: iconGap }, on && styles.cellOn]}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             accessibilityLabel={`${p} 공정`}>
-            <Ionicons name={processIcon(p)} size={22} color={on ? colors.onLime : colors.limeInk} />
+            <Ionicons name={processIcon(p)} size={iconSize} color={on ? colors.onLime : colors.limeInk} />
             <Text
               style={[styles.label, on && { color: colors.onLime }]}
               numberOfLines={1}
@@ -152,7 +161,6 @@ const styles = themedStyles(() => StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: GAP,
   },
   cell: {
     borderRadius: 15,

@@ -22,6 +22,8 @@ import { OrbQuickMenu } from './OrbQuickMenu';
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
 import {
+  DOCK_COMPACT_SCALE,
+  DOCK_DOT_SLOT_OFFSET,
   DOCK_METRICS,
   DOCK_SLOTS,
   DOCK_TAB_CELL,
@@ -29,6 +31,7 @@ import {
   ORB_METRICS,
   ORB_QUICK_ACTIONS,
   TAB_LABELS,
+  dockIndicatorTranslateX,
   type DockTabName,
   type LaimTabName,
   type OrbQuickKey,
@@ -96,8 +99,11 @@ function ChatBadge({ count, reduceMotion }: { count: number; reduceMotion: boole
  *
  *  · 5칸: `홈 · 구인구직 · [오브] · 채팅 · 마이` — 커뮤니티·도구는 오브 퀵 액션 메뉴에서 들어간다
  *    (라우트 `(tabs)/community` · `(tabs)/tools` 는 그대로 있고 딥링크·알림 링크도 그대로 동작)
- *  · 풍선(알약 배경) 없음 — 활성 탭은 라임 아이콘·라임 라벨 + 아래 작은 라임 점(5×5)만.
+ *  · 풍선(알약 배경) 없음 — 활성 탭은 라임 아이콘·라임 라벨 + 아래 작은 라임 점(4×4)만.
  *    점은 누른 탭 자리까지 210ms 로 미끄러진다(`testID="tabbar-indicator"`).
+ *  · 2027-01-01 대표님 `IMG_5404` 정확 수치 — 아이콘 18 · 라벨 10(lineHeight 13) · 배지 14×14(9px) ·
+ *    점 4×4는 도크 안쪽 바닥에서 9.5pt(축소 6.5pt) 떠서 유리 테두리·라벨 어느 쪽에도 닿지 않는다.
+ *    점 가운데는 탭 가운데와 정확히 같다(인디케이터 원점이 테두리 안쪽이라 1px 보정 — `dockIndicatorTranslateX`).
  *  · 가운데 오브가 도크 윗선 위로 17pt 솟아 있고(지름 62pt · 도크 정중앙), 누르면 5줄 퀵 액션 메뉴가 아래→위로 올라온다.
  *  · 오브 래퍼(OrbDockButton)는 left:0·right:0 + alignItems:'center' 로 화면 정중앙에 선다 — 예전 left:'50%' 쏠림 없음.
  *  · 오른쪽에 떠 있던 글쓰기 FAB(WriteFab)은 없앴다 — 구인 등록·구직글 쓰기·새 현장은 오브 메뉴로 통일.
@@ -203,14 +209,23 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     indOpacity.value = withTiming(1, { duration: 160 });
   }, [focusedLayout, reduceMotion, indX, indW, indOpacity]);
 
-  const indStyle = useAnimatedStyle(() => ({
-    width: indW.value,
-    opacity: indOpacity.value,
-    transform: [
-      { translateX: indX.value },
-      // 도크가 62→50 으로 줄면 점도 함께 올라와 라벨·테두리와 겹치지 않는다 (점 자리 중심 유지)
-      { translateY: interpolate(compactSv.value, [0, 1], [0, DOCK_TAB_CELL.dotLiftCompact]) },
-    ],
+  const indStyle = useAnimatedStyle(() => {
+    const k = interpolate(compactSv.value, [0, 1], [1, DOCK_COMPACT_SCALE]);
+    return {
+      width: indW.value,
+      opacity: indOpacity.value,
+      transform: [
+        { translateX: indX.value },
+        // 점 자리 오프셋도 콘텐츠와 같은 배율로 줄어 중심을 따라간다
+        { translateY: k * DOCK_DOT_SLOT_OFFSET },
+        { scale: k },
+      ],
+    };
+  });
+
+  /* ── 스크롤 축소(62→50) 때 탭 콘텐츠(아이콘·라벨·배지·점 자리)도 50/62 비율로 함께 줄어든다 ── */
+  const tabContentStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(compactSv.value, [0, 1], [1, DOCK_COMPACT_SCALE]) }],
   }));
 
   const onTabLayout = useCallback((name: DockTabName, x: number, w: number) => {
@@ -291,16 +306,15 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
           return;
         }
         if (mode !== 'live') {
-          // 체험 모드 — 로그인(회원가입)부터 이어지게 한다 (RegisterFab·WriteFab 과 같은 규칙)
+          // 체험 모드 — 로그인(회원가입)부터 이어지게 한다 (현장노트도 같은 규칙)
           pendingActionRef.current = () => {
-            if (key === 'site') router.push({ pathname: '/site', params: { new: '1' } } as never);
-            else router.push(action.route as never);
+            router.push(action.route as never);
           };
           setLoginOpen(true);
           return;
         }
-        if (key === 'site') router.push({ pathname: '/site', params: { new: '1' } } as never);
-        else router.push(action.route as never);
+        // 도구·커뮤니티는 위에서 탭 전환 · 현장노트는 내 현장 목록(/site)으로 이동
+        router.push(action.route as never);
       };
       afterClose(run, 80);
     },
@@ -391,26 +405,30 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
                 <PressableScale
                   key={route.key}
                   onPress={onPress}
-                  onLayout={(e) => onTabLayout(slot, e.nativeEvent.layout.x, e.nativeEvent.layout.width)}
+                  onLayout={(e) =>
+                    onTabLayout(slot, dockIndicatorTranslateX(e.nativeEvent.layout.x), e.nativeEvent.layout.width)
+                  }
                   haptic="selection"
                   pressedScale={0.94}
                   style={styles.tab}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: focused }}
                   accessibilityLabel={label}>
-                  <View style={styles.iconWrap}>
-                    <Ionicons
-                      name={focused ? meta.active : meta.icon}
-                      size={DOCK_METRICS.iconSize}
-                      color={focused ? colors.limeInk : colors.ink3}
-                    />
-                    {slot === 'chats' && unread > 0 ? <ChatBadge count={unread} reduceMotion={reduceMotion} /> : null}
-                  </View>
-                  <Text style={[styles.label, focused && styles.labelActive]} numberOfLines={1}>
-                    {label}
-                  </Text>
-                  {/* 점 자리 — 활성 점이 라벨·테두리와 겹치지 않게 항상 같은 높이를 비워 둔다 (펴짐·축소 모두) */}
-                  <View pointerEvents="none" style={styles.dotSlot} />
+                  <Animated.View style={[styles.tabContent, tabContentStyle]}>
+                    <View style={styles.iconWrap}>
+                      <Ionicons
+                        name={focused ? meta.active : meta.icon}
+                        size={DOCK_METRICS.iconSize}
+                        color={focused ? colors.limeInk : colors.ink3}
+                      />
+                      {slot === 'chats' && unread > 0 ? <ChatBadge count={unread} reduceMotion={reduceMotion} /> : null}
+                    </View>
+                    <Text style={[styles.label, focused && styles.labelActive]} numberOfLines={1}>
+                      {label}
+                    </Text>
+                    {/* 점 자리 — 활성 점이 라벨·테두리와 겹치지 않게 항상 같은 높이를 비워 둔다 (펴짐·축소 모두) */}
+                    <View pointerEvents="none" style={styles.dotSlot} />
+                  </Animated.View>
                 </PressableScale>
               );
             })}
@@ -504,20 +522,19 @@ const makeStyles = () =>
       top: 0,
       left: 26,
       right: 26,
-      height: 1.5,
+      height: 1,
     },
-    /** 인디케이터 기둥 — 활성 탭 한 칸 너비. 그 안에서 작은 라임 점이 가운데 정렬된다 */
+    /** 인디케이터 기둥 — 활성 탭 한 칸 너비. 가운데 정렬 후 아래로 오프셋·배율을 준다 */
     indicator: {
       position: 'absolute',
       left: 0,
       top: 0,
       bottom: 0,
       alignItems: 'center',
+      justifyContent: 'center',
     },
-    /** 활성 점 받침 — 유리 테두리·광택과 분리되도록 도크 바탕색의 작은 원(9×9) 위에 점을 얹는다 */
+    /** 활성 점 받침 — 유리 테두리·광택과 분리되도록 도크 바탕색의 작은 원(8×8) 위에 4×4 점을 얹는다 */
     indicatorBacking: {
-      position: 'absolute',
-      bottom: ORB_METRICS.dotBottom - (DOCK_TAB_CELL.backingSize - ORB_METRICS.dotSize) / 2,
       width: DOCK_TAB_CELL.backingSize,
       height: DOCK_TAB_CELL.backingSize,
       borderRadius: 99,
@@ -525,7 +542,7 @@ const makeStyles = () =>
       justifyContent: 'center',
       backgroundColor: colors.dockBg,
     },
-    /** 활성 탭 아래 작은 라임 점 5×5 — 진한 받침 위에 또렷한 라임 + 번짐 */
+    /** 활성 탭 아래 작은 라임 점 4×4 — 진한 받침 위에 또렷한 라임 + 좁은 번짐 */
     indicatorDot: {
       width: ORB_METRICS.dotSize,
       height: ORB_METRICS.dotSize,
@@ -533,7 +550,7 @@ const makeStyles = () =>
       backgroundColor: colors.limeInk,
       shadowColor: colors.lime,
       shadowOpacity: 0.85,
-      shadowRadius: 5,
+      shadowRadius: 4,
       shadowOffset: { width: 0, height: 0 },
       elevation: 4,
     },
@@ -546,6 +563,10 @@ const makeStyles = () =>
       height: '100%',
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    /** 탭 안 콘텐츠 — 축소 때 이 블록이 통째로 scale 되어 아이콘·라벨·배지·점 자리가 함께 줄어든다 */
+    tabContent: {
+      alignItems: 'center',
       gap: DOCK_METRICS.iconGap,
     },
     /** 라벨 아래 활성 점이 들어갈 자리 (6pt) — 아이콘·라벨·점 세 줄이 도크 높이 50 에서도 겹치지 않는다 */
@@ -571,10 +592,10 @@ const makeStyles = () =>
     },
     badgeWrap: {
       position: 'absolute',
-      top: -6,
-      right: -8,
-      minWidth: 17,
-      height: 17,
+      top: -5,
+      right: -4,
+      minWidth: 14,
+      height: 14,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -584,21 +605,21 @@ const makeStyles = () =>
       right: 0,
       top: 0,
       bottom: 0,
-      borderRadius: 9,
+      borderRadius: 7,
       backgroundColor: colors.lime,
     },
     badge: {
-      minWidth: 17,
-      height: 17,
-      paddingHorizontal: 4,
-      borderRadius: 9,
+      minWidth: 14,
+      height: 14,
+      paddingHorizontal: 3,
+      borderRadius: 7,
       backgroundColor: colors.lime,
       alignItems: 'center',
       justifyContent: 'center',
     },
     badgeText: {
-      fontSize: 10.5,
-      lineHeight: 13,
+      fontSize: 9,
+      lineHeight: 11,
       fontWeight: '800',
       color: colors.onLime,
     },

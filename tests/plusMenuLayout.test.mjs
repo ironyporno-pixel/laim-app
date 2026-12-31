@@ -61,11 +61,11 @@ test('하단 도크는 5칸(홈 · 구인구직 · [오브] · 채팅 · 마이)
     chats: '채팅',
     my: '마이',
   });
-  // 도크 크기 토큰 — IMG_5392: 아이콘 21 · 라벨 10.5 · 아이콘–라벨 간격 2
+  // 도크 크기 토큰 — 2027-01-01 대표님 정확 수치: 아이콘 18 · 라벨 10(lineHeight 13) · 아이콘–라벨 간격 2
   assert.deepEqual({ ...DOCK_METRICS }, {
-    labelSize: 10.5,
+    labelSize: 10,
     labelLineHeight: 13,
-    iconSize: 21,
+    iconSize: 18,
     iconGap: 2,
   });
 });

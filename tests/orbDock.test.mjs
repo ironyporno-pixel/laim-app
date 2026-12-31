@@ -6,6 +6,8 @@ import zlib from 'node:zlib';
 
 import {
   ALL_TAB_NAMES,
+  DOCK_COMPACT_SCALE,
+  DOCK_DOT_SLOT_OFFSET,
   DOCK_GEOM,
   DOCK_METRICS,
   DOCK_SHRINK,
@@ -20,15 +22,25 @@ import {
   ORB_WRITE_KEYS,
   TAB_LABELS,
   dockCenterX,
+  dockContentScale,
+  dockDotBottomGap,
+  dockDotCenterX,
   dockDotCenterY,
+  dockDotLabelGap,
   dockDotSlotCenterY,
   dockHeight,
+  dockIndicatorTranslateX,
+  dockInnerHeight,
+  dockTabCenterX,
+  dockTabLayoutX,
+  dockTabWidth,
   nextDockCompact,
   orbBottomOffset,
   orbCenterX,
   orbMenuBottom,
   orbMenuFits,
   orbMenuPanelHeight,
+  orbMenuSearchDelayMs,
   orbMenuTotalMs,
   orbRise,
   orbRowDelayMs,
@@ -36,6 +48,14 @@ import {
   orbSlotCenterX,
 } from '../src/domain/orbDock.ts';
 import { DOCK_SIDE } from '../src/domain/plusMenuLayout.ts';
+import {
+  PROCESS_BAR_METRICS,
+  processPanelBottom,
+  processPanelFits,
+  processPanelHeight,
+  processPanelOrbClearance,
+  processPanelTop,
+} from '../src/domain/processBar.ts';
 
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
@@ -82,7 +102,15 @@ function decodePng(file) {
       px[y * stride + i] = v & 0xff;
     }
   }
-  return { width, height, alphaAt: (x, y) => px[y * stride + x * bpp + 3] };
+  return {
+    width,
+    height,
+    alphaAt: (x, y) => px[y * stride + x * bpp + 3],
+    rgbAt: (x, y) => {
+      const i = y * stride + x * bpp;
+      return [px[i], px[i + 1], px[i + 2], px[i + 3]];
+    },
+  };
 }
 
 test('도크 5칸 — 홈 · 구인구직 · [오브] · 채팅 · 마이 (도크에 그리는 탭 4 + 가운데 오브 자리)', () => {
@@ -118,14 +146,14 @@ test('IMG_5392 크기 — 오브 60~62pt가 도크 윗선 위로 16~18pt 솟고,
   assert.equal(orbRise(false), ORB_METRICS.rise);
   assert.equal(orbRise(true), ORB_METRICS.miniRise);
   assert.ok(orbRise(true) > 0 && orbRise(true) < orbRise(false));
-  // 활성 탭 표시는 풍선·막대 없이 작은 라임 점(5×5 원) 하나 — 2026-12-31 대표님 확정
-  assert.ok(ORB_METRICS.dotSize >= 4.5 && ORB_METRICS.dotSize <= 5, `dot ${ORB_METRICS.dotSize}`);
+  // 활성 탭 표시는 풍선·막대 없이 작은 라임 점(4×4 원) 하나 — 2027-01-01 대표님 정확 수치
+  assert.equal(ORB_METRICS.dotSize, 4);
   assert.ok(ORB_METRICS.dotBottom > 0 && ORB_METRICS.dotBottom < 20);
   assert.equal('underlineWidth' in ORB_METRICS, false, '가로 막대 지표 제거');
   assert.equal('glowWidth' in ORB_METRICS, false, '바닥 글로우 알약 지표 제거');
-  // 라벨 가독성 — 9.5pt 밑으로 내려가지 않는다
+  // 도크 크기 토큰 — 2027-01-01 대표님 정확 수치: 아이콘 18 · 라벨 10(lineHeight 13) · 간격 2
+  assert.deepEqual({ ...DOCK_METRICS }, { labelSize: 10, labelLineHeight: 13, iconSize: 18, iconGap: 2 });
   assert.ok(DOCK_METRICS.labelSize >= 10);
-  assert.ok(DOCK_METRICS.iconSize >= 20);
   // 오브 자리(가운데 칸)는 오브 지름보다 넓어야 이웃 탭과 맞닿지 않는다
   assert.ok(ORB_METRICS.slotWidth >= ORB_METRICS.size, `slot ${ORB_METRICS.slotWidth} / orb ${ORB_METRICS.size}`);
 });
@@ -165,67 +193,170 @@ test('오브 위치 — 도크 윗선 위로 rise 만큼 솟는다 (펴짐·축�
   assert.equal(orbMenuBottom(10), 10 + 62 + 14); // 세이프 에어리어가 없을 때의 최소 아래 여백 10
 });
 
-test('활성 탭 라임 점 — 라벨 아래 점 자리(dotSlot) 가운데에 오고 펴짐·축소 모두 라벨·테두리와 안 겹친다', () => {
+test('활성 탭 라임 점 — 라벨 아래 점 자리 가운데에 오고 펴짐·축소 모두 라벨·테두리와 안 겹친다', () => {
   for (const compact of [false, true]) {
-    const slot = dockDotSlotCenterY(compact);
+    const k = dockContentScale(compact);
     const dot = dockDotCenterY(compact);
-    assert.ok(Math.abs(dot - slot) <= 0.5, `compact=${compact} dot ${dot} vs slot ${slot}`);
+    if (!compact) {
+      // 펴짐 — 점 자리 가운데와 정확히 같다
+      assert.ok(Math.abs(dot - dockDotSlotCenterY(false)) <= 0.5, `dot ${dot} vs slot ${dockDotSlotCenterY(false)}`);
+    } else {
+      // 축소 — 콘텐츠와 같은 배율로 중심 주위를 줄어든 자리 (점 자리 가운데와 배율만큼 가까워진다)
+      const innerH = dockInnerHeight(true);
+      const scaledSlot = innerH / 2 + k * DOCK_DOT_SLOT_OFFSET;
+      assert.ok(Math.abs(dot - scaledSlot) <= 0.5, `compact dot ${dot} vs scaled slot ${scaledSlot}`);
+    }
     const innerH = dockHeight(compact) - DOCK_TAB_CELL.border * 2;
+    const half = (ORB_METRICS.dotSize * k) / 2;
     // 점 전체(위·아래 모서리)가 도크 안쪽에 들어온다 — 테두리에 닿지 않는다
-    assert.ok(dot - ORB_METRICS.dotSize / 2 >= 0 && dot + ORB_METRICS.dotSize / 2 <= innerH, `compact=${compact}`);
+    assert.ok(dot - half >= 0 && dot + half <= innerH, `compact=${compact}`);
     // 라벨 아래끝보다 아래에 있다 (라벨을 침범하지 않는다)
-    const contentH = DOCK_TAB_CELL.iconWrapH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.labelH;
-    const labelBottom = (innerH - (contentH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.dotSlotH)) / 2 + contentH;
-    assert.ok(dot - ORB_METRICS.dotSize / 2 >= labelBottom, `compact=${compact} dotTop ${dot - ORB_METRICS.dotSize / 2} labelBottom ${labelBottom}`);
+    assert.ok(dockDotLabelGap(compact) >= 2, `compact=${compact} label gap ${dockDotLabelGap(compact)}`);
   }
-  // 펴짐: 60 - 7.5 - 2.5 = 50 · 축소: 48 - (7.5-6) - 2.5 = 44
-  assert.equal(dockDotCenterY(false), 50);
-  assert.equal(dockDotCenterY(true), 44);
-  assert.equal(dockDotSlotCenterY(false), 50);
-  assert.equal(dockDotSlotCenterY(true), 44);
+  // 펴짐: 안쪽 60 가운데 30 + 18.5 = 48.5 · 축소: 안쪽 48 가운데 24 + 0.806×18.5 = 38.92
+  assert.equal(dockDotCenterY(false), 48.5);
+  assert.ok(Math.abs(dockDotCenterY(true) - (24 + (50 / 62) * 18.5)) < 1e-9, `compact dot ${dockDotCenterY(true)}`);
+  assert.equal(dockDotSlotCenterY(false), 48.5);
+  assert.equal(dockDotSlotCenterY(true), 42.5);
+  // 점 자리 오프셋·축소 배율 — 도크 높이 비 50/62 ≈ 0.806
+  assert.equal(DOCK_DOT_SLOT_OFFSET, 18.5);
+  assert.ok(Math.abs(DOCK_COMPACT_SCALE - 50 / 62) < 1e-9);
+  assert.equal(dockContentScale(false), 1);
+  assert.equal(dockContentScale(true), DOCK_COMPACT_SCALE);
+  assert.equal(dockInnerHeight(false) - ORB_METRICS.dotBottom - ORB_METRICS.dotSize / 2, 48.5, 'dotBottom 9.5 와 펴짐 점 중심 일치');
+  // 2027-01-01 IMG_5404 — 점이 도크 바닥 테두리에 걸치지 않는다: 안쪽 바닥 여유 ≥ 6pt (펴짐 9.5 · 축소 약 7.47)
+  assert.ok(dockDotBottomGap(false) >= 6, `expanded bottom gap ${dockDotBottomGap(false)}`);
+  assert.ok(dockDotBottomGap(true) >= 6, `compact bottom gap ${dockDotBottomGap(true)}`);
+  assert.ok(Math.abs(dockDotBottomGap(false) - 9.5) < 1e-9);
+  assert.ok(Math.abs(dockDotBottomGap(true) - 7.4677) < 0.01, `compact bottom gap ${dockDotBottomGap(true)}`);
+  // 라벨 아래끝과 점 윗 모서리 사이 여유 ≥ 2pt — 글씨와 안 겹친다 (펴짐 3 · 축소 약 2.42)
+  assert.ok(dockDotLabelGap(false) >= 2, `expanded label gap ${dockDotLabelGap(false)}`);
+  assert.ok(dockDotLabelGap(true) >= 2, `compact label gap ${dockDotLabelGap(true)}`);
+  assert.ok(Math.abs(dockDotLabelGap(false) - 3) < 1e-9);
+  assert.ok(Math.abs(dockDotLabelGap(true) - 2.4194) < 0.01, `compact label gap ${dockDotLabelGap(true)}`);
 
   const tab = read('src/components/TabBar.tsx');
   assert.ok(tab.includes('styles.dotSlot'), '탭마다 점 자리를 비워 둔다');
   assert.ok(tab.includes('styles.indicatorBacking'), '유리 테두리·광택과 분리되는 도크 바탕색 받침 위에 점');
   assert.ok(tab.includes('backgroundColor: colors.dockBg') , '받침은 도크 바탕색');
-  assert.ok(tab.includes('[0, DOCK_TAB_CELL.dotLiftCompact]'), '축소 시 점이 함께 올라와 점 자리 중심 유지');
+  assert.ok(tab.includes('translateY: k * DOCK_DOT_SLOT_OFFSET'), '점이 콘텐츠와 같은 배율로 오프셋 따라 중심 이동');
   assert.ok(tab.includes('shadowOpacity: 0.85'), '점 번짐을 진하게');
 });
 
-test('퀵 액션 5줄 — 이동(커뮤니티·도구) 2줄 + 쓰기(구인 등록·구직글 쓰기·새 현장) 3줄', () => {
-  assert.equal(ORB_QUICK_ACTIONS.length, 5);
+test('스크롤 축소 비례 — 도크 62→50 · 오브 62→48 · 탭 콘텐츠(아이콘·라벨·배지)·점 인디케이터가 50/62 배율로 함께 줄어든다', () => {
+  const tab = read('src/components/TabBar.tsx');
+  // 콘텐츠 블록이 통째로 scale — 아이콘·라벨·배지·점 자리가 한 몸처럼 줄어든다
+  assert.ok(tab.includes('const tabContentStyle = useAnimatedStyle'));
+  assert.equal((tab.match(/\[1, DOCK_COMPACT_SCALE\]/g) || []).length >= 2, true, '콘텐츠·인디케이터 둘 다 같은 배율');
+  assert.ok(tab.includes('<Animated.View style={[styles.tabContent, tabContentStyle]}>'));
+  assert.ok(tab.includes('{ scale: k }'), '점 인디케이터도 같은 배율로 축소');
+  assert.ok(tab.includes('styles.tabContent') && !/tab: \{[^}]*gap:/.test(tab), 'gap 은 콘텐츠 블록 안으로 (scale 과 함께)');
+  // reduceMotion 이면 compactSv 를 즉시 0/1 로 두어 애니메이션 없이 바로 전환된다
+  assert.ok(tab.includes('compactSv.value = compact ? 1 : 0') || tab.includes('compactSv.value = compact ? 1 : 0;'));
+  assert.ok(tab.includes('withTiming(compact ? 1 : 0, { duration: 180'));
+  // 수치 — 축소 알약(50, 안쪽 48) 안에서 위아래 여유 균형: 콘텐츠 시각 높이 43×0.806≈34.7 → 위 6.7 · 아래(점 아래) 7.5
+  const k = DOCK_COMPACT_SCALE;
+  const contentH = DOCK_TAB_CELL.iconWrapH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.labelH + DOCK_TAB_CELL.gap + DOCK_TAB_CELL.dotSlotH;
+  assert.equal(contentH, 43);
+  const innerCompact = 50 - DOCK_TAB_CELL.border * 2;
+  const topGap = (innerCompact - contentH * k) / 2;
+  assert.ok(topGap >= 6, `compact top gap ${topGap}`);
+  assert.ok(dockDotBottomGap(true) >= 6, `compact dot bottom gap ${dockDotBottomGap(true)}`);
+  // 펴짐 알약(62, 안쪽 60): 위 8.5 · 점 아래 9.5
+  const innerExpanded = 62 - DOCK_TAB_CELL.border * 2;
+  assert.equal((innerExpanded - contentH) / 2, 8.5);
+  assert.ok(dockDotBottomGap(false) >= 9);
+});
+
+test('활성 점 가로 정렬 — 점 가운데 === 탭 가운데 (인디케이터 테두리 1px 보정 포함, IMG_5404 쏠림 수정)', () => {
+  for (const winW of [320, 375, 390, 402, 430]) {
+    for (const name of DOCK_TAB_NAMES) {
+      assert.ok(
+        Math.abs(dockDotCenterX(winW, name) - dockTabCenterX(winW, name)) <= 1e-9,
+        `${winW} ${name}: dot ${dockDotCenterX(winW, name)} vs tab ${dockTabCenterX(winW, name)}`,
+      );
+    }
+  }
+  // onLayout x 는 도크 border-box 기준, 인디케이터 원점은 테두리 안쪽 — 1px 빼야 맞는다
+  assert.equal(dockIndicatorTranslateX(77), 76);
+  assert.equal(dockTabLayoutX(402, 'jobs'), 77);
+  assert.equal(dockTabCenterX(402, 'jobs'), 129);
+  assert.equal(dockDotCenterX(402, 'jobs'), 129);
+  // 이전 코드(보정 없음)는 1pt 오른쪽으로 쏠렸다 — IMG_5404 실측 dot 130.0 vs 탭 129
+  assert.equal(DOCK_GEOM.side + DOCK_GEOM.border + dockTabLayoutX(402, 'jobs') + dockTabWidth(402) / 2, 130);
+  const tab = read('src/components/TabBar.tsx');
+  assert.ok(tab.includes('dockIndicatorTranslateX(e.nativeEvent.layout.x)'), 'onLayout x 를 테두리 보정해 인디케이터에 넘긴다');
+});
+
+test('도크 아이콘·글씨·배지 날렵하게 — 아이콘 18 · 라벨 10/13 · 배지 14×14(9px, r7) 아이콘 오른쪽 위 밀착', () => {
+  const tab = read('src/components/TabBar.tsx');
+  // 도크 탭은 도메인 토큰을 그대로 쓴다 (하드코딩 금지)
+  assert.ok(tab.includes('size={DOCK_METRICS.iconSize}'));
+  assert.ok(tab.includes('fontSize: DOCK_METRICS.labelSize'));
+  assert.ok(tab.includes('lineHeight: DOCK_METRICS.labelLineHeight'));
+  // ChatBadge — 14×14 · 폰트 9px · borderRadius 7 (예전 17×17 · 10.5px 제거)
+  const start = tab.indexOf('badgeWrap: {');
+  const end = tab.indexOf('/* ── 넓은 화면', start);
+  const badgeBlock = tab.slice(start, end > 0 ? end : start + 1200);
+  assert.ok(badgeBlock.includes('minWidth: 14'));
+  assert.ok(badgeBlock.includes('height: 14'));
+  assert.ok(badgeBlock.includes('borderRadius: 7'));
+  assert.ok(badgeBlock.includes('fontSize: 9,'));
+  assert.ok(!badgeBlock.includes('17'), '예전 17px 배지 크기 제거');
+  assert.ok(!badgeBlock.includes('10.5'), '예전 10.5px 배지 폰트 제거');
+  // 아이콘 오른쪽 위에 밀착 (wrap 밖으로 살짝 — top·right 음수)
+  assert.ok(/top: -5/.test(badgeBlock) && /right: -4/.test(badgeBlock));
+  // 도크 윗선 림도 1px 헤어라인
+  assert.ok(/dockRim: \{[^}]*height: 1,/.test(tab));
+});
+
+test('퀵 액션 3줄 — 도구 · 커뮤니티 · 현장노트 (섹션 헤더 없이 초미니멀 · IMG_5406)', () => {
+  assert.equal(ORB_QUICK_ACTIONS.length, 3);
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.key),
-    ['community', 'tools', 'register', 'seeker', 'site'],
-  );
-  assert.deepEqual(
-    ORB_QUICK_ACTIONS.map((a) => a.group),
-    ['이동', '이동', '쓰기', '쓰기', '쓰기'],
+    ['tools', 'community', 'site'],
   );
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.label),
-    ['커뮤니티', '도구', '구인 등록', '구직글 쓰기', '새 현장'],
+    ['도구', '커뮤니티', '현장노트'],
   );
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.route),
-    ['/(tabs)/community', '/(tabs)/tools', '/register', '/seeker', '/site?new=1'],
+    ['/(tabs)/tools', '/(tabs)/community', '/site'],
+  );
+  assert.deepEqual(
+    ORB_QUICK_ACTIONS.map((a) => a.sub === undefined),
+    [true, true, true],
+    '서브텍스트 없음 — 5번 에디토리얼 큰 제목만',
+  );
+  assert.deepEqual(
+    ORB_QUICK_ACTIONS.map((a) => a.icon),
+    ['construct-outline', 'people-outline', 'document-text-outline'],
   );
   for (const a of ORB_QUICK_ACTIONS) {
-    assert.ok(a.sub.length > 0, `${a.key} 부제`);
     assert.ok(a.icon.length > 0, `${a.key} 아이콘`);
+    assert.equal('group' in a, false, `${a.key} — 섹션 헤더 없음`);
   }
-  // 체험 모드에서 로그인부터 이어지는 쓰기 3줄
-  assert.deepEqual([...ORB_WRITE_KEYS], ['register', 'seeker', 'site']);
+  // 구인 등록·구직글 쓰기는 오브 메뉴에서 빠졌다
+  assert.ok(!ORB_QUICK_ACTIONS.some((a) => a.key === 'register' || a.key === 'seeker'));
+  assert.ok(!ORB_QUICK_ACTIONS.some((a) => String(a.route).includes('new=1')), '현장노트는 내 현장 목록(/site)으로' );
+  // 체험 모드에서 로그인부터 이어지는 줄은 현장노트 하나
+  assert.deepEqual([...ORB_WRITE_KEYS], ['site']);
 });
 
-test('퀵 액션 모션 — 맨 아래 줄이 먼저(0ms), 위로 갈수록 늦게 · 전체 180~260ms', () => {
+test('퀵 액션 모션 — 현장노트 0ms → 커뮤니티 45ms → 도구 90ms → 검색창 135ms (45ms 간격) · 닫힘 120~220ms', () => {
   const n = ORB_QUICK_ACTIONS.length;
+  assert.equal(ORB_MENU_MOTION.staggerMs, 45);
   assert.equal(orbRowDelayMs(n - 1), 0);
+  assert.equal(orbRowDelayMs(0), 90);
   for (let i = 0; i < n - 1; i++) {
-    assert.ok(orbRowDelayMs(i) > orbRowDelayMs(i + 1), '위 줄이 아래 줄보다 늦게 올라온다');
+    assert.ok(orbRowDelayMs(i) - orbRowDelayMs(i + 1) === 45, '위 줄이 아래 줄보다 45ms 늦다');
   }
+  assert.equal(orbMenuSearchDelayMs(), 135, '검색창은 맨 마지막');
+  assert.ok(orbMenuSearchDelayMs() > orbRowDelayMs(0));
   const total = orbMenuTotalMs();
-  assert.ok(total >= 180 && total <= 260, `total ${total}ms`);
+  assert.ok(total >= 300 && total <= 400, `total ${total}ms`);
+  assert.equal(total, 135 + ORB_MENU_MOTION.durationMs);
   assert.ok(ORB_MENU_MOTION.durationMs >= 180 && ORB_MENU_MOTION.durationMs <= 260);
   assert.ok(ORB_MENU_MOTION.fromY > 0 && ORB_MENU_MOTION.fromScale < 1);
   assert.ok(ORB_MENU_MOTION.closeMs >= 120 && ORB_MENU_MOTION.closeMs <= 220);
@@ -233,7 +364,9 @@ test('퀵 액션 모션 — 맨 아래 줄이 먼저(0ms), 위로 갈수록 늦�
 
 test('퀵 액션 메뉴 판 — 390×844 화면에서 헤더 아래·도크 위에 다 들어온다', () => {
   const h = orbMenuPanelHeight();
-  assert.ok(h >= 5 * ORB_MENU_METRICS.rowHeight, `panel ${h}`);
+  assert.ok(h >= ORB_QUICK_ACTIONS.length * ORB_MENU_METRICS.rowHeight, `panel ${h}`);
+  assert.equal(ORB_QUICK_ACTIONS.length, 3);
+  assert.ok(h <= 280, `3줄 컴팩트 카드 ${h}`);
   assert.equal(orbMenuFits(844, 34), true);
   assert.equal(orbMenuFits(844, 10), true);
   // 작은 화면(568)에서도 판 자체는 헤더 아래로 들어온다
@@ -298,7 +431,29 @@ test('OrbQuickMenu — 스크림 · 바깥 탭·X·뒤로가기·오브 다시 �
   assert.ok(menu.includes('ORB_QUICK_ACTIONS'));
   assert.ok(menu.includes('orbRowDelayMs'));
   assert.ok(menu.includes('accessibilityLabel="빠른 실행 메뉴 닫기"'));
-  assert.ok(menu.includes('accessibilityLabel="빠른 실행 메뉴 닫기 X"'));
+  // 2027-01-01 IMG_5406 — 검색 바 오른쪽 중복 X 버튼 제거 (아래 오브 자체가 × 로 변신한다)
+  assert.ok(!menu.includes('빠른 실행 메뉴 닫기 X'), '중복 X 버튼 제거');
+  assert.ok(!menu.includes('closeBtn'), 'closeBtn 스타일·버튼 제거');
+  assert.ok(!menu.includes('name="close"'), '검색 바 옆 close 아이콘 제거');
+  // 섹션 헤더 없이 3줄을 그대로 그린다
+  assert.ok(!menu.includes('groupHead') && !menu.includes('groups.map'), '섹션 헤더(이동/쓰기) 제거');
+  assert.ok(menu.includes('ORB_QUICK_ACTIONS.map'), '3줄을 바로 그린다');
+  // 5번 에디토리얼 — 큰 제목 왼쪽 21px bold · 오른쪽 라임 선 아이콘 · 행 박스 없음
+  assert.ok(menu.includes('fontSize: 21,'));
+  assert.ok(menu.includes('size={ORB_MENU_METRICS.rowIconGlyph}'));
+  assert.ok(menu.includes("name={action.icon}"));
+  assert.ok(menu.includes('accessibilityLabel={action.label}'));
+  assert.ok(!menu.includes('rowSub'), '서브텍스트 제거');
+  assert.ok(!menu.includes('chevron-forward'), '화살표 꺾쇠 제거');
+  assert.ok(!/row: \{[^}]*backgroundColor/.test(menu), '행별 개별 박스 없음');
+  // 검색창이 맨 위(head) · 줄보다 먼저 등장하고, 펼칠 때 검색창까지 45ms 간격으로 안착
+  assert.ok(menu.includes('orbMenuSearchDelayMs'));
+  assert.ok(menu.indexOf('<SearchHead') < menu.indexOf('ORB_QUICK_ACTIONS.map'));
+  // 닫힘 — Modal 을 붙잡아 두고 160ms 접힘 모션 후 unmount
+  assert.ok(menu.includes('[mounted, setMounted]'));
+  assert.ok(menu.includes('ORB_MENU_MOTION.closeMs'));
+  assert.ok(menu.includes('setTimeout(() => setMounted(false), closeMs + 20)'));
+  assert.ok(menu.includes('visible={mounted}'));
   assert.ok(menu.includes('<OrbDockButton'), '메뉴가 열린 동안 같은 자리 오브가 닫기 버튼');
   assert.ok(menu.includes('reduceMotion'));
   // 새 네이티브 패키지 없이 reanimated + linear-gradient 만
@@ -321,9 +476,13 @@ test('OrbDockButton — 1번 물결 유리 구슬 PNG(384×384 투명) + 확실�
   assert.ok(!orb.includes('marginLeft: -ORB_METRICS.size / 2'));
   assert.ok(orb.includes('left: 0') && orb.includes('right: 0') && orb.includes("alignItems: 'center'"));
   // 대표님 1번 확정 — 1번 물결 유리 구슬 에셋 그대로 (9번 무광 세라믹으로 바꾸지 않는다)
-  for (const name of ['orb-liquid-dark.png', 'orb-liquid-light.png', 'orb-wave-front.png', 'orb-wave-front-light.png']) {
+  for (const name of ['orb-liquid-dark.png', 'orb-liquid-light.png', 'orb-wave-front.png', 'orb-wave-front-light.png', 'orb-wave-back.png', 'orb-wave-back-light.png']) {
     assert.ok(orb.includes(`assets/orb/${name}`), name);
   }
+  // 2번 확정 — 뒤 물결은 깊은 에메랄드 레이어(art.back), 앞 물결은 밝은 연라임 레이어(art.wave)
+  assert.ok(orb.includes('source={art.back}'), '뒤 물결은 에메랄드 레이어');
+  assert.ok(orb.includes('source={art.wave}'), '앞 물결은 연라임 레이어');
+  assert.ok(orb.includes('interpolate(waveB.value, [0, 1], [0.8, 1])'), '뒤 물결도 밝기 호흡');
   assert.ok(!orb.includes('orb-ceramic'), '9번 세라믹 에셋으로 바꾸지 않는다');
   assert.equal(fs.existsSync(new URL('../assets/orb/orb-ceramic-dark.png', import.meta.url)), false);
   assert.equal(fs.existsSync(new URL('../assets/orb/orb-ceramic-light.png', import.meta.url)), false);
@@ -333,30 +492,51 @@ test('OrbDockButton — 1번 물결 유리 구슬 PNG(384×384 투명) + 확실�
   assert.ok(orb.includes('waveA.value = 0;'), '앞 물결은 0 에서 출발해 1 까지 전체 범위를 왕복');
   assert.ok(orb.includes('waveB.value = 0;'), '뒤 물결도 0 에서 출발');
   assert.ok(!orb.includes('waveA = useSharedValue(0.5)') && !orb.includes('waveB = useSharedValue(0.5)'), '초기값 0.5 반쪽 범위 제거');
-  // 진폭이 한눈에 보이게 — 좌우 ±12pt · 위아래 ±2.5pt · 회전 ±2.8°, 주기 2.4s/3.8s
+  // 진폭이 한눈에 보이게 — 좌우 ±12pt · 위아래 ±2.5pt · 회전 ±2.8°, 서로 다른 비정수 주기 3.7s/5.3s
   assert.ok(orb.includes('const WAVE_FRONT_X = 12;'));
   assert.ok(orb.includes('const WAVE_FRONT_Y = 2.5;'));
   assert.ok(orb.includes('const WAVE_FRONT_ROT = 2.8;'));
   assert.ok(orb.includes('const WAVE_BACK_X = 11;'));
-  assert.ok(orb.includes('const WAVE_FRONT_MS = 2400;'));
-  assert.ok(orb.includes('const WAVE_BACK_MS = 3800;'));
+  assert.ok(orb.includes('const WAVE_FRONT_MS = 3700;'));
+  assert.ok(orb.includes('const WAVE_BACK_MS = 5300;'));
   assert.ok(orb.includes('[-WAVE_FRONT_X, WAVE_FRONT_X]'));
   assert.ok(orb.includes('[WAVE_FRONT_Y, -WAVE_FRONT_Y]'));
   assert.ok(orb.includes('[WAVE_BACK_X, -WAVE_BACK_X]'));
   assert.ok(orb.includes('interpolate(waveA.value, [0, 1], [0.8, 1])'), '앞 물결 밝기 호흡');
-  // 유리 표면 빛줄기 스캔 (LinearGradient) — 왼쪽 밖 → 오른쪽 밖으로 쓸고 지나간다
+  // 완만한 sin 가속 + 비정수 주기로 끝점 멈칫 없이 진짜 액체처럼 흐른다
+  assert.ok(orb.includes("withTiming(1, { duration: WAVE_FRONT_MS, easing: Easing.inOut(Easing.sin) })"));
+  assert.ok(orb.includes("withTiming(1, { duration: WAVE_BACK_MS, easing: Easing.inOut(Easing.sin) })"));
+  // 유리 표면 빛줄기 스캔 (LinearGradient) — 왼쪽 밖 → 오른쪽 밖으로 은은하게 쓸고 지나간다
   assert.ok(orb.includes('LinearGradient'));
   assert.ok(orb.includes('from \'expo-linear-gradient\''));
   assert.ok(orb.includes('sheenTilt') && orb.includes('sheenSweep'));
   assert.ok(orb.includes('const SHEEN_FROM = -34;') && orb.includes('const SHEEN_TO = 78;'));
-  // hot → × 닫기 버튼 모핑 — 220ms ease-out scale + rotate (±45° 로 두 줄이 갈라진다)
+  // hot 열림 시퀀스 4단계 — ① 탭 눌림 스프링 ② 물결 가라앉음(+16 · 0.18) ③ 빛줄기 한 번(260ms) ④ 얇은 × 두 선(2px·20pt)
+  assert.ok(orb.includes('const PRESS_SQUISH = 0.92;'));
+  assert.ok(orb.includes('withSequence(') && orb.includes('withSpring(1, { damping: 10, stiffness: 220, mass: 0.6 })'));
+  assert.ok(orb.includes('pressSquish();') && orb.includes('orbScaleStyle'), '탭 순간 구슬 눌림 스케일 적용');
+  assert.ok(orb.includes('const WAVE_SINK_Y = 16;'));
+  assert.ok(orb.includes('const WAVE_SINK_OPACITY = 0.18;'));
+  assert.ok(orb.includes('interpolate(sink.value, [0, 1], [1, WAVE_SINK_OPACITY])'), '물결이 가라앉으며 흐려진다');
+  assert.ok(orb.includes('+ sink.value * WAVE_SINK_Y'), '물결이 바닥으로 +16 가라앉는다');
+  assert.ok(orb.includes('const FLASH_MS = 260;'));
+  assert.ok(orb.includes('flashStyle') && orb.includes('styles.flashSweep'), '열림 때 빛줄기 하이라이트 한 번');
+  assert.ok(orb.includes('withTiming(1, { duration: FLASH_MS, easing: Easing.out(Easing.cubic) })'));
   assert.ok(orb.includes('const MORPH_MS = 220;'));
-  assert.ok(orb.includes('withTiming(hot ? 1 : 0, { duration: MORPH_MS, easing: Easing.out(Easing.cubic) })'));
+  assert.ok(orb.includes('const MORPH_CLOSE_MS = 140;'));
+  assert.ok(orb.includes('withDelay(90, withTiming(0, { duration: 240, easing: Easing.out(Easing.sin) }))'), '닫힘 — × 가 먼저 접히고 물결이 스르르 차오른다');
+  assert.ok(orb.includes('const X_BAR_W = 20;') && orb.includes('const X_BAR_H = 2;'), '얇은 × 두 선 두께 2 · 길이 20');
   assert.ok(orb.includes('testID="orb-close-x"'));
   assert.ok(orb.includes('interpolate(morph.value, [0, 1], [0, 45])'));
   assert.ok(orb.includes('interpolate(morph.value, [0, 1], [0, -45])'));
-  assert.ok(orb.includes('interpolate(morph.value, [0, 1], [0.5, 1])'));
-  assert.ok(orb.includes('1 - morph.value * 0.78'), 'hot 이면 물결이 은은하게 잦아든다');
+  assert.ok(orb.includes('scaleX: interpolate(morph.value, [0, 1], [0, 1])'), '× 두 선이 scaleX 0→1 로 그려진다');
+  assert.ok(orb.includes('interpolate(morph.value, [0, 1], [0.82, 1])'));
+  assert.ok(orb.includes('withTiming(1, { duration: MORPH_MS, easing: Easing.out(Easing.cubic) })'));
+  // reduceMotion — 즉시 전환 (물결·×·빛줄기 값만 바로 맞춘다)
+  assert.ok(orb.includes('sink.value = hot ? 1 : 0;'));
+  assert.ok(orb.includes('morph.value = hot ? 1 : 0;'));
+  assert.ok(orb.includes('flash.value = 0;'));
+  assert.ok(orb.includes('if (reduceMotion) return;'), 'reduceMotion 이면 탭 눌림 모션 없음');
   // 예전 직선 타원 물결(borderWidth 타원 2줄) · 알약 glare 제거
   assert.ok(!orb.includes('styles.wave2'));
   assert.ok(!orb.includes('glare'));
@@ -366,12 +546,14 @@ test('OrbDockButton — 1번 물결 유리 구슬 PNG(384×384 투명) + 확실�
   assert.ok(orb.includes('hot'));
 });
 
-test('오브 에셋 — 256px 이상 · 투명 RGBA PNG · 실제로 그려진 픽셀이 있다', () => {
+test('오브 에셋 — 2번 「이중 반투명 겹침 물결」: 크리스탈 몸통 + 뒤 에메랄드 · 앞 연라임 물결 2겹 (256px 이상 · 투명 RGBA PNG)', () => {
   const files = [
     'assets/orb/orb-liquid-dark.png',
     'assets/orb/orb-liquid-light.png',
     'assets/orb/orb-wave-front.png',
     'assets/orb/orb-wave-front-light.png',
+    'assets/orb/orb-wave-back.png',
+    'assets/orb/orb-wave-back-light.png',
   ];
   for (const f of files) {
     const buf = fs.readFileSync(new URL('../' + f, import.meta.url));
@@ -384,17 +566,43 @@ test('오브 에셋 — 256px 이상 · 투명 RGBA PNG · 실제로 그려진 �
     assert.equal(colorType, 6, `${f} RGBA(투명 배경)`);
     assert.ok(buf.length > 20000, `${f} 파일 크기 ${buf.length}`);
   }
-  // 물결 레이어는 위쪽 가장자리가 투명하고(액체는 아래에만), 표면 아래는 픽셀이 차 있다
-  const png = decodePng('assets/orb/orb-wave-front.png');
-  let topAlpha = 0;
-  let bottomAlpha = 0;
-  const midRow = Math.round(png.height * 0.72);
-  for (let x = 0; x < png.width; x += 8) {
-    topAlpha += png.alphaAt(x, 4);
-    bottomAlpha += png.alphaAt(x, midRow);
+  // 물결 레이어(앞·뒤)는 위쪽 가장자리가 투명하고(액체는 아래에만), 표면 아래는 픽셀이 차 있다
+  for (const f of ['assets/orb/orb-wave-front.png', 'assets/orb/orb-wave-front-light.png', 'assets/orb/orb-wave-back.png', 'assets/orb/orb-wave-back-light.png']) {
+    const png = decodePng(f);
+    let topAlpha = 0;
+    let bottomAlpha = 0;
+    const midRow = Math.round(png.height * 0.72);
+    for (let x = 0; x < png.width; x += 8) {
+      topAlpha += png.alphaAt(x, 4);
+      bottomAlpha += png.alphaAt(x, midRow);
+    }
+    assert.ok(topAlpha < 255, `${f} 물결 레이어 위쪽은 비어 있다 (topAlpha ${topAlpha})`);
+    assert.ok(bottomAlpha > 255 * 8, `${f} 물결 레이어 표면 아래는 액체로 차 있다 (bottomAlpha ${bottomAlpha})`);
   }
-  assert.ok(topAlpha < 255, `물결 레이어 위쪽은 비어 있다 (topAlpha ${topAlpha})`);
-  assert.ok(bottomAlpha > 255 * 8, `물결 레이어 표면 아래는 액체로 차 있다 (bottomAlpha ${bottomAlpha})`);
+  // 2번 — 뒤는 깊은 에메랄드(R 낮고 G 높음), 앞은 밝은 연라임(R·G 모두 높음) · 반투명(alpha < 255)
+  const back = decodePng('assets/orb/orb-wave-back.png');
+  const front = decodePng('assets/orb/orb-wave-front.png');
+  const sample = (png, fy) => {
+    let r = 0, g = 0, b = 0, a = 0, n = 0;
+    const y = Math.round(png.height * fy);
+    for (let x = 32; x < png.width - 32; x += 8) {
+      const c = png.rgbAt(x, y);
+      r += c[0]; g += c[1]; b += c[2]; a += c[3]; n++;
+    }
+    return { r: r / n, g: g / n, b: b / n, a: a / n };
+  };
+  const bs = sample(back, 0.72);
+  const fs2 = sample(front, 0.72);
+  assert.ok(bs.g > bs.r + 25, `뒤 물결은 에메랄드 (r ${bs.r.toFixed(0)} g ${bs.g.toFixed(0)})`);
+  assert.ok(fs2.r > bs.r + 40, `앞 물결이 뒤보다 밝은 연라임 (front r ${fs2.r.toFixed(0)} vs back r ${bs.r.toFixed(0)})`);
+  assert.ok(fs2.g > 180, `앞 물결 밝은 라임 (g ${fs2.g.toFixed(0)})`);
+  assert.ok(bs.a < 250 && fs2.a < 250, `두 물결 모두 반투명 (back ${bs.a.toFixed(0)} · front ${fs2.a.toFixed(0)})`);
+  // 몸통은 맑은 크리스탈 — 가운데가 가장자리보다 훨씬 투명하다
+  const base = decodePng('assets/orb/orb-liquid-dark.png');
+  const cx = Math.floor(base.width / 2);
+  assert.ok(base.alphaAt(cx, Math.floor(base.height * 0.30)) < 130, '크리스탈 몸통 가운데는 맑게 비친다');
+  assert.ok(base.alphaAt(cx, Math.floor(base.height * 0.985)) > 150, '가장자리(두께)는 빛이 모여 진하다');
+  assert.equal(base.alphaAt(0, 0), 0, '모서리 투명');
 });
 
 test('오브 halo — 방사형 글로우 PNG로 교체 · 가장자리 alpha 0 (딱딱한 원판 경계 없음)', () => {
@@ -432,7 +640,7 @@ test('오브 halo — 방사형 글로우 PNG로 교체 · 가장자리 alpha 0 
   }
 });
 
-test('오브 메뉴 맨 위 AI 검색 — 기존 HomeCommandSheet(규칙 파서 + AI 해석 + 음성) 를 연다 · 기존 5줄 유지 · 390×844/작은 화면 피트', () => {
+test('오브 메뉴 맨 위 AI 검색 — 기존 HomeCommandSheet(규칙 파서 + AI 해석 + 음성) 를 연다 · 3줄 메뉴 · 390×844/작은 화면 피트', () => {
   const menu = read('src/components/OrbQuickMenu.tsx');
   assert.ok(menu.includes('testID="orb-menu-search"'));
   assert.ok(menu.includes('onSearch'));
@@ -441,15 +649,15 @@ test('오브 메뉴 맨 위 AI 검색 — 기존 HomeCommandSheet(규칙 파서 
   assert.ok(menu.includes('무엇이든 말하거나 검색...'));
   assert.ok(menu.includes('name="mic"'));
   assert.ok(menu.includes('accessibilityLabel="AI 검색 — 무엇이든 말하거나 검색"'));
-  // 검색 바(head)가 그룹보다 먼저(맨 위)에 온다
-  assert.ok(menu.indexOf('orb-menu-search') < menu.indexOf('groups.map'));
-  // 기존 5줄 그대로
-  assert.equal(ORB_QUICK_ACTIONS.length, 5);
-  assert.deepEqual(ORB_QUICK_ACTIONS.map((a) => a.label), ['커뮤니티', '도구', '구인 등록', '구직글 쓰기', '새 현장']);
+  // 검색 바(head)가 줄보다 먼저(맨 위)에 온다
+  assert.ok(menu.indexOf('orb-menu-search') < menu.indexOf('ORB_QUICK_ACTIONS.map'));
+  // 3줄 — 도구 · 커뮤니티 · 현장노트
+  assert.equal(ORB_QUICK_ACTIONS.length, 3);
+  assert.deepEqual(ORB_QUICK_ACTIONS.map((a) => a.label), ['도구', '커뮤니티', '현장노트']);
   // 검색 바가 메뉴 판 높이에 반영된다
   assert.ok(ORB_MENU_METRICS.searchHeight >= 34 && ORB_MENU_METRICS.searchHeight <= ORB_MENU_METRICS.head);
   const h = orbMenuPanelHeight();
-  assert.ok(h >= ORB_MENU_METRICS.head + 5 * ORB_MENU_METRICS.rowHeight, `panel ${h}`);
+  assert.ok(h >= ORB_MENU_METRICS.head + 3 * ORB_MENU_METRICS.rowHeight, `panel ${h}`);
   assert.equal(orbMenuFits(844, 34), true);
   assert.equal(orbMenuFits(568, 0), true);
   // TabBar — 오브 메뉴 검색 → 메뉴를 닫고 HomeCommandSheet 를 TabBar 레벨에서 띄운다 (어느 탭에서든)
@@ -504,7 +712,7 @@ test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정 ·
   assert.ok(bar.includes('const ALL_W = 66;'));
   assert.ok(bar.includes('REST_FILTERS = PROCESS_FILTERS.filter((p) => p !== \'전체\')'));
   assert.ok(bar.includes('testID="process-all"'));
-  assert.ok(bar.includes('styles.allCell') && bar.includes('styles.allGlow') && bar.includes('styles.allBtn'));
+  assert.ok(bar.includes('styles.allCell') && bar.includes('styles.allSel') && bar.includes('styles.allBtn'));
   assert.ok(bar.indexOf('testID="process-all"') < bar.indexOf('<ScrollView\n'), '전체 칸이 ScrollView 바깥(왼쪽 고정)');
   assert.ok(bar.includes('REST_FILTERS.map'), '스크롤 영역은 나머지 공정만 그린다');
   assert.ok(bar.includes('opacity: anyOn ? 1 : 0'), '전체 선택 시 스크롤 영역 글로우는 숨김');
@@ -518,6 +726,63 @@ test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정 ·
   assert.ok(jobs.includes("marginTop: 'auto'"));
   assert.ok(jobs.includes('styles.footWrap'));
   assert.equal((jobs.match(/<View style=\{styles\.footWrap\}>/g) || []).length, 2, '구인·구직 둘 다 footWrap');
+});
+
+test('공정 바 선택 표시 — 풍선(배경 채움·밑줄) 제거 → 1px 라임 선택 테두리만 (절제된 미래 감성)', () => {
+  const bar = read('src/components/ProcessBar.tsx');
+  // 풍선 채움·밑줄·번지는 글로우 제거
+  assert.ok(!bar.includes('indicatorBar'), '밑줄(인디케이터 바) 제거');
+  assert.ok(!bar.includes('limeDim'), '반투명 라임 풍선 채움 제거');
+  assert.ok(!bar.includes('justifyContent: \'flex-end\''), '아래로 붙는 풍선 정렬 제거');
+  assert.ok(!bar.includes('styles.allGlow'), 'allGlow 풍선 제거');
+  // 선택 테두리 — 투명 바탕 + 1px 라임 헤어라인 + 낮고 좁은 번짐
+  assert.ok(bar.includes('backgroundColor: \'transparent\''));
+  assert.ok(bar.includes('borderWidth: 1,'));
+  assert.ok(bar.includes('borderColor: colors.limeInk'));
+  assert.ok(!/shadowOpacity: 0\.[3-9]/.test(bar), '과한 네온 글로우 금지 (shadowOpacity ≤ 0.3)');
+  assert.ok(!/shadowRadius: (?:[6-9]|\d\d)/.test(bar), '넓은 번짐 금지 (shadowRadius < 6)');
+  assert.ok(bar.includes('borderWidth: 1,') && bar.includes('panelRim'), '정밀한 1px 유리 테두리 + 패널 림 하이라이트');
+  assert.ok(bar.includes('capsuleGlass') && bar.includes('panelGlass'), '스킨별 깨끗한 글래스 톤');
+  assert.ok(bar.includes("getThemeSkin() === 'white-lime'"), '화이트 라임은 밝고 정갈한 프로스티드 글래스');
+});
+
+test('공정 선택 펼침 패널 — 아이콘 17 · 칸 54 · 간격 6 으로 24개 전부 390×844 · 402×874 도크 위로 피트', () => {
+  const bar = read('src/components/ProcessBar.tsx');
+  const grid = read('src/components/ProcessGrid.tsx');
+  // 그리드에 컴팩트 크기 전달 — 아이콘 17~18 · 칸 높이 · 줄 간격을 조인다
+  assert.ok(bar.includes('height={PROCESS_BAR_METRICS.gridCellH}'));
+  assert.ok(bar.includes('gap={PROCESS_BAR_METRICS.gridGap}'));
+  assert.ok(bar.includes('iconSize={PROCESS_BAR_METRICS.gridIcon}'));
+  assert.ok(bar.includes('iconGap={PROCESS_BAR_METRICS.gridIconGap}'));
+  assert.ok(grid.includes('iconSize = 22') && grid.includes('size={iconSize}'), 'ProcessGrid 가 아이콘 크기를 받는다');
+  assert.ok(grid.includes('rowGap: gap, columnGap: gap'), 'ProcessGrid 가 줄 간격을 받는다');
+  // 수치 — 아이콘 17~18 · 칸 높이 ≤ 56 · 간격 ≤ 6
+  assert.ok(PROCESS_BAR_METRICS.gridIcon >= 17 && PROCESS_BAR_METRICS.gridIcon <= 18, `icon ${PROCESS_BAR_METRICS.gridIcon}`);
+  assert.ok(PROCESS_BAR_METRICS.gridCellH <= 56 && PROCESS_BAR_METRICS.gridCellH >= 48, `cell ${PROCESS_BAR_METRICS.gridCellH}`);
+  assert.ok(PROCESS_BAR_METRICS.gridGap <= 6, `gap ${PROCESS_BAR_METRICS.gridGap}`);
+  assert.equal(PROCESS_BAR_METRICS.gridRows * 4, 24, '24개 공정');
+  // 390×844 (세이프 에어리어 위 47 · 아래 34) — 패널 아랫선이 도크 윗선(748)과 오브 윗선(731)보다 위
+  assert.equal(PROCESS_BAR_METRICS.capsuleH, 60);
+  assert.equal(PROCESS_BAR_METRICS.allW, 66);
+  assert.equal(PROCESS_BAR_METRICS.divW, 1);
+  assert.equal(PROCESS_BAR_METRICS.selW, 56);
+  assert.equal(PROCESS_BAR_METRICS.selH, 44);
+  assert.equal(processPanelFits(844, 47, 34), true);
+  assert.ok(processPanelOrbClearance(844, 47, 34) >= 20, `390×844 orb clearance ${processPanelOrbClearance(844, 47, 34)}`);
+  assert.equal(processPanelBottom(47), processPanelTop(47) + processPanelHeight());
+  // 대표님 실기기 402×874 (위 62 · 아래 34 — IMG_5402)
+  assert.equal(processPanelTop(62), 296, 'IMG_5402 패널 윗선 296pt 와 일치');
+  assert.equal(processPanelFits(874, 62, 34), true);
+  assert.ok(processPanelOrbClearance(874, 62, 34) >= 30, `402×874 orb clearance ${processPanelOrbClearance(874, 62, 34)}`);
+  // 예전 크기(칸 74 · 간격 8)는 도크에 걸렸다 — 조인 것이 피트의 이유
+  assert.equal(processPanelFits(844, 47, 34, 62, 74, 8), false);
+  assert.equal(processPanelFits(874, 62, 34, 62, 74, 8), false);
+  // 도크 축소(50) 상태에서도 당연히 피트
+  assert.equal(processPanelFits(844, 47, 34, 50), true);
+  // 실기기에서 잰 패널 높이(554pt, 칸 74)가 이제 4×6 전체가 도크 위로 올라온다
+  const h = processPanelHeight();
+  assert.ok(h < 554, `panel ${h}`);
+  assert.ok(844 - 34 - 62 + 17 - (processPanelTop(47) + h) >= 20, '오브 윗선까지 여유');
 });
 
 test('카드 스타일 — 구인·구직 모두 얇은 반투명 유리 테두리 + 하단 라임 림 글로우 · 배경 빛줄기 없음', () => {
