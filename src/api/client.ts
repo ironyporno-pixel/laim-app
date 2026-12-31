@@ -24,6 +24,7 @@ import type {
   WalletResponse,
 } from '@/domain/siteMoney';
 import type { CommunityApiComment, CommunityApiPost } from '@/domain/community';
+import type { PublicProfileResponse } from '@/domain/publicProfile';
 import type {
   AlertRule,
   AppNotice,
@@ -713,6 +714,18 @@ export function apiGetSeeker(id: string, token?: string | null): Promise<{ ok: t
 
 export function apiDeleteSeeker(token: string, id: string): Promise<{ ok: true }> {
   return request(`/seekers/${encodeURIComponent(id)}`, { method: 'DELETE', token });
+}
+
+/**
+ * GET /api/users/:id — 다른 회원 공개 프로필 (프로필 · 받은 후기 · 올린 공고·구직글·커뮤니티 글 · counts)
+ *  · 로그인하지 않아도 볼 수 있다(익명 글은 빠진다). 없는 회원·정지 회원은 404.
+ *  · id 에 'me' 를 넣으면 로그인한 본인 프로필.
+ */
+export function apiGetPublicProfile(
+  userId: string,
+  token?: string | null,
+): Promise<PublicProfileResponse> {
+  return request(`/users/${encodeURIComponent(userId)}`, { token });
 }
 
 /* ───────────── 커뮤니티 글 · 댓글 ───────────── */

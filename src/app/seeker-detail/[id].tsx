@@ -15,6 +15,7 @@ import { PostActionSheet, type ReportTarget } from '@/components/PostActionSheet
 import { PressableScale } from '@/components/PressableScale';
 import { SwipeBack } from '@/components/SwipeBack';
 import { ROLE_META, formatPay } from '@/domain/format';
+import { profileRouteForSeeker } from '@/domain/publicProfile';
 import { isReportedHidden } from '@/domain/reports';
 import { useApp } from '@/store/AppStore';
 import { sharePost } from '@/utils/share';
@@ -189,7 +190,17 @@ export default function SeekerDetailScreen() {
                 )}
               </View>
             </View>
-            <View style={[styles.heroInfo, { paddingTop: insets.top + 62 }]}>
+            <PressableScale
+              onPress={
+                profileRouteForSeeker(post)
+                  ? () => router.push(profileRouteForSeeker(post) as never)
+                  : undefined
+              }
+              disabled={!profileRouteForSeeker(post)}
+              haptic="selection"
+              style={[styles.heroInfo, { paddingTop: insets.top + 62 }]}
+              accessibilityRole={profileRouteForSeeker(post) ? 'button' : undefined}
+              accessibilityLabel={profileRouteForSeeker(post) ? `${post.name} 프로필 보기` : undefined}>
               <Avatar initial={post.initial} size={64} highlight />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={styles.nameRow}>
@@ -206,7 +217,10 @@ export default function SeekerDetailScreen() {
                   {post.process} · {post.role} · 경력 {post.careerYears}년 · {post.dong}
                 </Text>
               </View>
-            </View>
+              {profileRouteForSeeker(post) ? (
+                <Ionicons name="chevron-forward" size={20} color={colors.ink4} />
+              ) : null}
+            </PressableScale>
           </View>
 
           <View style={styles.body}>

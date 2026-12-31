@@ -32,6 +32,7 @@ export function CommunityCard({
   onToggleFavorite,
   onMore,
   onPress,
+  onPressAuthor,
 }: {
   post: CommunityPost;
   mePhoto: string | null;
@@ -46,6 +47,8 @@ export function CommunityCard({
   onMore?: () => void;
   /** 카드를 누르면 글 상세 화면 열기 */
   onPress?: () => void;
+  /** 작성자 아바타·이름을 누르면 공개 프로필 열기 (익명 글은 넘기지 않는다 — onPress 로 글 상세) */
+  onPressAuthor?: () => void;
 }) {
   const meta =
     p.kind === 'market'
@@ -66,14 +69,20 @@ export function CommunityCard({
         pointerEvents="none"
       />
       <View style={styles.head}>
+        {/* 작성자 아바타·이름 — 공개 프로필(onPressAuthor)로. 익명 글이면 onPress 가 undefined 라 글 상세로 */}
         <PressableScale
-          onPress={onPress}
+          onPress={onPressAuthor ?? onPress}
           haptic="selection"
-          style={styles.headTap}
           accessibilityRole="button"
-          accessibilityLabel={`${p.title} 상세 보기`}>
+          accessibilityLabel={onPressAuthor ? `${p.author} 프로필 보기` : `${p.title} 상세 보기`}>
           <Avatar initial={p.initial} size={38} uri={p.mine ? mePhoto : null} />
-          <View style={{ flex: 1, minWidth: 0 }}>
+        </PressableScale>
+        <View style={styles.headBody}>
+          <PressableScale
+            onPress={onPressAuthor ?? onPress}
+            haptic="selection"
+            accessibilityRole="button"
+            accessibilityLabel={onPressAuthor ? `${p.author} 프로필 보기` : `${p.title} 상세 보기`}>
             <View style={styles.authorRow}>
               <Text style={styles.author} numberOfLines={1}>
                 {p.author}
@@ -93,14 +102,21 @@ export function CommunityCard({
                   <Text style={styles.closedTagText}>거래완료</Text>
                 </View>
               ) : null}
+              {onPressAuthor ? <Ionicons name="chevron-forward" size={14} color={colors.ink4} /> : null}
             </View>
+          </PressableScale>
+          <PressableScale
+            onPress={onPress}
+            haptic="selection"
+            accessibilityRole="button"
+            accessibilityLabel={`${p.title} 상세 보기`}>
             <Text style={styles.meta} numberOfLines={1}>
               {showKind ? `${COMMUNITY_KIND_LABEL[p.kind]} · ` : ''}
               {meta ? `${meta} · ` : ''}
               {ago(p.createdAt)}
             </Text>
-          </View>
-        </PressableScale>
+          </PressableScale>
+        </View>
         {p.kind === 'market' && p.marketCategory ? (
           <View style={styles.marketTag}>
             <Text style={styles.marketTagText}>{p.marketCategory}</Text>
@@ -225,7 +241,7 @@ const styles = themedStyles(() => StyleSheet.create({
   promoCard: { borderColor: colors.cardAccent, backgroundColor: colors.surface2 },
   cardClosed: { opacity: 0.55 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  headTap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  headBody: { flex: 1, minWidth: 0 },
   tapBody: { gap: 8 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   author: { ...type.cardTitle, fontSize: 16, flexShrink: 1 },

@@ -43,6 +43,7 @@ import {
   uploadProgressLabel,
 } from '@/domain/chatMedia';
 import { REHIRE_TAG, REVIEW_TAGS, reviewDelta } from '@/domain/levels';
+import { profileRouteForRoom } from '@/domain/publicProfile';
 import { suggestReplies } from '@/domain/replies';
 import type { ChatMessage, ChatRoom, ChatVideo, ConfirmCard, Job, PendingChatVideo, ReviewCard } from '@/domain/types';
 import { pickChatPhotos, pickChatVideo } from '@/utils/photoPicker';
@@ -362,12 +363,28 @@ export default function RoomScreen() {
         <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
           <CircleIconButton icon="chevron-back" onPress={() => router.back()} accessibilityLabel="뒤로" variant="plain" size={40} />
           <View style={styles.headerName}>
-            <Text style={styles.peerName} numberOfLines={1}>
-              {room.peerName}
-            </Text>
-            {room.peerLevel ? <LevelBadge level={room.peerLevel} size="sm" /> : null}
-            <Ionicons name="speedometer-outline" size={15} color={colors.limeInk} />
-            <Text style={styles.peerTemp}>{room.peerTemp.toFixed(1)}</Text>
+            {/* 상대 이름·신뢰도 — 누르면 상대 공개 프로필(/user/:id) */}
+            <PressableScale
+              onPress={
+                profileRouteForRoom(room)
+                  ? () => router.push(profileRouteForRoom(room) as never)
+                  : undefined
+              }
+              disabled={!profileRouteForRoom(room)}
+              haptic="selection"
+              style={styles.peerTap}
+              accessibilityRole={profileRouteForRoom(room) ? 'button' : undefined}
+              accessibilityLabel={profileRouteForRoom(room) ? `${room.peerName} 프로필 보기` : undefined}>
+              <Text style={styles.peerName} numberOfLines={1}>
+                {room.peerName}
+              </Text>
+              {room.peerLevel ? <LevelBadge level={room.peerLevel} size="sm" /> : null}
+              <Ionicons name="speedometer-outline" size={15} color={colors.limeInk} />
+              <Text style={styles.peerTemp}>{room.peerTemp.toFixed(1)}</Text>
+              {profileRouteForRoom(room) ? (
+                <Ionicons name="chevron-forward" size={15} color={colors.ink4} />
+              ) : null}
+            </PressableScale>
             {regularWorker ? (
               <PressableScale
                 onPress={() => removeRegular(regularWorker.id)}
@@ -1104,6 +1121,13 @@ const styles = themedStyles(() => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    minWidth: 0,
+  },
+  peerTap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
     minWidth: 0,
   },
   peerName: {
