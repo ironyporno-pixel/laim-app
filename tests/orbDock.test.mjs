@@ -533,18 +533,14 @@ test('OrbDockButton — 담백한 라임 물결 유리 구슬 + 고요한 이중
   assert.ok(!orb.includes('SHEEN_'), '빛줄기 주기 상수 제거 유지');
   assert.ok(!orb.includes('sheenTilt') && !orb.includes('sheenSweep'));
   assert.ok(!/SHEEN_SWEEP_MS|SHEEN_REST_MS/.test(orb));
-  // 다만 2027-01-01 01:16 대표님 "누를 때 빛이 조금 나왔던 거 … 그것도 좋아" — 열림 한 번 스치는 빛줄기(flash)는 복원
-  assert.ok(orb.includes("from 'expo-linear-gradient'"), '열림 빛줄기용 LinearGradient');
-  assert.ok(orb.includes('const FLASH_MS = 260;'));
-  assert.ok(orb.includes('const FLASH_FROM = -32;'));
-  assert.ok(orb.includes('const FLASH_TO = 70;'));
-  assert.ok(orb.includes('flashSweep'), '열림 때 한 번 스치는 빛줄기 띠');
-  assert.ok(orb.includes('width: 11,'), '빛줄기 두께 11');
-  assert.ok(orb.includes("rgba(240,255,205,0.42)"), '빛줄기 그라디언트');
-  assert.ok(orb.includes('withTiming(1, { duration: FLASH_MS, easing: Easing.out(Easing.cubic) })'), '열림 때 flash 260ms 한 번');
-  assert.ok(orb.includes('interpolate(flash.value, [0, 0.2, 0.7, 1], [0, 1, 0.75, 0])'));
-  assert.ok(orb.includes('interpolate(flash.value, [0, 1], [FLASH_FROM, FLASH_TO])'));
-  assert.ok(orb.includes("rotate: '18deg'"), '빛줄기 18° 기울기');
+  // 2027-01-01 대표님 "하얀 선 같은 거, 대각선으로. 그거 빼야지, 깔끔하게 정리해야지" — 열림 빛줄기(flash) 제거
+  assert.ok(!orb.includes('FLASH_'), '열림 빛줄기 상수(FLASH_MS·FLASH_FROM·FLASH_TO) 제거');
+  assert.ok(!orb.includes('flash'), 'flash shared value·애니메이션·flashStyle 제거');
+  assert.ok(!orb.includes('flashTilt') && !orb.includes('flashSweep'), '대각선 빛줄기 레이어·스타일 제거');
+  assert.ok(!orb.includes("rotate: '18deg'"), '빛줄기 18° 기울기 제거');
+  assert.ok(!orb.includes('240,255,205'), '빛줄기 그라디언트 제거');
+  assert.ok(!orb.includes('interpolate('), '빛줄기 전용 interpolate 제거');
+  assert.ok(orb.includes("from 'expo-linear-gradient'"), 'LinearGradient 는 구슬 입체감(상단 광택·아래 그늘)에 계속 사용');
   // 열림 모션 — 420ms 사인 이징 · 닫힘 340ms (끊김 없는 사인 계열)
   assert.ok(orb.includes('const MORPH_MS = 420;'));
   assert.ok(orb.includes('const MORPH_CLOSE_MS = 340;'));
@@ -592,7 +588,7 @@ test('OrbDockButton — 담백한 라임 물결 유리 구슬 + 고요한 이중
   assert.ok(!/scale: interpolate\(morph\.value, \[0, 1\], \[0\.\d+/.test(orb));
   // reduceMotion — 모션 없이 상태만 즉시 전환
   assert.ok(orb.includes('morph.value = hot ? 1 : 0;'));
-  assert.ok(orb.includes('flash.value = 0;'));
+  assert.ok(!orb.includes('flash.value'), 'reduceMotion 에서도 flash 상태 없음');
   assert.ok(orb.includes('if (reduceMotion) return;'), 'reduceMotion 이면 탭 눌림 모션 없음');
   // 예전 직선 타원 물결(borderWidth 타원 2줄) · 알약 glare 제거
   assert.ok(!orb.includes('styles.wave2'));

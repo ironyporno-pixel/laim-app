@@ -4,7 +4,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
   cancelAnimation,
-  interpolate,
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
@@ -30,7 +29,6 @@ import { getThemeSkin, useThemedStyles, useThemeVersion } from '@/theme/tokens';
  *      ① 평소 물결은 끝점에서 멈칫하지 않게 `Easing.inOut(Easing.sin)` + 서로 나누어떨어지지 않는
  *         비정수 주기(앞 3.7초 · 뒤 5.3초) + 미세한 위아래 호흡만 — 주기적 빛줄기 스캔 없음.
  *      ② hot 열림 (420ms · 사인 이징): 탭 순간 구슬이 살짝 눌렸다(0.92) 스프링으로 돌아오고 →
- *         열림 순간 유리 위를 얇은 빛줄기 하나가 한 번 스친다(260ms · −32→70 · 주기 스캔 아님) →
  *         아래 액체 물결이 잦아들며, 두 물결의 표면 마루가 물줄기(앞 라임 · 뒤 깊은 라임)로 떨어져 나와
  *         서로 반대 방향(±45°)으로 부드럽게 기울며 한가운데로 모이고 가늘어진다 → 두 물줄기가 교차해 × 획이
  *         되고(뒤 물줄기는 6% 늦게 출발해 맞물려 흐른다) → 형태가 완성되면 얇고 정밀한 라임 `×`
@@ -146,10 +144,6 @@ const BACK_STREAM_DELAY = 0.06;
 const X_BARS_IN_FROM = 0.62;
 const X_BARS_IN_TO = 0.9;
 const X_DISC_IN_FROM = 0.66;
-/** 열림 때 한 번 스치는 빛줄기 (평소 주기 스캔은 없음) — 260ms · 왼쪽 밖 → 오른쪽 밖 */
-const FLASH_MS = 260;
-const FLASH_FROM = -32;
-const FLASH_TO = 70;
 /** × 두 선 — 두께 2 · 길이 20 */
 const X_BAR_W = 20;
 const X_BAR_H = 2;
@@ -206,14 +200,12 @@ export function OrbDockButton({
   const tone = toneFor(skin, themeVersion);
   const art = skin === 'white-lime' ? ORB_ART.light : ORB_ART.dark;
 
-  // 호흡(글로우)·물결 두 겹·물줄기 모핑·열림 빛줄기·탭 눌림 — 모두 transform/opacity 만 움직인다
+  // 호흡(글로우)·물결 두 겹·물줄기 모핑·탭 눌림 — 모두 transform/opacity 만 움직인다
   const breath = useSharedValue(0.55);
   const waveA = useSharedValue(0);
   const waveB = useSharedValue(0);
   /** 물결 → × 변신 진행률 (0 물결 · 1 ×) */
   const morph = useSharedValue(0);
-  /** 열림 때 유리 위를 한 번 스치는 빛줄기 (0 시작 전 · 1 끝) */
-  const flash = useSharedValue(0);
   /** 탭 순간 구슬 눌림 (1 보통 · 0.92 눌림) */
   const squish = useSharedValue(1);
 
@@ -252,26 +244,18 @@ export function OrbDockButton({
   useEffect(() => {
     if (reduceMotion) {
       cancelAnimation(morph);
-      cancelAnimation(flash);
       morph.value = hot ? 1 : 0;
-      flash.value = 0;
       return;
     }
     if (hot) {
       morph.value = withTiming(1, { duration: MORPH_MS, easing: Easing.inOut(Easing.sin) });
-      cancelAnimation(flash);
-      flash.value = 0;
-      flash.value = withTiming(1, { duration: FLASH_MS, easing: Easing.out(Easing.cubic) });
     } else {
       morph.value = withTiming(0, { duration: MORPH_CLOSE_MS, easing: Easing.out(Easing.sin) });
-      cancelAnimation(flash);
-      flash.value = 0;
     }
     return () => {
       cancelAnimation(morph);
-      cancelAnimation(flash);
     };
-  }, [hot, reduceMotion, morph, flash]);
+  }, [hot, reduceMotion, morph]);
 
   /** 탭 순간 구슬이 살짝 눌렸다(0.92) 스프링으로 탄성 있게 돌아온다 */
   const pressSquish = () => {
@@ -362,11 +346,6 @@ export function OrbDockButton({
       ],
     };
   });
-  // 열림 때 한 번 스치는 얇은 빛줄기 하이라이트 (260ms · 주기 스캔 없음)
-  const flashStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(flash.value, [0, 0.2, 0.7, 1], [0, 1, 0.75, 0]),
-    transform: [{ translateX: interpolate(flash.value, [0, 1], [FLASH_FROM, FLASH_TO]) }],
-  }));
   // 가운데 × — 물줄기가 만든 형태 위로 얇은 두 선이 크로스페이드로 인계한다 (±45° 고정)
   const xWrapStyle = useAnimatedStyle(() => {
     const m = morph.value;
@@ -447,17 +426,6 @@ export function OrbDockButton({
           />
           {/* 가장자리 위·왼쪽 얇은 흰 림 — 유리 구슬 테두리 빛 (정지 · × 상태에서도 그대로) */}
           <View pointerEvents="none" style={styles.glintRim} />
-          {/* 열림 때 한 번 스치는 빛줄기 — 18° 기운 얇은 띠가 왼쪽에서 오른쪽으로 지나간다 (주기 스캔 없음) */}
-          <View pointerEvents="none" style={styles.flashTilt}>
-            <Animated.View style={[styles.flashSweep, flashStyle]}>
-              <LinearGradient
-                colors={['rgba(255,255,255,0)', 'rgba(240,255,205,0.42)', 'rgba(255,255,255,0)']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={StyleSheet.absoluteFill}
-              />
-            </Animated.View>
-          </View>
           {/* hot — 물줄기가 만든 × 위로 얇고 정밀한 라임 × 두 선이 자연스럽게 인계한다 */}
           <Animated.View pointerEvents="none" style={[styles.xGlow, xGlowStyle]}>
             <Image source={art.halo} style={styles.xGlowImg} resizeMode="contain" pointerEvents="none" />
@@ -537,22 +505,6 @@ const makeStyles = () =>
       borderColor: 'transparent',
       borderTopColor: `rgba(255,255,255,${ORB_GLINT.rim})`,
       borderLeftColor: `rgba(255,255,255,${ORB_GLINT.rim2})`,
-    },
-    /** 열림 빛줄기 — 18° 기운 얇은 띠가 가로로 한 번 지나간다 */
-    flashTilt: {
-      position: 'absolute',
-      left: 0,
-      top: 0,
-      width: ORB_METRICS.size,
-      height: ORB_METRICS.size,
-      transform: [{ rotate: '18deg' }],
-    },
-    flashSweep: {
-      position: 'absolute',
-      top: -14,
-      bottom: -14,
-      left: 0,
-      width: 11,
     },
     /** × 닫기 표식 뒤 라임 번짐 (방사형 halo PNG 를 작게) */
     xGlow: {
