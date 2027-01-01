@@ -1,0 +1,204 @@
+/**
+ * 라임 자재 편집샵 — 카탈로그(상품 · 카테고리) 순수 모듈 (2027-01-02)
+ *
+ *  · GET /api/shop/products 응답을 앱 화면이 쓰는 모양으로 다듬는다(깨진 값은 조용히 버린다).
+ *  · 상품 사진은 API 가 상대 경로(`/shop/img/...`)로 내려 주므로 https://laim.co.kr 기준 절대 주소로 바꾼다.
+ *  · 검색 · 카테고리 필터는 웹 자재 편집샵(shop.js)과 같은 규칙 — 공백으로 나눈 검색어가 모두 들어 있어야 한다.
+ *  · 가격은 모두 참고가(예시) · 실제 결제 없음.
+ *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/shopCart.test.mjs`.
+ */
+
+/** 상품 사진 같은 상대 경로의 기준 주소 (앱 API 도 같은 주소를 쓴다) */
+export const SHOP_WEB_BASE = 'https://laim.co.kr';
+
+/** 카테고리 필터에서 '전체'를 뜻하는 키 */
+export const SHOP_ALL_CATEGORY = 'all';
+
+/** 서버가 notice 를 안 내려줄 때 쓰는 문구 (functions/_lib/shop.ts 와 같은 글) */
+export const SHOP_PRICE_NOTICE = '참고가(예시) 기준 · 확정 견적 별도 안내';
+export const SHOP_PAYMENT_NOTE =
+  '아직 온라인 결제는 받지 않습니다. 요청을 주시면 확인 후 확정 견적과 입금·배송 방법을 안내드립니다.';
+
+export interface ShopProductDetail {
+  label: string;
+  value: string;
+}
+
+export interface ShopProduct {
+  sku: string;
+  category: string;
+  categoryLabel: string;
+  brand: string;
+  name: string;
+  spec: string;
+  unit: string;
+  /** 참고가(예시) — 원 */
+  refPriceKrw: number;
+  leadTime: string;
+  /** `/shop/img/...` 상대 경로 (표시할 때 shopImageUrl 로 절대 주소) */
+  image: string;
+  isSamplePrice: boolean;
+  description: string;
+  details: ShopProductDetail[];
+}
+
+export interface ShopCategory {
+  key: string;
+  label: string;
+  en: string;
+  brands: string;
+  blurb: string;
+  image: string;
+  count: number;
+}
+
+export interface ShopCatalog {
+  items: ShopProduct[];
+  categories: ShopCategory[];
+  bySku: Record<string, ShopProduct>;
+  notice: string;
+  paymentNote: string;
+  version: string;
+}
+
+function text(v: unknown, max = 200): string {
+  return String(v == null ? '' : v)
+    .trim()
+    .slice(0, max);
+}
+
+function int(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+/** `/shop/img/p-hw-01.webp` → `https://laim.co.kr/shop/img/p-hw-01.webp` (이미 절대 주소면 그대로) */
+export function shopImageUrl(path: unknown): string {
+  const s = text(path, 500);
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  return `${SHOP_WEB_BASE}${s.startsWith('/') ? '' : '/'}${s}`;
+}
+
+/** '세트(좌우 1쌍)' → '세트' — 가격 옆 단위 표기 (웹 shop.js unitShort 와 같은 규칙) */
+export function shopUnitShort(unit: unknown): string {
+  return text(unit, 40).split('(')[0].trim();
+}
+
+function parseDetail(raw: unknown): ShopProductDetail | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const label = text(o.label, 40);
+  const value = text(o.value, 200);
+  if (!label || !value) return null;
+  return { label, value };
+}
+
+function parseProduct(raw: unknown): ShopProduct | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const sku = text(o.sku, 40).toUpperCase();
+  const name = text(o.name, 160);
+  if (!sku || !name) return null;
+  const detailsRaw = Array.isArray(o.details) ? (o.details as unknown[]) : [];
+  const category = text(o.category, 40);
+  return {
+    sku,
+    category,
+    categoryLabel: text(o.categoryLabel, 40) || category,
+    brand: text(o.brand, 60),
+    name,
+    spec: text(o.spec, 160),
+    unit: text(o.unit, 24) || '개',
+    refPriceKrw: int(o.refPriceKrw),
+    leadTime: text(o.leadTime, 40),
+    image: text(o.image, 300),
+    isSamplePrice: o.isSamplePrice !== false,
+    description: text(o.description, 600),
+    details: detailsRaw.map(parseDetail).filter((d): d is ShopProductDetail => d !== null),
+  };
+}
+
+function parseCategory(raw: unknown): ShopCategory | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const key = text(o.key, 40);
+  if (!key) return null;
+  return {
+    key,
+    label: text(o.label, 40) || key,
+    en: text(o.en, 60),
+    brands: text(o.brands, 200),
+    blurb: text(o.blurb, 300),
+    image: text(o.image, 300),
+    count: int(o.count),
+  };
+}
+
+/** GET /api/shop/products 응답 → 앱 카탈로그. 형식이 어긋나면 빈 카탈로그 */
+export function parseShopCatalog(raw: unknown): ShopCatalog {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const seen = new Set<string>();
+  const items: ShopProduct[] = [];
+  const rawItems = Array.isArray(o.items) ? (o.items as unknown[]) : [];
+  for (const it of rawItems) {
+    const p = parseProduct(it);
+    if (!p || seen.has(p.sku)) continue;
+    seen.add(p.sku);
+    items.push(p);
+    if (items.length >= 200) break;
+  }
+
+  const categories: ShopCategory[] = [];
+  const seenCat = new Set<string>();
+  const rawCats = Array.isArray(o.categories) ? (o.categories as unknown[]) : [];
+  for (const c of rawCats) {
+    const cat = parseCategory(c);
+    if (!cat || seenCat.has(cat.key)) continue;
+    seenCat.add(cat.key);
+    // 개수는 실제 상품 목록 기준으로 다시 센다 — 목록과 숫자가 어긋나지 않게
+    cat.count = items.filter((p) => p.category === cat.key).length;
+    categories.push(cat);
+  }
+
+  const bySku: Record<string, ShopProduct> = {};
+  for (const p of items) bySku[p.sku] = p;
+
+  return {
+    items,
+    categories,
+    bySku,
+    notice: text(o.notice, 120) || SHOP_PRICE_NOTICE,
+    paymentNote: text(o.paymentNote, 400) || SHOP_PAYMENT_NOTE,
+    version: text(o.version, 40),
+  };
+}
+
+/**
+ * 카테고리 필터 + 검색 — 웹 shop.js 의 filteredProducts 와 같은 규칙.
+ *  · category 가 'all'(또는 빈 값)이면 모든 카테고리
+ *  · query 는 대소문자 무시, 공백으로 나눈 검색어가 모두 브랜드·상품명·규격·분류·설명·SKU 안에 있어야 한다
+ */
+export function filterShopProducts(
+  items: ShopProduct[],
+  category: string = SHOP_ALL_CATEGORY,
+  query: string = '',
+): ShopProduct[] {
+  const cat = category || SHOP_ALL_CATEGORY;
+  const words = String(query ?? '')
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  return (items || []).filter((p) => {
+    if (cat !== SHOP_ALL_CATEGORY && p.category !== cat) return false;
+    if (words.length === 0) return true;
+    const hay = [p.brand, p.name, p.spec, p.categoryLabel, p.description, p.sku].join(' ').toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+export function shopCategoryByKey(catalog: ShopCatalog | null | undefined, key: string): ShopCategory | null {
+  if (!catalog) return null;
+  return catalog.categories.find((c) => c.key === key) ?? null;
+}

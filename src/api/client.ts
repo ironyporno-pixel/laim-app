@@ -50,12 +50,15 @@ import type {
 export class ApiClientError extends Error {
   status: number;
   code: string;
+  /** 서버가 칸별 안내를 내려준 경우 (예: 자재 편집샵 주문 폼의 customerName·phone …) */
+  fields?: Record<string, string>;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, fields?: Record<string, string>) {
     super(message);
     this.name = 'ApiClientError';
     this.status = status;
     this.code = code;
+    this.fields = fields;
   }
 }
 
@@ -161,7 +164,11 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
           : res.status >= 500
             ? '서버에서 문제가 생겼어요. 잠시 후 다시 시도해 주세요.'
             : `요청을 처리하지 못했어요 (${res.status})`;
-      throw new ApiClientError(res.status, code, message);
+      const fields =
+        payload && payload.fields && typeof payload.fields === 'object' && !Array.isArray(payload.fields)
+          ? (payload.fields as Record<string, string>)
+          : undefined;
+      throw new ApiClientError(res.status, code, message, fields);
     }
     return (payload ?? {}) as T;
   } catch (err) {
@@ -378,6 +385,54 @@ export function apiGetHomeConfig(): Promise<HomeConfigResponse> {
  */
 export function apiGetShopOrder(orderNo: string): Promise<{ ok: true; order?: unknown }> {
   return request<{ ok: true; order?: unknown }>(`/shop/orders?orderNo=${encodeURIComponent(orderNo)}`, { timeoutMs: 8000 });
+}
+
+/**
+ * GET /api/shop/products — 자재 편집샵 카탈로그 (20종 · 5카테고리, 가격은 참고가 예시) (2027-01-02)
+ *  · 응답 모양은 parseShopCatalog(src/domain/shopCatalog.ts)가 다듬는다.
+ */
+export interface ShopProductsResponse {
+  ok: true;
+  items?: unknown;
+  categories?: unknown;
+  notice?: string;
+  paymentNote?: string;
+  count?: number;
+  version?: string;
+}
+
+export function apiGetShopProducts(): Promise<ShopProductsResponse> {
+  return request<ShopProductsResponse>('/shop/products', { timeoutMs: 10000 });
+}
+
+/** POST /api/shop/orders 본문 — 가격·합계는 보내지 않는다(서버가 카탈로그 단가로 다시 계산) */
+export interface ShopOrderSubmitBody {
+  items: { sku: string; qty: number }[];
+  customerName: string;
+  phone: string;
+  email: string;
+  companyName: string;
+  siteAddress: string;
+  memo: string;
+}
+
+/** POST /api/shop/orders 응답 — 접수된 주문번호와 요약 (실제 결제 없음) */
+export interface ShopOrderSubmitResponse {
+  ok: true;
+  orderNo: string;
+  createdAt?: number;
+  status?: string;
+  statusLabel?: string;
+  summary?: unknown;
+}
+
+/**
+ * POST /api/shop/orders — 자재 편집샵 주문/견적 요청 접수 (2027-01-02)
+ *  · 합계는 서버가 카탈로그 참고가로 다시 계산한다. 실제 결제 없음.
+ *  · 400 이면 ApiClientError.fields 에 칸별 안내가 온다.
+ */
+export function apiCreateShopOrder(input: ShopOrderSubmitBody): Promise<ShopOrderSubmitResponse> {
+  return request<ShopOrderSubmitResponse>('/shop/orders', { method: 'POST', body: input, timeoutMs: 15000 });
 }
 
 export function apiRegister(input: { phone: string; name: string; pin: string }): Promise<{ token: string; profile: Profile }> {

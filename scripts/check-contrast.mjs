@@ -343,6 +343,11 @@ const DEFAULT_FILES = [
   'src/components/MyPanel.tsx',
   'src/components/ToolGlyph.tsx',
   'src/components/HomeCommandSheet.tsx',
+  // 2027-01-02 앱 안 네이티브 자재 편집샵 (/shop) — 목록 · 상세 시트 · 장바구니/주문 시트 · 사진
+  'src/app/shop.tsx',
+  'src/components/ShopDetailSheet.tsx',
+  'src/components/ShopCartSheet.tsx',
+  'src/components/ShopPhoto.tsx',
 ];
 
 /** 파일에서 스타일 규칙 { name: { backgroundColor: colors.X, color: colors.Y, fontSize: 26 ... } } 를 뽑는다 */

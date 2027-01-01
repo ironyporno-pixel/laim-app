@@ -97,6 +97,8 @@ function RootNavigator() {
         <Stack.Screen name="ledger" />
         <Stack.Screen name="safety" />
         <Stack.Screen name="inquiry" />
+        {/* 자재 편집샵 — 앱 안 네이티브 화면 (2027-01-02). 오브 퀵 메뉴 · 마이 「내 주문」에서 router.push('/shop') */}
+        <Stack.Screen name="shop" />
         {/* 현장 노트 (1~4단계 · 2026-12-29) — + 시트 「🏗 현장 노트」 → 현장 목록(/site) → 현장 상세(/site/[id]) · 내 달력(/site/calendar) · 내 지갑(/wallet) */}
         <Stack.Screen name="site/index" />
         <Stack.Screen name="site/[id]" />

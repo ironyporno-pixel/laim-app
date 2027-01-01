@@ -229,8 +229,8 @@ export function orbMenuBottom(bottomSpace: number): number {
 
 /**
  * 오브 퀵 액션 4줄 — 위→아래 순서 (자재 편집샵 · 도구 · 커뮤니티 · 현장노트 — 2027-01-02 대표님 "라임 오브에 붙히자")
- *  · 대표님이 새로 붙인 것은 맨 위 첫 줄 「자재 편집샵」 — 앱 안 브라우저로 https://laim.co.kr/shop/ 을 연다(route 는 안내용 주소).
- *  · 나머지 3줄(도구 · 커뮤니티 · 현장노트)은 그대로 — 큰 제몰 왼쪽 · 라임 선 아이콘 오른쪽.
+ *  · 대표님이 새로 붙인 것은 맨 위 첫 줄 「자재 편집샵」 — 앱 안 네이티브 화면 `/shop` 으로 바로 간다(2027-01-02).
+ *  · 나머지 3줄(도구 · 커뮤니티 · 현장노트)은 그대로 — 큰 제목 왼쪽 · 라임 선 아이콘 오른쪽.
  *  · shop 은 체험 모드에서도 로그인 없이 바로 열린다(ORB_WRITE_KEYS 에 넣지 않는다).
  */
 export const ORB_QUICK_ACTIONS = [
@@ -238,7 +238,7 @@ export const ORB_QUICK_ACTIONS = [
     key: 'shop',
     label: '자재 편집샵',
     icon: 'bag-handle-outline',
-    route: 'https://laim.co.kr/shop/',
+    route: '/shop',
   },
   {
     key: 'tools',

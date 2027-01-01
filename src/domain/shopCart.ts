@@ -1,0 +1,303 @@
+/**
+ * 라임 자재 편집샵 — 장바구니 · 주문/견적 요청 폼 순수 로직 (2027-01-02)
+ *
+ *  · 장바구니는 기기 AsyncStorage `laim:shop:cart:v1` 에 `[{ sku, qty }]` 로 저장한다(앱을 껐다 켜도 유지).
+ *  · 주문/견적 요청 폼 검증은 서버(functions/_lib/shop.ts validateShopOrder)와 같은 규칙·같은 문구다.
+ *    (이름 2~40자 · 연락처 숫자 9~11자리 0으로 시작 · 이메일 형식(선택) · 업체명 60 · 현장 주소 200 · 메모 500)
+ *  · 가격은 모두 참고가(예시) · 실제 결제 없음.
+ *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/shopCart.test.mjs`.
+ */
+
+/** 기기 안 장바구니 저장 키 (웹 쇼핑몰 localStorage 와 같은 이름이지만 서로 다른 저장소다) */
+export const SHOP_CART_KEY = 'laim:shop:cart:v1';
+
+/** 한 품목의 최대 수량 (서버 SHOP_ORDER_LIMITS.maxQtyPerLine) */
+export const SHOP_MAX_QTY = 999;
+/** 한 번에 요청할 수 있는 총 수량 (서버 maxTotalQty) */
+export const SHOP_MAX_TOTAL_QTY = 2000;
+/** 한 번에 담을 수 있는 품목 수 (서버 maxLines) */
+export const SHOP_MAX_LINES = 40;
+
+export interface ShopCartLine {
+  sku: string;
+  qty: number;
+}
+
+/* ───────────── 장바구니 ───────────── */
+
+function lineQty(v: unknown): number {
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n) || n < 1) return 0;
+  return Math.min(SHOP_MAX_QTY, n);
+}
+
+function normalizeSku(v: unknown): string {
+  return typeof v === 'string' ? v.trim().toUpperCase() : '';
+}
+
+/**
+ * AsyncStorage 에서 읽은 문자열 → 장바구니 줄 목록.
+ *  · 망가진 값 · 수량 1 미만 · 빈 sku 는 버린다.
+ *  · 같은 sku 가 여러 번 있으면 수량을 합친다(최대 999).
+ *  · knownSkus 를 주면 카탈로그에 없는 sku 는 버린다.
+ */
+export function parseShopCart(raw: string | null | undefined, knownSkus?: Iterable<string>): ShopCartLine[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const known = knownSkus
+    ? new Set<string>(Array.from(knownSkus, (s) => String(s).trim().toUpperCase()))
+    : null;
+  const out: ShopCartLine[] = [];
+  const index = new Map<string, number>();
+  for (const it of parsed as unknown[]) {
+    if (!it || typeof it !== 'object' || Array.isArray(it)) continue;
+    const o = it as Record<string, unknown>;
+    const sku = normalizeSku(o.sku);
+    const qty = lineQty(o.qty);
+    if (!sku || qty < 1) continue;
+    if (known && !known.has(sku)) continue;
+    const at = index.get(sku);
+    if (at !== undefined) {
+      out[at].qty = Math.min(SHOP_MAX_QTY, out[at].qty + qty);
+    } else if (out.length < SHOP_MAX_LINES) {
+      index.set(sku, out.length);
+      out.push({ sku, qty });
+    }
+  }
+  return out;
+}
+
+export function serializeShopCart(lines: ShopCartLine[]): string {
+  const out: ShopCartLine[] = [];
+  for (const l of (lines || []).slice(0, SHOP_MAX_LINES)) {
+    const sku = normalizeSku(l?.sku);
+    const qty = lineQty(l?.qty);
+    if (sku && qty > 0) out.push({ sku, qty });
+  }
+  return JSON.stringify(out);
+}
+
+/** 담기 — 이미 있으면 수량을 더한다(최대 999). 수량이 1 미만이거나 빈 sku 면 그대로 */
+export function cartAdd(lines: ShopCartLine[], sku: string, qty: number = 1): ShopCartLine[] {
+  const cur = lines || [];
+  const key = normalizeSku(sku);
+  const add = lineQty(qty);
+  if (!key || add < 1) return cur;
+  const at = cur.findIndex((l) => l.sku === key);
+  if (at >= 0) {
+    return cur.map((l, i) => (i === at ? { ...l, qty: Math.min(SHOP_MAX_QTY, l.qty + add) } : l));
+  }
+  if (cur.length >= SHOP_MAX_LINES) return cur;
+  return [...cur, { sku: key, qty: add }];
+}
+
+/** 수량 바꾸기 — 1 미만이면 장바구니에서 뺀다(최대 999) */
+export function cartSetQty(lines: ShopCartLine[], sku: string, qty: number): ShopCartLine[] {
+  const cur = lines || [];
+  const key = normalizeSku(sku);
+  if (!key) return cur;
+  const n = lineQty(qty);
+  if (n < 1) return cur.filter((l) => l.sku !== key);
+  return cur.map((l) => (l.sku === key ? { ...l, qty: n } : l));
+}
+
+export function cartRemove(lines: ShopCartLine[], sku: string): ShopCartLine[] {
+  const key = normalizeSku(sku);
+  return (lines || []).filter((l) => l.sku !== key);
+}
+
+export function cartClear(): ShopCartLine[] {
+  return [];
+}
+
+/** 담은 총 수량 (개수 배지 · 수량 합계) */
+export function cartCount(lines: ShopCartLine[] | null | undefined): number {
+  return (lines || []).reduce((s, l) => s + Math.max(0, Math.floor(Number(l.qty) || 0)), 0);
+}
+
+/** 장바구니 품목 수 (줄 수) */
+export function cartLineCount(lines: ShopCartLine[] | null | undefined): number {
+  return (lines || []).length;
+}
+
+/** 참고가 합계 — 카탈로그 단가 × 수량 (모르는 sku 는 0으로 센다 · 서버가 최종 합계를 다시 계산한다) */
+export function cartSubtotal(
+  lines: ShopCartLine[] | null | undefined,
+  bySku: Record<string, { refPriceKrw: number } | undefined> | null | undefined,
+): number {
+  return (lines || []).reduce((s, l) => {
+    const p = bySku ? bySku[l.sku] : undefined;
+    if (!p) return s;
+    const price = Math.max(0, Number(p.refPriceKrw) || 0);
+    return s + price * Math.max(0, Math.floor(Number(l.qty) || 0));
+  }, 0);
+}
+
+/** 주문으로 보내기 전 한도 확인 — 문제가 없으면 null, 있으면 안내 문구 */
+export function cartLimitError(lines: ShopCartLine[] | null | undefined): string | null {
+  const cur = lines || [];
+  if (cur.length === 0) return '장바구니가 비어 있어요. 자재를 하나 이상 담아 주세요.';
+  if (cur.length > SHOP_MAX_LINES) return `한 번에 요청할 수 있는 품목은 ${SHOP_MAX_LINES}종까지예요.`;
+  if (cartCount(cur) > SHOP_MAX_TOTAL_QTY) return `한 번에 요청할 수 있는 총 수량은 ${SHOP_MAX_TOTAL_QTY}개까지예요.`;
+  return null;
+}
+
+/* ───────────── 주문/견적 요청 폼 ───────────── */
+
+export type ShopOrderField = 'customerName' | 'phone' | 'email' | 'companyName' | 'siteAddress' | 'memo';
+
+export const SHOP_ORDER_FIELDS: ShopOrderField[] = [
+  'customerName',
+  'phone',
+  'email',
+  'companyName',
+  'siteAddress',
+  'memo',
+];
+
+export interface ShopOrderForm {
+  customerName: string;
+  phone: string;
+  email: string;
+  companyName: string;
+  siteAddress: string;
+  memo: string;
+}
+
+export const SHOP_ORDER_FORM_EMPTY: ShopOrderForm = {
+  customerName: '',
+  phone: '',
+  email: '',
+  companyName: '',
+  siteAddress: '',
+  memo: '',
+};
+
+/** 서버 SHOP_ORDER_LIMITS 와 같은 값 */
+export const SHOP_FORM_LIMITS = {
+  nameMin: 2,
+  nameMax: 40,
+  phoneMinDigits: 9,
+  phoneMaxDigits: 11,
+  emailMax: 120,
+  companyMax: 60,
+  addressMax: 200,
+  memoMax: 500,
+} as const;
+
+/** 휴대폰·유선 번호 숫자만 남긴다 (+82 → 0) — 서버 normalizeShopPhone 과 같은 규칙 */
+export function shopPhoneDigits(raw: unknown): string {
+  let digits = String(raw == null ? '' : raw).replace(/[^0-9]/g, '');
+  if (digits.startsWith('82')) digits = `0${digits.slice(2)}`;
+  return digits;
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+export function isShopEmail(v: string): boolean {
+  const s = String(v ?? '').trim();
+  return s.length <= SHOP_FORM_LIMITS.emailMax && EMAIL_RE.test(s);
+}
+
+export function isShopPhone(raw: unknown): boolean {
+  const digits = shopPhoneDigits(raw);
+  return (
+    /^0\d+$/.test(digits) &&
+    digits.length >= SHOP_FORM_LIMITS.phoneMinDigits &&
+    digits.length <= SHOP_FORM_LIMITS.phoneMaxDigits
+  );
+}
+
+function clean(v: unknown, max: number): string {
+  return String(v == null ? '' : v)
+    .replace(/\r\n/g, '\n')
+    .trim()
+    .slice(0, max);
+}
+
+export interface ShopOrderFormValidation {
+  ok: boolean;
+  /** 다듬은 값 — phone 은 숫자만 남긴 형태 */
+  value: ShopOrderForm;
+  errors: Partial<Record<ShopOrderField, string>>;
+  /** 화면에서 처음 짚어 줄 칸 */
+  firstError: ShopOrderField | null;
+}
+
+/** 주문/견적 요청 폼 검증 — 서버 validateShopOrder 와 같은 규칙·같은 안내 문구 */
+export function validateShopOrderForm(input: Partial<ShopOrderForm> | null | undefined): ShopOrderFormValidation {
+  const raw = input && typeof input === 'object' ? input : {};
+  const L = SHOP_FORM_LIMITS;
+  const errors: Partial<Record<ShopOrderField, string>> = {};
+
+  const customerName = clean(raw.customerName, L.nameMax + 20);
+  if (customerName.length < L.nameMin) {
+    errors.customerName = '주문하시는 분 이름을 2자 이상 입력해 주세요.';
+  } else if (customerName.length > L.nameMax) {
+    errors.customerName = `이름은 ${L.nameMax}자 이하로 입력해 주세요.`;
+  }
+
+  const phone = shopPhoneDigits(raw.phone);
+  if (!isShopPhone(raw.phone)) {
+    errors.phone = '연락처를 휴대폰 번호 형태로 정확히 입력해 주세요. (예: 010-1234-5678)';
+  }
+
+  const email = clean(raw.email, L.emailMax + 20);
+  if (email && !isShopEmail(email)) {
+    errors.email = '이메일 주소 형식을 확인해 주세요.';
+  }
+
+  const companyName = clean(raw.companyName, L.companyMax + 20);
+  if (companyName.length > L.companyMax) {
+    errors.companyName = `업체명은 ${L.companyMax}자 이하로 입력해 주세요.`;
+  }
+
+  const siteAddress = clean(raw.siteAddress, L.addressMax + 20);
+  if (siteAddress.length > L.addressMax) {
+    errors.siteAddress = `현장 주소는 ${L.addressMax}자 이하로 입력해 주세요.`;
+  }
+
+  const memo = clean(raw.memo, L.memoMax + 50);
+  if (memo.length > L.memoMax) {
+    errors.memo = `요청 메모는 ${L.memoMax}자 이하로 입력해 주세요.`;
+  }
+
+  const firstError = SHOP_ORDER_FIELDS.find((f) => !!errors[f]) ?? null;
+  return {
+    ok: firstError === null,
+    value: { customerName, phone, email, companyName, siteAddress, memo },
+    errors,
+    firstError,
+  };
+}
+
+export interface ShopOrderPayload {
+  items: { sku: string; qty: number }[];
+  customerName: string;
+  phone: string;
+  email: string;
+  companyName: string;
+  siteAddress: string;
+  memo: string;
+}
+
+/** POST /api/shop/orders 로 보낼 본문 — 가격·합계는 보내지 않는다(서버가 카탈로그로 다시 계산) */
+export function shopOrderPayload(lines: ShopCartLine[], form: ShopOrderForm): ShopOrderPayload {
+  return {
+    items: (lines || [])
+      .filter((l) => l && l.sku && Number(l.qty) >= 1)
+      .map((l) => ({ sku: l.sku, qty: Math.min(SHOP_MAX_QTY, Math.floor(Number(l.qty))) })),
+    customerName: clean(form.customerName, SHOP_FORM_LIMITS.nameMax),
+    phone: shopPhoneDigits(form.phone),
+    email: clean(form.email, SHOP_FORM_LIMITS.emailMax),
+    companyName: clean(form.companyName, SHOP_FORM_LIMITS.companyMax),
+    siteAddress: clean(form.siteAddress, SHOP_FORM_LIMITS.addressMax),
+    memo: clean(form.memo, SHOP_FORM_LIMITS.memoMax),
+  };
+}

@@ -20,7 +20,7 @@ import { loadShopOrders, refreshShopOrder } from '@/utils/shop';
 const AFTER_CLOSE_MS = 280;
 
 export interface ShopOrdersSheetProps {
-  /** 시트를 내린 뒤 자재 편집샵을 연다 (앱 안 브라우저) — 열림 상태는 ShopOrdersStore 로 호스트가 관리 */
+  /** 시트를 내린 뒤 자재 편집샵(`/shop` 네이티브 화면)을 연다 — 열림 상태는 ShopOrdersStore 로 호스트가 관리 */
   onOpenShop: () => void;
 }
 
@@ -28,9 +28,8 @@ export interface ShopOrdersSheetProps {
  * 「내 주문」 시트 — 자재 편집샵 주문/견적 요청 내역 (2027-01-02)
  *
  *  · 마이 탭의 「내 주문」 타일에서 열린다 (열림 상태는 ShopOrdersStore).
- *  · 앱에서 연 자재 편집샵(https://laim.co.kr/shop/)에서 주문/견적 요청을 접수하면,
- *    웹 화면의 「라임 앱으로 돌아가 내 주문에 저장」이 laim://shop-return?orderNo=… 로 돌아오고
- *    그 기록이 기기 AsyncStorage(`laim:shop:orders:v1`)에 쌓인다.
+ *  · 앱 안 자재 편집샵(`/shop`)에서 주문/견적 요청을 접수하면 그 기록이 기기 AsyncStorage
+ *    (`laim:shop:orders:v1`)에 즉시 쌓인다.
  *  · 주문번호를 누르면 GET /api/shop/orders?orderNo= 로 접수 상태를 다시 확인한다(연락처 없음).
  *  · 가격은 참고가(예시) · 실제 결제 없음 · 이 목록은 이 기기에만 저장된다.
  */

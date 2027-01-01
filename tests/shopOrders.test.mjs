@@ -140,21 +140,21 @@ test('표시 문구 — 요약 · 금액 · 날짜 · 타일 부제', () => {
   assert.equal(shopOrderTileSub(-1), '주문 · 견적 요청');
 });
 
-test('오브 퀵 메뉴 — 맨 위 「자재 편집샵」 줄 · NEW 메달 · 웹브라우저로 열기 (탭바)', () => {
+test('오브 퀵 메뉴 — 맨 위 「자재 편집샵」 줄 · NEW 메달 · 앱 안 네이티브 /shop 으로 이동 (탭바)', () => {
   const dock = read('src/domain/orbDock.ts');
   assert.ok(dock.includes("key: 'shop'"));
   assert.ok(dock.includes("label: '자재 편집샵'"));
-  assert.ok(dock.includes("route: 'https://laim.co.kr/shop/'"));
+  assert.ok(dock.includes("route: '/shop'"));
   assert.ok(dock.indexOf("key: 'shop'") < dock.indexOf("key: 'tools'"), '자재 편집샵 줄이 맨 위');
   const menu = read('src/components/OrbQuickMenu.tsx');
   assert.ok(menu.includes('ORB_SHOP_KEY'));
   assert.ok(menu.includes('>NEW</Text>'));
   const tab = read('src/components/TabBar.tsx');
   assert.ok(tab.includes("if (key === 'shop')"));
-  assert.ok(tab.includes('openShopInApp()'));
-  assert.ok(tab.includes('내 주문에 저장했어요'));
+  assert.ok(tab.includes("router.push('/shop' as never)"));
+  assert.ok(!tab.includes('openShopInApp'), '앱 안 브라우저를 띄우지 않는다');
   const util = read('src/utils/shop.ts');
-  assert.ok(util.includes('WebBrowser.openAuthSessionAsync(SHOP_OPEN_URL, SHOP_RETURN_URL)'));
+  assert.ok(!util.includes('expo-web-browser'), '앱 안 브라우저 없음 — 네이티브 /shop 화면');
   assert.ok(util.includes('AsyncStorage.getItem(SHOP_ORDERS_KEY)'));
   assert.ok(util.includes('apiGetShopOrder'));
   const client = read('src/api/client.ts');

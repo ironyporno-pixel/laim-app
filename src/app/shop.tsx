@@ -1,0 +1,656 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import {
+  ActivityIndicator,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { apiGetShopProducts } from '@/api/client';
+import { PressableScale } from '@/components/PressableScale';
+import { ShopCartSheet } from '@/components/ShopCartSheet';
+import { ShopDetailSheet } from '@/components/ShopDetailSheet';
+import { ShopPhoto } from '@/components/ShopPhoto';
+import { SwipeBack } from '@/components/SwipeBack';
+import { cartCount } from '@/domain/shopCart';
+import {
+  SHOP_ALL_CATEGORY,
+  SHOP_PAYMENT_NOTE,
+  SHOP_PRICE_NOTICE,
+  filterShopProducts,
+  parseShopCatalog,
+  shopCategoryByKey,
+  type ShopCatalog,
+  type ShopProduct,
+} from '@/domain/shopCatalog';
+import { wonText } from '@/domain/shopOrders';
+import { requestShopOrdersOpen } from '@/store/ShopOrdersStore';
+import { addShopCartItem, hydrateShopCart, useShopCartLines } from '@/store/ShopCartStore';
+import { useApp } from '@/store/AppStore';
+import { colors, getThemeSkin, radius, type, useThemeVersion, useThemedStyles } from '@/theme/tokens';
+
+/** 카드 사이 간격 · 내용 최대 너비(태블릿) — info.tsx 등 다른 스택 화면과 같은 760 */
+const GRID_GAP = 12;
+const CONTENT_MAX = 760;
+
+/**
+ * 자재 편집샵 — 앱 안 네이티브 화면 `/shop` (2027-01-02, 대표님 "앱안에서 작동되고 현재 라임느낌으로")
+ *
+ *  · 예전에는 오브 퀵 메뉴 · 마이 「내 주문」에서 웹(https://laim.co.kr/shop/)을 앱 안 브라우저로 띄웠다.
+ *    지금은 이 화면이 앱 안에서 바로 열린다(WebBrowser 없음) — 라우트는 `router.push('/shop')`.
+ *  · 데이터는 웹과 같은 API 를 그대로 쓴다: GET /api/shop/products · POST /api/shop/orders · GET /api/shop/orders?orderNo=
+ *    (새 네이티브 패키지 0개 · laim-web 수정 없음).
+ *  · 화면 구성 — 상단 헤더(뒤로가기 · 「자재 편집샵」 · 참고가 부제 · 장바구니 유리 알약) ·
+ *    검색 입력칸 · 카테고리 알약 가로 스크롤 · 2열 상품 그리드(유리 카드) ·
+ *    상품 상세 바텀 시트(ShopDetailSheet) · 장바구니/주문/접수 완료 바텀 시트(ShopCartSheet).
+ *  · 장바구니는 기기 AsyncStorage(`laim:shop:cart:v1`, ShopCartStore)에 저장돼 앱을 껐다 켜도 유지되고,
+ *    접수한 주문은 「내 주문」(`laim:shop:orders:v1`)에 즉시 저장된다.
+ *  · 가격은 모두 참고가(예시) · 실제 결제 없음.
+ *  · 스킨(white-lime · black-lime · laser)에 실시간 반응한다 — useThemeVersion · useThemedStyles.
+ */
+export default function ShopScreen() {
+  useThemeVersion();
+  const skin = getThemeSkin();
+  // 스킨이 바뀌면 화면을 통째로 새로 마운트한다 — 탭 화면의 ScreenSkinBoundary 와 같은 방식.
+  // (모듈 스타일·공용 버튼의 색을 React Compiler 가 상수처럼 보고 이전 스킨 색을 남기지 않게)
+  // 장바구니는 ShopCartStore 에 있어 리마운트 뒤에도 그대로다.
+  return <ShopScreenBody key={`shop-skin-${skin}`} />;
+}
+
+function ShopScreenBody() {
+  const styles = useThemedStyles(makeStyles);
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { width: winW } = useWindowDimensions();
+  const { notify } = useApp();
+  const cartLines = useShopCartLines();
+
+  const [catalog, setCatalog] = useState<ShopCatalog | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [cat, setCat] = useState<string>(SHOP_ALL_CATEGORY);
+  const [query, setQuery] = useState('');
+  const [detail, setDetail] = useState<ShopProduct | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+
+  const loadCatalog = useCallback(async () => {
+    setFailed(false);
+    try {
+      const res = await apiGetShopProducts();
+      setCatalog(parseShopCatalog(res));
+    } catch {
+      setFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void hydrateShopCart();
+    void loadCatalog();
+  }, [loadCatalog]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await loadCatalog();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [loadCatalog]);
+
+  const items = catalog?.items ?? [];
+  const categories = catalog?.categories ?? [];
+  const bySku = catalog?.bySku ?? {};
+
+  // 고른 카테고리가 카탈로그에 없으면 '전체'로 (새로 불러온 목록에 없는 카테고리 대비)
+  const activeCat = cat === SHOP_ALL_CATEGORY || categories.some((c) => c.key === cat) ? cat : SHOP_ALL_CATEGORY;
+  const activeCategory = shopCategoryByKey(catalog, activeCat);
+
+  const pills = useMemo(
+    () => [
+      { key: SHOP_ALL_CATEGORY, label: '전체', count: items.length },
+      ...categories.map((c) => ({ key: c.key, label: c.label, count: c.count })),
+    ],
+    [categories, items.length],
+  );
+
+  const shown = useMemo(() => filterShopProducts(items, activeCat, query), [items, activeCat, query]);
+
+  const count = cartCount(cartLines);
+  const cols = winW >= 600 ? 3 : 2;
+  const contentW = Math.min(winW, CONTENT_MAX) - 32;
+  const cardW = Math.floor((contentW - GRID_GAP * (cols - 1)) / cols);
+
+  const openDetail = (p: ShopProduct) => setDetail(p);
+
+  const addFromCard = (p: ShopProduct) => {
+    addShopCartItem(p.sku, 1);
+    notify('장바구니에 담았어요');
+  };
+
+  const addFromDetail = (sku: string, qty: number) => {
+    addShopCartItem(sku, qty);
+    setDetail(null);
+    notify('장바구니에 담았어요');
+  };
+
+  /**
+   * 접수 완료의 「내 주문 보기」 — 장바구니 시트를 닫고, 신호(requestShopOrdersOpen)를 남긴 뒤
+   * 탭 화면으로 돌아간다. 탭 화면의 헤더 오버레이 호스트(HeaderOverlayHost)가 경로가 바뀐 순간
+   * 그 신호를 받아 「내 주문」 시트(ShopOrdersSheet)를 연다.
+   */
+  const viewOrders = () => {
+    setCartOpen(false);
+    requestShopOrdersOpen();
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/home' as never);
+  };
+
+  const notice = catalog?.notice || SHOP_PRICE_NOTICE;
+
+  return (
+    <SwipeBack>
+      <View style={styles.root}>
+        <SafeAreaView edges={['top']} style={styles.safe}>
+          {/* 상단 헤더 — 뒤로가기 · 제목/부제 · 장바구니 유리 알약(실시간 개수 배지) */}
+          <View style={styles.headWrap}>
+            <View style={styles.headRow}>
+              {/* 뒤로가기 — 스킨 토큰(styles.backBtn)으로 직접 그린다 (다른 화면의 CircleIconButton 은 white-lime 에서 바탕색이 이전 스킨으로 남는 문제가 있었다) */}
+              <PressableScale
+                onPress={() => router.back()}
+                haptic="light"
+                pressedScale={0.94}
+                style={styles.backBtn}
+                accessibilityRole="button"
+                accessibilityLabel="뒤로">
+                <Ionicons name="chevron-back" size={22} color={colors.ink} />
+              </PressableScale>
+              <View style={styles.headText}>
+                <Text style={styles.title} numberOfLines={1}>
+                  자재 편집샵
+                </Text>
+                <Text style={styles.titleSub} numberOfLines={1}>
+                  참고가(예시) · 견적 요청
+                </Text>
+              </View>
+              <PressableScale
+                onPress={() => setCartOpen(true)}
+                haptic="medium"
+                pressedScale={0.96}
+                style={styles.cartPill}
+                testID="shop-cart-pill"
+                accessibilityRole="button"
+                accessibilityLabel={`장바구니 ${count}개${count > 0 ? ', 열기' : ''}`}>
+                <Ionicons name="bag-handle-outline" size={17} color={colors.limeInk} />
+                <Text style={styles.cartPillText}>장바구니</Text>
+                <View style={styles.cartBadge}>
+                  <Text style={styles.cartBadgeText}>{count > 99 ? '99+' : count}</Text>
+                </View>
+              </PressableScale>
+            </View>
+          </View>
+
+          <ScrollView
+            contentContainerStyle={[styles.content, { paddingBottom: 44 + insets.bottom }]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.limeInk} />
+            }>
+            {/* 검색 입력칸 */}
+            <View style={styles.searchBox}>
+              <Ionicons name="search" size={17} color={colors.ink4} />
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="브랜드 · 상품명 · 규격 검색"
+                placeholderTextColor={colors.ink4}
+                style={styles.searchInput}
+                returnKeyType="search"
+                autoCorrect={false}
+                autoCapitalize="none"
+                accessibilityLabel="자재 검색"
+              />
+              {query.length > 0 ? (
+                <PressableScale
+                  onPress={() => setQuery('')}
+                  haptic="light"
+                  hitSlop={8}
+                  style={styles.searchClear}
+                  accessibilityRole="button"
+                  accessibilityLabel="검색어 지우기">
+                  <Ionicons name="close-circle" size={18} color={colors.ink4} />
+                </PressableScale>
+              ) : null}
+            </View>
+
+            {/* 카테고리 알약 가로 스크롤 — 전체 + API 5개 카테고리 */}
+            {pills.length > 1 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.pillRow}
+                style={styles.pillScroll}>
+                {pills.map((c) => {
+                  const on = activeCat === c.key;
+                  return (
+                    <PressableScale
+                      key={c.key}
+                      onPress={() => setCat(c.key)}
+                      haptic="selection"
+                      pressedScale={0.95}
+                      style={[styles.pill, on && styles.pillOn]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: on }}
+                      accessibilityLabel={`${c.label} ${c.count}종`}>
+                      <Text style={[styles.pillText, on && styles.pillTextOn]} numberOfLines={1}>
+                        {c.label}
+                      </Text>
+                      <Text style={[styles.pillCount, on && styles.pillCountOn]}>{c.count}</Text>
+                    </PressableScale>
+                  );
+                })}
+              </ScrollView>
+            ) : null}
+
+            {loading && !catalog ? (
+              <View style={styles.stateBox}>
+                <ActivityIndicator color={colors.limeInk} />
+                <Text style={styles.stateText}>자재 편집샵을 불러오는 중…</Text>
+              </View>
+            ) : failed && !catalog ? (
+              <View style={styles.stateBox}>
+                <Ionicons name="cloud-offline-outline" size={30} color={colors.ink4} />
+                <Text style={styles.stateTitle}>자재 목록을 불러오지 못했어요</Text>
+                <Text style={styles.stateText}>인터넷 연결을 확인하고 다시 불러와 주세요.</Text>
+                <PressableScale
+                  onPress={() => {
+                    setLoading(true);
+                    void loadCatalog();
+                  }}
+                  style={styles.retryBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="자재 목록 다시 불러오기">
+                  <Text style={styles.retryText}>다시 불러오기</Text>
+                </PressableScale>
+              </View>
+            ) : items.length === 0 ? (
+              <View style={styles.stateBox}>
+                <Ionicons name="storefront-outline" size={30} color={colors.ink4} />
+                <Text style={styles.stateTitle}>아직 등록된 자재가 없어요</Text>
+                <Text style={styles.stateText}>새 자재가 올라오면 이곳에 보여 드릴게요.</Text>
+              </View>
+            ) : (
+              <>
+                {/* 고른 카테고리 소개 — 영문 분류 · 브랜드 · 한 줄 설명 */}
+                {activeCat !== SHOP_ALL_CATEGORY && activeCategory ? (
+                  <View style={styles.catCard}>
+                    <Text style={styles.catEn} numberOfLines={1}>
+                      {[activeCategory.en, activeCategory.brands].filter(Boolean).join(' — ')}
+                    </Text>
+                    <Text style={styles.catLabel}>{activeCategory.label}</Text>
+                    {activeCategory.blurb ? <Text style={styles.catBlurb}>{activeCategory.blurb}</Text> : null}
+                  </View>
+                ) : null}
+
+                <View style={styles.listHead}>
+                  <Text style={styles.listHeadTitle}>
+                    {activeCat === SHOP_ALL_CATEGORY ? '전체 자재' : activeCategory?.label || '자재'}
+                  </Text>
+                  <Text style={styles.listHeadCount}>{shown.length}종</Text>
+                </View>
+
+                {shown.length === 0 ? (
+                  <View style={styles.stateBox}>
+                    <Ionicons name="search-outline" size={28} color={colors.ink4} />
+                    <Text style={styles.stateTitle}>조건에 맞는 자재가 없어요</Text>
+                    <Text style={styles.stateText}>다른 검색어나 카테고리로 찾아보세요.</Text>
+                    <PressableScale
+                      onPress={() => {
+                        setQuery('');
+                        setCat(SHOP_ALL_CATEGORY);
+                      }}
+                      style={styles.retryBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel="검색과 카테고리 초기화">
+                      <Text style={styles.retryText}>전체 보기</Text>
+                    </PressableScale>
+                  </View>
+                ) : (
+                  <View style={styles.grid}>
+                    {shown.map((p) => (
+                      <ProductCard
+                        key={p.sku}
+                        product={p}
+                        width={cardW}
+                        onOpen={() => openDetail(p)}
+                        onAdd={() => addFromCard(p)}
+                      />
+                    ))}
+                  </View>
+                )}
+
+                <Text style={styles.footNote}>
+                  {notice}
+                  {'\n'}모든 가격은 참고가(예시)이며 실제 결제는 받지 않아요.
+                </Text>
+              </>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+
+        {/* 상품 상세 바텀 시트 */}
+        <ShopDetailSheet product={detail} onClose={() => setDetail(null)} onAdd={addFromDetail} />
+
+        {/* 장바구니 · 주문/견적 요청 · 접수 완료 바텀 시트 */}
+        <ShopCartSheet
+          visible={cartOpen}
+          onClose={() => setCartOpen(false)}
+          lines={cartLines}
+          bySku={bySku}
+          paymentNote={catalog?.paymentNote || SHOP_PAYMENT_NOTE}
+          onBrowse={() => setCartOpen(false)}
+          onViewOrders={viewOrders}
+          notify={notify}
+        />
+      </View>
+    </SwipeBack>
+  );
+}
+
+/** 2열 그리드 상품 카드 — 유리 카드 · 스튜디오 사진 · 브랜드 · 상품명 · 규격 · 참고가 · + 담기 */
+function ProductCard({
+  product,
+  width,
+  onOpen,
+  onAdd,
+}: {
+  product: ShopProduct;
+  width: number;
+  onOpen: () => void;
+  onAdd: () => void;
+}) {
+  const styles = useThemedStyles(makeStyles);
+  return (
+    <View style={[styles.card, { width }]}>
+      <PressableScale
+        onPress={onOpen}
+        haptic="light"
+        pressedScale={0.985}
+        style={styles.cardTap}
+        accessibilityRole="button"
+        accessibilityLabel={`${product.brand} ${product.name}, 참고가 ${wonText(product.refPriceKrw)}, 상세 보기`}>
+        <View style={styles.cardMedia}>
+          <ShopPhoto path={product.image} style={styles.cardImg} recyclingKey={`shop-card-${product.sku}`} />
+          <View style={styles.cardCat}>
+            <Text style={styles.cardCatText} numberOfLines={1}>
+              {product.categoryLabel}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.cardBody}>
+          <Text style={styles.cardBrand} numberOfLines={1}>
+            {product.brand}
+          </Text>
+          <Text style={styles.cardName} numberOfLines={2}>
+            {product.name}
+          </Text>
+          <Text style={styles.cardSpec} numberOfLines={1}>
+            {product.spec}
+          </Text>
+        </View>
+      </PressableScale>
+      <View style={styles.cardFoot}>
+        <View style={styles.cardPriceBox}>
+          <Text style={styles.cardPriceLabel}>참고가</Text>
+          <Text style={styles.cardPrice} numberOfLines={1}>
+            {wonText(product.refPriceKrw)}
+          </Text>
+        </View>
+        <PressableScale
+          onPress={onAdd}
+          haptic="medium"
+          pressedScale={0.94}
+          style={styles.addBtn}
+          accessibilityRole="button"
+          accessibilityLabel={`${product.name} 장바구니에 담기`}>
+          <Ionicons name="add" size={15} color={colors.limeInk} />
+          <Text style={styles.addBtnText}>담기</Text>
+        </PressableScale>
+      </View>
+    </View>
+  );
+}
+
+const makeStyles = () =>
+  StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors.bg },
+    safe: { flex: 1 },
+
+    headWrap: {
+      width: '100%',
+      maxWidth: CONTENT_MAX,
+      alignSelf: 'center',
+      paddingHorizontal: 16,
+      paddingTop: 4,
+      paddingBottom: 6,
+    },
+    headRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    backBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surface2,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    headText: { flex: 1, minWidth: 0 },
+    title: {
+      fontSize: 21,
+      lineHeight: 26,
+      fontWeight: '800',
+      letterSpacing: -0.5,
+      color: colors.ink,
+    },
+    titleSub: {
+      fontSize: 11.5,
+      lineHeight: 15,
+      fontWeight: '600',
+      color: colors.ink3,
+      marginTop: 1,
+    },
+    /** 장바구니 유리 알약 — 유리 바탕 + 1px 림, 라임 개수 배지 */
+    cartPill: {
+      height: 40,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingLeft: 12,
+      paddingRight: 6,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    cartPillText: { fontSize: 13.5, lineHeight: 18, fontWeight: '800', color: colors.ink },
+    cartBadge: {
+      minWidth: 24,
+      height: 24,
+      paddingHorizontal: 6,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.lime,
+    },
+    cartBadgeText: { fontSize: 12, lineHeight: 16, fontWeight: '800', color: colors.onLime },
+
+    content: {
+      width: '100%',
+      maxWidth: CONTENT_MAX,
+      alignSelf: 'center',
+      paddingHorizontal: 16,
+      paddingTop: 4,
+    },
+
+    searchBox: {
+      height: 46,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 14,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    searchInput: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 15,
+      lineHeight: 20,
+      color: colors.ink,
+      paddingVertical: 0,
+    },
+    searchClear: { padding: 2 },
+
+    pillScroll: { flexGrow: 0, marginTop: 10, marginBottom: 12 },
+    pillRow: { gap: 8, paddingRight: 8 },
+    pill: {
+      height: 36,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 13,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    pillOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    pillText: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: colors.ink2 },
+    pillTextOn: { color: colors.onLime },
+    pillCount: { fontSize: 11.5, lineHeight: 15, fontWeight: '700', color: colors.ink3 },
+    pillCountOn: { color: colors.onLime },
+
+    catCard: {
+      gap: 4,
+      padding: 14,
+      marginBottom: 12,
+      borderRadius: radius.xl,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    catEn: { ...type.badge, fontSize: 11.5, letterSpacing: 0.4, color: colors.limeInk, fontWeight: '800' },
+    catLabel: { ...type.cardTitle, fontSize: 18, fontWeight: '800' },
+    catBlurb: { ...type.sub, fontSize: 13.5, lineHeight: 19, color: colors.ink2 },
+
+    listHead: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      marginBottom: 10,
+    },
+    listHeadTitle: { ...type.cardTitle, fontSize: 17, fontWeight: '800' },
+    listHeadCount: { ...type.sub, color: colors.ink3, fontWeight: '700' },
+
+    grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP },
+
+    card: {
+      borderRadius: radius.xl,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      overflow: 'hidden',
+    },
+    cardTap: { flexGrow: 1 },
+    cardMedia: { backgroundColor: colors.surface2 },
+    cardImg: { width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.surface2 },
+    cardCat: {
+      position: 'absolute',
+      top: 8,
+      left: 8,
+      maxWidth: '86%',
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: radius.pill,
+      backgroundColor: colors.bg2,
+    },
+    cardCatText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.ink2 },
+    cardBody: { paddingHorizontal: 11, paddingTop: 9, gap: 3 },
+    cardBrand: {
+      fontSize: 11,
+      lineHeight: 15,
+      fontWeight: '800',
+      letterSpacing: 0.4,
+      color: colors.limeInk,
+    },
+    cardName: {
+      fontSize: 14.5,
+      lineHeight: 19.5,
+      fontWeight: '700',
+      letterSpacing: -0.2,
+      color: colors.ink,
+      minHeight: 39,
+    },
+    cardSpec: { fontSize: 11.5, lineHeight: 16, color: colors.ink3 },
+    cardFoot: {
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      justifyContent: 'space-between',
+      gap: 6,
+      paddingHorizontal: 11,
+      paddingTop: 8,
+      paddingBottom: 11,
+    },
+    cardPriceBox: { flex: 1, minWidth: 0 },
+    cardPriceLabel: { fontSize: 10.5, lineHeight: 13, fontWeight: '600', color: colors.ink4 },
+    cardPrice: {
+      fontSize: 14.5,
+      lineHeight: 19,
+      fontWeight: '800',
+      letterSpacing: -0.2,
+      color: colors.ink,
+    },
+    addBtn: {
+      height: 30,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+      paddingHorizontal: 9,
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    addBtnText: { fontSize: 12.5, lineHeight: 16, fontWeight: '800', color: colors.limeInk },
+
+    stateBox: { alignItems: 'center', paddingVertical: 48, gap: 8 },
+    stateTitle: { ...type.sub, fontSize: 14, color: colors.ink2, textAlign: 'center', fontWeight: '700' },
+    stateText: { ...type.sub, color: colors.ink3, textAlign: 'center' },
+    retryBtn: {
+      marginTop: 4,
+      minHeight: 42,
+      paddingHorizontal: 18,
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.cardAccent,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    retryText: { ...type.chip, color: colors.limeInk },
+
+    footNote: { ...type.small, color: colors.ink3, lineHeight: 17, textAlign: 'center', marginTop: 16 },
+  });

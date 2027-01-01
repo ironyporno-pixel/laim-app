@@ -12,9 +12,7 @@ import { TAB_HEADER_BAR } from './TabTopHeader';
 import { WithdrawSheet } from './WithdrawSheet';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
-import { setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
-import { useApp } from '@/store/AppStore';
-import { openShopInApp } from '@/utils/shop';
+import { consumeShopOrdersPendingOpen, setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
 import { getThemeSkin, useThemeVersion } from '@/theme/tokens';
 
 /** 시트가 닫히는 애니메이션(220ms) 뒤에 다음 모달·화면을 연다 */
@@ -39,20 +37,28 @@ export function HeaderOverlayHost() {
   const settingsOpen = useSettingsSheetOpen();
   /** 「내 주문」 시트(자재 편집샵 주문/견적 요청 내역) — 마이 탭 「내 주문」 타일에서 열린다 */
   const shopOrdersOpen = useShopOrdersOpen();
-  const { notify } = useApp();
   const [loginOpen, setLoginOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   // 화면(탭)이 바뀌면 「내 프로필 · 설정」 카드를 닫는다 — 카드가 다른 화면 위에 얹혀 남지 않게
+  // 2027-01-02: 자재 편집샵(/shop)의 「내 주문 보기」는 requestShopOrdersOpen() 으로 신호를 남긴다 —
+  //   이 화면으로 돌아온 순간(경로 변경) 그 신호를 한 번 받아「내 주문」 시트를 연다.
   const prevPath = useRef(pathname);
   useEffect(() => {
-    if (prevPath.current === pathname) return;
+    const changed = prevPath.current !== pathname;
     prevPath.current = pathname;
+    if (consumeShopOrdersPendingOpen()) {
+      if (overlay) setHeaderOverlay(null);
+      if (settingsOpen) setSettingsSheetOpen(false);
+      setShopOrdersOpen(true);
+      return;
+    }
+    if (!changed) return;
     setSettingsSheetOpen(false);
     setShopOrdersOpen(false);
-  }, [pathname]);
+  }, [pathname, overlay, settingsOpen]);
 
   const afterClose = useCallback((fn: () => void) => {
     const t = setTimeout(() => {
@@ -121,16 +127,10 @@ export function HeaderOverlayHost() {
       />
 
       {/* 시트 안에서 이어 여는 모달들 */}
-      {/* 「내 주문」 — 자재 편집샵 주문/견적 요청 내역 (2027-01-02). 자재 편집샵 열기는 시트를 내린 뒤 이어서 연다 */}
+      {/* 「내 주문」 — 자재 편집샵 주문/견적 요청 내역 (2027-01-02). 자재 편집샵 열기는 시트를 내린 뒤 네이티브 `/shop` 으로 이어서 연다 */}
       <ShopOrdersSheet
         key={`shop-orders-${skin}`}
-        onOpenShop={() => {
-          openShopInApp()
-            .then((r) => {
-              if (r.savedOrderNo) notify(`자재 편집샵 요청을 내 주문에 저장했어요 · ${r.savedOrderNo}`);
-            })
-            .catch(() => notify('자재 편집샵을 열 수 없어요. 잠시 후 다시 시도해 주세요.'));
-        }}
+        onOpenShop={() => router.push('/shop' as never)}
       />
 
       <AlertSheet key={`alert-${skin}`} visible={alertOpen} onClose={() => setAlertOpen(false)} />

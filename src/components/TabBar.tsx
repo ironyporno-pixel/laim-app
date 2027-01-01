@@ -45,7 +45,6 @@ import { unreadTotal, useApp } from '@/store/AppStore';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
 import { setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
-import { openShopInApp } from '@/utils/shop';
 import { GLASS } from '@/theme/spatial';
 import { colors, useThemedStyles } from '@/theme/tokens';
 
@@ -286,14 +285,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         if (settingsOpen) setSettingsSheetOpen(false);
         if (ordersOpen) setShopOrdersOpen(false);
         if (key === 'shop') {
-          // 자재 편집샵 (2027-01-02 대표님 "라임 오브에 붙히자") — 앱 안 브라우저로 https://laim.co.kr/shop/ 을 연다.
-          // 웹에서 주문/견적 요청을 접수하고 돌아오면(laim://shop-return?orderNo=…) 조회해 「내 주문」에 저장한다.
-          // 체험 모드에서도 로그인 없이 바로 열린다.
-          openShopInApp()
-            .then((r) => {
-              if (r.savedOrderNo) notify(`자재 편집샵 요청을 내 주문에 저장했어요 · ${r.savedOrderNo}`);
-            })
-            .catch(() => notify('자재 편집샵을 열 수 없어요. 잠시 후 다시 시도해 주세요.'));
+          // 자재 편집샵 (2027-01-02 대표님 "라임 오브에 붙히자" → "앱안에서 작동되고 현재 라임느낌으로") —
+          // 앱 안 네이티브 화면 `/shop` 으로 바로 간다 (앱 안 브라우저 WebBrowser 없음). 체험 모드에서도 로그인 없이 열린다.
+          router.push('/shop' as never);
           return;
         }
         if (key === 'community' || key === 'tools') {

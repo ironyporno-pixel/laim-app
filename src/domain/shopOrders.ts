@@ -1,12 +1,13 @@
 /**
  * 라임 자재 편집샵 — 앱 「내 주문」에 남는 주문/견적 요청 기록 (2027-01-02)
  *
- *  · 자재 편집샵은 웹(https://laim.co.kr/shop/)이고, 앱은 오브 퀵 메뉴 · 마이 「내 주문」에서 연다.
- *  · 앱 안 브라우저(openAuthSessionAsync)로 열고 `?return=laim://shop-return` 을 붙인다 —
- *    주문/견적 요청을 접수한 웹 화면이 「라임 앱으로 돌아가 내 주문에 저장」을 누르면
- *    `laim://shop-return?orderNo=LM-…` 로 돌아오고, 앱이 이 번호로 요청을 조회해 저장한다.
- *  · 저장은 기기 안 AsyncStorage(`laim:shop:orders:v1`)에만 한다 (서버에 내 주문 목록 API 없음 —
- *    주문번호로 한 건씩만 조회: GET /api/shop/orders?orderNo=). 다른 사람의 주문은 볼 수 없다.
+ *  · 자재 편집샵은 앱 안 네이티브 화면 `src/app/shop.tsx`(/shop)다 — 오브 퀵 메뉴 · 마이 「내 주문」에서 연다.
+ *    (2027-01-02 전환 전에는 앱 안 브라우저로 https://laim.co.kr/shop/?return=laim://shop-return 을 열었다.
+ *     딥링크 복귀용 상수 SHOP_URL · SHOP_RETURN_URL · SHOP_OPEN_URL · shopReturnOrderNo 는
+ *     외부 유입용 웹 쇼핑몰과의 호환을 위해 그대로 둔다.)
+ *  · 앱에서 접수한 응답(shopOrderFromSubmitResponse)을 기기 AsyncStorage(`laim:shop:orders:v1`)에 저장한다.
+ *    서버에 내 주문 목록 API 는 없고 주문번호로 한 건씩만 조회한다(GET /api/shop/orders?orderNo=).
+ *    다른 사람의 주문은 볼 수 없다.
  *  · 가격은 모두 참고가(예시) · 실제 결제 없음.
  *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/shopOrders.test.mjs`.
  */

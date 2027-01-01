@@ -337,7 +337,7 @@ test('퀵 액션 4줄 — 맨 위 자재 편집샵(2027-01-02 「라임 오브�
   );
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.route),
-    ['https://laim.co.kr/shop/', '/(tabs)/tools', '/(tabs)/community', '/site'],
+    ['/shop', '/(tabs)/tools', '/(tabs)/community', '/site'],
   );
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.sub === undefined),
