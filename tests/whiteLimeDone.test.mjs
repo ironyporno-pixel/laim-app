@@ -75,7 +75,7 @@ test('H-5 MyPanel — 타일 아이콘을 limeInk 로', () => {
 
 test('H-6 AI 검색 시트 — white-lime 은 밝은 유리 시트(commandTone), 다크는 기존 어두운 유리 그대로', () => {
   const sheet = read('src/components/HomeCommandSheet.tsx');
-  assert.ok(sheet.includes("sheetBg: 'rgba(253,250,244,0.97)'"));
+  assert.ok(sheet.includes("sheetBg: '#FDFAF4'"), 'white-lime 시트 바탕 — 186pt 오브 개편 후 불투명(홈 글씨 비침 제거)');
   assert.ok(sheet.includes("sheetBg: '#0A0F0C'"));
   assert.ok(sheet.includes('const tone = commandTone();'));
   // JSX 에 고정 다크 SPATIAL 색이 남아 있지 않다 (tone 을 거친다)
@@ -107,10 +107,10 @@ test('H-7 실시간 스킨 전환 — 탭 화면 스킨별 리마운트 · 오�
   assert.ok(read('src/components/MyPanel.tsx').includes('const styles = useThemedStyles(makeStyles);'));
 });
 
-test('AI 검색 히어로 오브 — 124pt(120~128) · 올라오며 탄성으로 커짐 · 닫힘 반대 모션 · 대기 3.2~4.2초 호흡 · 생각 펄스 · 밝은 오브 아트', () => {
+test('AI 검색 히어로 오브 — 186pt(124pt 의 1.5배) · 올라오며 탄성으로 커짐 · 닫힘 반대 모션 · 대기 3.2~4.2초 호흡 · 생각 펄스 · 밝은 오브 아트', () => {
   const sheet = read('src/components/HomeCommandSheet.tsx');
   const size = /const HERO_ORB_SIZE = (\d+);/.exec(sheet);
-  assert.ok(size && +size[1] >= 120 && +size[1] <= 128, '오브 120~128pt: ' + (size && size[1]));
+  assert.ok(size && +size[1] === 186 && +size[1] === Math.round(124 * 1.5), '오브 186pt(1.5×): ' + (size && size[1]));
   assert.ok(sheet.includes('withSpring(1, HERO_ORB_SPRING)'));
   assert.ok(/translateY: mixv\(54, 0, enter\.value\)/.test(sheet));
   assert.ok(/scale: mixv\(0\.56, 1, enter\.value\)/.test(sheet));

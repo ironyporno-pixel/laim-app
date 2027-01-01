@@ -11,6 +11,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File as ExpoFile, UploadType } from 'expo-file-system';
 
 import { resolveMediaUrl } from '@/domain/chatMedia';
+import { homeLiveTokenErrorMessage } from '@/domain/homeLiveCall';
+import { buildLiveTokenVoicePayload } from '@/domain/liveVoice';
 import type { HomeConfig } from '@/domain/homeConfig';
 import type { CallServerDto } from '@/domain/call';
 import type { SiteDetail, SiteMember, SiteRole, SiteStatus, SiteSummary } from '@/domain/sites';
@@ -1114,6 +1116,76 @@ export function apiHomeTranscribe(audioBase64: string, mimeType: string): Promis
     body: { audioBase64, mimeType },
     timeoutMs: 30000,
   });
+}
+
+/* ───────────── 홈 AI 비서 실시간 음성 통화 (POST /api/home/live-token · 2027-01-01) ───────────── */
+
+/** Gemini Live WebSocket 기본 주소 (서버 응답에 wsUrl 이 없을 때) */
+const HOME_LIVE_WS_URL =
+  'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
+
+export interface HomeLiveTokenResponse {
+  ok: true;
+  /** 15분짜리 일회용 임시 토큰 — auth_tokens/ 로 시작한다 (GEMINI_API_KEY 는 앱에 오지 않는다) */
+  token: string;
+  model: string;
+  /** Gemini Live WebSocket 주소 (access_token 은 붙이기 전) */
+  wsUrl: string;
+  expireTime?: string;
+  newSessionExpireTime?: string;
+  expiresInSec?: number;
+  newSessionExpiresInSec?: number;
+  /** 토큰에 잠긴 AI 비서 지시문 (앱은 보내지 않는다 — 참고용) */
+  systemInstruction?: string;
+  /** 토큰에 잠긴 목소리 ID */
+  voice?: string;
+  setupLocked?: boolean;
+  latencyMs?: number;
+}
+
+/**
+ * POST /api/home/live-token — 라임 AI 비서 실시간 음성 통화용 15분 일회용 토큰.
+ *  · voice 는 지원하는 목소리 ID 일 때만 보낸다 (빈 값 · 미지원이면 서버 기본 목소리 ko-kr-concierge-1)
+ *  · context(선택)는 AI 비서가 아는 짧은 정보 — userName ≤24자 · dong ≤20자 로 다듬어 보낸다
+ *  · 실패는 ApiClientError(한국어 message) 로 던진다 — 통화 화면이 그 문구를 그대로 보여 준다
+ */
+export async function apiHomeLiveToken(
+  voice?: string,
+  context?: { userName?: string; dong?: string },
+): Promise<HomeLiveTokenResponse> {
+  const body: Record<string, unknown> = {};
+  const voicePayload = buildLiveTokenVoicePayload(voice);
+  if (voicePayload.voice) body.voice = voicePayload.voice;
+  const clean = (value: unknown, max: number): string =>
+    typeof value === 'string'
+      ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim()
+      : '';
+  const ctx: Record<string, string> = {};
+  const userName = clean(context?.userName, 24);
+  const dong = clean(context?.dong, 20);
+  if (userName) ctx.userName = userName;
+  if (dong) ctx.dong = dong;
+  if (Object.keys(ctx).length > 0) body.context = ctx;
+
+  let res: HomeLiveTokenResponse;
+  try {
+    res = await request<HomeLiveTokenResponse>('/home/live-token', { method: 'POST', body, timeoutMs: 20000 });
+  } catch (err) {
+    if (err instanceof ApiClientError) {
+      throw new ApiClientError(err.status, err.code, homeLiveTokenErrorMessage(err.status, err.code, err.message));
+    }
+    throw new ApiClientError(0, 'network_error', homeLiveTokenErrorMessage(0, 'network_error'));
+  }
+  const token = typeof res?.token === 'string' ? res.token.trim() : '';
+  if (!res || res.ok !== true || !token.startsWith('auth_tokens/')) {
+    throw new ApiClientError(502, 'gemini_invalid_response', homeLiveTokenErrorMessage(502, 'gemini_invalid_response'));
+  }
+  return {
+    ...res,
+    token,
+    model: typeof res.model === 'string' && res.model.trim() ? res.model.trim() : 'models/gemini-live-1',
+    wsUrl: typeof res.wsUrl === 'string' && res.wsUrl.trim() ? res.wsUrl.trim() : HOME_LIVE_WS_URL,
+  };
 }
 
 /* ───────────── 현장 노트 (1단계 · 2026-12-29) ───────────── */

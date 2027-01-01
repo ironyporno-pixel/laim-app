@@ -38,8 +38,10 @@ import Reanimated, {
 } from 'react-native-reanimated';
 
 import { ago } from './CommunityCard';
+import { LiveMicStreamer } from './LiveMicStreamer';
 import { PressableScale } from './PressableScale';
 import { ApiClientError, apiHomeCommand, apiHomeTranscribe } from '@/api/client';
+import { homeCallClock, type HomeCallState } from '@/domain/homeLiveCall';
 import { sheetMaxHeightWithKeyboard } from '@/domain/keyboardLayout';
 import { formatPay } from '@/domain/format';
 import {
@@ -68,19 +70,11 @@ import {
   normalizeMeteringDb,
   smoothVoiceLevel,
 } from '@/domain/voiceMeter';
+import { useHomeLiveCall } from '@/hooks/useHomeLiveCall';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
-import { SPATIAL, payManShort } from '@/theme/spatial';
+import { useApp } from '@/store/AppStore';
+import { SPATIAL } from '@/theme/spatial';
 import { colors, getThemeSkin, themedStyles, useThemeVersion } from '@/theme/tokens';
-
-type QuickId = 'scan' | 'level' | 'ruler' | 'calc';
-
-const QUICK_ACTIONS: { id: QuickId | 'write'; label: string; icon: React.ComponentProps<typeof Ionicons>['name'] }[] = [
-  { id: 'scan', label: '3D 스캔', icon: 'cube-outline' },
-  { id: 'level', label: '레이저 레벨', icon: 'git-commit-outline' },
-  { id: 'ruler', label: 'AR 줄자', icon: 'resize-outline' },
-  { id: 'calc', label: '물량 계산', icon: 'calculator-outline' },
-  { id: 'write', label: '공고 쓰기', icon: 'create-outline' },
-];
 
 const COMMUNITY_LABEL: Record<CommunityKind, string> = {
   review: '현장톡',
@@ -90,6 +84,20 @@ const COMMUNITY_LABEL: Record<CommunityKind, string> = {
   tip: '시공 노하우',
   market: '장터·나눔',
   promo: '팀·업체 홍보',
+};
+
+/** 대화에 남는 검색 결과 스냅샷 — 구인 · 구직 · 커뮤니티 */
+type ChatHit = { jobs: Job[]; seekers: SeekerPost[]; posts: CommunityPost[] };
+
+/** 대화(채팅) 영역 한 줄 — 사용자 말풍선 · AI 말풍선(통화 자막 · 검색/답변) */
+type ChatItem = {
+  id: number;
+  role: 'user' | 'ai';
+  text: string;
+  /** 실시간 통화 자막으로 남은 말 */
+  call?: boolean;
+  /** 제출한 검색의 결과 스냅샷 */
+  hits?: ChatHit;
 };
 
 /** 녹음 최대 길이 — 넘으면 자동으로 멈추고 받아쓴다 */
@@ -108,16 +116,21 @@ const RED = '#FF5A50';
 const VOICE_RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
 
 /* ── 목소리 반응 큰 유리 오브 (AI 검색 시트 히어로) — 시리급 연출 (2027-01-01) ──
- *  · 시트가 열리면 시트 최상단 히어로 자리에서 124pt 오브가 아래에서 스르르 올라오며 탄성으로 커져 자리 잡는다.
+ *  · 시트가 열리면 시트 최상단 히어로 자리에서 186pt 오브(기존 124pt 의 1.5배)가 아래에서 스르르 올라오며 탄성으로 커져 자리 잡는다.
+ *  · 실시간 AI 통화 중에는 '듣고 있어요' 면 내 목소리 크기, '말하는 중' 이면 AI 목소리 크기에 맞춰 출렁인다(훅이 80ms 스무딩).
+ *  · 키보드가 열리면 오브를 0.74배(약 138pt)로 살짝 줄이고, 키보드가 닫히면 다시 온전한 186pt 로 돌아온다.
  *  · 녹음 중에는 expo-audio metering(80ms 폴링)의 목소리 레벨에 맞춰 본체·물결·광원·halo 가 실시간으로 출렁인다.
  *  · 대기 중에는 은은하게 숨 쉬고(3.7초 주기 · 3.2~4.2초), 받아쓰기·AI 해석 중에는 차분한 생각 중 펄스(2.1초).
  *  · 닫을 때는 반대로 내려가며 작아진다(170ms) · 동작 줄이기(reduceMotion) 존중.
  *  · white-lime 에서는 밝은 오브 아트(-light)로 밝은 시트와 어울리게, 어두운 스킨은 기존 다크 오브 아트 그대로.
  */
-const HERO_ORB_SIZE = 124;
-const HERO_ORB_HALO = 204;
+const HERO_ORB_SIZE = 186;
+const HERO_ORB_HALO = 296;
 const HERO_ORB_WAVE_SCALE = 1.5;
-const HERO_ORB_STAGE_H = 166;
+const HERO_ORB_STAGE_H = 250;
+/** 키보드가 열리면 오브를 부드럽게 살짝 줄인다 — 186pt → 약 138pt (0.74배). 입력줄·대화 영역이 화면 안에 남는다 */
+const HERO_ORB_COMPACT_SCALE = 0.74;
+const HERO_ORB_STAGE_COMPACT_H = 192;
 /** 오브가 올라오며 커지는 스프링 — 살짝 튀어 오른 뒤 자리 잡는다 */
 const HERO_ORB_SPRING = { damping: 15, stiffness: 150, mass: 0.85 };
 /** 닫힘 — 반대로 내려가며 축소 (ms) */
@@ -180,6 +193,10 @@ function VoiceReactiveOrb({
   closing = false,
   light = false,
   reduceMotion,
+  callState = 'idle',
+  callLevel = 0,
+  callLevelLive = false,
+  compact = false,
 }: {
   /** expo-audio metering dBFS (없으면 undefined) */
   db?: number;
@@ -193,6 +210,14 @@ function VoiceReactiveOrb({
   /** white-lime — 밝은 오브 아트 */
   light?: boolean;
   reduceMotion: boolean;
+  /** 실시간 AI 통화 상태 — listening 이면 내 목소리 · speaking 이면 AI 목소리 크기에 반응 */
+  callState?: HomeCallState;
+  /** 통화 레벨 0~1 (useHomeLiveCall 이 80ms 스무딩한 값) */
+  callLevel?: number;
+  /** 레벨이 실제 소리(마이크 · AI 출력)에서 오는지 — false 면 은은한 호흡 폴백 */
+  callLevelLive?: boolean;
+  /** 키보드가 열렸을 때 살짝 줄인다 (186pt → 약 138pt) */
+  compact?: boolean;
 }) {
   const art = light ? VOICE_ORB_ART_LIGHT : VOICE_ORB_ART;
   /** 목소리 레벨 0~1 (스무딩된 값) — 대기·생각 중에는 호흡/펄스로 오르내린다 */
@@ -202,10 +227,16 @@ function VoiceReactiveOrb({
   const waveB = useSharedValue(0.5);
   /** 등장 0→1 (아래에서 올라오며 커짐) · 닫힘 1→0 (내려가며 작아짐) */
   const enter = useSharedValue(reduceMotion ? 1 : 0);
+  /** 키보드 열림 0→1 — 오브·무대를 부드럽게 살짝 줄인다 */
+  const compactSv = useSharedValue(compact ? 1 : 0);
   const smoothRef = useRef(0);
   const hasMeter = hasMetering(db);
-  /** 54pt 오브 기준 물결 이동량을 124pt 에 맞게 키운다 */
+  /** 54pt 오브 기준 물결 이동량을 키운 히어로 오브에 맞게 키운다 */
   const waveK = HERO_ORB_SIZE / 54;
+  /** 실시간 통화 중 — 듣는 중이거나 말하는 중이면 오브가 살아 움직인다 */
+  const callActive = callState === 'listening' || callState === 'speaking';
+  /** 물결·레벨이 활발하게 움직이는 조건 (받아쓰기 · 통화) */
+  const active = running || callActive;
 
   // 열림 — 아래에서 스르르 올라오며 탄성으로 커져 자리 잡는다 / 닫힘 — 반대로 내려가며 축소
   useEffect(() => {
@@ -222,7 +253,17 @@ function VoiceReactiveOrb({
     enter.value = withSpring(1, HERO_ORB_SPRING);
   }, [closing, reduceMotion, enter]);
 
-  // 물결 출렁임 — 녹음 중에는 활발하게, 대기·생각 중에는 느긋하게 흔들린다
+  // 키보드 열림·닫힘 — 오브·무대가 부드럽게 줄었다 돌아온다 (180ms)
+  useEffect(() => {
+    if (reduceMotion) {
+      cancelAnimation(compactSv);
+      compactSv.value = compact ? 1 : 0;
+      return;
+    }
+    compactSv.value = withTiming(compact ? 1 : 0, { duration: 180, easing: REasing.out(REasing.cubic) });
+  }, [compact, reduceMotion, compactSv]);
+
+  // 물결 출렁임 — 녹음·통화 중에는 활발하게, 대기·생각 중에는 느긋하게 흔들린다
   useEffect(() => {
     if (reduceMotion) {
       cancelAnimation(waveA);
@@ -232,17 +273,39 @@ function VoiceReactiveOrb({
       return;
     }
     waveA.value = 0;
-    waveA.value = withRepeat(withTiming(1, { duration: running ? 1150 : 2600, easing: REasing.inOut(REasing.sin) }), -1, true);
+    waveA.value = withRepeat(withTiming(1, { duration: active ? 1150 : 2600, easing: REasing.inOut(REasing.sin) }), -1, true);
     waveB.value = 0;
-    waveB.value = withRepeat(withTiming(1, { duration: running ? 1650 : 3700, easing: REasing.inOut(REasing.sin) }), -1, true);
+    waveB.value = withRepeat(withTiming(1, { duration: active ? 1650 : 3700, easing: REasing.inOut(REasing.sin) }), -1, true);
     return () => {
       cancelAnimation(waveA);
       cancelAnimation(waveB);
     };
-  }, [running, reduceMotion, waveA, waveB]);
+  }, [active, reduceMotion, waveA, waveB]);
 
-  // 레벨 — 녹음 중: metering(80ms) 비대칭 스무딩 · 대기: 숨쉬기(3.7초) · 받아쓰기·AI 해석: 생각 펄스(2.1초)
+  // 레벨 — 통화 중: 훅이 스무딩한 callLevel · 녹음 중: metering(80ms) 비대칭 스무딩 · 대기: 숨쉬기(3.7초) · 받아쓰기·AI 해석: 생각 펄스(2.1초)
   useEffect(() => {
+    if (callActive) {
+      cancelAnimation(lvl);
+      if (reduceMotion) {
+        lvl.value = 0;
+        return;
+      }
+      if (callLevelLive) {
+        lvl.value = withTiming(clamp01v(callLevel), { duration: VOICE_POLL_MS, easing: REasing.out(REasing.quad) });
+        return;
+      }
+      // 마이크가 흐르지 않거나 소리 파형이 없을 때 — 은은한 호흡으로 살아 있게 둔다
+      lvl.value = VOICE_FALLBACK_MIN;
+      lvl.value = withRepeat(
+        withSequence(
+          withTiming(VOICE_FALLBACK_MAX, { duration: VOICE_FALLBACK_HALF_MS, easing: REasing.inOut(REasing.sin) }),
+          withTiming(VOICE_FALLBACK_MIN, { duration: VOICE_FALLBACK_HALF_MS, easing: REasing.inOut(REasing.sin) }),
+        ),
+        -1,
+        false,
+      );
+      return;
+    }
     if (!running) {
       smoothRef.current = 0;
       cancelAnimation(lvl);
@@ -285,7 +348,7 @@ function VoiceReactiveOrb({
         false,
       );
     }
-  }, [running, transcribing, thinking, reduceMotion, hasMeter, db, lvl]);
+  }, [callActive, callLevel, callLevelLive, running, transcribing, thinking, reduceMotion, hasMeter, db, lvl]);
 
   useEffect(
     () => () => {
@@ -293,14 +356,20 @@ function VoiceReactiveOrb({
       cancelAnimation(waveA);
       cancelAnimation(waveB);
       cancelAnimation(enter);
+      cancelAnimation(compactSv);
     },
-    [lvl, waveA, waveB, enter],
+    [lvl, waveA, waveB, enter, compactSv],
   );
 
   // 히어로 등장·퇴장 — 아래(54pt)에서 올라와 0.56 → 1.0 으로 커진다 (스프링이 살짝 넘겼다 자리 잡음)
+  // · 키보드가 열리면 무대 높이와 배율이 부드럽게 줄어 입력줄·대화 영역이 화면 안에 남는다
   const stageStyle = useAnimatedStyle(() => ({
+    height: mixv(HERO_ORB_STAGE_H, HERO_ORB_STAGE_COMPACT_H, compactSv.value),
     opacity: clamp01v(enter.value * 1.6),
-    transform: [{ translateY: mixv(54, 0, enter.value) }, { scale: mixv(0.56, 1, enter.value) }],
+    transform: [
+      { translateY: mixv(54, 0, enter.value) },
+      { scale: mixv(0.56, 1, enter.value) * mixv(1, HERO_ORB_COMPACT_SCALE, compactSv.value) },
+    ],
   }));
   // 구슬 본체 — 목소리 레벨에 따라 1.00 → 1.18 로 부푼다
   const orbStyle = useAnimatedStyle(() => ({
@@ -426,8 +495,8 @@ export interface HomeCommandSheetProps {
   jobs: Job[];
   seekers: SeekerPost[];
   posts: CommunityPost[];
-  /** 최근 올라온 구인 — 검색어가 없을 때 '요즘 올라온 구인'에 보여 줄 목록 */
-  recentJobs: Job[];
+  /** 최근 올라온 구인 — 2027-01-01 채팅 전용 개편으로 시트에서 더 이상 보여 주지 않는다 (부모 호환용으로만 받는다) */
+  recentJobs?: Job[];
   onOpenJob: (jobId: string) => void;
   onOpenSeeker: () => void;
   onOpenCommunity: (kind?: CommunityKind) => void;
@@ -499,7 +568,8 @@ function commandTone(): CommandTone {
   if (getThemeSkin() === 'white-lime') {
     return {
       scrim: colors.scrim,
-      sheetBg: 'rgba(253,250,244,0.97)',
+      // 2027-01-01 — 186pt 오브·채팅 전용 개편: 0.97 반투명은 어두운 홈 글씨가 시트 안(오브 주변)으로 비쳐 보여 지저분했다 → 어두운 유리(#0A0F0C)처럼 불투명하게
+      sheetBg: '#FDFAF4',
       sheetBorder: colors.line2,
       handle: 'rgba(60,48,28,0.20)',
       inputBg: colors.surface2,
@@ -652,7 +722,6 @@ function CommandSheetInner({
   jobs,
   seekers,
   posts,
-  recentJobs,
   onOpenJob,
   onOpenSeeker,
   onOpenCommunity,
@@ -684,6 +753,25 @@ function CommandSheetInner({
   const tone = commandTone();
   const [query, setQuery] = useState('');
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
+  /* ── 대화(채팅) 기록 — 통화 자막 · 제출한 검색/답변 ── */
+  const app = useApp();
+  const [chatItems, setChatItems] = useState<ChatItem[]>([]);
+  const chatSeqRef = useRef(0);
+  const chatScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const meName = app.state.me?.name;
+  const meDong = app.state.me?.dong;
+  const callContext = useMemo(() => ({ userName: meName, dong: meDong }), [meName, meDong]);
+  const handleCallExchange = useCallback((turn: { user: string; ai: string }) => {
+    setChatItems((prev) => {
+      const next = [...prev];
+      if (turn.user) next.push({ id: ++chatSeqRef.current, role: 'user', text: turn.user, call: true });
+      if (turn.ai) next.push({ id: ++chatSeqRef.current, role: 'ai', text: turn.ai, call: true });
+      return next.slice(-14);
+    });
+  }, []);
+  /** AI 비서 실시간 음성 통화 — 전화 버튼으로 시작, 시트가 닫히면(언마운트) 자동 정리 */
+  const call = useHomeLiveCall({ context: callContext, onExchange: handleCallExchange });
 
   /* ── 음성 입력 상태 ── */
   const reduceMotion = useReduceMotion();
@@ -730,11 +818,8 @@ function CommandSheetInner({
       // + 메뉴 시트에서 넘어온 말이 있으면 그대로 이어서 해석한다
       const start = (initialQuery ?? '').trim();
       if (start) setQuery(start);
-      // 이미 말을 제출했거나 바로 녹음을 시작할 거면 키보드를 띄우지 않는다
-      if (!start && !autoRecord) {
-        const t = setTimeout(() => inputRef.current?.focus(), 120);
-        return () => clearTimeout(t);
-      }
+      // 열자마자 키보드를 띄우지 않는다 — 186pt 히어로 오브를 온전히 보여 주고,
+      // 입력칸을 눌러야 키보드가 올라와 오브가 살짝 줄어든다(compact)
     }
   }, [visible]);
 
@@ -978,18 +1063,57 @@ function CommandSheetInner({
   const isRecordingUi = isRecording && !transcribing;
 
   const sheetMaxW = Math.min(winW, 560);
-  /** 시트 최대 높이 — 화면의 86% · 키보드가 뜨면 그 만큼 줄여 히어로 오브·입력줄이 화면 밖으로 밀리지 않게 */
+  /** 시트 최대 높이 — 화면의 86% · 키보드가 뜨면 그만큼 줄여 히어로 오브·입력줄이 화면 밖으로 밀리지 않게 */
   const sheetMaxH =
     kbHeight > 0
       ? sheetMaxHeightWithKeyboard({ winH, kbHeight, topInset: insets.top, gap: 8 })
       : Math.min(Math.round(winH * 0.86), winH - insets.top - 8);
-  const innerW = sheetMaxW - 36;
-  const tileW = Math.floor((innerW - 20) / 3);
 
-  const pressQuick = (id: QuickId | 'write') => {
-    onClose();
-    if (id === 'write') onWriteJob();
-    else onQuickTool(id);
+  const pushChat = (item: Omit<ChatItem, 'id'>) => {
+    setChatItems((prev) => [...prev, { ...item, id: ++chatSeqRef.current }].slice(-14));
+  };
+
+  /** 키보드 검색/전송 — 실행 명령이면 바로 실행하고, 답변·검색이면 대화에 남기고 입력칸을 비운다 */
+  const submitQuery = () => {
+    if (!trimmed || call.live || transcribing) return;
+    if (showMatch && showMatch.intent.action !== 'answer' && showMatch.intent.action !== 'search') {
+      runIntent(showMatch.intent);
+      return;
+    }
+    if (showMatch && showMatch.intent.action === 'answer' && card) {
+      pushChat({ role: 'user', text: trimmed });
+      pushChat({ role: 'ai', text: card.detail });
+      onChangeQuery('');
+      setAiResult(null);
+      Keyboard.dismiss();
+      return;
+    }
+    // 검색 — 지금 보이는 결과를 대화에 남기고 입력칸을 비운다
+    pushChat({ role: 'user', text: trimmed });
+    pushChat({
+      role: 'ai',
+      text: hasHits ? `'${searchText}' 검색 결과예요.` : `'${searchText}' 에 맞는 글이 없어요. 다른 검색어로 찾아보세요.`,
+      hits: hasHits ? { jobs: jobHits, seekers: seekerHits, posts: postHits } : undefined,
+    });
+    onChangeQuery('');
+    setAiResult(null);
+    setAiError(null);
+    Keyboard.dismiss();
+  };
+
+  /** 전화 버튼 — 받아쓰기 중이면 멈추고 키보드를 내린 뒤 AI 비서와 실시간 통화를 연다 */
+  const onCallPress = () => {
+    if (call.live || transcribing) return;
+    if (isRecordingUi) {
+      recorder.stop().catch(() => {});
+      setAudioModeAsync({ allowsRecording: false }).catch(() => {});
+    }
+    Keyboard.dismiss();
+    setNotice(null);
+    setQuery('');
+    setAiResult(null);
+    setAiError(null);
+    call.start();
   };
 
   const openMatchedJob = (jobId: string) => {
@@ -997,145 +1121,205 @@ function CommandSheetInner({
     onOpenJob(jobId);
   };
 
+  /** 대화에 남긴 검색 결과 줄 (구인 · 구직 · 커뮤니티) */
+  const renderHitRows = (hit: ChatHit) => (
+    <View style={styles.hitList}>
+      {hit.jobs.map((j) => (
+        <PressableScale
+          key={`chat-job-${j.id}`}
+          onPress={() => openMatchedJob(j.id)}
+          style={styles.resultRow}
+          accessibilityRole="button"
+          accessibilityLabel={`구인 ${j.title}`}>
+          <View style={styles.resultIcon}>
+            <Ionicons name="briefcase-outline" size={16} color={tone.lime} />
+          </View>
+          <View style={styles.resultBody}>
+            <Text style={styles.resultTitle} numberOfLines={1}>
+              {j.title}
+            </Text>
+            <Text style={styles.resultMeta} numberOfLines={1}>
+              {j.dong} · {formatPay(j.payType, j.payAmount)}
+            </Text>
+          </View>
+          <View style={styles.kindJob}>
+            <Text style={styles.kindJobText}>구인</Text>
+          </View>
+        </PressableScale>
+      ))}
+      {hit.seekers.map((p) => (
+        <PressableScale
+          key={`chat-seeker-${p.id}`}
+          onPress={() => {
+            onClose();
+            onOpenSeeker();
+          }}
+          style={styles.resultRow}
+          accessibilityRole="button"
+          accessibilityLabel={`구직 ${p.title}`}>
+          <View style={styles.resultIcon}>
+            <Ionicons name="person-outline" size={16} color={tone.lime} />
+          </View>
+          <View style={styles.resultBody}>
+            <Text style={styles.resultTitle} numberOfLines={1}>
+              {p.title}
+            </Text>
+            <Text style={styles.resultMeta} numberOfLines={1}>
+              {p.dong} · {p.process} · {p.role}
+            </Text>
+          </View>
+          <View style={styles.kindSeeker}>
+            <Text style={styles.kindSeekerText}>구직</Text>
+          </View>
+        </PressableScale>
+      ))}
+      {hit.posts.map((p) => (
+        <PressableScale
+          key={`chat-post-${p.id}`}
+          onPress={() => {
+            onClose();
+            onOpenCommunity(p.kind);
+          }}
+          style={styles.resultRow}
+          accessibilityRole="button"
+          accessibilityLabel={`${COMMUNITY_LABEL[p.kind]} ${p.title}`}>
+          <View style={styles.resultIcon}>
+            <Ionicons name="chatbubble-ellipses-outline" size={16} color={tone.lime} />
+          </View>
+          <View style={styles.resultBody}>
+            <Text style={styles.resultTitle} numberOfLines={1}>
+              {p.title}
+            </Text>
+            <Text style={styles.resultMeta} numberOfLines={1}>
+              {p.author} · {ago(p.createdAt)}
+            </Text>
+          </View>
+          <View style={styles.kindSeeker}>
+            <Text style={styles.kindSeekerText}>{COMMUNITY_LABEL[p.kind]}</Text>
+          </View>
+        </PressableScale>
+      ))}
+    </View>
+  );
+
   // 2027-01-01 긴급 수정 — 보이지 않을 때는 Modal 자체를 그리지 않는다.
   // (iOS 에서 투명 Modal 이 남아 뒤 화면의 터치·스크롤을 가로채는 일을 원천 차단)
   if (!visible) return null;
 
+  /** 대화가 비어 있을 때만 보여 주는 짧은 안내 — 통화 중에는 자막 자리가 되니 숨긴다 */
+  const showEmptyChat =
+    !trimmed && !call.live && chatItems.length === 0 && !call.userCaption && !call.aiCaption && !isRecordingUi && !transcribing;
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      {/* 실시간 마이크 스트림 — 통화 중이고 마이크 권한이 있을 때만 마운트된다 (화면은 그리지 않는다) */}
+      {call.micMounted ? (
+        <LiveMicStreamer
+          ref={call.micRef}
+          active={call.micActive}
+          onBuffer={call.onMicBuffer}
+          onStreamingChange={call.onMicStreamingChange}
+          onError={call.onMicError}
+        />
+      ) : null}
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="검색 시트 닫기" />
         <View style={[styles.sheetWrap, { maxWidth: sheetMaxW }]}>
           <View style={[styles.sheet, { maxHeight: sheetMaxH, paddingBottom: Math.max(insets.bottom, 14) + 8 }]}>
-            <View style={styles.handle} />
-
-            {/* 히어로 — 큰 유리 오브가 아래에서 올라와 자리 잡는다 */}
-            <VoiceReactiveOrb
-              db={recState.metering}
-              running={isRecordingUi}
-              transcribing={transcribing}
-              thinking={aiLoading}
-              closing={closing}
-              light={light}
-              reduceMotion={reduceMotion}
-            />
-
-            {/* 검색 · 음성 입력 */}
-            <View style={[styles.inputRow, isRecordingUi && styles.inputRowRec]}>
-              <Ionicons name="sparkles" size={18} color={tone.lime} />
-              <TextInput
-                ref={inputRef}
-                value={query}
-                onChangeText={onChangeQuery}
-                onSubmitEditing={() => {
-                  if (showMatch && showMatch.intent.action !== 'answer' && showMatch.intent.action !== 'search') {
-                    runIntent(showMatch.intent);
-                  }
-                }}
-                placeholder="무엇이든 말하거나 검색..."
-                placeholderTextColor={tone.placeholder}
-                style={styles.input}
-                returnKeyType="search"
-                autoCorrect={false}
-                autoCapitalize="none"
-                editable={!isRecordingUi && !transcribing}
-                selectionColor={tone.lime}
-                accessibilityLabel="검색어 입력"
-              />
-              {query.length > 0 && !isRecordingUi && !transcribing ? (
-                <PressableScale
-                  onPress={() => {
-                    onChangeQuery('');
-                    setAiResult(null);
-                  }}
-                  hitSlop={10}
-                  haptic="selection"
-                  style={styles.inputBtn}
-                  accessibilityRole="button"
-                  accessibilityLabel="검색어 지우기">
-                  <Ionicons name="close-circle" size={19} color={tone.text3} />
-                </PressableScale>
-              ) : null}
-
-              {/* 마이크 — 녹음 중에는 빨간 펄스 + 정지 버튼 */}
-              <View style={styles.micWrap}>
-                {isRecordingUi ? (
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[styles.micHalo, { opacity: pulse, transform: [{ scale: pulse }] }]}
-                  />
-                ) : null}
-                <PressableScale
-                  onPress={onMicPress}
-                  disabled={transcribing}
-                  hitSlop={8}
-                  haptic="medium"
-                  pressedScale={0.9}
-                  style={[styles.micBtn, isRecordingUi && styles.micBtnRec]}
-                  accessibilityRole="button"
-                  accessibilityLabel={isRecordingUi ? '녹음 멈추기' : '음성으로 말하기'}>
-                  {transcribing ? (
-                    <ActivityIndicator size="small" color={tone.lime} />
-                  ) : (
-                    <Ionicons
-                      name={isRecordingUi ? 'stop' : 'mic'}
-                      size={isRecordingUi ? 18 : 19}
-                      color={isRecordingUi ? '#FFFFFF' : tone.lime}
-                    />
-                  )}
-                </PressableScale>
-              </View>
-
+            {/* 헤더 — 가운데 손잡이 · 오른쪽 닫기 */}
+            <View style={styles.headRow}>
+              <View style={styles.handle} />
               <PressableScale
                 onPress={onClose}
-                hitSlop={10}
+                hitSlop={12}
                 haptic="light"
-                style={styles.inputBtn}
+                style={styles.headClose}
                 accessibilityRole="button"
                 accessibilityLabel="닫기">
                 <Ionicons name="close" size={20} color={tone.text2} />
               </PressableScale>
             </View>
 
-            {/* 녹음 중 · 받아쓰는 중 · 안내(권한/오류/음성 결과) */}
-            {isRecordingUi ? (
-              <View style={styles.recBar}>
-                <View style={styles.recInfo}>
-                  <View style={styles.recTitleRow}>
-                    <Animated.View style={[styles.recDot, { opacity: pulse }]} />
-                    <Text style={styles.recText}>듣고 있어요…</Text>
-                  </View>
-                  <Text style={styles.recSub}>다시 누르면 멈춰요</Text>
-                </View>
-                <Text style={styles.recTime}>
-                  {Math.floor(recSec / 60)}:{String(recSec % 60).padStart(2, '0')}
-                </Text>
+            {/* 히어로 — 186pt 큰 유리 오브가 아래에서 올라와 자리 잡는다 */}
+            <VoiceReactiveOrb
+              db={recState.metering}
+              running={isRecordingUi}
+              transcribing={transcribing}
+              thinking={aiLoading || call.state === 'connecting'}
+              closing={closing}
+              light={light}
+              reduceMotion={reduceMotion}
+              callState={call.state}
+              callLevel={call.level}
+              callLevelLive={call.levelLive}
+              compact={kbHeight > 0}
+            />
+
+            {/* 통화 상태 알약 — 오브 바로 아래 (연결 중… / 듣고 있어요 / 말하는 중 + 경과 시간) */}
+            {call.live ? (
+              <View style={styles.callPill} accessibilityLiveRegion="polite">
+                <View style={[styles.callDot, call.state === 'speaking' && styles.callDotSpeaking]} />
+                <Text style={styles.callPillText}>{call.statusLabel}</Text>
+                <Text style={styles.callPillTime}>{homeCallClock(call.elapsedSec * 1000)}</Text>
               </View>
-            ) : transcribing ? (
-              <View style={styles.voiceBar}>
-                <ActivityIndicator size="small" color={tone.lime} />
-                <Text style={styles.voiceBarText}>음을 글로 바꾸는 중…</Text>
-              </View>
-            ) : notice ? (
-              <View style={styles.noticeRow}>
-                <Ionicons name="information-circle-outline" size={15} color={tone.limeSoft} />
-                <Text style={styles.noticeText}>{notice}</Text>
-              </View>
-            ) : !trimmed ? (
-              <Text style={styles.hint}>
-                ‘3D 스캔’ · ‘송파 도배 급구’ · ‘내일 목수 공고 올려줘’ 처럼 말하거나 입력해 보세요.
-              </Text>
             ) : null}
 
+            {/* 대화 영역 — 통화 자막 · 제출한 검색/답변 · 지금 입력 중인 말의 해석 */}
             <ScrollView
+              ref={chatScrollRef}
               style={styles.scroll}
               contentContainerStyle={styles.scrollBody}
               keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}>
-              {trimmed ? (
+              showsVerticalScrollIndicator={false}
+              onContentSizeChange={() => {
+                try {
+                  chatScrollRef.current?.scrollToEnd({ animated: true });
+                } catch {
+                  // 스크롤 전에 언마운트될 수 있음
+                }
+              }}>
+              {chatItems.map((item) => (
+                <View key={item.id} style={styles.chatBlock}>
+                  <View style={[styles.bubbleRow, item.role === 'user' ? styles.bubbleRowUser : styles.bubbleRowAi]}>
+                    <View style={[styles.bubble, item.role === 'user' ? styles.bubbleUser : styles.bubbleAi]}>
+                      {item.role === 'ai' ? (
+                        <Ionicons name="sparkles" size={12} color={tone.lime} style={styles.bubbleSpark} />
+                      ) : null}
+                      <Text style={item.role === 'user' ? styles.bubbleUserText : styles.bubbleAiText}>{item.text}</Text>
+                    </View>
+                  </View>
+                  {item.hits ? renderHitRows(item.hits) : null}
+                </View>
+              ))}
+
+              {/* 통화 중 살아 있는 자막 */}
+              {call.userCaption ? (
+                <View style={[styles.bubbleRow, styles.bubbleRowUser]}>
+                  <View style={[styles.bubble, styles.bubbleUser]}>
+                    <Text style={styles.bubbleUserText}>{call.userCaption}</Text>
+                  </View>
+                </View>
+              ) : null}
+              {call.aiCaption ? (
+                <View style={[styles.bubbleRow, styles.bubbleRowAi]}>
+                  <View style={[styles.bubble, styles.bubbleAi]}>
+                    <Ionicons name="sparkles" size={12} color={tone.lime} style={styles.bubbleSpark} />
+                    <Text style={styles.bubbleAiText}>{call.aiCaption}</Text>
+                  </View>
+                </View>
+              ) : null}
+
+              {/* 지금 입력 중인 말 — 사용자 말풍선 + AI 해석/검색 결과 */}
+              {trimmed && !call.live ? (
                 <>
+                  <View style={[styles.bubbleRow, styles.bubbleRowUser]}>
+                    <View style={[styles.bubble, styles.bubbleUser]}>
+                      <Text style={styles.bubbleUserText}>{trimmed}</Text>
+                    </View>
+                  </View>
+
                   {/* AI 해석 중 */}
                   {aiLoading ? (
                     <View style={styles.aiRow}>
@@ -1249,142 +1433,248 @@ function CommandSheetInner({
                     </View>
                   ) : null}
 
-                  <Text style={styles.sectionLabel}>검색 결과</Text>
-                  {!hasHits ? (
-                    <View style={styles.emptyBox}>
-                      <Ionicons name="search-outline" size={22} color={tone.text4} />
-                      <Text style={styles.emptyTitle}>'{searchText}' 에 맞는 글이 없어요</Text>
-                      <Text style={styles.emptySub}>다른 검색어를 입력하거나 아래 빠른 실행을 눌러 보세요.</Text>
-                    </View>
+                  {(/* 검색 결과 — 아직 뜻을 모르는 글자 검색이거나, 검색 의도일 때만. 실행 카드(도구 열기·구인 필터 등)가 떴을 때는 숨긴다 */
+                  !showMatch || showMatch.intent.action === 'search') ? (
+                    <>
+                      <Text style={styles.sectionLabel}>검색 결과</Text>
+                      {!hasHits ? (
+                        <View style={styles.emptyBox}>
+                          <Ionicons name="search-outline" size={20} color={tone.text4} />
+                          <Text style={styles.emptyTitle}>'{searchText}' 에 맞는 글이 없어요</Text>
+                          <Text style={styles.emptySub}>다른 검색어를 입력해 보세요.</Text>
+                        </View>
+                      ) : null}
+
+                      {jobHits.map((j) => (
+                        <PressableScale
+                          key={`job-${j.id}`}
+                          onPress={() => openMatchedJob(j.id)}
+                          style={styles.resultRow}
+                          accessibilityRole="button"
+                          accessibilityLabel={`구인 ${j.title}`}>
+                          <View style={styles.resultIcon}>
+                            <Ionicons name="briefcase-outline" size={16} color={tone.lime} />
+                          </View>
+                          <View style={styles.resultBody}>
+                            <Text style={styles.resultTitle} numberOfLines={1}>
+                              {j.title}
+                            </Text>
+                            <Text style={styles.resultMeta} numberOfLines={1}>
+                              {j.dong} · {formatPay(j.payType, j.payAmount)}
+                            </Text>
+                          </View>
+                          <View style={styles.kindJob}>
+                            <Text style={styles.kindJobText}>구인</Text>
+                          </View>
+                        </PressableScale>
+                      ))}
+
+                      {seekerHits.map((p) => (
+                        <PressableScale
+                          key={`seeker-${p.id}`}
+                          onPress={() => {
+                            onClose();
+                            onOpenSeeker();
+                          }}
+                          style={styles.resultRow}
+                          accessibilityRole="button"
+                          accessibilityLabel={`구직 ${p.title}`}>
+                          <View style={styles.resultIcon}>
+                            <Ionicons name="person-outline" size={16} color={tone.lime} />
+                          </View>
+                          <View style={styles.resultBody}>
+                            <Text style={styles.resultTitle} numberOfLines={1}>
+                              {p.title}
+                            </Text>
+                            <Text style={styles.resultMeta} numberOfLines={1}>
+                              {p.dong} · {p.process} · {p.role}
+                            </Text>
+                          </View>
+                          <View style={styles.kindSeeker}>
+                            <Text style={styles.kindSeekerText}>구직</Text>
+                          </View>
+                        </PressableScale>
+                      ))}
+
+                      {postHits.map((p) => (
+                        <PressableScale
+                          key={`post-${p.id}`}
+                          onPress={() => {
+                            onClose();
+                            onOpenCommunity(p.kind);
+                          }}
+                          style={styles.resultRow}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${COMMUNITY_LABEL[p.kind]} ${p.title}`}>
+                          <View style={styles.resultIcon}>
+                            <Ionicons name="chatbubble-ellipses-outline" size={16} color={tone.lime} />
+                          </View>
+                          <View style={styles.resultBody}>
+                            <Text style={styles.resultTitle} numberOfLines={1}>
+                              {p.title}
+                            </Text>
+                            <Text style={styles.resultMeta} numberOfLines={1}>
+                              {p.author} · {ago(p.createdAt)}
+                            </Text>
+                          </View>
+                          <View style={styles.kindSeeker}>
+                            <Text style={styles.kindSeekerText}>{COMMUNITY_LABEL[p.kind]}</Text>
+                          </View>
+                        </PressableScale>
+                      ))}
+                    </>
                   ) : null}
-
-                  {jobHits.map((j) => (
-                    <PressableScale
-                      key={`job-${j.id}`}
-                      onPress={() => openMatchedJob(j.id)}
-                      style={styles.resultRow}
-                      accessibilityRole="button"
-                      accessibilityLabel={`구인 ${j.title}`}>
-                      <View style={styles.resultIcon}>
-                        <Ionicons name="briefcase-outline" size={16} color={tone.lime} />
-                      </View>
-                      <View style={styles.resultBody}>
-                        <Text style={styles.resultTitle} numberOfLines={1}>
-                          {j.title}
-                        </Text>
-                        <Text style={styles.resultMeta} numberOfLines={1}>
-                          {j.dong} · {formatPay(j.payType, j.payAmount)}
-                        </Text>
-                      </View>
-                      <View style={styles.kindJob}>
-                        <Text style={styles.kindJobText}>구인</Text>
-                      </View>
-                    </PressableScale>
-                  ))}
-
-                  {seekerHits.map((p) => (
-                    <PressableScale
-                      key={`seeker-${p.id}`}
-                      onPress={() => {
-                        onClose();
-                        onOpenSeeker();
-                      }}
-                      style={styles.resultRow}
-                      accessibilityRole="button"
-                      accessibilityLabel={`구직 ${p.title}`}>
-                      <View style={styles.resultIcon}>
-                        <Ionicons name="person-outline" size={16} color={tone.lime} />
-                      </View>
-                      <View style={styles.resultBody}>
-                        <Text style={styles.resultTitle} numberOfLines={1}>
-                          {p.title}
-                        </Text>
-                        <Text style={styles.resultMeta} numberOfLines={1}>
-                          {p.dong} · {p.process} · {p.role}
-                        </Text>
-                      </View>
-                      <View style={styles.kindSeeker}>
-                        <Text style={styles.kindSeekerText}>구직</Text>
-                      </View>
-                    </PressableScale>
-                  ))}
-
-                  {postHits.map((p) => (
-                    <PressableScale
-                      key={`post-${p.id}`}
-                      onPress={() => {
-                        onClose();
-                        onOpenCommunity(p.kind);
-                      }}
-                      style={styles.resultRow}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${COMMUNITY_LABEL[p.kind]} ${p.title}`}>
-                      <View style={styles.resultIcon}>
-                        <Ionicons name="chatbubble-ellipses-outline" size={16} color={tone.lime} />
-                      </View>
-                      <View style={styles.resultBody}>
-                        <Text style={styles.resultTitle} numberOfLines={1}>
-                          {p.title}
-                        </Text>
-                        <Text style={styles.resultMeta} numberOfLines={1}>
-                          {p.author} · {ago(p.createdAt)}
-                        </Text>
-                      </View>
-                      <View style={styles.kindSeeker}>
-                        <Text style={styles.kindSeekerText}>{COMMUNITY_LABEL[p.kind]}</Text>
-                      </View>
-                    </PressableScale>
-                  ))}
                 </>
               ) : null}
 
-              <Text style={styles.sectionLabel}>빠른 실행</Text>
-              <View style={styles.tileWrap}>
-                {QUICK_ACTIONS.map((a) => (
-                  <PressableScale
-                    key={a.id}
-                    onPress={() => pressQuick(a.id)}
-                    haptic="light"
-                    style={[styles.tile, { width: tileW }]}
-                    accessibilityRole="button"
-                    accessibilityLabel={a.label}>
-                    <View style={styles.tileIcon}>
-                      <Ionicons name={a.icon} size={19} color={tone.lime} />
-                    </View>
-                    <Text style={styles.tileLabel} numberOfLines={1}>
-                      {a.label}
-                    </Text>
-                  </PressableScale>
-                ))}
-              </View>
-
-              {!trimmed && recentJobs.length > 0 ? (
-                <>
-                  <Text style={styles.sectionLabel}>요즘 올라온 구인</Text>
-                  {recentJobs.map((j) => (
-                    <PressableScale
-                      key={`recent-${j.id}`}
-                      onPress={() => openMatchedJob(j.id)}
-                      style={styles.resultRow}
-                      accessibilityRole="button"
-                      accessibilityLabel={`구인 ${j.title}`}>
-                      <View style={styles.resultIcon}>
-                        <Ionicons name="briefcase-outline" size={16} color={tone.lime} />
-                      </View>
-                      <View style={styles.resultBody}>
-                        <Text style={styles.resultTitle} numberOfLines={1}>
-                          {j.title}
-                        </Text>
-                        <Text style={styles.resultMeta} numberOfLines={1}>
-                          {j.dong} · {j.process}
-                        </Text>
-                      </View>
-                      <Text style={styles.payText}>{payManShort(j.payAmount)}</Text>
-                    </PressableScale>
-                  ))}
-                </>
+              {showEmptyChat ? (
+                <View style={styles.emptyChat}>
+                  <Text style={styles.emptyChatText}>
+                    무엇이든 말하거나 검색해 보세요.{'\n'}전화 버튼을 누르면 AI 비서와 통화할 수 있어요.
+                  </Text>
+                </View>
               ) : null}
             </ScrollView>
+
+            {/* 녹음 중 · 받아쓰는 중 · 안내(권한/오류/음성 결과) */}
+            {isRecordingUi && !call.live ? (
+              <View style={styles.recBar}>
+                <View style={styles.recInfo}>
+                  <View style={styles.recTitleRow}>
+                    <Animated.View style={[styles.recDot, { opacity: pulse }]} />
+                    <Text style={styles.recText}>듣고 있어요…</Text>
+                  </View>
+                  <Text style={styles.recSub}>다시 누르면 멈춰요</Text>
+                </View>
+                <Text style={styles.recTime}>
+                  {Math.floor(recSec / 60)}:{String(recSec % 60).padStart(2, '0')}
+                </Text>
+              </View>
+            ) : transcribing && !call.live ? (
+              <View style={styles.voiceBar}>
+                <ActivityIndicator size="small" color={tone.lime} />
+                <Text style={styles.voiceBarText}>음을 글로 바꾸는 중…</Text>
+              </View>
+            ) : notice && !call.live ? (
+              <View style={styles.noticeRow}>
+                <Ionicons name="information-circle-outline" size={15} color={tone.limeSoft} />
+                <Text style={styles.noticeText}>{notice}</Text>
+              </View>
+            ) : null}
+
+            {/* 통화 실패 안내 — 전화 버튼을 다시 누르면 새로 연결한다 */}
+            {!call.live && call.state === 'error' && call.errorText ? (
+              <View style={styles.callErrorRow}>
+                <Ionicons name="alert-circle-outline" size={15} color={tone.danger} />
+                <Text style={styles.callErrorText}>{call.errorText}</Text>
+              </View>
+            ) : null}
+
+            {/* 검색 · 음성 입력 */}
+            {call.live ? (
+              <View style={styles.callBar}>
+                <PressableScale
+                  onPress={call.toggleMute}
+                  hitSlop={8}
+                  haptic="medium"
+                  pressedScale={0.92}
+                  style={[styles.callRound, call.muted && styles.callRoundMuted]}
+                  accessibilityRole="button"
+                  accessibilityLabel={call.muted ? '마이크 음소거 해제' : '마이크 음소거'}>
+                  <Ionicons name={call.muted ? 'mic-off' : 'mic'} size={22} color={call.muted ? '#FFFFFF' : tone.lime} />
+                </PressableScale>
+                <View style={styles.callBarMid}>
+                  <Text style={styles.callBarText} numberOfLines={1}>
+                    {call.statusHint}
+                  </Text>
+                </View>
+                <PressableScale
+                  onPress={call.hangup}
+                  hitSlop={8}
+                  haptic="medium"
+                  pressedScale={0.92}
+                  style={styles.hangupBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="통화 종료">
+                  <Ionicons name="call" size={24} color="#FFFFFF" style={styles.hangupIcon} />
+                </PressableScale>
+              </View>
+            ) : (
+              <View style={[styles.inputRow, isRecordingUi && styles.inputRowRec]}>
+                <Ionicons name="sparkles" size={18} color={tone.lime} />
+                <TextInput
+                  ref={inputRef}
+                  value={query}
+                  onChangeText={onChangeQuery}
+                  onSubmitEditing={submitQuery}
+                  placeholder="무엇이든 말하거나 검색..."
+                  placeholderTextColor={tone.placeholder}
+                  style={styles.input}
+                  returnKeyType="search"
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  editable={!isRecordingUi && !transcribing}
+                  selectionColor={tone.lime}
+                  accessibilityLabel="검색어 입력"
+                />
+                {query.length > 0 && !isRecordingUi && !transcribing ? (
+                  <PressableScale
+                    onPress={() => {
+                      onChangeQuery('');
+                      setAiResult(null);
+                    }}
+                    hitSlop={10}
+                    haptic="selection"
+                    style={styles.inputBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="검색어 지우기">
+                    <Ionicons name="close-circle" size={19} color={tone.text3} />
+                  </PressableScale>
+                ) : null}
+
+                {/* 마이크 — 녹음 중에는 빨간 펄스 + 정지 버튼 */}
+                <View style={styles.micWrap}>
+                  {isRecordingUi ? (
+                    <Animated.View
+                      pointerEvents="none"
+                      style={[styles.micHalo, { opacity: pulse, transform: [{ scale: pulse }] }]}
+                    />
+                  ) : null}
+                  <PressableScale
+                    onPress={onMicPress}
+                    disabled={transcribing}
+                    hitSlop={8}
+                    haptic="medium"
+                    pressedScale={0.9}
+                    style={[styles.micBtn, isRecordingUi && styles.micBtnRec]}
+                    accessibilityRole="button"
+                    accessibilityLabel={isRecordingUi ? '녹음 멈추기' : '음성으로 말하기'}>
+                    {transcribing ? (
+                      <ActivityIndicator size="small" color={tone.lime} />
+                    ) : (
+                      <Ionicons
+                        name={isRecordingUi ? 'stop' : 'mic'}
+                        size={isRecordingUi ? 18 : 19}
+                        color={isRecordingUi ? '#FFFFFF' : tone.lime}
+                      />
+                    )}
+                  </PressableScale>
+                </View>
+
+                {/* 전화 — 라임 원형 버튼 · 누르면 AI 비서와 실시간 음성 통화 */}
+                <PressableScale
+                  onPress={onCallPress}
+                  disabled={transcribing}
+                  hitSlop={8}
+                  haptic="medium"
+                  pressedScale={0.9}
+                  style={styles.callBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="AI 비서와 실시간 통화">
+                  <Ionicons name="call" size={19} color={tone.onLime} />
+                </PressableScale>
+              </View>
+            )}
           </View>
         </View>
       </KeyboardAvoidingView>
@@ -1418,6 +1708,11 @@ const styles = themedStyles(() => {
       paddingHorizontal: 18,
       paddingTop: 8,
     },
+    headRow: {
+      height: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
     handle: {
       alignSelf: 'center',
       width: 38,
@@ -1425,6 +1720,196 @@ const styles = themedStyles(() => {
       borderRadius: 2,
       backgroundColor: t.handle,
       marginBottom: 2,
+    },
+    headClose: {
+      position: 'absolute',
+      right: -6,
+      top: -6,
+      width: 36,
+      height: 36,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    /* 통화 상태 알약 · 통화 조작줄 · 대화 말풍선 */
+    callPill: {
+      alignSelf: 'center',
+      marginTop: 2,
+      marginBottom: 8,
+      height: 34,
+      paddingHorizontal: 14,
+      borderRadius: 17,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      backgroundColor: t.softLimeBg,
+      borderWidth: 1,
+      borderColor: t.softLimeBorder,
+    },
+    callDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: t.lime,
+    },
+    callDotSpeaking: {
+      backgroundColor: t.text2,
+    },
+    callPillText: {
+      fontSize: 13.5,
+      lineHeight: 18,
+      fontWeight: '800',
+      color: t.limeSoft,
+    },
+    callPillTime: {
+      fontSize: 13.5,
+      lineHeight: 18,
+      fontWeight: '900',
+      color: t.lime,
+      fontVariant: ['tabular-nums'],
+    },
+    chatBlock: {},
+    bubbleRow: {
+      flexDirection: 'row',
+      marginTop: 8,
+    },
+    bubbleRowUser: {
+      justifyContent: 'flex-end',
+    },
+    bubbleRowAi: {
+      justifyContent: 'flex-start',
+    },
+    bubble: {
+      maxWidth: '86%',
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 6,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 18,
+    },
+    bubbleUser: {
+      backgroundColor: t.limeDim,
+      borderWidth: 1,
+      borderColor: t.limeLine,
+      borderBottomRightRadius: 6,
+    },
+    bubbleAi: {
+      backgroundColor: t.cardPlainBg,
+      borderWidth: 1,
+      borderColor: t.cardPlainBorder,
+      borderBottomLeftRadius: 6,
+    },
+    bubbleSpark: {
+      marginTop: 3,
+    },
+    bubbleUserText: {
+      flexShrink: 1,
+      fontSize: 15,
+      lineHeight: 21,
+      fontWeight: '700',
+      color: t.text,
+    },
+    bubbleAiText: {
+      flexShrink: 1,
+      fontSize: 14.5,
+      lineHeight: 21,
+      fontWeight: '600',
+      color: t.text,
+    },
+    hitList: {
+      marginTop: 2,
+    },
+    emptyChat: {
+      alignItems: 'center',
+      paddingVertical: 30,
+      paddingHorizontal: 18,
+    },
+    emptyChatText: {
+      fontSize: 13,
+      lineHeight: 19,
+      fontWeight: '600',
+      color: t.text3,
+      textAlign: 'center',
+    },
+    callErrorRow: {
+      marginBottom: 10,
+      minHeight: 38,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      backgroundColor: t.dangerDim,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.errorBorder,
+    },
+    callErrorText: {
+      flex: 1,
+      fontSize: 12.5,
+      lineHeight: 17,
+      fontWeight: '600',
+      color: t.text2,
+    },
+    callBar: {
+      height: 60,
+      borderRadius: 30,
+      paddingHorizontal: 6,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      backgroundColor: t.inputBg,
+      borderWidth: 1,
+      borderColor: t.inputBorder,
+    },
+    callRound: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.limeDim,
+      borderWidth: 1,
+      borderColor: t.micBorder,
+    },
+    callRoundMuted: {
+      backgroundColor: RED,
+      borderColor: '#FF9A90',
+    },
+    callBarMid: {
+      flex: 1,
+      minWidth: 0,
+      alignItems: 'center',
+    },
+    callBarText: {
+      fontSize: 13.5,
+      lineHeight: 18,
+      fontWeight: '700',
+      color: t.text2,
+      textAlign: 'center',
+    },
+    hangupBtn: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: RED,
+    },
+    hangupIcon: {
+      transform: [{ rotate: '135deg' }],
+    },
+    callBtn: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.limeFill,
+      borderWidth: 1,
+      borderColor: t.limeLine,
     },
     /* 히어로 — 큰 유리 오브 (아래에서 올라와 자리 잡는 등장 모션은 VoiceReactiveOrb 안) */
     heroStage: {
@@ -1496,11 +1981,11 @@ const styles = themedStyles(() => {
     inputRow: {
       height: 52,
       borderRadius: 26,
-      paddingLeft: 14,
-      paddingRight: 6,
+      paddingLeft: 12,
+      paddingRight: 5,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
+      gap: 6,
       backgroundColor: t.inputBg,
       borderWidth: 1,
       borderColor: t.inputBorder,
@@ -1551,14 +2036,6 @@ const styles = themedStyles(() => {
       borderRadius: 20,
       borderWidth: 2,
       borderColor: 'rgba(255,90,80,0.75)',
-    },
-    hint: {
-      marginTop: 9,
-      marginHorizontal: 4,
-      fontSize: 12.5,
-      lineHeight: 17,
-      fontWeight: '600',
-      color: t.text3,
     },
     recBar: {
       marginTop: 8,
@@ -1643,7 +2120,7 @@ const styles = themedStyles(() => {
       fontWeight: '600',
       color: t.text2,
     },
-    scroll: { marginTop: 4 },
+    scroll: { marginTop: 4, flexShrink: 1 },
     scrollBody: { paddingBottom: 10 },
     sectionLabel: {
       marginTop: 16,
@@ -1813,38 +2290,6 @@ const styles = themedStyles(() => {
       borderBottomColor: t.divider,
     },
 
-    tileWrap: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 10,
-    },
-    tile: {
-      paddingVertical: 13,
-      paddingHorizontal: 6,
-      borderRadius: 18,
-      alignItems: 'center',
-      gap: 8,
-      backgroundColor: t.tileBg,
-      borderWidth: 1,
-      borderColor: t.tileBorder,
-    },
-    tileIcon: {
-      width: 38,
-      height: 38,
-      borderRadius: 19,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: t.limeDim,
-      borderWidth: 1,
-      borderColor: t.limeLine,
-    },
-    tileLabel: {
-      fontSize: 12.5,
-      lineHeight: 16,
-      fontWeight: '800',
-      color: t.text,
-      letterSpacing: -0.1,
-    },
     resultRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -1895,13 +2340,6 @@ const styles = themedStyles(() => {
       borderColor: t.chipBorder,
     },
     kindSeekerText: { fontSize: 11.5, lineHeight: 14, fontWeight: '800', color: t.chipText },
-    payText: {
-      fontSize: 15.5,
-      lineHeight: 20,
-      fontWeight: '900',
-      color: t.lime,
-      letterSpacing: -0.2,
-    },
     emptyBox: {
       alignItems: 'center',
       paddingVertical: 22,
