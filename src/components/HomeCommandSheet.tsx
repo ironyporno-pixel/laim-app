@@ -12,6 +12,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
   Modal,
@@ -25,6 +26,15 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Reanimated, {
+  cancelAnimation,
+  Easing as REasing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { ago } from './CommunityCard';
 import { PressableScale } from './PressableScale';
@@ -45,6 +55,18 @@ import {
 } from '@/domain/homeCommand';
 import { isToolId, type ToolId } from '@/domain/toolsCatalog';
 import type { CommunityKind, CommunityPost, Job, SeekerPost } from '@/domain/types';
+import {
+  VOICE_FALLBACK_HALF_MS,
+  VOICE_FALLBACK_MAX,
+  VOICE_FALLBACK_MIN,
+  VOICE_ORB_MAX_SCALE,
+  VOICE_ORB_MIN_SCALE,
+  VOICE_POLL_MS,
+  hasMetering,
+  normalizeMeteringDb,
+  smoothVoiceLevel,
+} from '@/domain/voiceMeter';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { SPATIAL, payManShort } from '@/theme/spatial';
 
 type QuickId = 'scan' | 'level' | 'ruler' | 'calc';
@@ -73,8 +95,217 @@ const MAX_RECORD_MS = 15_000;
 const AI_DEBOUNCE_MS = 520;
 
 const RED = '#FF5A50';
-const RED_SOFT = '#FF8A7A';
-const RED_TEXT = '#FFC9C3';
+
+/**
+ * AI 음성 검색 녹음 설정 — 이미 빌드 23 에 들어 있는 expo-audio metering(isMeteringEnabled)을 켠다.
+ *  · 새 네이티브 모듈 아님 · app.json 수정 없음 → 무료 iOS OTA.
+ *  · RecordingPresets 를 직접 바꾸지 않고 복사한 객체에 isMeteringEnabled: true 만 덧붙인다.
+ *  · 화면 밖에서도 같은 객체여야 useAudioRecorder 가 매 렌더 새 옵션으로 보지 않는다.
+ */
+const VOICE_RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
+
+/* ── 목소리 반응 미니 유리 오브 (시트 안 녹음 중) ── */
+const VOICE_ORB_SIZE = 54;
+const VOICE_ORB_HALO = 96;
+const VOICE_ORB_WAVE_SCALE = 1.5;
+const VOICE_ORB_SWING = VOICE_ORB_MAX_SCALE - VOICE_ORB_MIN_SCALE;
+/** 시트는 항상 어두운 스모크 유리 — OrbDockButton 의 다크 오브 PNG 를 그대로 재사용한다 */
+const VOICE_ORB_ART = {
+  base: require('../../assets/orb/orb-liquid-dark.png'),
+  glassBack: require('../../assets/orb/orb-glass-back-dark.png'),
+  wave: require('../../assets/orb/orb-wave-front.png'),
+  back: require('../../assets/orb/orb-wave-back.png'),
+  glassFront: require('../../assets/orb/orb-glass-front-dark.png'),
+  halo: require('../../assets/orb/orb-halo-dark.png'),
+} as const;
+
+const AnimatedImage = Reanimated.createAnimatedComponent(Image);
+
+function clamp01v(v: number): number {
+  'worklet';
+  return v < 0 ? 0 : v > 1 ? 1 : v;
+}
+function mixv(a: number, b: number, t: number): number {
+  'worklet';
+  return a + (b - a) * t;
+}
+
+/**
+ * 목소리 반응 미니 유리 오브 — 녹음 중 말소리 크기(recState.metering, dBFS)에 맞춰 실시간으로 반응한다.
+ *  · 구슬 본체가 부풀고(scale 1.00 → 1.18 · voiceMeter.VOICE_ORB_MAX_SCALE),
+ *  · 안쪽 라임 물결·광원이 밝아지고(물결 opacity·광원 opacity/scale),
+ *  · 바깥 라임 halo 가 숨 쉬듯 퍼지고(opacity·scale) 유리 림이 밝아진다.
+ *  · dBFS 는 부모(HomeCommandSheet)에서 그대로 받아 여기서 smoothVoiceLevel 로 스무딩한 뒤
+ *    withTiming 으로 UI 스레드에 넘긴다 — React 상태 업데이트를 늘리지 않는다.
+ *  · metering 이 undefined 인 기기·웹: 은은한 호흡(0.14 ↔ 0.42 · 1.1초) 폴백.
+ *  · '동작 줄이기'(reduceMotion): 애니메이션을 멈추고 정지 상태(scale 1.0)로 둔다.
+ *  · 녹음이 끝나거나 시트가 닫히면(running=false) 레벨을 곧바로 0으로 되돌린다.
+ */
+function VoiceReactiveOrb({
+  db,
+  running,
+  reduceMotion,
+}: {
+  /** expo-audio metering dBFS (없으면 undefined) */
+  db?: number;
+  running: boolean;
+  reduceMotion: boolean;
+}) {
+  /** 목소리 레벨 0~1 (스무딩된 값) */
+  const lvl = useSharedValue(0);
+  /** 앞·뒤 물결의 좌우 출렁임 위상 0~1 — OrbDockButton 과 같은 사인 왕복 */
+  const waveA = useSharedValue(0.5);
+  const waveB = useSharedValue(0.5);
+  const smoothRef = useRef(0);
+  const hasMeter = hasMetering(db);
+
+  // 물결 출렁임 — 녹음 중이고 동작 줄이기가 아니면 앞 1.15초 · 뒤 1.65초 주기로 은은하게 흔들린다
+  useEffect(() => {
+    if (!running || reduceMotion) {
+      cancelAnimation(waveA);
+      cancelAnimation(waveB);
+      waveA.value = 0.5;
+      waveB.value = 0.5;
+      return;
+    }
+    waveA.value = 0;
+    waveA.value = withRepeat(withTiming(1, { duration: 1150, easing: REasing.inOut(REasing.sin) }), -1, true);
+    waveB.value = 0;
+    waveB.value = withRepeat(withTiming(1, { duration: 1650, easing: REasing.inOut(REasing.sin) }), -1, true);
+    return () => {
+      cancelAnimation(waveA);
+      cancelAnimation(waveB);
+    };
+  }, [running, reduceMotion, waveA, waveB]);
+
+  // 레벨 — metering 이 오면(80ms 폴링) 비대칭 스무딩 후 withTiming, 없으면 은은한 호흡 폴백
+  useEffect(() => {
+    if (!running) {
+      smoothRef.current = 0;
+      cancelAnimation(lvl);
+      lvl.value = reduceMotion ? 0 : withTiming(0, { duration: 160, easing: REasing.out(REasing.quad) });
+      return;
+    }
+    if (reduceMotion) {
+      cancelAnimation(lvl);
+      lvl.value = 0;
+      return;
+    }
+    if (hasMeter) {
+      smoothRef.current = smoothVoiceLevel(smoothRef.current, normalizeMeteringDb(db), VOICE_POLL_MS);
+      lvl.value = withTiming(smoothRef.current, { duration: VOICE_POLL_MS, easing: REasing.out(REasing.quad) });
+    } else {
+      cancelAnimation(lvl);
+      lvl.value = VOICE_FALLBACK_MIN;
+      lvl.value = withRepeat(
+        withSequence(
+          withTiming(VOICE_FALLBACK_MAX, { duration: VOICE_FALLBACK_HALF_MS, easing: REasing.inOut(REasing.sin) }),
+          withTiming(VOICE_FALLBACK_MIN, { duration: VOICE_FALLBACK_HALF_MS, easing: REasing.inOut(REasing.sin) }),
+        ),
+        -1,
+        false,
+      );
+    }
+  }, [running, reduceMotion, hasMeter, db, lvl]);
+
+  useEffect(
+    () => () => {
+      cancelAnimation(lvl);
+      cancelAnimation(waveA);
+      cancelAnimation(waveB);
+    },
+    [lvl, waveA, waveB],
+  );
+
+  // 구슬 본체 — 목소리 레벨에 따라 1.00 → 1.18 로 부푼다
+  const orbStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: VOICE_ORB_MIN_SCALE + VOICE_ORB_SWING * clamp01v(lvl.value) }],
+  }));
+  // 바깥 라임 halo — 레벨과 함께 퍼지며 밝아진다
+  const haloStyle = useAnimatedStyle(() => {
+    const l = clamp01v(lvl.value);
+    return {
+      opacity: mixv(0.16, 0.9, l),
+      transform: [{ scale: mixv(0.82, 1.42, l) }],
+    };
+  });
+  // 안쪽 라임 광원 — 레벨과 함께 밝아지고 퍼진다
+  const glowStyle = useAnimatedStyle(() => {
+    const l = clamp01v(lvl.value);
+    return {
+      opacity: mixv(0.18, 0.8, l),
+      transform: [{ scale: mixv(0.72, 1.18, l) }],
+    };
+  });
+  // 앞 물결 — 좌우로 출렁이며 레벨만큼 밝아진다
+  const waveFrontStyle = useAnimatedStyle(() => {
+    const l = clamp01v(lvl.value);
+    const a = waveA.value;
+    return {
+      opacity: mixv(0.4, 1, l),
+      transform: [
+        { translateX: (a - 0.5) * 10 },
+        { translateY: (0.5 - a) * 2.4 },
+        { rotate: `${(a - 0.5) * 9 + l * 4}deg` },
+      ],
+    };
+  });
+  // 뒤 물결 — 반대 위상으로 출렁이며 살짝 어둡게
+  const waveBackStyle = useAnimatedStyle(() => {
+    const l = clamp01v(lvl.value);
+    const b = waveB.value;
+    return {
+      opacity: mixv(0.34, 0.84, l),
+      transform: [
+        { translateX: (0.5 - b) * 9 },
+        { translateY: (b - 0.5) * 2.2 },
+        { scaleX: -1 },
+        { rotate: `${(b - 0.5) * 8 - l * 4}deg` },
+      ],
+    };
+  });
+  // 유리 베젤 — 말소리가 클수록 맑게
+  const glassStyle = useAnimatedStyle(() => ({
+    opacity: mixv(0.78, 1, clamp01v(lvl.value)),
+  }));
+  // 라임 유리 림 — 레벨과 함께 선명해진다
+  const rimStyle = useAnimatedStyle(() => {
+    const l = clamp01v(lvl.value);
+    return {
+      opacity: mixv(0.3, 1, l),
+      transform: [{ scale: 1 + l * 0.04 }],
+    };
+  });
+
+  return (
+    <View
+      style={styles.orbStage}
+      pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants">
+      <Reanimated.View style={[styles.orbHaloWrap, haloStyle]}>
+        <Image source={VOICE_ORB_ART.halo} style={styles.orbHalo} resizeMode="contain" />
+      </Reanimated.View>
+      <Reanimated.View style={[styles.orbBody, orbStyle]}>
+        {/* 담백한 스모크 유리 몸통 */}
+        <Image source={VOICE_ORB_ART.base} style={styles.orbFill} resizeMode="cover" />
+        {/* 물결 뒤 유리 볼륨 */}
+        <AnimatedImage source={VOICE_ORB_ART.glassBack} style={[styles.orbFill, glassStyle]} resizeMode="cover" />
+        {/* 안쪽 라임 광원 — 말소리 크기에 따라 밝아진다 */}
+        <Reanimated.View style={[styles.orbGlowWrap, glowStyle]}>
+          <Image source={VOICE_ORB_ART.halo} style={styles.orbGlowImg} resizeMode="contain" />
+        </Reanimated.View>
+        {/* 뒤·앞 물결 — 출렁이며 밝아진다 */}
+        <AnimatedImage source={VOICE_ORB_ART.back} style={[styles.orbWave, waveBackStyle]} resizeMode="stretch" />
+        <AnimatedImage source={VOICE_ORB_ART.wave} style={[styles.orbWave, waveFrontStyle]} resizeMode="stretch" />
+        {/* 물결 앞 유리 굴절 베젤 */}
+        <AnimatedImage source={VOICE_ORB_ART.glassFront} style={[styles.orbFill, glassStyle]} resizeMode="cover" />
+        {/* 라임 유리 림 */}
+        <Reanimated.View style={[styles.orbRim, rimStyle]} />
+      </Reanimated.View>
+    </View>
+  );
+}
 
 function mimeForUri(uri: string): string {
   const lower = uri.toLowerCase();
@@ -163,8 +394,10 @@ export function HomeCommandSheet({
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   /* ── 음성 입력 상태 ── */
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const recState = useAudioRecorderState(recorder, 200);
+  const reduceMotion = useReduceMotion();
+  // isMeteringEnabled: true 로 녹음해 목소리 크기(dBFS)를 80ms 마다 읽는다 (60~100ms — 부드럽고 반응성 좋게)
+  const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS);
+  const recState = useAudioRecorderState(recorder, VOICE_POLL_MS);
   const isRecording = recState.isRecording;
   const recSec = Math.floor((recState.durationMillis ?? 0) / 1000);
   const [transcribing, setTranscribing] = useState(false);
@@ -561,8 +794,15 @@ export function HomeCommandSheet({
             {/* 녹음 중 · 받아쓰는 중 · 안내(권한/오류/음성 결과) */}
             {isRecordingUi ? (
               <View style={styles.recBar}>
-                <Animated.View style={[styles.recDot, { opacity: pulse }]} />
-                <Text style={styles.recText}>듣고 있어요… 다시 누르면 멈춰요</Text>
+                {/* 목소리 볼륨(expo-audio metering)에 맞춰 부풀고 밝아지는 미니 유리 오브 */}
+                <VoiceReactiveOrb db={recState.metering} running={isRecordingUi} reduceMotion={reduceMotion} />
+                <View style={styles.recInfo}>
+                  <View style={styles.recTitleRow}>
+                    <Animated.View style={[styles.recDot, { opacity: pulse }]} />
+                    <Text style={styles.recText}>듣고 있어요…</Text>
+                  </View>
+                  <Text style={styles.recSub}>다시 누르면 멈춰요</Text>
+                </View>
                 <Text style={styles.recTime}>
                   {Math.floor(recSec / 60)}:{String(recSec % 60).padStart(2, '0')}
                 </Text>
@@ -948,15 +1188,23 @@ const styles = StyleSheet.create({
   },
   recBar: {
     marginTop: 8,
-    height: 36,
-    borderRadius: 18,
-    paddingHorizontal: 12,
+    minHeight: 66,
+    borderRadius: 24,
+    paddingLeft: 8,
+    paddingRight: 14,
+    paddingVertical: 5,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(255,90,80,0.14)',
+    backgroundColor: 'rgba(200,255,62,0.07)',
     borderWidth: 1,
-    borderColor: 'rgba(255,90,80,0.42)',
+    borderColor: 'rgba(200,255,62,0.26)',
+  },
+  recInfo: { flex: 1, minWidth: 0 },
+  recTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
   },
   recDot: {
     width: 8,
@@ -965,18 +1213,87 @@ const styles = StyleSheet.create({
     backgroundColor: RED,
   },
   recText: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 17,
+    fontSize: 14,
+    lineHeight: 18,
     fontWeight: '800',
-    color: RED_TEXT,
+    color: SPATIAL.limeSoft,
+  },
+  recSub: {
+    marginTop: 3,
+    marginLeft: 15,
+    fontSize: 11.5,
+    lineHeight: 15,
+    fontWeight: '600',
+    color: SPATIAL.text3,
   },
   recTime: {
-    fontSize: 13.5,
+    fontSize: 14,
     lineHeight: 18,
     fontWeight: '900',
-    color: RED_SOFT,
+    color: SPATIAL.lime,
     fontVariant: ['tabular-nums'],
+  },
+  /* 목소리 반응 미니 유리 오브 */
+  orbStage: {
+    width: VOICE_ORB_SIZE + 8,
+    height: VOICE_ORB_SIZE + 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbHaloWrap: {
+    position: 'absolute',
+    width: VOICE_ORB_HALO,
+    height: VOICE_ORB_HALO,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbHalo: {
+    width: VOICE_ORB_HALO,
+    height: VOICE_ORB_HALO,
+  },
+  orbBody: {
+    width: VOICE_ORB_SIZE,
+    height: VOICE_ORB_SIZE,
+    borderRadius: VOICE_ORB_SIZE / 2,
+    overflow: 'hidden',
+    backgroundColor: '#0B140E',
+  },
+  orbFill: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: VOICE_ORB_SIZE,
+    height: VOICE_ORB_SIZE,
+  },
+  orbWave: {
+    position: 'absolute',
+    left: -(VOICE_ORB_SIZE * (VOICE_ORB_WAVE_SCALE - 1)) / 2,
+    top: -(VOICE_ORB_SIZE * (VOICE_ORB_WAVE_SCALE - 1)) / 2,
+    width: VOICE_ORB_SIZE * VOICE_ORB_WAVE_SCALE,
+    height: VOICE_ORB_SIZE * VOICE_ORB_WAVE_SCALE,
+  },
+  orbGlowWrap: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: VOICE_ORB_SIZE,
+    height: VOICE_ORB_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orbGlowImg: {
+    width: VOICE_ORB_SIZE * 1.15,
+    height: VOICE_ORB_SIZE * 1.15,
+  },
+  orbRim: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: VOICE_ORB_SIZE / 2,
+    borderWidth: 1.5,
+    borderColor: 'rgba(200,255,62,0.85)',
   },
   voiceBar: {
     marginTop: 8,
