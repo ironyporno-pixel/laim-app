@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import Animated, {
   Easing,
   cancelAnimation,
@@ -40,8 +41,14 @@ import { getThemeSkin, useThemedStyles, useThemeVersion } from '@/theme/tokens';
  *      ③ 구슬 본체 탄성 — 누르는 순간 가로로 살짝 퍼지고(1.055) 세로로 쫀득하게 눌렸다(0.90)가
  *         스프링으로 넘쳐(≈1.05) 안착하는 squash & stretch (`scaleX`/`scaleY`).
  *      ④ 닫힘 — `×` 두 획이 역순 엇박자로 풀리고, `×` 받침·선은 각 획을 따라 차례로 잦아든다.
- *  · 새 네이티브 패키지 없이(Image + Reanimated)만 쓴다 — 무료 OTA.
- *  · '동작 줄이기'(reduceMotion)면 물결·숨쉬기를 멈추고 상태만 즉시 바꾼다.
+ *  · 살아 있는 느낌 (2027-01-01 대표님 — Siri 구슬 화면 녹화 `tmp/rec_1345`):
+ *      - 평소에도 유리 림·곡면 광원이 은은하게 숨을 쉰다 — 약 3.6초 주기로 opacity 0.72↔1.0 ·
+ *        미세 scale 0.99↔1.015 (번쩍임·대각선 빛줄기 금지).
+ *      - 누르거나 열고 닫을 때 물결이 살짝 크게 출렁인다 — 스프링이 0 을 지나며 ±로 감쇠 진동
+ *        (앞뒤 물결 좌우 ±4pt · 회전 ±7°/∓5.5° · 위아래 살짝 튀어 오름).
+ *      - 누르면 `expo-haptics` 로 한 번 쫄깃한 진동(열림 Medium · 닫힘 Light), try/catch 로 안전하게.
+ *  · 새 네이티브 패키지 없이(Image + Reanimated + expo-haptics — 이미 빌드에 있음)만 쓴다 — 무료 OTA.
+ *  · '동작 줄이기'(reduceMotion)면 물결·숨쉬기·출렁임을 멈추고 상태만 즉시 바꾼다.
  */
 
 type Tone = {
@@ -176,6 +183,28 @@ const PRESS_SPRING = { damping: 7.5, stiffness: 240, mass: 0.65 } as const;
 const BODY_KEEP = 0.45;
 /** hot 상태에서 유리 베젤·광택이 부드럽게 차분해지는 정도 — 구슬 몸통은 그대로, 빛만 살짝 가라앉는다 */
 const GLASS_CALM = 0.84;
+/**
+ * 유리 림·곡면 광원의 숨쉬기 (2027-01-01 대표님 — Siri 구슬처럼 살아 있게)
+ *  · 0.72 → 1.0 → 0.72 한 숨이 약 3.6초(3.2~4.2초) · scale 0.99 ↔ 1.015 — 아주 은은하게.
+ */
+const GLASS_BREATH_MS = 1800;
+const GLASS_BREATH_CYCLE_MS = GLASS_BREATH_MS * 2;
+const GLASS_BREATH_MIN = 0.72;
+const GLASS_BREATH_SCALE = 0.025;
+/** reduceMotion 정지 상태의 숨 값 — opacity 0.958 · scale 1.011 에서 멈춘다 */
+const GLASS_BREATH_STILL = 0.85;
+/**
+ * 물결 출렁임(slosh) — 누르거나 hot 이 바뀔 때 잔잔한 호흡보다 살짝 크게 한 번 출렁이고 잦아든다.
+ *  · 스프링(damping 6.5 · stiffness 170 · mass 0.8)이 0 을 지나 반대로 넘겼다 돌아오며 1~2회 감쇠 진동.
+ */
+const SLOSH_SPRING = { damping: 6.5, stiffness: 170, mass: 0.8 } as const;
+const SLOSH_MS = 90;
+const WAVE_SLOSH_ROT = 7;
+const WAVE_SLOSH_BACK_ROT = 5.5;
+const WAVE_SLOSH_X = 4;
+const WAVE_SLOSH_Y = 3.2;
+/** 닫힘 출렁임은 열림보다 조금 잔잔하게 (스르르 가라앉도록) */
+const SLOSH_CLOSE = 0.62;
 
 const AnimatedImage = Animated.createAnimatedComponent(Image);
 
@@ -230,6 +259,10 @@ export function OrbDockButton({
   /** 구슬 본체 탄성 — 누르면 가로로 퍼지고(scaleX) 세로로 눌린다(scaleY) */
   const squishX = useSharedValue(1);
   const squishY = useSharedValue(1);
+  /** 유리 림·곡면 광원의 숨쉬기 (0 → 1 → 0, 약 3.6초) */
+  const glassBreath = useSharedValue(0.85);
+  /** 물결 출렁임 — 0 에서 쫀득하게 부풀었다가 스프링으로 감쇠 진동하며 0 으로 잦아든다 */
+  const slosh = useSharedValue(0);
   /** 직전 hot — 첫 마운트(null)는 hot=true 면 열림 스프링으로, hot=false 면 0→0(무동작)으로 흐른다.
    *  메뉴(Modal)가 새로 띄우는 OrbDockButton 은 hot=true 로 마운트되므로 × 변신이 그대로 보여야 한다. */
   const prevHot = useRef<boolean | null>(null);
@@ -239,9 +272,13 @@ export function OrbDockButton({
       cancelAnimation(breath);
       cancelAnimation(waveA);
       cancelAnimation(waveB);
+      cancelAnimation(glassBreath);
+      cancelAnimation(slosh);
       breath.value = 0.85;
       waveA.value = 0.5;
       waveB.value = 0.5;
+      glassBreath.value = GLASS_BREATH_STILL;
+      slosh.value = 0;
       return;
     }
     breath.value = withRepeat(
@@ -258,12 +295,44 @@ export function OrbDockButton({
     // 뒤 물결 — 반대 방향(좌우 반전)으로 3.8초 주기로 더 느리게 (앞과 겹치지 않는 박자)
     waveB.value = 0;
     waveB.value = withRepeat(withTiming(1, { duration: WAVE_BACK_MS, easing: Easing.inOut(Easing.sin) }), -1, true);
+    // 유리 림·곡면 광원 숨쉬기 — 호흡(2.6초)과 다른 박자(3.6초)라 기계적으로 맞물리지 않는다
+    glassBreath.value = 0;
+    glassBreath.value = withRepeat(
+      withSequence(
+        withTiming(1, { duration: GLASS_BREATH_MS, easing: Easing.inOut(Easing.sin) }),
+        withTiming(0, { duration: GLASS_BREATH_MS, easing: Easing.inOut(Easing.sin) }),
+      ),
+      -1,
+      false,
+    );
     return () => {
       cancelAnimation(breath);
       cancelAnimation(waveA);
       cancelAnimation(waveB);
+      cancelAnimation(glassBreath);
     };
-  }, [reduceMotion, breath, waveA, waveB]);
+  }, [reduceMotion, breath, waveA, waveB, glassBreath, slosh]);
+
+  /** 탭·열림 때 물결이 살짝 크게 출렁였다가 스프링으로 감쇠 진동하며 잦아든다 (reduceMotion 이면 안 움직인다) */
+  const sloshWaves = (strength: number) => {
+    if (reduceMotion) return;
+    cancelAnimation(slosh);
+    slosh.value = withSequence(
+      withTiming(strength, { duration: SLOSH_MS, easing: Easing.out(Easing.quad) }),
+      withSpring(0, SLOSH_SPRING),
+    );
+  };
+
+  /** 누를 때 한 번 쫀득한 진동 — 열림(또는 닫힘 버튼) Medium · 닫힘 Light, 웹에서는 건너뛰고 실패해도 조용히 지나간다 */
+  const tapHaptic = () => {
+    if (Platform.OS === 'web') return;
+    try {
+      const style = hot ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Medium;
+      Haptics.impactAsync(style).catch(() => {});
+    } catch {
+      // 진동을 지원하지 않는 기기에서도 오브는 그대로 동작한다
+    }
+  };
 
   // hot — 탄성 스프링 + 엇박자: 열림은 첫 획 먼저 → 60ms 뒤 두 번째 획, 닫힘은 역순으로 물결이 다시 차오른다
   useEffect(() => {
@@ -279,16 +348,20 @@ export function OrbDockButton({
       prevHot.current = hot;
       return;
     }
+    const first = prevHot.current === null;
     const changed = prevHot.current !== hot;
     prevHot.current = hot;
     if (!changed) return;
-    // 첫 마운트가 hot=true(메뉴의 오브)면 0→1 열림 스프링, hot=false(도크의 오브)면 0→0 무동작
+    // 도크 오브의 첫 렌더(hot=false)는 가만히 — 메뉴 오브는 hot=true 로 새로 떠서 열림 스프링을 탄다
+    if (first && !hot) return;
     if (hot) {
       morphA.value = withSpring(1, STROKE_SPRING);
       morphB.value = withDelay(STROKE_STAGGER_MS, withSpring(1, STROKE_SPRING));
+      sloshWaves(1);
     } else {
       morphB.value = withSpring(0, STROKE_SPRING);
       morphA.value = withDelay(STROKE_STAGGER_MS, withSpring(0, STROKE_SPRING));
+      sloshWaves(SLOSH_CLOSE);
     }
     return () => {
       cancelAnimation(morphA);
@@ -318,22 +391,29 @@ export function OrbDockButton({
     opacity: (hot ? 1 : breath.value) as number,
     transform: [{ scale: hot ? 1.08 : 0.94 + breath.value * 0.10 }],
   }));
-  // 유리 베젤 — × 로 변하면 구슬 몸통은 그대로 두고 빛만 살짝 차분해진다
-  const glassStyle = useAnimatedStyle(() => ({
-    opacity: mix(1, GLASS_CALM, ramp(clamp01(morphB.value), BODY_FADE_FROM, BODY_FADE_TO)),
-  }));
+  // 유리 베젤 — 평소엔 은은하게 숨을 쉬고(opacity 0.72↔1.0 · scale 0.99↔1.015), × 로 변하면 빛만 살짝 차분해진다
+  const glassStyle = useAnimatedStyle(() => {
+    const b = glassBreath.value;
+    const calm = ramp(clamp01(morphB.value), BODY_FADE_FROM, BODY_FADE_TO);
+    return {
+      opacity: mix(GLASS_BREATH_MIN, 1, b) * mix(1, GLASS_CALM, calm),
+      transform: [{ scale: 0.99 + b * GLASS_BREATH_SCALE }],
+    };
+  });
   // 본체 물결 — 열릴 때 잦아들며 미세하게 가라앉고(translateY), 닫히면 스프링으로 다시 차오른다
+  // 누르면 출렁임(slosh)이 좌우·회전·위아래로 살짝 크게 흔들렸다 스프링으로 잦아든다
   const waveFrontStyle = useAnimatedStyle(() => {
     const m = morphA.value;
     // × 상태에서도 구슬 몸통의 물결을 BODY_KEEP 만큼 남긴다 — 납작한 ×가 아니라 유리 구슬 안의 ×
     const bodyFade = 1 - (1 - BODY_KEEP) * ramp(m, BODY_FADE_FROM, BODY_FADE_TO);
     const settle = ramp(m, BODY_FADE_FROM, BODY_FADE_TO);
+    const sl = slosh.value;
     return {
       opacity: bodyFade * mix(0.8, 1, waveA.value),
       transform: [
-        { translateX: mix(-WAVE_FRONT_X, WAVE_FRONT_X, waveA.value) },
-        { translateY: mix(WAVE_FRONT_Y, -WAVE_FRONT_Y, waveA.value) + WAVE_SETTLE_Y * settle },
-        { rotate: `${mix(-WAVE_FRONT_ROT, WAVE_FRONT_ROT, waveA.value) + 10 * Math.pow(settle, 1.3)}deg` },
+        { translateX: mix(-WAVE_FRONT_X, WAVE_FRONT_X, waveA.value) + sl * WAVE_SLOSH_X },
+        { translateY: mix(WAVE_FRONT_Y, -WAVE_FRONT_Y, waveA.value) + WAVE_SETTLE_Y * settle + sl * WAVE_SLOSH_Y },
+        { rotate: `${mix(-WAVE_FRONT_ROT, WAVE_FRONT_ROT, waveA.value) + 10 * Math.pow(settle, 1.3) + sl * WAVE_SLOSH_ROT}deg` },
       ],
     };
   });
@@ -341,13 +421,14 @@ export function OrbDockButton({
     const m = morphB.value;
     const bodyFade = 1 - (1 - BODY_KEEP) * ramp(m, BODY_FADE_FROM, BODY_FADE_TO);
     const settle = ramp(m, BODY_FADE_FROM, BODY_FADE_TO);
+    const sl = slosh.value;
     return {
       opacity: bodyFade * mix(0.8, 1, waveB.value),
       transform: [
-        { translateX: mix(WAVE_BACK_X, -WAVE_BACK_X, waveB.value) },
-        { translateY: mix(-WAVE_BACK_Y, WAVE_BACK_Y, waveB.value) + WAVE_SETTLE_Y * settle },
+        { translateX: mix(WAVE_BACK_X, -WAVE_BACK_X, waveB.value) - sl * WAVE_SLOSH_X },
+        { translateY: mix(-WAVE_BACK_Y, WAVE_BACK_Y, waveB.value) + WAVE_SETTLE_Y * settle + sl * WAVE_SLOSH_Y },
         { scaleX: -1 },
-        { rotate: `${mix(WAVE_BACK_ROT, -WAVE_BACK_ROT, waveB.value) - 10 * Math.pow(settle, 1.3)}deg` },
+        { rotate: `${mix(WAVE_BACK_ROT, -WAVE_BACK_ROT, waveB.value) - 10 * Math.pow(settle, 1.3) - sl * WAVE_SLOSH_BACK_ROT}deg` },
       ],
     };
   });
@@ -442,10 +523,12 @@ export function OrbDockButton({
       </Animated.View>
       <Pressable
         testID="orb-dock-button"
-        onPress={() => {
+        onPressIn={() => {
           pressSquish();
-          onPress();
+          sloshWaves(1);
+          tapHaptic();
         }}
+        onPress={onPress}
         style={[styles.press, { backgroundColor: tone.backdrop, shadowColor: tone.shadow }]}
         accessibilityRole="button"
         accessibilityLabel={hot ? '빠른 실행 메뉴 닫기' : '빠른 실행 메뉴 열기'}

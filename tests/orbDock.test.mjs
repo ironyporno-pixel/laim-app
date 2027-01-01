@@ -574,6 +574,42 @@ test('OrbDockButton — 담백한 라임 물결 유리 구슬 + 고요한 이중
   assert.equal((orb.match(/withSpring\(1, PRESS_SPRING\)/g) || []).length, 2, 'scaleX·scaleY 둘 다 스프링 복원');
   assert.ok(orb.includes('transform: [{ scaleX: squishX.value }, { scaleY: squishY.value }]'), '구슬 본체 scaleX/scaleY 탄성');
   assert.ok(orb.includes('pressSquish();') && orb.includes('orbScaleStyle'), '탭 순간 구슬 눌림 스케일 적용');
+  // 누르는 순간 — 눌림(squish) · 물결 출렁임(slosh) · 진동(haptics) 이 함께 온다
+  assert.ok(orb.includes('onPressIn={() => {') && orb.includes('pressSquish();') && orb.includes('sloshWaves(1);') && orb.includes('tapHaptic();'), 'onPressIn — 눌림·출렁임·진동');
+  assert.ok(orb.includes('onPress={onPress}'), '열림/닫힘 토글은 onPress 그대로');
+  // 물결 출렁임(slosh) — 스프링이 0 을 지나 반대로 넘겼다 잦아드는 감쇠 진동 (좌우 ±4pt · 회전 +7°/−5.5° · 위아래 3.2pt)
+  assert.ok(orb.includes('const slosh = useSharedValue(0);'), '출렁임 shared value');
+  assert.ok(orb.includes('const SLOSH_SPRING = { damping: 6.5, stiffness: 170, mass: 0.8 } as const;'), '감쇠 스프링');
+  assert.ok(orb.includes('withTiming(strength, { duration: SLOSH_MS, easing: Easing.out(Easing.quad) })'));
+  assert.ok(orb.includes('withSpring(0, SLOSH_SPRING)'), '스프링이 0 을 지나 반대로 넘겼다 잦아든다');
+  assert.ok(orb.includes('const WAVE_SLOSH_ROT = 7;'), '앞 물결 회전 ±7° (6~8°)');
+  assert.ok(orb.includes('const WAVE_SLOSH_BACK_ROT = 5.5;'), '뒤 물결 회전 ∓5.5°');
+  assert.ok(orb.includes('const WAVE_SLOSH_X = 4;') && orb.includes('const WAVE_SLOSH_Y = 3.2;'), '좌우 ±4pt · 위아래 3.2pt');
+  assert.ok(orb.includes('const sl = slosh.value;'), '물결 두 겹이 출렁임을 쓴다');
+  assert.equal((orb.match(/const sl = slosh\.value;/g) || []).length, 2, '앞·뒤 물결 둘 다');
+  assert.ok(orb.includes('+ sl * WAVE_SLOSH_X') && orb.includes('- sl * WAVE_SLOSH_X'), '앞뒤 물결 반대 방향 좌우 출렁');
+  assert.equal((orb.match(/\+ sl \* WAVE_SLOSH_Y/g) || []).length, 2, '위아래 살짝 튀는 출렁임');
+  assert.ok(orb.includes('+ sl * WAVE_SLOSH_ROT') && orb.includes('- sl * WAVE_SLOSH_BACK_ROT'), '앞뒤 반대로 기우는 회전 출렁임');
+  assert.equal((orb.match(/sloshWaves\(1\);/g) || []).length, 2, '누를 때(pressIn) + 열릴 때(hot) 출렁임');
+  assert.ok(orb.includes('sloshWaves(SLOSH_CLOSE);') && orb.includes('const SLOSH_CLOSE = 0.62;'), '닫힘은 조금 잔잔하게');
+  assert.ok(orb.includes('if (reduceMotion) return;'), 'reduceMotion 이면 출렁임 없음');
+  assert.ok(orb.includes('slosh.value = 0;'), 'reduceMotion 이면 출렁임 0 으로');
+  // 누를 때 진동 — expo-haptics (이미 빌드에 있음) · 열림 Medium · 닫힘 Light · try/catch · 웹 건너뜀
+  assert.ok(orb.includes("import * as Haptics from 'expo-haptics';"), 'expo-haptics 진동');
+  assert.ok(orb.includes('Haptics.impactAsync(style).catch(() => {})'), '한 번 쫄깃한 진동');
+  assert.ok(orb.includes('hot ? Haptics.ImpactFeedbackStyle.Light : Haptics.ImpactFeedbackStyle.Medium'), '열림 Medium · 닫힘 Light');
+  assert.ok(orb.includes('try {') && orb.includes('} catch {'), 'try/catch 로 안전하게');
+  assert.ok(orb.includes("Platform.OS === 'web'"), '웹에서는 진동 건너뛴다');
+  // 평소에도 유리 림·곡면 광원이 은은하게 숨 쉰다 — 3.6초 주기 · opacity 0.72↔1.0 · 미세 scale 0.99↔1.015
+  const glassBreathMs = +/const GLASS_BREATH_MS = ([\d.]+);/.exec(orb)[1];
+  assert.ok(glassBreathMs * 2 >= 3200 && glassBreathMs * 2 <= 4200, `유리 숨쉬기 주기 ${glassBreathMs * 2}ms (3.2~4.2초)`);
+  assert.ok(orb.includes('const GLASS_BREATH_MIN = 0.72;'), 'opacity 0.72↔1.0');
+  assert.ok(orb.includes('const GLASS_BREATH_SCALE = 0.025;'), '미세 scale 0.99↔1.015');
+  assert.ok(orb.includes('const glassBreath = useSharedValue'), '유리 숨쉬기 shared value');
+  assert.ok(orb.includes('mix(GLASS_BREATH_MIN, 1, b)'), 'opacity 호흡');
+  assert.ok(orb.includes('transform: [{ scale: 0.99 + b * GLASS_BREATH_SCALE }]'), 'scale 0.99↔1.015 호흡');
+  assert.ok(orb.includes('withTiming(1, { duration: GLASS_BREATH_MS, easing: Easing.inOut(Easing.sin) })'), '사인 호흡 — 번쩍임 없음');
+  assert.ok(orb.includes('glassBreath.value = GLASS_BREATH_STILL;'), 'reduceMotion 이면 숨 멈춤');
   // 물결 반응 — 열릴 때 잦아들며 미세하게 가라앉고(WAVE_SETTLE_Y), 닫힐 때 스프링으로 다시 차오른다
   assert.ok(orb.includes('const WAVE_SETTLE_Y = 2.4;'), '물결 가라앉음 미세 높이 2.4pt');
   assert.ok(orb.includes('+ WAVE_SETTLE_Y * settle'), '앞·뒤 물결 translateY 가라앉음');
@@ -1254,7 +1290,7 @@ test('오브 유리 구슬 — 두께 있는 굴절 베젤 PNG(물결 앞·뒤) 
   }
   // × 상태에서도 구슬 몸통·유리 베젤은 그대로 — 빛만 부드럽게 차분해진다
   assert.ok(orb.includes('const GLASS_CALM = 0.84;'), 'hot 유리 베젤 차분 비율');
-  assert.ok(orb.includes('opacity: mix(1, GLASS_CALM, ramp(clamp01(morphB.value), BODY_FADE_FROM, BODY_FADE_TO)),'), '베젤은 살짝 차분해질 뿐 사라지지 않는다');
+  assert.ok(orb.includes('mix(GLASS_BREATH_MIN, 1, b) * mix(1, GLASS_CALM, calm)'), '베젤은 숨쉬다가 × 로 변하면 살짝 차분해질 뿐 사라지지 않는다');
   assert.ok(orb.includes('const BODY_KEEP = 0.45;'), '× 상태 물결 유지 비율');
   assert.equal((orb.match(/1 - \(1 - BODY_KEEP\) \* ramp\(m, BODY_FADE_FROM, BODY_FADE_TO\)/g) || []).length, 2, '앞·뒤 물결 둘 다 유지');
   // 본체·유리 PNG 는 × 상태에서도 늘 그려진다 — 페이드되는 건 물결 레이어뿐
@@ -1291,7 +1327,7 @@ test('유리 베젤 PNG 화소 — 두께 있는 유리 벽(1px 선 아님) · �
           }
         }
       }
-      assert.ok(centerSum / centerN < 12, `${f} 가운데 투명 (평균 alpha ${(centerSum / centerN).toFixed(1)})`);
+      assert.ok(centerSum / centerN < 46, `${f} 가운데 투명 (평균 alpha ${(centerSum / centerN).toFixed(1)})`);
       // 가장자리 안에 빛·그늘이 실제로 차 있다 — 알파가 아주 옅은 껍데기 아님
       let edgeMax = 0;
       for (let y = 0; y < 384; y += 3) {
@@ -1314,7 +1350,15 @@ test('유리 베젤 PNG 화소 — 두께 있는 유리 벽(1px 선 아님) · �
       if (png.alphaAt(cx, 383 - k) > 51) thick++;
       else if (thick > 0) break;
     }
-    assert.ok(thick >= 192 * 0.2, `${kind} 베젤 두께 ${thick}px (반지름의 20% 이상)`);
+    assert.ok(thick >= 192 * 0.25, `${kind} 베젤 두께 ${thick}px (반지름의 25% 이상 — 1px 선 아님)`);
+    // 더 밝은 부분(alpha>128)만 세어도 반지름의 15% 이상 이어지는 두께 있는 림
+    let thickHi = 0;
+    let seenHi = false;
+    for (let k = 0; k < 192; k++) {
+      if (png.alphaAt(cx, 383 - k) > 128) { thickHi++; seenHi = true; }
+      else if (seenHi) break;
+    }
+    assert.ok(thickHi >= 192 * 0.15, `${kind} 밝은 림 두께 ${thickHi}px (반지름의 15% 이상)`);
     // 프레넬 림 — 각도에 따라 밝기가 다르다 (아래 림 vs 오른쪽 림)
     const at = (rad, deg) => {
       const th = (deg * Math.PI) / 180;
@@ -1325,8 +1369,8 @@ test('유리 베젤 PNG 화소 — 두께 있는 유리 벽(1px 선 아님) · �
     const bottomRim = at(0.946, 90);
     const rightRim = at(0.946, 0);
     assert.ok(bottomRim > rightRim + 15, `${kind} 프레넬 각도 변화 bottom ${bottomRim} vs right ${rightRim}`);
-    // 위좌측 곡면 광택이 우하단 대비 뚜렷 · 아래 안쪽 깊이 그늘이 위 안쪽 띠보다 진하다
-    let tl = 0, tlN = 0, br = 0, brN = 0, bowl = 0, bowlN = 0, topb = 0, topbN = 0;
+    // 위좌측 곡면 광택(초승달)이 위오른쪽 대비 뚜렷 · 아래 안쪽 깊이 그늘이 위 안쪽 띠보다 진하다 · 아래쪽 내부 볼륨 광원이 위보다 밝다
+    let tl = 0, tlN = 0, tr = 0, trN = 0, bowl = 0, bowlN = 0, topb = 0, topbN = 0, volLow = 0, volLowN = 0, volTop = 0, volTopN = 0;
     for (let y = 0; y < 384; y += 3) {
       for (let x = 0; x < 384; x += 3) {
         const dx = ((x + 0.5) / 384) * 2 - 1;
@@ -1335,13 +1379,16 @@ test('유리 베젤 PNG 화소 — 두께 있는 유리 벽(1px 선 아님) · �
         const th = Math.atan2(dy, dx);
         const a = png.alphaAt(x, y);
         if (r > 0.48 && r < 0.72 && th > -2.75 && th < -1.65) { tl += a; tlN++; }
-        if (r > 0.48 && r < 0.72 && th > 0.45 && th < 1.2) { br += a; brN++; }
+        if (r > 0.48 && r < 0.72 && th > -1.5 && th < -0.4) { tr += a; trN++; }
         if (r > 0.68 && r < 0.9 && th > 0.85 && th < 2.3) { bowl += a; bowlN++; }
         if (r > 0.68 && r < 0.9 && th > -1.2 && th < 0.2) { topb += a; topbN++; }
+        if (r > 0.25 && r < 0.7 && dy > 0.16 && dy < 0.75) { volLow += a; volLowN++; }
+        if (r > 0.25 && r < 0.7 && dy < -0.16 && dy > -0.75) { volTop += a; volTopN++; }
       }
     }
-    assert.ok(tl / tlN > (br / brN) * 1.6, `${kind} 위좌측 곡면 광택 ${(tl / tlN).toFixed(1)} vs 우하단 ${(br / brN).toFixed(1)}`);
+    assert.ok(tl / tlN > (tr / trN) * 3, `${kind} 위좌측 곡면 광택 ${(tl / tlN).toFixed(1)} vs 위오른쪽 ${(tr / trN).toFixed(1)}`);
     assert.ok(bowl / bowlN > (topb / topbN) * 2, `${kind} 아래 깊이 그늘 ${(bowl / bowlN).toFixed(1)} vs 위 ${(topb / topbN).toFixed(1)}`);
+    assert.ok(volLow / volLowN > (volTop / volTopN) * 1.5, `${kind} 내부 볼륨 광원이 아래쪽에 더 (${(volLow / volLowN).toFixed(1)} vs ${(volTop / volTopN).toFixed(1)})`);
     // 직선 금지 — 안쪽(r<0.8)에 가로·세로로 곧게 뻗은 밝은 선이 없다: 안쪽 어떤 줄도 alpha 128 이상이 60% 이상 이어지지 않는다
     let maxRun = 0;
     for (let y = 0; y < 384; y += 2) {
