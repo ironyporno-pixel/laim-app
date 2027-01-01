@@ -60,6 +60,11 @@ test('통화 문구 — 연결 중… / 듣고 있어요 / 말하는 중 · 경�
   assert.equal(homeCallClock(0), '00:00');
   assert.equal(homeCallClock(75_000), '01:15');
   assert.ok(HOME_CALL_OPENING_TEXT.includes('인사'));
+  assert.ok(
+    HOME_CALL_OPENING_TEXT.includes('"안녕하세요! 현장비서 라임이에요. 오늘은 어떤 거 도와드릴까요?"'),
+    '첫 인사는 대표님이 정한 문장 그대로',
+  );
+  assert.ok(HOME_CALL_OPENING_TEXT.includes('상냥하고 친근하게'));
   assert.ok(HOME_CALL_OPENING_DELAY_MS >= 0 && HOME_CALL_OPENING_DELAY_MS <= 1500);
   assert.ok(HOME_CALL_WEB_MESSAGE.includes('아이폰'));
 });

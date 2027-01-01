@@ -187,7 +187,7 @@ export function homeLiveTokenErrorMessage(status: number, code?: string, serverM
 
 /** 통화가 연결되자마자 AI 가 먼저 건네는 인사 — 첫 마디가 바로 들려 통화가 됐다는 걸 알게 한다 */
 export const HOME_CALL_OPENING_TEXT =
-  '전화가 연결됐어요. 짧고 다정하게 인사하고, 무엇을 도와드릴지 한 문장으로 물어봐 주세요.';
+  '전화가 연결됐어요. 상냥하고 친근하게 웃는 톤으로 다음 문장 그대로 짧게 인사하며 시작하세요: "안녕하세요! 현장비서 라임이에요. 오늘은 어떤 거 도와드릴까요?"';
 
 /** setupComplete 뒤 AI 인사를 보내기까지의 여유 (ms) — 사용자가 먼저 말을 걸면 인사는 거둔다 */
 export const HOME_CALL_OPENING_DELAY_MS = 500;
