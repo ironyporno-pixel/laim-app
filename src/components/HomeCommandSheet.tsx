@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { File } from 'expo-file-system';
 import {
   RecordingPresets,
@@ -41,7 +42,14 @@ import { ago } from './CommunityCard';
 import { LiveMicStreamer } from './LiveMicStreamer';
 import { PressableScale } from './PressableScale';
 import { ApiClientError, apiHomeCommand, apiHomeTranscribe } from '@/api/client';
-import { homeCallClock, type HomeCallState } from '@/domain/homeLiveCall';
+import { homeCallClock, isHomeVoicePickerLocked, type HomeCallState } from '@/domain/homeLiveCall';
+import {
+  HOME_LIVE_DEFAULT_VOICE_ID,
+  HOME_LIVE_VOICE_OPTIONS,
+  HOME_LIVE_VOICE_STORAGE_KEY,
+  homeLiveVoiceOptionById,
+  resolveHomeLiveVoiceId,
+} from '@/domain/liveVoice';
 import { sheetMaxHeightWithKeyboard } from '@/domain/keyboardLayout';
 import { formatPay } from '@/domain/format';
 import {
@@ -562,6 +570,21 @@ type CommandTone = {
   dangerDim: string;
   orbBody: string;
   orbRim: string;
+  /* AI 비서 목소리 알약 · 고르기 패널 (2027-01-01) */
+  voicePillBg: string;
+  voicePillBorder: string;
+  voicePillText: string;
+  voicePanelBg: string;
+  voicePanelBorder: string;
+  voiceRowBg: string;
+  voiceRowBorder: string;
+  voiceRowActiveBg: string;
+  voiceRowActiveBorder: string;
+  voiceNumBg: string;
+  voiceNumText: string;
+  voiceTagBg: string;
+  voiceTagText: string;
+  voiceDesc: string;
 };
 
 function commandTone(): CommandTone {
@@ -614,6 +637,20 @@ function commandTone(): CommandTone {
       dangerDim: colors.dangerDim,
       orbBody: '#F3EEE1',
       orbRim: 'rgba(54,92,0,0.55)',
+      voicePillBg: 'rgba(60,48,28,0.06)',
+      voicePillBorder: 'rgba(60,48,28,0.16)',
+      voicePillText: colors.ink2,
+      voicePanelBg: '#FFFFFF',
+      voicePanelBorder: colors.line2,
+      voiceRowBg: 'rgba(60,48,28,0.035)',
+      voiceRowBorder: 'rgba(60,48,28,0.08)',
+      voiceRowActiveBg: colors.limeDim,
+      voiceRowActiveBorder: colors.limeLine,
+      voiceNumBg: 'rgba(60,48,28,0.08)',
+      voiceNumText: colors.ink3,
+      voiceTagBg: 'rgba(170,215,30,0.20)',
+      voiceTagText: colors.limeInk,
+      voiceDesc: colors.ink3,
     };
   }
   return {
@@ -663,6 +700,20 @@ function commandTone(): CommandTone {
     dangerDim: SPATIAL.dangerDim,
     orbBody: '#0B140E',
     orbRim: 'rgba(200,255,62,0.85)',
+    voicePillBg: 'rgba(255,255,255,0.06)',
+    voicePillBorder: 'rgba(200,255,62,0.22)',
+    voicePillText: SPATIAL.text,
+    voicePanelBg: '#101A14',
+    voicePanelBorder: 'rgba(200,255,62,0.26)',
+    voiceRowBg: 'rgba(255,255,255,0.035)',
+    voiceRowBorder: 'rgba(255,255,255,0.07)',
+    voiceRowActiveBg: 'rgba(200,255,62,0.12)',
+    voiceRowActiveBorder: 'rgba(200,255,62,0.50)',
+    voiceNumBg: 'rgba(255,255,255,0.08)',
+    voiceNumText: SPATIAL.text2,
+    voiceTagBg: 'rgba(200,255,62,0.14)',
+    voiceTagText: SPATIAL.lime,
+    voiceDesc: SPATIAL.text2,
   };
 }
 
@@ -770,8 +821,36 @@ function CommandSheetInner({
       return next.slice(-14);
     });
   }, []);
+  /* ── AI 비서 목소리 — 5종 중 선택 · AsyncStorage(laim:home:live-voice:v1)에 기억 · 기본 '맑은 상담원'(ko-kr-csagent-9) ── */
+  const [voiceId, setVoiceId] = useState<string>(HOME_LIVE_DEFAULT_VOICE_ID);
+  const [voiceMenuOpen, setVoiceMenuOpen] = useState(false);
+  const voiceOption = homeLiveVoiceOptionById(voiceId);
+  // 저장해 둔 목소리 불러오기 — 없거나 못 읽으면 기본 '맑은 상담원'
+  useEffect(() => {
+    let alive = true;
+    AsyncStorage.getItem(HOME_LIVE_VOICE_STORAGE_KEY)
+      .then((stored) => {
+        if (alive && stored !== null) setVoiceId(resolveHomeLiveVoiceId(stored));
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   /** AI 비서 실시간 음성 통화 — 전화 버튼으로 시작, 시트가 닫히면(언마운트) 자동 정리 */
-  const call = useHomeLiveCall({ context: callContext, onExchange: handleCallExchange });
+  const call = useHomeLiveCall({ voice: voiceId, context: callContext, onExchange: handleCallExchange });
+  /** 통화 상태가 idle 이 아니면 목소리를 바꿀 수 없다 — 고른 목소리는 다음 통화부터 연결된다 */
+  const voiceLocked = isHomeVoicePickerLocked(call.state);
+  useEffect(() => {
+    if (voiceLocked) setVoiceMenuOpen(false);
+  }, [voiceLocked]);
+  /** 목소리 고르기 — 바로 저장하고 패널을 닫는다 (다음 통화에 이 목소리로 연결) */
+  const selectVoice = useCallback((id: string) => {
+    const next = resolveHomeLiveVoiceId(id);
+    setVoiceId(next);
+    setVoiceMenuOpen(false);
+    AsyncStorage.setItem(HOME_LIVE_VOICE_STORAGE_KEY, next).catch(() => {});
+  }, []);
 
   /* ── 음성 입력 상태 ── */
   const reduceMotion = useReduceMotion();
@@ -1227,10 +1306,47 @@ function CommandSheetInner({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="검색 시트 닫기" />
         <View style={[styles.sheetWrap, { maxWidth: sheetMaxW }]}>
-          <View style={[styles.sheet, { maxHeight: sheetMaxH, paddingBottom: Math.max(insets.bottom, 14) + 8 }]}>
-            {/* 헤더 — 가운데 손잡이 · 오른쪽 닫기 */}
+          <View style={[styles.sheet, { maxHeight: sheetMaxH }]}>
+          <View style={[styles.sheetInner, { paddingBottom: Math.max(insets.bottom, 14) + 8 }]}>
+            {/* 헤더 — 가운데 손잡이 · 왼쪽 AI 비서 목소리 알약 · 오른쪽 닫기 */}
             <View style={styles.headRow}>
               <View style={styles.handle} />
+              <PressableScale
+                testID="voice-pill"
+                onPress={() => setVoiceMenuOpen((open) => !open)}
+                disabled={voiceLocked}
+                hitSlop={10}
+                haptic="light"
+                pressedScale={0.95}
+                style={[
+                  styles.voicePill,
+                  voiceMenuOpen && styles.voicePillOpen,
+                  voiceLocked && styles.voicePillLocked,
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: voiceLocked, expanded: voiceMenuOpen }}
+                aria-expanded={voiceMenuOpen}
+                accessibilityLabel={
+                  voiceLocked
+                    ? `통화 중에는 목소리를 바꿀 수 없어요 (${voiceOption.shortName})`
+                    : `AI 비서 목소리 고르기 — 지금 ${voiceOption.shortName}`
+                }>
+                <Ionicons
+                  name={voiceLocked ? 'lock-closed' : 'headset-outline'}
+                  size={13}
+                  color={voiceLocked ? tone.text3 : tone.lime}
+                />
+                <Text style={styles.voicePillText} numberOfLines={1}>
+                  {voiceOption.shortName}
+                </Text>
+                {voiceLocked ? null : (
+                  <Ionicons
+                    name={voiceMenuOpen ? 'chevron-up' : 'chevron-down'}
+                    size={12}
+                    color={tone.text3}
+                  />
+                )}
+              </PressableScale>
               <PressableScale
                 onPress={onClose}
                 hitSlop={12}
@@ -1676,6 +1792,65 @@ function CommandSheetInner({
               </View>
             )}
           </View>
+
+            {/* AI 비서 목소리 고르기 — 알약 아래로 뜨는 유리 패널 (통화 중에는 잠겨 열리지 않는다) */}
+            {voiceMenuOpen && !voiceLocked ? (
+              <View style={styles.voiceLayer} pointerEvents="box-none">
+                <Pressable
+                  style={styles.voiceBackdrop}
+                  onPress={() => setVoiceMenuOpen(false)}
+                  accessibilityLabel="목소리 목록 닫기"
+                />
+                <View style={styles.voicePanel} testID="voice-panel">
+                  <View style={styles.voicePanelHead}>
+                    <Text style={styles.voicePanelTitle}>AI 비서 목소리</Text>
+                    <Text style={styles.voicePanelHint}>
+                      고르면 다음 통화부터 이 목소리로 연결돼요
+                    </Text>
+                  </View>
+                  <View style={styles.voicePanelList}>
+                    {HOME_LIVE_VOICE_OPTIONS.map((opt, idx) => {
+                      const active = opt.id === voiceOption.id;
+                      return (
+                        <PressableScale
+                          key={opt.id}
+                          testID={`voice-option-${opt.id}`}
+                          onPress={() => selectVoice(opt.id)}
+                          haptic="light"
+                          pressedScale={0.98}
+                          style={[styles.voiceRow, active && styles.voiceRowActive]}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          aria-selected={active}
+                          accessibilityLabel={`${idx + 1}번 ${opt.shortName} — ${opt.name}. ${opt.description}`}>
+                          <View style={[styles.voiceNum, active && styles.voiceNumActive]}>
+                            <Text style={[styles.voiceNumText, active && styles.voiceNumTextActive]}>
+                              {idx + 1}
+                            </Text>
+                          </View>
+                          <View style={styles.voiceRowBody}>
+                            <View style={styles.voiceRowTitleLine}>
+                              <Text style={styles.voiceRowName}>{opt.shortName}</Text>
+                              {opt.isDefault ? (
+                                <View style={styles.voiceTag}>
+                                  <Text style={styles.voiceTagText}>기본</Text>
+                                </View>
+                              ) : null}
+                            </View>
+                            <Text style={styles.voiceRowDesc}>{opt.description}</Text>
+                          </View>
+                          {active ? (
+                            <Ionicons name="checkmark-circle" size={21} color={tone.lime} />
+                          ) : null}
+                        </PressableScale>
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
+            ) : null}
+
+          </View>
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -1705,6 +1880,9 @@ const styles = themedStyles(() => {
       borderWidth: 1,
       borderBottomWidth: 0,
       borderColor: t.sheetBorder,
+    },
+    /* 내용 여백은 안쪽 View 가 진다 — 목소리 패널 레이어(absolute)가 시트 테두리 기준으로 꽉 차게 덮도록 시트 자체엔 padding 을 두지 않는다 */
+    sheetInner: {
       paddingHorizontal: 18,
       paddingTop: 8,
     },
@@ -1729,6 +1907,151 @@ const styles = themedStyles(() => {
       height: 36,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+
+    /* AI 비서 목소리 알약 · 고르기 패널 (2027-01-01) */
+    voicePill: {
+      position: 'absolute',
+      left: 0,
+      top: -2,
+      maxWidth: 190,
+      height: 28,
+      paddingHorizontal: 10,
+      borderRadius: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: t.voicePillBg,
+      borderWidth: 1,
+      borderColor: t.voicePillBorder,
+    },
+    voicePillOpen: {
+      backgroundColor: t.voiceRowActiveBg,
+      borderColor: t.voiceRowActiveBorder,
+    },
+    voicePillLocked: {
+      opacity: 0.55,
+    },
+    voicePillText: {
+      fontSize: 13,
+      lineHeight: 17,
+      fontWeight: '800',
+      letterSpacing: -0.2,
+      color: t.voicePillText,
+    },
+    voiceLayer: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      zIndex: 30,
+      elevation: 30,
+      paddingHorizontal: 18,
+      paddingTop: 40,
+    },
+    voiceBackdrop: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+    },
+    voicePanel: {
+      borderRadius: 22,
+      paddingHorizontal: 10,
+      paddingTop: 10,
+      paddingBottom: 8,
+      backgroundColor: t.voicePanelBg,
+      borderWidth: 1,
+      borderColor: t.voicePanelBorder,
+      shadowColor: '#000000',
+      shadowOpacity: 0.22,
+      shadowRadius: 24,
+      shadowOffset: { width: 0, height: 12 },
+    },
+    voicePanelHead: {
+      paddingHorizontal: 4,
+      marginBottom: 7,
+      gap: 2,
+    },
+    voicePanelTitle: {
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '800',
+      letterSpacing: -0.2,
+      color: t.text,
+    },
+    voicePanelHint: {
+      fontSize: 11.5,
+      lineHeight: 15,
+      fontWeight: '600',
+      color: t.voiceDesc,
+    },
+    voicePanelList: { gap: 4 },
+    voiceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 9,
+      paddingVertical: 6,
+      paddingHorizontal: 9,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: 'transparent',
+      backgroundColor: t.voiceRowBg,
+    },
+    voiceRowActive: {
+      backgroundColor: t.voiceRowActiveBg,
+      borderColor: t.voiceRowActiveBorder,
+    },
+    voiceNum: {
+      width: 20,
+      height: 20,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.voiceNumBg,
+    },
+    voiceNumActive: { backgroundColor: t.limeFill },
+    voiceNumText: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '800',
+      color: t.voiceNumText,
+    },
+    voiceNumTextActive: { color: t.onLime },
+    voiceRowBody: { flex: 1, minWidth: 0 },
+    voiceRowTitleLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    voiceRowName: {
+      fontSize: 14.5,
+      lineHeight: 19,
+      fontWeight: '800',
+      letterSpacing: -0.2,
+      color: t.text,
+    },
+    voiceTag: {
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 7,
+      backgroundColor: t.voiceTagBg,
+    },
+    voiceTagText: {
+      fontSize: 10,
+      lineHeight: 12,
+      fontWeight: '800',
+      letterSpacing: 0.2,
+      color: t.voiceTagText,
+    },
+    voiceRowDesc: {
+      marginTop: 2,
+      fontSize: 11.5,
+      lineHeight: 15,
+      fontWeight: '500',
+      color: t.voiceDesc,
     },
 
     /* 통화 상태 알약 · 통화 조작줄 · 대화 말풍선 */

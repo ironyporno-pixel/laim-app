@@ -85,3 +85,52 @@ export function buildLiveTokenVoicePayload(value: unknown): { voice?: string } {
   const id = value.trim();
   return isSupportedLiveVoiceId(id) ? { voice: id } : {};
 }
+
+/* ─────────────────────────── 홈 AI 비서(현장비서 라임) 목소리 ─────────────────────────── */
+
+/**
+ * 홈 AI 비서 기본 목소리 — laim-web `POST /api/home/live-token` 의 기본값과 같은
+ * '또렷하고 친절한 서울 상담원(33세 여성)' 목소리(ko-kr-csagent-9).
+ *  · 매핑 코치 기본값(LIVE_DEFAULT_VOICE_ID = ko-kr-concierge-1)과는 다른 기본값이라
+ *    목록은 같은 5종(LIVE_VOICE_OPTIONS)을 그대로 쓰고, 기본값 · 저장 키만 홈 전용으로 따로 둔다.
+ */
+export const HOME_LIVE_DEFAULT_VOICE_ID = 'ko-kr-csagent-9';
+
+/** AsyncStorage 키 — 홈 AI 비서가 마지막으로 고른 목소리 ID (매핑 코치 키와 따로 저장한다) */
+export const HOME_LIVE_VOICE_STORAGE_KEY = 'laim:home:live-voice:v1';
+
+/** 헤더 알약 · 목소리 목록에 쓰는 짧은 이름 (ID → 짧은 이름) — 설명은 LIVE_VOICE_OPTIONS.description 그대로 */
+export const HOME_LIVE_VOICE_SHORT_NAMES: Record<string, string> = {
+  'ko-kr-concierge-1': '밝은 가이드',
+  'ko-kr-podcaster-4': '활기찬 리포터',
+  'ko-kr-storyteller-4': '따뜻한 내레이터',
+  'ko-kr-csagent-9': '맑은 상담원',
+  'ko-kr-podcaster-8': '차분한 남성',
+};
+
+export type HomeLiveVoiceOption = LiveVoiceOption & {
+  /** 헤더 알약 · 목록 제목의 짧은 이름 */
+  shortName: string;
+  /** 홈 AI 비서 기본 목소리인지 (맑은 상담원) */
+  isDefault: boolean;
+};
+
+/** 홈 AI 시트 목소리 5종 — 매핑 코치와 같은 목록 · 같은 순서(서버 화이트리스트와 동일)에 짧은 이름 · 기본 표시만 붙인다 */
+export const HOME_LIVE_VOICE_OPTIONS: HomeLiveVoiceOption[] = LIVE_VOICE_OPTIONS.map((opt) => ({
+  ...opt,
+  shortName: HOME_LIVE_VOICE_SHORT_NAMES[opt.id] ?? opt.name,
+  isDefault: opt.id === HOME_LIVE_DEFAULT_VOICE_ID,
+}));
+
+/** 저장값 · 요청값 → 홈 AI 비서 목소리 ID. 빈 문자열 · 미지원 값이면 기본(맑은 상담원)으로 되돌린다 */
+export function resolveHomeLiveVoiceId(value: unknown): string {
+  if (typeof value !== 'string') return HOME_LIVE_DEFAULT_VOICE_ID;
+  const id = value.trim();
+  return isSupportedLiveVoiceId(id) ? id : HOME_LIVE_DEFAULT_VOICE_ID;
+}
+
+/** ID → 홈 목록의 항목 (없으면 기본 '맑은 상담원' 항목) */
+export function homeLiveVoiceOptionById(value: unknown): HomeLiveVoiceOption {
+  const id = resolveHomeLiveVoiceId(value);
+  return HOME_LIVE_VOICE_OPTIONS.find((v) => v.id === id) ?? HOME_LIVE_VOICE_OPTIONS.find((v) => v.isDefault) ?? HOME_LIVE_VOICE_OPTIONS[0];
+}

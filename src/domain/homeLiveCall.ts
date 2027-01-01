@@ -60,6 +60,14 @@ export function isHomeCallLive(state: HomeCallState): boolean {
   return state === 'connecting' || state === 'listening' || state === 'speaking';
 }
 
+/**
+ * AI 비서 목소리 고르기 잠금 — 통화 상태가 idle 이 아니면(연결 중 · 듣는 중 · 말하는 중 · 오류)
+ * 목소리를 바꿀 수 없다. 고른 목소리는 토큰에 잠겨 그 통화가 끝난 뒤 다음 통화부터 적용된다.
+ */
+export function isHomeVoicePickerLocked(state: HomeCallState): boolean {
+  return state !== 'idle';
+}
+
 /** 오브 옆 상태 알약 문구 */
 export function homeCallStatusLabel(state: HomeCallState): string {
   switch (state) {

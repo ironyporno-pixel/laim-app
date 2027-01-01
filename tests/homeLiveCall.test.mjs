@@ -206,7 +206,7 @@ test('대화(채팅) 영역 — 말풍선 · 제출한 검색 결과 스냅샷 �
   // 통화 자막 — 살아 있는 자막 + 턴이 끝나면 대화에 남긴다
   assert.ok(sheet.includes('{call.userCaption ? ('));
   assert.ok(sheet.includes('{call.aiCaption ? ('));
-  assert.ok(sheet.includes('useHomeLiveCall({ context: callContext, onExchange: handleCallExchange })'));
+  assert.ok(sheet.includes('useHomeLiveCall({ voice: voiceId, context: callContext, onExchange: handleCallExchange })'));
   // 통화 중에만 마이크 스트림(LiveMicStreamer)을 마운트한다
   assert.ok(sheet.includes("import { LiveMicStreamer } from './LiveMicStreamer';"));
   assert.ok(sheet.includes('{call.micMounted ? ('));
@@ -240,6 +240,48 @@ test('스킨 3종 · 동작 줄이기 존중 — 흰 라임/어두운 유리 색
   assert.ok(sheet.includes('if (reduceMotion) {\n        lvl.value = 0;\n        return;\n      }'));
   assert.ok(sheet.includes('callActive'));
   assert.ok(sheet.includes('normalizeMeteringDb'));
+});
+
+/* ─────────────────────────── AI 비서 목소리 5종 선택 (2027-01-01) ─────────────────────────── */
+
+test('AI 비서 목소리 5종 — 헤더 알약 · 목록 패널 · 저장 · useHomeLiveCall 연결', () => {
+  const sheet = read('src/components/HomeCommandSheet.tsx');
+  const hook = read('src/hooks/useHomeLiveCall.ts');
+  const domain = read('src/domain/homeLiveCall.ts');
+  // 기본 '맑은 상담원'(ko-kr-csagent-9) · 홈 전용 저장 키(laim:home:live-voice:v1)
+  assert.ok(sheet.includes("import AsyncStorage from '@react-native-async-storage/async-storage';"));
+  assert.ok(sheet.includes('const [voiceId, setVoiceId] = useState<string>(HOME_LIVE_DEFAULT_VOICE_ID);'));
+  assert.ok(sheet.includes('HOME_LIVE_VOICE_STORAGE_KEY'));
+  assert.ok(sheet.includes('resolveHomeLiveVoiceId(stored)'));
+  assert.ok(sheet.includes('AsyncStorage.setItem(HOME_LIVE_VOICE_STORAGE_KEY, next)'));
+  assert.ok(sheet.includes('homeLiveVoiceOptionById(voiceId)'));
+  // 고른 목소리가 토큰 요청까지 이어진다 — useHomeLiveCall({ voice }) → apiHomeLiveToken(voice, context)
+  assert.ok(sheet.includes('useHomeLiveCall({ voice: voiceId, context: callContext, onExchange: handleCallExchange })'));
+  assert.ok(hook.includes('voice?: string;'));
+  assert.ok(hook.includes('apiHomeLiveToken(voiceRef.current, contextRef.current)'));
+  // 헤더 왼쪽 알약 — 닫기(×) 반대쪽 · 지금 목소리 짧은 이름 + chevron
+  const headRow = sheet.slice(sheet.indexOf('<View style={styles.headRow}>'), sheet.indexOf('{/* AI 비서 목소리 고르기'));
+  assert.ok(headRow.includes('testID="voice-pill"'));
+  assert.ok(headRow.includes('{voiceOption.shortName}'));
+  assert.ok(headRow.includes("voiceMenuOpen ? 'chevron-up' : 'chevron-down'"));
+  assert.ok(headRow.indexOf('styles.voicePill') < headRow.indexOf('styles.headClose'), '알약은 닫기 버튼보다 먼저(왼쪽)');
+  // 5종 목록 — 번호 · 짧은 이름 · 설명 · 기본 태그 · 활성 체크
+  assert.ok(sheet.includes('testID="voice-panel"'));
+  assert.ok(sheet.includes('HOME_LIVE_VOICE_OPTIONS.map((opt, idx) => {'));
+  assert.ok(sheet.includes('testID={`voice-option-${opt.id}`}'));
+  assert.ok(sheet.includes('{opt.shortName}'));
+  assert.ok(sheet.includes('{opt.description}'));
+  assert.ok(sheet.includes('{opt.isDefault ? ('));
+  assert.ok(sheet.includes('name="checkmark-circle"'));
+  assert.ok(sheet.includes('accessibilityState={{ selected: active }}'));
+  assert.ok(sheet.includes('onPress={() => selectVoice(opt.id)}'));
+  // 통화 중(idle 이외)에는 목소리를 바꿀 수 없다 — 알약 잠금 · 패널 닫힘
+  assert.ok(domain.includes("export function isHomeVoicePickerLocked(state: HomeCallState): boolean {\n  return state !== 'idle';\n}"));
+  assert.ok(sheet.includes('const voiceLocked = isHomeVoicePickerLocked(call.state);'));
+  assert.ok(sheet.includes('disabled={voiceLocked}'));
+  assert.ok(sheet.includes('{voiceMenuOpen && !voiceLocked ? ('));
+  assert.ok(sheet.includes('if (voiceLocked) setVoiceMenuOpen(false);'));
+  assert.ok(sheet.includes("name={voiceLocked ? 'lock-closed' : 'headset-outline'}"));
 });
 
 /* ─────────────────────────── 실시간 통화 훅 · API 클라이언트 ─────────────────────────── */
@@ -364,4 +406,73 @@ test('새 통화 UI 색 대비 — 빨간 통화 버튼 위 흰 아이콘 · 상
   // 통화 버튼은 라임 바탕 + onLime 아이콘 (check-contrast 가 이미 보장하는 조합)
   assert.ok(sheet.includes('color={tone.onLime}'));
   assert.ok(sheet.includes('backgroundColor: t.limeFill'));
+});
+
+test('목소리 알약 · 고르기 패널 색 대부 — white-lime · 어두운 유리(black-lime · laser) 모두 기준 이상', () => {
+  const darkPanel = parseColor('#101A14');
+  const lightPanel = parseColor('#FFFFFF');
+  const lightSheet = parseColor('#FDFAF4');
+  const darkSheetBg = parseColor('#0A0F0C');
+  const d = (c, base = darkPanel) => over(parseColor(c), base);
+  const l = (c, base = lightPanel) => over(parseColor(c), base);
+
+  const darkActive = d('rgba(200,255,62,0.12)');
+  const darkRow = d('rgba(255,255,255,0.035)');
+  const darkNum = d('rgba(255,255,255,0.08)');
+  const darkTag = d('rgba(200,255,62,0.14)');
+  const darkPill = d('rgba(255,255,255,0.06)', darkSheetBg);
+  const white80 = (bg) => over(parseColor('rgba(255,255,255,0.80)'), bg);
+
+  const lightActive = l('rgba(170,215,30,0.26)');
+  const lightRow = l('rgba(60,48,28,0.035)');
+  const lightNum = l('rgba(60,48,28,0.08)');
+  const lightTag = l('rgba(170,215,30,0.20)');
+  const lightPill = l('rgba(60,48,28,0.06)', lightSheet);
+  const ink = parseColor('#1C1810');
+  const ink2 = parseColor('#352E21');
+  const ink3 = parseColor('#4E4535');
+  const limeInk = parseColor('#365C00');
+
+  const pairs = [
+    ['white-lime 알약 이름(ink2 on 알약 바탕)', ink2, lightPill, 4.5],
+    ['white-lime 알약 아이콘(limeInk on 알약 바탕)', limeInk, lightPill, 3.0],
+    ['white-lime 패널 제목(ink on white)', ink, lightPanel, 4.5],
+    ['white-lime 패널 안내(ink3 on white)', ink3, lightPanel, 4.5],
+    ['white-lime 비활성 행 이름(ink on rowBg)', ink, lightRow, 4.5],
+    ['white-lime 비활성 행 설명(ink3 on rowBg)', ink3, lightRow, 4.5],
+    ['white-lime 활성 행 이름(ink on limeDim)', ink, lightActive, 4.5],
+    ['white-lime 활성 행 설명(ink3 on limeDim)', ink3, lightActive, 4.5],
+    ['white-lime 활성 번호(onLime on lime)', parseColor('#17140A'), parseColor('#B6EE14'), 4.5],
+    ['white-lime 비활성 번호(ink3 on numBg)', ink3, lightNum, 4.5],
+    ['white-lime 기본 태그(limeInk on tagBg)', limeInk, lightTag, 4.5],
+    ['dark 알약 이름(white on 알약 바탕)', parseColor('#FFFFFF'), darkPill, 4.5],
+    ['dark 알약 아이콘(lime on 알약 바탕)', parseColor('#C8FF3E'), darkPill, 3.0],
+    ['dark 패널 제목(white on panel)', parseColor('#FFFFFF'), darkPanel, 4.5],
+    ['dark 패널 안내(text2 on panel)', white80(darkPanel), darkPanel, 4.5],
+    ['dark 비활성 행 이름(white on rowBg)', parseColor('#FFFFFF'), darkRow, 4.5],
+    ['dark 비활성 행 설명(text2 on rowBg)', white80(darkRow), darkRow, 4.5],
+    ['dark 활성 행 이름(white on active)', parseColor('#FFFFFF'), darkActive, 4.5],
+    ['dark 활성 행 설명(text2 on active)', white80(darkActive), darkActive, 4.5],
+    ['dark 활성 번호(onLime on lime)', parseColor('#050608'), parseColor('#C8FF3E'), 4.5],
+    ['dark 비활성 번호(text2 on numBg)', white80(darkNum), darkNum, 4.5],
+    ['dark 기본 태그(lime on tagBg)', parseColor('#C8FF3E'), darkTag, 4.5],
+    ['dark 활성 체크(lime on active)', parseColor('#C8FF3E'), darkActive, 3.0],
+  ];
+  for (const [name, fg, bg, min] of pairs) {
+    const r = ratio(fg, bg);
+    assert.ok(r >= min, `${name}: ${r.toFixed(2)} < ${min}`);
+  }
+  // 레이저 스킨은 black-lime 과 같은 tone(어두운 유리)을 쓴다 · 새 색은 모두 commandTone() 토큰
+  const sheet = read('src/components/HomeCommandSheet.tsx');
+  assert.ok(sheet.includes("voicePanelBg: '#101A14'"));
+  assert.ok(sheet.includes("voicePanelBg: '#FFFFFF'"));
+  assert.ok(sheet.includes("voiceRowActiveBg: 'rgba(200,255,62,0.12)'"));
+  assert.ok(sheet.includes("voiceRowActiveBorder: 'rgba(200,255,62,0.50)'"));
+  // 새 스타일은 하드코딩 색 대신 tone 토큰을 쓴다 (shadow 색은 예외)
+  const styleStart = sheet.indexOf('    /* AI 비서 목소리 알약 · 고르기 패널 (2027-01-01) */');
+  const styleEnd = sheet.indexOf('    /* 통화 상태 알약 · 통화 조작줄 · 대화 말풍선 */');
+  assert.ok(styleStart > 0 && styleEnd > styleStart);
+  const block = sheet.slice(styleStart, styleEnd);
+  const hexColors = block.match(/#[0-9A-Fa-f]{6}/g) ?? [];
+  assert.deepEqual(hexColors, ['#000000'], '목소리 스타일 색은 tone.* 토큰만 (그림자 색 #000000 만 예외): ' + hexColors.join(','));
 });

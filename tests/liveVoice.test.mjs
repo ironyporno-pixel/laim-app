@@ -3,12 +3,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  HOME_LIVE_DEFAULT_VOICE_ID,
+  HOME_LIVE_VOICE_OPTIONS,
+  HOME_LIVE_VOICE_SHORT_NAMES,
+  HOME_LIVE_VOICE_STORAGE_KEY,
   LIVE_DEFAULT_VOICE_ID,
   LIVE_VOICE_OPTIONS,
   LIVE_VOICE_STORAGE_KEY,
   buildLiveTokenVoicePayload,
+  homeLiveVoiceOptionById,
   isSupportedLiveVoiceId,
   liveVoiceOptionById,
+  resolveHomeLiveVoiceId,
   resolveLiveVoiceId,
 } from '../src/domain/liveVoice.ts';
 import { LIVE_TOKEN_ENDPOINT, LIVE_WS_URL, parseLiveTokenResponse, requestMappingLiveToken } from '../src/domain/projectionMapping.ts';
@@ -134,4 +140,61 @@ test('parseLiveTokenResponse: 응답의 voice 를 읽고, 없으면 생략한다
   assert.equal(parseLiveTokenResponse(withoutVoice).voice, undefined);
   assert.equal(parseLiveTokenResponse(okTokenBody({ voice: '  ' })).voice, undefined);
   assert.equal(parseLiveTokenResponse(okTokenBody({ voice: 123 })).voice, undefined);
+});
+
+/* ─────────────────────────── 홈 AI 비서(현장비서 라임) 목소리 5종 ─────────────────────────── */
+
+test('홈 AI 비서 기본 목소리 = 맑은 상담원(ko-kr-csagent-9) · 저장 키는 매핑 코치와 따로', () => {
+  // laim-web functions/api/home/live-token.ts 의 LIVE_DEFAULT_VOICE_ID 와 같은 값
+  assert.equal(HOME_LIVE_DEFAULT_VOICE_ID, 'ko-kr-csagent-9');
+  // 매핑 코치 기본(ko-kr-concierge-1)은 그대로다 — 홈이 바꿔도 매핑은 안 바뀐다
+  assert.equal(LIVE_DEFAULT_VOICE_ID, 'ko-kr-concierge-1');
+  assert.equal(HOME_LIVE_VOICE_STORAGE_KEY, 'laim:home:live-voice:v1');
+  assert.notEqual(HOME_LIVE_VOICE_STORAGE_KEY, LIVE_VOICE_STORAGE_KEY);
+});
+
+test('홈 목소리 목록 5종 — 매핑과 같은 ID·순서 · 각자 짧은 이름 · 기본은 하나(맑은 상담원)', () => {
+  assert.equal(HOME_LIVE_VOICE_OPTIONS.length, 5);
+  assert.deepEqual(
+    HOME_LIVE_VOICE_OPTIONS.map((o) => o.id),
+    LIVE_VOICE_OPTIONS.map((o) => o.id),
+    '매핑 코치와 같은 목록 · 같은 순서(서버 화이트리스트)',
+  );
+  for (const opt of HOME_LIVE_VOICE_OPTIONS) {
+    assert.equal(opt.shortName, HOME_LIVE_VOICE_SHORT_NAMES[opt.id]);
+    assert.ok(opt.shortName.trim().length > 0 && opt.shortName.length <= 8, opt.shortName);
+    // 설명(성별·나이·톤)은 LIVE_VOICE_OPTIONS 그대로 물려받는다
+    const base = LIVE_VOICE_OPTIONS.find((v) => v.id === opt.id);
+    assert.equal(opt.description, base.description);
+    assert.equal(opt.name, base.name);
+  }
+  const defaults = HOME_LIVE_VOICE_OPTIONS.filter((o) => o.isDefault);
+  assert.equal(defaults.length, 1);
+  assert.equal(defaults[0].id, 'ko-kr-csagent-9');
+  assert.equal(defaults[0].shortName, '맑은 상담원');
+  assert.match(defaults[0].description, /서울 상담원\(33세 여성\)/);
+  // 다섯 짧은 이름이 서로 겹치지 않는다
+  assert.equal(new Set(HOME_LIVE_VOICE_OPTIONS.map((o) => o.shortName)).size, 5);
+});
+
+test('resolveHomeLiveVoiceId — 홈 기본은 맑은 상담원: 저장값이 없거나 이상하면 csagent-9 로 되돌린다', () => {
+  for (const opt of HOME_LIVE_VOICE_OPTIONS) assert.equal(resolveHomeLiveVoiceId(opt.id), opt.id);
+  assert.equal(resolveHomeLiveVoiceId('  ko-kr-podcaster-8  '), 'ko-kr-podcaster-8');
+  for (const bad of ['', '   ', null, undefined, 'Kore', 'ko-kr-nope-99', 123, { voice: 'ko-kr-csagent-9' }]) {
+    assert.equal(resolveHomeLiveVoiceId(bad), 'ko-kr-csagent-9', `bad=${String(bad)}`);
+  }
+  // 매핑 기본(concierge-1)으로 되돌아가지 않는다
+  assert.notEqual(resolveHomeLiveVoiceId(null), LIVE_DEFAULT_VOICE_ID);
+});
+
+test('homeLiveVoiceOptionById — 고른 목소리 항목(짧은 이름 · 기본 여부), 없으면 기본 항목', () => {
+  assert.equal(homeLiveVoiceOptionById('ko-kr-csagent-9').shortName, '맑은 상담원');
+  assert.equal(homeLiveVoiceOptionById('ko-kr-csagent-9').isDefault, true);
+  assert.equal(homeLiveVoiceOptionById('ko-kr-concierge-1').shortName, '밝은 가이드');
+  assert.equal(homeLiveVoiceOptionById('ko-kr-concierge-1').isDefault, false);
+  assert.equal(homeLiveVoiceOptionById('garbage').id, 'ko-kr-csagent-9');
+  assert.equal(homeLiveVoiceOptionById(undefined).shortName, '맑은 상담원');
+  // 토큰 요청 본문에는 지원 ID 만 싣는다 — 홈 기본값도 화이트리스트 안
+  assert.deepEqual(buildLiveTokenVoicePayload(resolveHomeLiveVoiceId('garbage')), { voice: 'ko-kr-csagent-9' });
+  assert.deepEqual(buildLiveTokenVoicePayload(resolveHomeLiveVoiceId('ko-kr-podcaster-8')), { voice: 'ko-kr-podcaster-8' });
 });
