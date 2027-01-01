@@ -1104,7 +1104,11 @@ test('구인구직 상단 — 내 공고 버튼 제거 · 구인|구직 유리 �
   assert.ok(buttons.includes('fontSize: 10,'));
   assert.ok(buttons.includes('<ProcessGlow size={36} />'), '고른 칩도 라임 알약 대신 뒤에서 퍼지는 빛');
   assert.ok(buttons.includes('!glass && active && { backgroundColor: colors.lime'), '다른 화면 기본 칩 규칙은 그대로');
-  assert.equal((jobs.match(/^\s+glass$/gm) || []).length, 7, '구인 5 + 구직 2 정렬 칩');
+  // 2027-01-01: 가로 정렬 칩 줄은 없애고 제목 줄 오른쪽 '정렬/필터' 유리 알약 + 통합 유리 시트로 옮겼다
+  assert.equal((jobs.match(/^\s+glass$/gm) || []).length, 0, '구인·구직 가로 정렬 칩 줄 제거');
+  assert.ok(!jobs.includes('filterScroll') && !jobs.includes('filterRow'), '가로 정렬 칩 줄 스타일 제거');
+  assert.ok(jobs.includes('<JobsFilterSheet'), '통합 유리 시트');
+  assert.ok(jobs.includes('styles.filterPill') && jobs.includes('chevron-down'), '정렬/필터 유리 알약 버튼');
 });
 
 test('카드 스타일 — 구인·구직 모두 얇은 반투명 유리 테두리 + 하단 라임 림 글로우 · 배경 빛줄기 없음', () => {
@@ -1218,12 +1222,16 @@ test('구직 목록 — 구인과 같은 한 줄 컴팩트 행 (64px 이니셜 �
   const work = read('src/app/work.tsx');
   const card = read('src/components/SeekerCard.tsx');
   // 구직 탭 목록만 컴팩트 행 — work.tsx 찜 목록은 원래 카드 그대로
-  assert.ok(jobs.includes('<SeekerCard post={p} compact onPress={() => setSheetSeekerId(p.id)} />'), '구직 탭은 compact 행');
+  assert.ok(/<SeekerCard[\s\S]{0,160}compact[\s\S]{0,320}onPress=\{\(\) => setSheetSeekerId\(p\.id\)\}/.test(jobs), '구직 탭은 compact 행');
+  assert.ok(jobs.includes('onToggleFavorite={() => toggleSeekerFavorite(p.id)}'), '구직 카드 하트도 실제 찜 토글');
   assert.ok(!/SeekerCard[\s\S]{0,120}compact/.test(work), 'work.tsx 는 원래 카드 유지');
   assert.ok(jobs.includes('<SeekerDetailSheet'), '누르면 시트 유지');
-  // 컴팩트 변형 — 왼쪽 64px 이니셜 아바타 (빈 자리 없음) · 구인 카드와 같은 유리 톤
+  // 컴팩트 변형 — 왼쪽 64px 둥근 정사각 유리 타일(구인 JobCard 썸네일과 같은 결) · 구인 카드와 같은 유리 톤
   assert.ok(card.includes('compact?: boolean'), 'compact prop');
-  assert.ok(card.includes('<Avatar initial={p.initial} size={64} />'), '64px 이니셜 아바타');
+  assert.ok(card.includes('styles.tile') && card.includes('styles.tileInitial'), '왼쪽 64px 둥근 정사각 유리 타일');
+  assert.ok(/tile:\s*\{[^}]*width: 64,[^}]*height: 64,[^}]*borderRadius: 14,/.test(card), '타일 64×64 모서리 14');
+  assert.ok(card.includes('photoUri') && card.includes('tier="avatar"'), '사진이 있으면 타일이 사진으로');
+  assert.ok(!card.includes('<Avatar initial={p.initial} size={64} />'), '원형 64px 아바타 제거');
   assert.ok(card.includes('style={styles.cardPress}') && card.includes('style={styles.card}'), '구인 카드와 같은 카드 결');
   assert.ok(card.includes('borderColor: colors.line2'), '얇은 유리 테두리');
   assert.ok(card.includes('styles.rimGlow') && card.includes('styles.cornerGlow'));

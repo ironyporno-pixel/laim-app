@@ -294,6 +294,8 @@ const DEFAULT_FILES = [
   'src/components/SeekerDetailSheet.tsx',
   'src/components/SeekerDetailView.tsx',
   'src/app/(tabs)/jobs.tsx',
+  // 2027-01-01 구인·구직 정렬 + 상세 필터 통합 유리 시트
+  'src/components/JobsFilterSheet.tsx',
   // 2026-12-31 공정 한 줄 유리 캡슐 바 · 구인·구직 유리 카드
   'src/components/ProcessBar.tsx',
   'src/components/JobCard.tsx',

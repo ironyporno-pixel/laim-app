@@ -3,6 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { AppImage } from './AppImage';
 import { Avatar } from './Avatar';
 import { ago } from './CommunityCard';
 import { ProcessBadge, RoleBadge } from './Badges';
@@ -23,10 +24,13 @@ function reliabilityLine(p: SeekerPost): string | null {
  * 구직 카드 — 이름 아래에 신뢰도·평판 줄과 공정·경력·지역 줄을 나눠 여유 있게 읽히게 한다.
  * (글자 13.5/19 · 색 대비 ink2~ink3 · 제목은 한글 어절 단위로 줄바꿈)
  *
- * compact — 구인구직 구직 목록용 한 줄 컴팩트 행 (2027-01-01 12:30 대표님
- * "구직도 구인처럼 — 썸네일 넣고, 누르면 밑에서 올라오는 거"): 왼쪽 64px 이니셜 아바타 +
- * 구인 카드(JobCard)와 같은 유리 카드 톤(위 광택·오른쪽 아래 라임 번짐·바닥 림 글로우) · 분야/역할 칩 ·
- * 이름·신뢰도/평판 · 희망 급여(라임) · 한 줄 요약 · 지역/경력/가능일. work.tsx 찜 목록은 원래 카드 그대로.
+ * compact — 구인구직 구직 목록용 컴팩트 행 (2027-01-01 대표님 시안 `laim-seeker-unified-mockup-v1.png`):
+ *  · 구인 카드(JobCard)와 같은 유리 카드 톤(위 광택·오른쪽 아래 라임 번짐·바닥 림 글로우)
+ *  · 왼쪽은 64px 원형 아바타 대신 구인 썸네일과 같은 **둥근 정사각 유리 타일(64×64, 모서리 14)** —
+ *    반투명 유리 바탕 + 은은한 라임 림 + 가운데 이니셜 글씨(사진이 있으면 사진)
+ *  · 이름은 한 줄 전체(`numberOfLines={1}`), 신뢰도·평판은 그 아래 자기 줄로 나눠 긴 이름도 안 잘린다
+ *  · 오른쪽 위 등록 시각 · 아래는 구인 카드와 같은 하트(찜) 자리 (찜 콜백이 없으면 같은 자리에 하트 표시만)
+ *  · 분야/역할 칩 · 희망 급여(라임) · 한 줄 요약 · 지역/경력/가능일. work.tsx 찜 목록은 원래 카드 그대로.
  */
 export function SeekerCard({
   post: p,
@@ -45,6 +49,7 @@ export function SeekerCard({
 }) {
   const styles = useThemedStyles(makeStyles);
   const line = reliabilityLine(p);
+  const photoUri = p.photoUri ?? null;
   if (compact) {
     return (
       <PressableScale
@@ -78,26 +83,58 @@ export function SeekerCard({
             end={{ x: 1, y: 0 }}
             style={styles.rimGlow}
           />
-          {/* 왼쪽 64px 자리 — 사진이 없으면 이니셜 아바타 (빈 자리로 두지 않는다) */}
-          <Avatar initial={p.initial} size={64} />
+          {/* 왼쪽 — 구인 JobCard 썸네일과 같은 둥근 정사각 유리 타일(64×64, 모서리 14).
+              구인 카드의 사진 자리와 같은 결이라 구인·구직 목록이 한 세트로 보인다.
+              사진(photoUri)이 있으면 사진, 없으면 가운데 이니셜 글씨. */}
+          <View style={styles.tile}>
+            <LinearGradient
+              pointerEvents="none"
+              colors={['rgba(255,255,255,0.16)', 'rgba(255,255,255,0.035)', 'rgba(255,255,255,0)']}
+              locations={[0, 0.55, 1]}
+              start={{ x: 0.15, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={StyleSheet.absoluteFill}
+            />
+            <LinearGradient
+              pointerEvents="none"
+              colors={['rgba(200,255,62,0)', colors.limeDim]}
+              start={{ x: 0.2, y: 0.2 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.tileGlow}
+            />
+            {photoUri ? (
+              <AppImage
+                source={photoUri}
+                tier="avatar"
+                sizeHint={64}
+                style={styles.tilePhoto}
+                contentFit="cover"
+                transition={120}
+              />
+            ) : (
+              <Text style={styles.tileInitial} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+                {p.initial}
+              </Text>
+            )}
+          </View>
           <View style={styles.compactBody}>
             <View style={styles.compactBadges}>
               <ProcessBadge process={p.process} />
               <RoleBadge role={p.role} compact />
             </View>
-            <View style={styles.compactNameRow}>
-              <Text style={styles.compactName} numberOfLines={1}>
-                {p.name}
-              </Text>
-              {line ? (
-                <View style={styles.compactReliability}>
-                  <Ionicons name="shield-checkmark-outline" size={12} color={colors.limeInk} />
-                  <Text style={styles.compactReliabilityText} numberOfLines={1}>
-                    {line}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
+            {/* 1줄: 이름 전체 — 긴 상호(온새미로인테리어 등)도 잘리지 않게 자기 줄을 온전히 쓴다 */}
+            <Text style={styles.compactName} numberOfLines={1} lineBreakStrategyIOS="hangul-word">
+              {p.name}
+            </Text>
+            {/* 2줄: 신뢰도 · 평판 — 이름과 분리해 가로폭을 넉넉히 */}
+            {line ? (
+              <View style={styles.compactReliability}>
+                <Ionicons name="shield-checkmark-outline" size={12} color={colors.limeInk} />
+                <Text style={styles.compactReliabilityText} numberOfLines={1}>
+                  {line}
+                </Text>
+              </View>
+            ) : null}
             <Text style={styles.compactPay} numberOfLines={1}>
               {p.payType === '협의' ? '희망 급여 · 협의' : `희망 급여 · ${formatPay(p.payType, p.payAmount)}`}
             </Text>
@@ -128,7 +165,10 @@ export function SeekerCard({
                 />
               </PressableScale>
             ) : (
-              <Ionicons name="chevron-forward" size={20} color={colors.ink4} />
+              /* 찜 콜백이 없으면 같은 자리에 하트 표시만 — 누를 수 있는 버튼처럼 보이지 않게 */
+              <View style={styles.heart}>
+                <Ionicons name="heart-outline" size={22} color={colors.ink4} />
+              </View>
             )}
           </View>
         </View>
@@ -244,10 +284,40 @@ const makeStyles = () =>
   },
   compactBody: { flex: 1, minWidth: 0, gap: 3, marginLeft: 12 },
   compactBadges: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
-  compactNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  compactName: { fontSize: 15.5, lineHeight: 21, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, flexShrink: 1 },
-  compactReliability: { flexDirection: 'row', alignItems: 'center', gap: 3, flexShrink: 1 },
-  compactReliabilityText: { fontSize: 11.5, lineHeight: 16, fontWeight: '600', color: colors.ink2 },
+  /** 왼쪽 정사각 유리 타일 — 구인 JobCard 썸네일(96×96·모서리 14)과 같은 결을 64px 로 */
+  tile: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+    flexShrink: 0,
+    backgroundColor: colors.surface3,
+    borderWidth: 1,
+    borderColor: colors.line2,
+  },
+  tilePhoto: { width: 64, height: 64, borderRadius: 14 },
+  /** 타일 오른쪽 아래 은은한 라임 번짐 */
+  tileGlow: {
+    position: 'absolute',
+    right: -10,
+    bottom: -12,
+    width: 48,
+    height: 44,
+    borderRadius: 22,
+    opacity: 0.55,
+  },
+  tileInitial: {
+    fontSize: 27,
+    lineHeight: 33,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+    color: colors.ink,
+  },
+  compactName: { fontSize: 15.5, lineHeight: 21, fontWeight: '700', letterSpacing: -0.2, color: colors.ink },
+  compactReliability: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  compactReliabilityText: { fontSize: 11.5, lineHeight: 16, fontWeight: '600', color: colors.ink2, flexShrink: 1 },
   compactPay: { fontSize: 14.5, lineHeight: 20, fontWeight: '700', color: colors.limeInk },
   compactSummary: { fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: colors.ink2 },
   compactMeta: { fontSize: 11.5, lineHeight: 16, fontWeight: '600', color: colors.ink3, letterSpacing: -0.1 },

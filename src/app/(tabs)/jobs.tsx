@@ -6,9 +6,10 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { BrandFoot } from '@/components/BrandFoot';
-import { FilterChip, PrimaryButton } from '@/components/Buttons';
+import { PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
 import { JobDetailSheet } from '@/components/JobDetailSheet';
+import { JobsFilterSheet, filterPillLabel } from '@/components/JobsFilterSheet';
 import { LocationSheet } from '@/components/LocationSheet';
 import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
@@ -17,6 +18,21 @@ import { ProcessGlow } from '@/components/ProcessGlow';
 import { SeekerCard } from '@/components/SeekerCard';
 import { SeekerDetailSheet } from '@/components/SeekerDetailSheet';
 import { TabTopHeader, tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
+import {
+  DEFAULT_JOB_FILTERS,
+  DEFAULT_JOB_SORT,
+  DEFAULT_SEEKER_FILTERS,
+  DEFAULT_SEEKER_SORT,
+  activeJobFilterCount,
+  activeSeekerFilterCount,
+  filterJobsByDetails,
+  filterSeekersByDetails,
+  type JobDetailFilters,
+  type JobSortMode,
+  type SeekerDetailFilters,
+  type SeekerSortMode,
+} from '@/domain/jobFilters';
+import type { PayType, RoleFilter } from '@/domain/types';
 import { formatRadiusLabel } from '@/domain/format';
 import { gridItemWidth } from '@/domain/layout';
 import { useLayout } from '@/hooks/useLayout';
@@ -28,17 +44,9 @@ import {
   getDong,
   sortedSeekerPosts,
   useApp,
-  type SeekerSortMode,
 } from '@/store/AppStore';
 import { isReportedHidden } from '@/domain/reports';
 import { colors, getThemeSkin, radius, type, themedStyles } from '@/theme/tokens';
-
-const SEEKER_SORTS: { key: SeekerSortMode; icon: 'sparkles-outline' | 'speedometer-outline' | 'briefcase-outline' | 'calendar-outline' }[] = [
-  { key: '추천순', icon: 'sparkles-outline' },
-  { key: '신뢰도 순', icon: 'speedometer-outline' },
-  { key: '경력 순', icon: 'briefcase-outline' },
-  { key: '날짜 순', icon: 'calendar-outline' },
-];
 
 /** 상단 왼쪽 유리 세그먼트 — 구인 | 구직 (2027-01-01 대표님, 글씨만 띄운 탭 대신 유리 캡슐 안 세그먼트) */
 const BOARD_TABS: { key: 'jobs' | 'seekers'; label: string; a11y: string }[] = [
@@ -69,10 +77,24 @@ export default function JobsScreen() {
     setDateFilter,
     setQuery,
     toggleFavorite,
+    toggleSeekerFavorite,
   } = useApp();
 
   const [board, setBoard] = useState<'jobs' | 'seekers'>(params.board === 'seekers' ? 'seekers' : 'jobs');
-  const [seekerSort, setSeekerSort] = useState<SeekerSortMode>('추천순');
+  const [seekerSort, setSeekerSort] = useState<SeekerSortMode>(DEFAULT_SEEKER_SORT);
+  /** 구인 상세 필터 중 스토어에 없는 급여 형태 — 화면이 들고 있다 (역할·급구·날짜는 스토어 필터를 그대로 쓴다) */
+  const [jobPayTypes, setJobPayTypes] = useState<PayType[]>([]);
+  /** 구직 상세 필터 — 적용된 값 (역할 · 경력 최소 · 신뢰도 최소 · 평판 최소) */
+  const [seekerRole, setSeekerRole] = useState<RoleFilter>('전체');
+  const [seekerCareerMin, setSeekerCareerMin] = useState(0);
+  const [seekerTempMin, setSeekerTempMin] = useState(0);
+  const [seekerTagsMin, setSeekerTagsMin] = useState(0);
+  /** 정렬/필터 시트 — 시트 안에서 고르는 초안(적용하기 전까지 실제 목록은 그대로) */
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [draftJobSort, setDraftJobSort] = useState<JobSortMode>(DEFAULT_JOB_SORT);
+  const [draftJobFilters, setDraftJobFilters] = useState<JobDetailFilters>(DEFAULT_JOB_FILTERS);
+  const [draftSeekerSort, setDraftSeekerSort] = useState<SeekerSortMode>(DEFAULT_SEEKER_SORT);
+  const [draftSeekerFilters, setDraftSeekerFilters] = useState<SeekerDetailFilters>(DEFAULT_SEEKER_FILTERS);
   const [locOpen, setLocOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -134,14 +156,44 @@ export default function JobsScreen() {
   );
 
   const dong = getDong(state);
-  const items = useMemo(() => filteredJobItems(state), [state]);
+  /** 지금 목록에 적용된 구인 상세 필터 — 역할·급구·날짜는 스토어(state) 값, 급여 형태는 화면 값 */
+  const appliedJobFilters = useMemo<JobDetailFilters>(
+    () => ({
+      role: state.role,
+      payTypes: jobPayTypes,
+      urgentOnly: state.urgentOnly,
+      dateFilter: state.dateFilter,
+    }),
+    [state.role, state.urgentOnly, state.dateFilter, jobPayTypes],
+  );
+  /** 지금 목록에 적용된 구직 상세 필터 */
+  const appliedSeekerFilters = useMemo<SeekerDetailFilters>(
+    () => ({
+      role: seekerRole,
+      careerMin: seekerCareerMin,
+      minTemp: seekerTempMin,
+      minTags: seekerTagsMin,
+    }),
+    [seekerRole, seekerCareerMin, seekerTempMin, seekerTagsMin],
+  );
+  const items = useMemo(
+    () => filterJobsByDetails(filteredJobItems(state), appliedJobFilters),
+    [state, appliedJobFilters],
+  );
   // 내가 신고한 구직글은 내 화면에서만 바로 숨긴다 (관리자가 기각하면 다시 보인다)
   const seekerItems = useMemo(
-    () => sortedSeekerPosts(state, seekerSort).filter((p) => !isReportedHidden(myReports, 'seeker', p.id)),
-    [state, seekerSort, myReports],
+    () =>
+      filterSeekersByDetails(
+        sortedSeekerPosts(state, seekerSort).filter((p) => !isReportedHidden(myReports, 'seeker', p.id)),
+        appliedSeekerFilters,
+      ),
+    [state, seekerSort, myReports, appliedSeekerFilters],
   );
+  /** 알약 버튼·배지에 쓰는 상세 필터 개수 (정렬은 안 센다) */
+  const jobFilterCount = activeJobFilterCount(appliedJobFilters);
+  const seekerFilterCount = activeSeekerFilterCount(appliedSeekerFilters);
 
-  // 필터가 실제로 걸렸을 때만 '필터 초기화'를 보여 준다 (공정 · 급구만 · 날짜 · 검색어 · 역할)
+  // 필터가 실제로 걸렸을 때만 '필터 초기화'를 보여 준다 (공정 · 급구만 · 날짜 · 검색어 · 역할 · 급여 형태)
   // 정렬만 바꾼 상태는 필터가 아니다 (2027-01-01 12:30 대표님 — '필터 초기화'가 늘 보이던 것 수정)
   const hasFilter =
     state.process !== '전체' ||
@@ -149,6 +201,7 @@ export default function JobsScreen() {
     state.urgentOnly ||
     state.dongFilter.length > 0 ||
     state.dateFilter !== '전체' ||
+    jobPayTypes.length > 0 ||
     state.query.trim().length > 0;
 
   const resetFilters = () => {
@@ -157,22 +210,89 @@ export default function JobsScreen() {
     setUrgentOnly(false);
     setDongFilter([]);
     setDateFilter('전체');
-    setSortMode('가까운 순');
+    setSortMode(DEFAULT_JOB_SORT);
+    setJobPayTypes([]);
     setQuery('');
   };
 
-  // 구직은 공정 · 동네 · 검색어가 걸렸을 때만 필터 초기화를 보여 준다 (정렬만 바꾼 상태는 필터가 아니다)
+  // 구직은 공정 · 동네 · 검색어 · 상세 필터(역할·경력·신뢰도·평판)가 걸렸을 때만 필터 초기화를 보여 준다
+  // (정렬만 바꾼 상태는 필터가 아니다)
   const hasSeekerFilter =
     state.process !== '전체' ||
     state.dongFilter.length > 0 ||
-    state.query.trim().length > 0;
+    state.query.trim().length > 0 ||
+    seekerRole !== '전체' ||
+    seekerCareerMin > 0 ||
+    seekerTempMin > 0 ||
+    seekerTagsMin > 0;
   const resetSeekerFilters = () => {
     setProcess('전체');
     setDongFilter([]);
     setQuery('');
-    setSeekerSort('추천순');
+    setSeekerSort(DEFAULT_SEEKER_SORT);
+    setSeekerRole('전체');
+    setSeekerCareerMin(0);
+    setSeekerTempMin(0);
+    setSeekerTagsMin(0);
   };
   const dongFilterLabel = state.dongFilter.join(' · ');
+
+  /** 시트 열기 — 지금 적용된 값과 정렬을 그대로 초안으로 복사한다 */
+  const openFilterSheet = () => {
+    if (board === 'jobs') {
+      setDraftJobSort(state.sortMode);
+      setDraftJobFilters(appliedJobFilters);
+    } else {
+      setDraftSeekerSort(seekerSort);
+      setDraftSeekerFilters(appliedSeekerFilters);
+    }
+    setFilterOpen(true);
+  };
+  const closeFilterSheet = () => setFilterOpen(false);
+  /** 시트 초기화 — 초안을 기본값으로 되돌린다 (목록 반영은 '적용하기'로) */
+  const resetFilterDraft = () => {
+    if (board === 'jobs') {
+      setDraftJobSort(DEFAULT_JOB_SORT);
+      setDraftJobFilters(DEFAULT_JOB_FILTERS);
+    } else {
+      setDraftSeekerSort(DEFAULT_SEEKER_SORT);
+      setDraftSeekerFilters(DEFAULT_SEEKER_FILTERS);
+    }
+  };
+  /** 시트의 초안을 실제 목록에 반영하고 닫는다 */
+  const applyFilterDraft = () => {
+    if (board === 'jobs') {
+      setSortMode(draftJobSort);
+      setRole(draftJobFilters.role);
+      setUrgentOnly(draftJobFilters.urgentOnly);
+      setDateFilter(draftJobFilters.dateFilter);
+      setJobPayTypes(draftJobFilters.payTypes);
+    } else {
+      setSeekerSort(draftSeekerSort);
+      setSeekerRole(draftSeekerFilters.role);
+      setSeekerCareerMin(draftSeekerFilters.careerMin);
+      setSeekerTempMin(draftSeekerFilters.minTemp);
+      setSeekerTagsMin(draftSeekerFilters.minTags);
+    }
+    setFilterOpen(false);
+  };
+  /** 시트 안에서 고르는 동안의 실시간 매칭 건수 — 구인 */
+  const countJobMatches = (draftSort: JobSortMode, f: JobDetailFilters): number => {
+    const preview = {
+      ...state,
+      sortMode: draftSort,
+      role: f.role,
+      urgentOnly: f.urgentOnly,
+      dateFilter: f.dateFilter,
+    };
+    return filterJobsByDetails(filteredJobItems(preview), f).length;
+  };
+  /** 시트 안에서 고르는 동안의 실시간 매칭 건수 — 구직 */
+  const countSeekerMatches = (draftSort: SeekerSortMode, f: SeekerDetailFilters): number =>
+    filterSeekersByDetails(
+      sortedSeekerPosts(state, draftSort).filter((p) => !isReportedHidden(myReports, 'seeker', p.id)),
+      f,
+    ).length;
 
   return (
     <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
@@ -286,73 +406,45 @@ export default function JobsScreen() {
 
           {board === 'jobs' ? (
             <>
-              {/* 정렬 필터 — 한 줄 가로 스크롤(칩이 두 줄로 밀리지 않게) */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={[styles.filterScroll, { marginHorizontal: -layout.gutter }]}
-                contentContainerStyle={[styles.filterRow, { paddingLeft: layout.gutter }]}
-                keyboardShouldPersistTaps="handled">
-                {state.dongFilter.length > 0 ? (
-                  <FilterChip
-                    label={`동네: ${dongFilterLabel}`}
-                    icon="location-outline"
-                    active
-                    onPress={() => setDongFilter([])}
-                    compact
-                    glass
-                  />
-                ) : null}
-                <FilterChip
-                  label="추천순"
-                  icon="sparkles-outline"
-                  active={state.sortMode === '추천순'}
-                  onPress={() => setSortMode('추천순')}
-                  compact
-                  glass
-                />
-                <FilterChip
-                  label="가까운 순"
-                  icon="navigate-outline"
-                  active={state.sortMode === '가까운 순'}
-                  onPress={() => setSortMode('가까운 순')}
-                  compact
-                  glass
-                />
-                <FilterChip
-                  label="날짜 순"
-                  icon="calendar-outline"
-                  active={state.sortMode === '날짜 순'}
-                  onPress={() => setSortMode('날짜 순')}
-                  compact
-                  glass
-                />
-                <FilterChip
-                  label="급구만"
-                  icon="alert-circle-outline"
-                  active={state.urgentOnly}
-                  onPress={() => setUrgentOnly(!state.urgentOnly)}
-                  compact
-                  glass
-                />
-              </ScrollView>
-
               {/* 섹션 제목 뒤 장식 없음 — 배경 빛줄기는 대표님 지시(2026-12-31)로 뺐다 */}
               <View style={styles.jobsBody}>
-              {/* 섹션 헤드 */}
+              {/* 섹션 헤드 — 오른쪽에 정렬/필터 유리 알약 하나 (가로 정렬 칩 줄은 시트 안으로 옮겼다) */}
               <View style={styles.secHead}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.secTitle}>지금 진행 중인 구인 목록</Text>
-                  <Text style={styles.secSub}>
-                    {dong.name} {formatRadiusLabel(state.radiusKm)}
-                    {state.dongFilter.length > 0 ? ` · ${dongFilterLabel}` : ''} · {items.length}건
-                  </Text>
+                  <View style={styles.secSubRow}>
+                    <Text style={styles.secSub}>
+                      {dong.name} {formatRadiusLabel(state.radiusKm)}
+                      {state.dongFilter.length > 0 ? ` · ${dongFilterLabel}` : ''} · {items.length}건
+                    </Text>
+                    {hasFilter ? (
+                      <PressableScale onPress={resetFilters} hitSlop={8} accessibilityRole="button" accessibilityLabel="필터 초기화">
+                        <Text style={styles.reset}>필터 초기화</Text>
+                      </PressableScale>
+                    ) : null}
+                  </View>
                 </View>
-                {hasFilter ? (
-                  <PressableScale onPress={resetFilters} hitSlop={8} accessibilityRole="button" accessibilityLabel="필터 초기화">
-                    <Text style={styles.reset}>필터 초기화</Text>
-                  </PressableScale>
-                ) : null}
+                <PressableScale
+                  onPress={openFilterSheet}
+                  haptic="selection"
+                  pressedScale={0.96}
+                  style={styles.filterPill}
+                  accessibilityRole="button"
+                  accessibilityLabel={`정렬·필터 열기, 지금 ${filterPillLabel(state.sortMode, jobFilterCount)}`}>
+                  <LinearGradient
+                    pointerEvents="none"
+                    colors={['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.02)', 'rgba(255,255,255,0)']}
+                    locations={[0, 0.5, 1]}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 0, y: 1 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                  {jobFilterCount > 0 ? <View style={styles.filterDot} /> : null}
+                  <Text style={styles.filterPillText} numberOfLines={1}>
+                    {filterPillLabel(state.sortMode, jobFilterCount)}
+                  </Text>
+                  <Ionicons name="chevron-down" size={14} color={colors.limeInk} />
+                </PressableScale>
               </View>
 
               {/* 작업 카드 리스트 */}
@@ -395,49 +487,42 @@ export default function JobsScreen() {
             </>
           ) : (
             <>
-              {/* 구직 정렬 — 추천순(기본) · 신뢰도 순 · 경력 순 · 날짜 순 (한 줄 가로 스크롤) */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={[styles.filterScroll, { marginHorizontal: -layout.gutter }]}
-                contentContainerStyle={[styles.filterRow, { paddingLeft: layout.gutter }]}
-                keyboardShouldPersistTaps="handled">
-                {state.dongFilter.length > 0 ? (
-                  <FilterChip
-                    label={`동네: ${dongFilterLabel}`}
-                    icon="location-outline"
-                    active
-                    onPress={() => setDongFilter([])}
-                    compact
-                    glass
-                  />
-                ) : null}
-                {SEEKER_SORTS.map((s) => (
-                  <FilterChip
-                    key={s.key}
-                    label={s.key}
-                    icon={s.icon}
-                    active={seekerSort === s.key}
-                    onPress={() => setSeekerSort(s.key)}
-                    compact
-                    glass
-                  />
-                ))}
-              </ScrollView>
-
               <View style={[styles.jobsBody, { gap: 12 }]}>
                 <View style={styles.secHead}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.secTitle}>구직하는 작업자</Text>
-                    <Text style={styles.secSub}>
-                      내 주변 구직글 {seekerItems.length}명 · {seekerSort}
-                    </Text>
+                    <View style={styles.secSubRow}>
+                      <Text style={styles.secSub}>
+                        내 주변 구직글 {seekerItems.length}명 · {seekerSort}
+                      </Text>
+                      {hasSeekerFilter ? (
+                        <PressableScale onPress={resetSeekerFilters} hitSlop={8} accessibilityRole="button" accessibilityLabel="필터 초기화">
+                          <Text style={styles.reset}>필터 초기화</Text>
+                        </PressableScale>
+                      ) : null}
+                    </View>
                   </View>
-                  {hasSeekerFilter ? (
-                    <PressableScale onPress={resetSeekerFilters} hitSlop={8} accessibilityRole="button" accessibilityLabel="필터 초기화">
-                      <Text style={styles.reset}>필터 초기화</Text>
-                    </PressableScale>
-                  ) : null}
+                  <PressableScale
+                    onPress={openFilterSheet}
+                    haptic="selection"
+                    pressedScale={0.96}
+                    style={styles.filterPill}
+                    accessibilityRole="button"
+                    accessibilityLabel={`정렬·필터 열기, 지금 ${filterPillLabel(seekerSort, seekerFilterCount)}`}>
+                    <LinearGradient
+                      pointerEvents="none"
+                      colors={['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.02)', 'rgba(255,255,255,0)']}
+                      locations={[0, 0.5, 1]}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 0, y: 1 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    {seekerFilterCount > 0 ? <View style={styles.filterDot} /> : null}
+                    <Text style={styles.filterPillText} numberOfLines={1}>
+                      {filterPillLabel(seekerSort, seekerFilterCount)}
+                    </Text>
+                    <Ionicons name="chevron-down" size={14} color={colors.limeInk} />
+                  </PressableScale>
                 </View>
                 {seekerItems.length === 0 ? (
                   <View style={styles.empty}>
@@ -449,7 +534,13 @@ export default function JobsScreen() {
                 <View style={grid ? styles.listGrid : styles.list}>
                   {seekerItems.map((p) => (
                     <View key={p.id} style={grid ? { width: cardW } : undefined}>
-                      <SeekerCard post={p} compact onPress={() => setSheetSeekerId(p.id)} />
+                      <SeekerCard
+                        post={p}
+                        compact
+                        favorite={state.seekerFavorites.includes(p.id)}
+                        onToggleFavorite={() => toggleSeekerFavorite(p.id)}
+                        onPress={() => setSheetSeekerId(p.id)}
+                      />
                     </View>
                   ))}
                 </View>
@@ -474,6 +565,35 @@ export default function JobsScreen() {
 
       {/* 빈 목록의 '위치 · 반경 바꾸기' 버튼이 여는 위치 시트 (헤더 칩은 TabTopHeader 안에 자기 시트를 따로 가진다) */}
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
+
+      {/* 정렬 · 상세 필터 통합 유리 시트 — 보드별 초안(적용 전까지 목록은 그대로), 고를 때마다 건수 미리보기 */}
+      {board === 'jobs' ? (
+        <JobsFilterSheet
+          visible={filterOpen}
+          onClose={closeFilterSheet}
+          board="jobs"
+          sort={draftJobSort}
+          filters={draftJobFilters}
+          onChangeSort={setDraftJobSort}
+          onChangeFilters={setDraftJobFilters}
+          matchCount={countJobMatches(draftJobSort, draftJobFilters)}
+          onReset={resetFilterDraft}
+          onApply={applyFilterDraft}
+        />
+      ) : (
+        <JobsFilterSheet
+          visible={filterOpen}
+          onClose={closeFilterSheet}
+          board="seekers"
+          sort={draftSeekerSort}
+          filters={draftSeekerFilters}
+          onChangeSort={setDraftSeekerSort}
+          onChangeFilters={setDraftSeekerFilters}
+          matchCount={countSeekerMatches(draftSeekerSort, draftSeekerFilters)}
+          onReset={resetFilterDraft}
+          onApply={applyFilterDraft}
+        />
+      )}
 
       {/* 공고 상세 시트 — 구인 보드에서 공고를 누르면 아래에서 올라온다 (딥링크 /job/[id] 는 그대로) */}
       <JobDetailSheet jobId={sheetJobId} onClose={() => setSheetJobId(null)} onNavigate={navigateFromSheet} />
@@ -615,23 +735,40 @@ const styles = themedStyles(() => {
     paddingVertical: 10,
     fontSize: 15,
   },
-  filterScroll: {
-    marginTop: 14,
-    marginHorizontal: -16,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingLeft: 16,
-    paddingRight: 20,
-  },
   secHead: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    gap: 12,
+    gap: 8,
     marginTop: 20,
     marginBottom: 12,
+  },
+  /** 섹션 헤드 오른쪽 정렬/필터 유리 알약 — 현재 정렬 이름(+ 필터 개수)만 보여 준다 */
+  filterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 34,
+    paddingLeft: 11,
+    paddingRight: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.line2,
+    overflow: 'hidden',
+  },
+  filterPillText: {
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '700',
+    letterSpacing: -0.2,
+    color: colors.ink,
+  },
+  /** 필터가 걸렸을 때 정렬 이름 앞의 라임 점 */
+  filterDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: colors.limeInk,
   },
   secTitle: {
     ...type.header,
@@ -640,6 +777,13 @@ const styles = themedStyles(() => {
   secSub: {
     ...type.sub,
     marginTop: 3,
+  },
+  /** 제목 아래 줄 — 부제 왼쪽 · '필터 초기화' 오른쪽 (제목 줄 오른쪽은 정렬/필터 알약 몫이라 제목이 줄바꿈되지 않게) */
+  secSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    columnGap: 8,
   },
   reset: {
     ...type.chip,

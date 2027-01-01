@@ -205,6 +205,8 @@ export interface SeekerPost {
   /** 올린 사람(구직자) 이름 · 이니셜 · 지역 · 경력 */
   name: string;
   initial: string;
+  /** 구직자 프로필 사진 — 있으면 구직 카드의 왼쪽 정사각 유리 타일이 사진으로 바뀐다 (없으면 이니셜) */
+  photoUri?: string | null;
   dong: string;
   careerYears: number;
   process: Process;
