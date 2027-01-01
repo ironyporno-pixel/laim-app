@@ -494,9 +494,12 @@ test('OrbDockButton — 담백한 라임 물결 유리 구슬 + 고요한 이중
     'orb-liquid-dark.png', 'orb-liquid-light.png',
     'orb-wave-front.png', 'orb-wave-front-light.png', 'orb-wave-back.png', 'orb-wave-back-light.png',
     'orb-wave-stream-front.png', 'orb-wave-stream-front-light.png', 'orb-wave-stream-back.png', 'orb-wave-stream-back-light.png',
+    // 2027-01-01 유리 베젤 — 물결 뒤 볼륨(glassBack) · 물결 앞 굴절 베젤(glassFront)
+    'orb-glass-back-dark.png', 'orb-glass-back-light.png', 'orb-glass-front-dark.png', 'orb-glass-front-light.png',
   ]) {
     assert.ok(orb.includes(`assets/orb/${name}`), name);
   }
+  assert.ok(orb.includes('source={art.glassBack}') && orb.includes('source={art.glassFront}'), '물결 뒤·앞 유리 베젤 레이어');
   // 앞 물결 = 밝은 클리어 라임(art.wave) · 뒤 물결 = 한 톤 깊은 라임(art.back) · 물줄기 2겹(art.stream / art.streamBack)
   assert.ok(orb.includes('source={art.back}'), '뒤 물결');
   assert.ok(orb.includes('source={art.wave}'), '앞 물결');
@@ -540,25 +543,55 @@ test('OrbDockButton — 담백한 라임 물결 유리 구슬 + 고요한 이중
   assert.ok(!orb.includes("rotate: '18deg'"), '빛줄기 18° 기울기 제거');
   assert.ok(!orb.includes('240,255,205'), '빛줄기 그라디언트 제거');
   assert.ok(!orb.includes('interpolate('), '빛줄기 전용 interpolate 제거');
-  assert.ok(orb.includes("from 'expo-linear-gradient'"), 'LinearGradient 는 구슬 입체감(상단 광택·아래 그늘)에 계속 사용');
-  // 열림 모션 — 420ms 사인 이징 · 닫힘 340ms (끊김 없는 사인 계열)
-  assert.ok(orb.includes('const MORPH_MS = 420;'));
-  assert.ok(orb.includes('const MORPH_CLOSE_MS = 340;'));
-  assert.ok(orb.includes('withTiming(1, { duration: MORPH_MS, easing: Easing.inOut(Easing.sin) })'));
-  assert.ok(orb.includes('withTiming(0, { duration: MORPH_CLOSE_MS, easing: Easing.out(Easing.sin) })'));
-  // 탭 순간 구슬 눌림(0.92) 스프링 — 그대로
-  assert.ok(orb.includes('const PRESS_SQUISH = 0.92;'));
-  assert.ok(orb.includes('withSequence(') && orb.includes('withSpring(1, { damping: 10, stiffness: 220, mass: 0.6 })'));
+  // 2027-01-01 — 단순 상/하 그라데이션 대신 고해상도 유리 베젤 PNG 오버레이(물결 앞·뒤 2겹)
+  assert.ok(!orb.includes("from 'expo-linear-gradient'"), '단순 상/하 LinearGradient 제거 — 유리 베젤 PNG 로 대체');
+  assert.ok(!orb.includes('<LinearGradient'), '그라데이션 레이어 제거');
+  assert.ok(orb.includes("resizeMode=\"cover\"") || orb.includes('resizeMode="cover"'), '베젤 PNG 는 구슬 원에 꽉 채운다');
+  assert.ok(orb.includes('styles.glass') && orb.includes('glassStyle'), '유리 베젤 레이어 스타일');
+  // 열림·닫힘 모션 — 2027-01-01 대표님 1번: 탄성 스프링 + 엇박자 (단일 420/340ms 사인 morph 제거)
+  assert.ok(!orb.includes('MORPH_MS') && !orb.includes('MORPH_CLOSE_MS'), '단일 420/340ms 사인 morph 제거');
+  assert.ok(!orb.includes('const morph = useSharedValue'), '단일 morph shared value 제거');
+  assert.ok(orb.includes('const morphA = useSharedValue(0);') && orb.includes('const morphB = useSharedValue(0);'), '두 획이 각자의 스프링 값을 쓴다');
+  assert.ok(orb.includes('withDelay') && orb.includes('withSpring'), 'withSpring + withDelay(엇박자)');
+  const strokeSpring = /const STROKE_SPRING = \{ damping: ([\d.]+), stiffness: ([\d.]+), mass: ([\d.]+) \} as const;/.exec(orb);
+  assert.ok(strokeSpring, 'STROKE_SPRING 상수');
+  assert.ok(+strokeSpring[1] >= 13 && +strokeSpring[1] <= 16, `damping ${strokeSpring[1]} (13~16)`);
+  assert.ok(+strokeSpring[2] >= 180 && +strokeSpring[2] <= 230, `stiffness ${strokeSpring[2]} (180~230)`);
+  assert.equal(+strokeSpring[3], 0.9, 'mass 0.9');
+  const staggerMs = +/const STROKE_STAGGER_MS = ([\d.]+);/.exec(orb)[1];
+  assert.ok(staggerMs >= 55 && staggerMs <= 70, `엇박자 ${staggerMs}ms (55~70)`);
+  // 열림 — 첫 획(morphA)이 먼저 스프링, 60ms 뒤 두 번째 획(morphB)이 따라 감긴다
+  assert.ok(orb.includes('morphA.value = withSpring(1, STROKE_SPRING);'), '열림 — 첫 획이 먼저 스프링');
+  assert.ok(orb.includes('morphB.value = withDelay(STROKE_STAGGER_MS, withSpring(1, STROKE_SPRING));'), '열림 — 두 번째 획이 60ms 뒤 따라 감긴다');
+  // 닫힘 — 역순: 두 번째 획이 먼저 풀리고 60ms 뒤 첫 획이 따라 풀린다
+  assert.ok(orb.includes('morphB.value = withSpring(0, STROKE_SPRING);'), '닫힘 — 두 번째 획이 먼저 풀린다');
+  assert.ok(orb.includes('morphA.value = withDelay(STROKE_STAGGER_MS, withSpring(0, STROKE_SPRING));'), '닫힘 — 첫 획이 60ms 뒤 따라 풀린다');
+  // 탭 순간 구슬 본체 탄성 — squash & stretch (가로 1.055 · 세로 0.90) → 스프링으로 넘쳐 안착
+  assert.ok(orb.includes('const PRESS_SQUISH_X = 1.055;') && orb.includes('const PRESS_SQUISH_Y = 0.9;'), '가로로 퍼지고 세로로 눌리는 squash & stretch');
+  assert.ok(orb.includes('const PRESS_SPRING = { damping: 7.5, stiffness: 240, mass: 0.65 } as const;'), '눌림 복원 스프링');
+  assert.ok(orb.includes('const PRESS_MS = 80;'));
+  assert.ok(orb.includes('withSequence(') && orb.includes('withSpring(1, PRESS_SPRING)'), '눌림 → 스프링 복원');
+  assert.equal((orb.match(/withSpring\(1, PRESS_SPRING\)/g) || []).length, 2, 'scaleX·scaleY 둘 다 스프링 복원');
+  assert.ok(orb.includes('transform: [{ scaleX: squishX.value }, { scaleY: squishY.value }]'), '구슬 본체 scaleX/scaleY 탄성');
   assert.ok(orb.includes('pressSquish();') && orb.includes('orbScaleStyle'), '탭 순간 구슬 눌림 스케일 적용');
+  // 물결 반응 — 열릴 때 잦아들며 미세하게 가라앉고(WAVE_SETTLE_Y), 닫힐 때 스프링으로 다시 차오른다
+  assert.ok(orb.includes('const WAVE_SETTLE_Y = 2.4;'), '물결 가라앉음 미세 높이 2.4pt');
+  assert.ok(orb.includes('+ WAVE_SETTLE_Y * settle'), '앞·뒤 물결 translateY 가라앉음');
+  assert.equal((orb.match(/\+ WAVE_SETTLE_Y \* settle/g) || []).length, 2, '앞·뒤 물결 둘 다');
+  assert.ok(orb.includes('const settle = ramp(m, BODY_FADE_FROM, BODY_FADE_TO);'));
   // 두 물줄기 — 물결 마루가 떨어져 나와 서로 반대 ±45° 로 기울며 가운데로 모이고 가늘어진다
   assert.ok(orb.includes('const X_TILT = 45;'));
   assert.ok(orb.includes('const X_RIB_SX = 0.25;'));
   assert.ok(orb.includes('const X_RIB_SY = 0.135;'));
   assert.ok(orb.includes('const CREST_Y = 6.4;'));
-  assert.ok(orb.includes('+ X_TILT * Math.pow(p, 0.72)'), '앞 물줄기 +45° 기울기');
-  assert.ok(orb.includes('- X_TILT * Math.pow(p, 0.72)'), '뒤 물줄기 −45° 기울기');
-  assert.ok(orb.includes('const p = ramp(m, BACK_STREAM_DELAY, 1);'), '뒤 물줄기는 조금 늦게 출발해 맞물려 흐른다');
-  assert.ok(orb.includes('const BACK_STREAM_DELAY = 0.06;'));
+  // 스프링 오버슈트(≈14%)가 각도에 여운으로 남는다 — ±45° 를 잠깐 ≈50° 까지 넘겼다 돌아온다 (상한 1.18)
+  assert.ok(orb.includes('const STROKE_OVER_MAX = 1.18;'));
+  assert.ok(orb.includes('const pe = Math.max(0, Math.min(raw, STROKE_OVER_MAX));'), '스프링 오버슈트를 각도에 반영');
+  assert.equal((orb.match(/const pe = Math\.max\(0, Math\.min\(raw, STROKE_OVER_MAX\)\);/g) || []).length, 2, '앞·뒤 물줄기 둘 다');
+  assert.ok(orb.includes('+ X_TILT * Math.pow(pe, 0.72)'), '앞 물줄기 +45° 기울기 (스프링 오버슈트 포함)');
+  assert.ok(orb.includes('- X_TILT * Math.pow(pe, 0.72)'), '뒤 물줄기 −45° 기울기 (스프링 오버슈트 포함)');
+  assert.ok(orb.includes('const raw = morphA.value;') && orb.includes('const raw = morphB.value;'), '앞·뒤 물줄기가 각자의 스프링 값을 쓴다');
+  assert.ok(!orb.includes('BACK_STREAM_DELAY'), '내부 6% 지연 제거 — withDelay(60ms) 엇박자로 대체');
   assert.ok(orb.includes('const amb = Math.pow(1 - p, 2.2);'), '평소 출렁임이 잦아들며 가운데로 모인다');
   assert.ok(orb.includes('const sx = mix(1, X_RIB_SX, Math.pow(p, 1.05));'), '길이가 줄며 가운데로 모인다');
   assert.ok(orb.includes('const sy = mix(1, X_RIB_SY, Math.pow(p, 0.95));'), '물줄기가 가늘어진다');
@@ -573,21 +606,27 @@ test('OrbDockButton — 담백한 라임 물결 유리 구슬 + 고요한 이중
   // 물줄기 등장·인계 구간 — 물줄기가 형태를 만들고 × 두 선이 크로스페이드로 자연스럽게 인계
   assert.ok(orb.includes('const STREAM_IN_FROM = 0.04;') && orb.includes('const STREAM_IN_TO = 0.26;'));
   assert.ok(orb.includes('const STREAM_OUT_FROM = 0.7;') && orb.includes('const STREAM_OUT_TO = 0.92;'));
-  assert.ok(orb.includes('ramp(m, STREAM_IN_FROM, STREAM_IN_TO) * (1 - ramp(m, STREAM_OUT_FROM, STREAM_OUT_TO))'));
+  assert.ok(orb.includes('ramp(p, STREAM_IN_FROM, STREAM_IN_TO) * (1 - ramp(p, STREAM_OUT_FROM, STREAM_OUT_TO))'));
   assert.ok(orb.includes('const X_BARS_IN_FROM = 0.62;') && orb.includes('const X_BARS_IN_TO = 0.9;'));
-  assert.ok(orb.includes('opacity: ramp(m, X_DISC_IN_FROM, 1),'), '× 받침·선은 물줄기 위로 늦게 크로스페이드');
+  assert.ok(orb.includes('opacity: ramp(m, X_DISC_IN_FROM, 1),'), '× 받침은 물줄기 위로 늦게 크로스페이드');
+  assert.ok(orb.includes('const xDiscStyle = useAnimatedStyle') && orb.includes('const xBarAStyle = useAnimatedStyle') && orb.includes('const xBarBStyle = useAnimatedStyle'), '× 받침·두 선이 각자 자기 획의 스프링을 따른다');
   // × 두 선 — 두께 2 · 길이 20, 각도는 물줄기가 이미 만들어 ±45° 고정 (예전 0→45° 강제 회전 아님)
   assert.ok(orb.includes('const X_BAR_W = 20;') && orb.includes('const X_BAR_H = 2;'), '얇은 × 두 선 두께 2 · 길이 20');
   assert.ok(orb.includes('testID="orb-close-x"'));
   assert.ok(orb.includes("{ rotate: '45deg' }") && orb.includes("{ rotate: '-45deg' }"));
   assert.ok(!orb.includes('interpolate(morph.value, [0, 1], [0, 45])'), '예전 0→45° 강제 회전 제거');
-  assert.ok(orb.includes('mix(0.8, 1, ramp(morph.value, X_BARS_IN_FROM, X_BARS_IN_TO))'), '× 선이 살짝 펴지며 안착');
+  assert.ok(orb.includes('const barsIn = Math.min(rise(raw, X_BARS_IN_FROM, X_BARS_IN_TO), STROKE_OVER_MAX);'), '× 선이 살짝 펴지며 안착 (스프링 오버슈트 포함)');
+  assert.equal((orb.match(/mix\(0\.78, 1, barsIn\)/g) || []).length, 2, '× 두 선이 각자 펴지며 안착');
+  assert.equal((orb.match(/opacity: ramp\(clamp01\(raw\), X_BARS_IN_FROM, X_BARS_IN_TO\),/g) || []).length, 2, '× 두 선이 차례로 나타난다 (엇박자)');
   assert.ok(orb.includes('opacity: barsIn * 0.5,') && orb.includes('transform: [{ scale: mix(0.55, 1, barsIn) }]'), '× 뒤 번짐 조절');
   // 과한 scale 금지 — × 받침은 0.9→1 로만 살짝 안착
   assert.ok(orb.includes('transform: [{ scale: mix(0.9, 1, barsIn) }]'));
   assert.ok(!/scale: interpolate\(morph\.value, \[0, 1\], \[0\.\d+/.test(orb));
-  // reduceMotion — 모션 없이 상태만 즉시 전환
-  assert.ok(orb.includes('morph.value = hot ? 1 : 0;'));
+  // 메뉴 Modal 이 hot=true 로 새로 띄우는 오브도 열림 스프링으로 × 가 된다 — 직전 값은 null 에서 시작
+  assert.ok(orb.includes('const prevHot = useRef<boolean | null>(null);'), '첫 마운트도 hot 변화로 본다 (hot=true 메뉴 오브)');
+  // reduceMotion — 모션 없이 상태만 즉시 전환 (두 획 모두 최종 상태로 스냅 · 눌림도 1 로)
+  assert.ok(orb.includes('morphA.value = hot ? 1 : 0;') && orb.includes('morphB.value = hot ? 1 : 0;'));
+  assert.ok(orb.includes('squishX.value = 1;') && orb.includes('squishY.value = 1;'), 'reduceMotion 이면 눌림도 즉시 원래대로');
   assert.ok(!orb.includes('flash.value'), 'reduceMotion 에서도 flash 상태 없음');
   assert.ok(orb.includes('if (reduceMotion) return;'), 'reduceMotion 이면 탭 눌림 모션 없음');
   // 예전 직선 타원 물결(borderWidth 타원 2줄) · 알약 glare 제거
@@ -1194,32 +1233,152 @@ test('필터 초기화 — 실제 필터가 걸렸을 때만 보인다 (정렬�
   assert.equal((jobs.match(/\{hasSeekerFilter \? \(/g) || []).length, 1, '구직 필터 초기화 1곳 모두 hasSeekerFilter 조건');
 });
 
-test('오브 유리 구슬 — 둥근 입체감(상단 광택·아래 그늘) + 가장자리 흰 림(알파 상향) · × 상태에서도 구슬 몸통 유지 (2027-01-01 12:30)', () => {
+test('오브 유리 구슬 — 두께 있는 굴절 베젤 PNG(물결 앞·뒤) + 스프링 엇박자 · × 상태에서도 구슬 몸통 유지 (2027-01-01)', () => {
   const orb = read('src/components/OrbDockButton.tsx');
   // 2027-01-01 12:30 대표님: 물결 위 가운데 일자로 놓인 흰·라임 막대(glintCrest·glintCrestSoft)는 뺀다
   assert.ok(!orb.includes('glintCrest'), '물결 위 일자 막대(glintCrest) 없음');
   assert.ok(!orb.includes('crest'), '마루 직선(crest) 상수 없음');
-  // 가장자리 흰 림 — 눈에 보이게 알파 상향 (0.30→0.54 · 0.14→0.30)
-  assert.ok(orb.includes('const ORB_GLINT = { rim: 0.54, rim2: 0.3 } as const;'), '가장자리 림 알파 상수');
-  for (const k of ['rim', 'rim2']) {
-    const v = +new RegExp(k + ': ([\\d.]+)').exec(orb)[1];
-    assert.ok(v >= 0.3 && v <= 0.55, `ORB_GLINT.${k} = ${v} (0.3~0.55 — 보이되 과하지 않게)`);
+  // 얇은 1px 흰 림(glintRim) · 단순 상/하 그라데이션(ORB_SPHERE)은 두께 있는 유리 베젤 PNG 로 대체
+  assert.ok(!orb.includes('glintRim'), '1px 흰 림(glintRim) 제거');
+  assert.ok(!orb.includes('ORB_GLINT'), 'ORB_GLINT 상수 제거');
+  assert.ok(!orb.includes('ORB_SPHERE'), '단순 상/하 그라데이션 상수(ORB_SPHERE) 제거');
+  // 물결 뒤 — 유리 볼륨(안쪽 아래 깊이 그늘·안쪽 벽·위좌측 산란광), 물결 앞 — 굴절 베젤
+  assert.ok(orb.includes("glassBack: require('../../assets/orb/orb-glass-back-dark.png')"), '다크 물결 뒤 유리 볼륨');
+  assert.ok(orb.includes("glassBack: require('../../assets/orb/orb-glass-back-light.png')"), '라이트 물결 뒤 유리 볼륨');
+  assert.ok(orb.includes("glassFront: require('../../assets/orb/orb-glass-front-dark.png')"), '다크 물결 앞 굴절 베젤');
+  assert.ok(orb.includes("glassFront: require('../../assets/orb/orb-glass-front-light.png')"), '라이트 물결 앞 굴절 베젤');
+  // 레이어 순서 — 몸통 → 유리(뒤) → 뒤 물결 → 앞 물결 → 물줄기 → 유리(앞 베젤) → ×
+  const order = ['source={art.base}', 'source={art.glassBack}', 'source={art.back}', 'source={art.wave}', 'source={art.streamBack}', 'source={art.stream}', 'source={art.glassFront}'];
+  for (let i = 0; i < order.length - 1; i++) {
+    assert.ok(orb.indexOf(order[i]) < orb.indexOf(order[i + 1]), `${order[i]} 가 ${order[i + 1]} 보다 먼저`);
   }
-  assert.ok(orb.includes('styles.glintRim'), '가장자리 림');
-  assert.ok(orb.includes('borderTopColor: `rgba(255,255,255,${ORB_GLINT.rim})`'), '가장자리 위 얇은 흰 림');
-  // 둥근 구슬 입체감 — 상단 돔 광택 + 아래쪽 둥근 그늘 그라데이션 두 장 (직선 막대 없이)
-  assert.ok(orb.includes('const ORB_SPHERE = {'), '구슬 입체감 상수');
-  assert.ok(orb.includes('ORB_SPHERE.gloss') && orb.includes('ORB_SPHERE.shade'), '상단 광택·아래 그늘');
-  assert.ok(orb.includes('locations={[0, 0.34, 0.64]}'), '상단 돔 광택 구간');
-  assert.ok(orb.includes('locations={[0.52, 1]}'), '아래쪽 둥근 그늘 구간');
-  assert.ok(orb.includes('ORB_SPHERE.glossLight') && orb.includes('ORB_SPHERE.shadeLight'), '화이트 스킨 입체감');
-  // 하이라이트는 정지 — 주기 스캔·흰 반사 덩어리는 없다
-  assert.ok(!orb.includes('sheen') && !orb.includes('glare'), '주기 스캔·반사 덩어리 없음 유지');
-  assert.ok(orb.includes('pointerEvents="none" style={styles.glintRim}'), '정지 레이어');
-  // × 상태에서도 구슬 몸통(물결)을 45% 남긴다 — 납작한 ×가 아니라 유리 구슬 안의 ×
+  // × 상태에서도 구슬 몸통·유리 베젤은 그대로 — 빛만 부드럽게 차분해진다
+  assert.ok(orb.includes('const GLASS_CALM = 0.84;'), 'hot 유리 베젤 차분 비율');
+  assert.ok(orb.includes('opacity: mix(1, GLASS_CALM, ramp(clamp01(morphB.value), BODY_FADE_FROM, BODY_FADE_TO)),'), '베젤은 살짝 차분해질 뿐 사라지지 않는다');
   assert.ok(orb.includes('const BODY_KEEP = 0.45;'), '× 상태 물결 유지 비율');
   assert.equal((orb.match(/1 - \(1 - BODY_KEEP\) \* ramp\(m, BODY_FADE_FROM, BODY_FADE_TO\)/g) || []).length, 2, '앞·뒤 물결 둘 다 유지');
-  // 본체 PNG(유리 몸통)는 × 상태에서도 늘 그려진다 — 페이드되는 건 물결 레이어뿐
+  // 본체·유리 PNG 는 × 상태에서도 늘 그려진다 — 페이드되는 건 물결 레이어뿐
   assert.ok(orb.includes('<Image source={art.base} style={styles.base}'), '본체 PNG 는 늘 그려진다');
   assert.ok(orb.includes('backgroundColor: tone.backdrop'), '원형 유리 몸통 바탕 유지');
+  assert.ok(orb.includes('styles.glass'), '유리 베젤 레이어 스타일');
+  // 저해상도 대체 금지 — 베젤은 384px RGBA PNG
+  for (const f of ['assets/orb/orb-glass-front-dark.png', 'assets/orb/orb-glass-front-light.png', 'assets/orb/orb-glass-back-dark.png', 'assets/orb/orb-glass-back-light.png']) {
+    const buf = fs.readFileSync(new URL('../' + f, import.meta.url));
+    assert.equal(buf.slice(1, 4).toString('ascii'), 'PNG', f);
+    assert.equal(buf.readUInt32BE(16), 384, `${f} 384`);
+    assert.equal(buf.readUInt32BE(20), 384, `${f} 384`);
+    assert.equal(buf[25], 6, `${f} RGBA`);
+    assert.ok(buf.length > 20000, `${f} 파일 크기 ${buf.length}`);
+  }
+});
+
+test('유리 베젤 PNG 화소 — 두께 있는 유리 벽(1px 선 아님) · 각도별 프레넬 림 · 아래 깊이 그늘 · 위좌측 곡면 광택 · 가운데 투명 (다크/라이트)', () => {
+  for (const kind of ['dark', 'light']) {
+    for (const layer of ['front', 'back']) {
+      const f = `assets/orb/orb-glass-${layer}-${kind}.png`;
+      const png = decodePng(f);
+      assert.equal(png.alphaAt(0, 0), 0, `${f} 모서리 완전 투명`);
+      // 가운데(r<0.35)는 거의 투명 — 물결과 × 가 그대로 비친다
+      let centerSum = 0;
+      let centerN = 0;
+      for (let y = 0; y < 384; y += 4) {
+        for (let x = 0; x < 384; x += 4) {
+          const dx = ((x + 0.5) / 384) * 2 - 1;
+          const dy = ((y + 0.5) / 384) * 2 - 1;
+          if (Math.hypot(dx, dy) < 0.35) {
+            centerSum += png.alphaAt(x, y);
+            centerN++;
+          }
+        }
+      }
+      assert.ok(centerSum / centerN < 12, `${f} 가운데 투명 (평균 alpha ${(centerSum / centerN).toFixed(1)})`);
+      // 가장자리 안에 빛·그늘이 실제로 차 있다 — 알파가 아주 옅은 껍데기 아님
+      let edgeMax = 0;
+      for (let y = 0; y < 384; y += 3) {
+        for (let x = 0; x < 384; x += 3) {
+          const dx = ((x + 0.5) / 384) * 2 - 1;
+          const dy = ((y + 0.5) / 384) * 2 - 1;
+          const r = Math.hypot(dx, dy);
+          if (r > 0.86 && r < 0.995) edgeMax = Math.max(edgeMax, png.alphaAt(x, y));
+        }
+      }
+      assert.ok(edgeMax > (layer === 'front' ? 150 : 40), `${f} 가장자리 림 최대 alpha ${edgeMax}`);
+    }
+  }
+  // 앞 베젤 — 바닥 가장자리에서 안쪽으로 alpha>0.2 가 이어지는 두께가 반지름의 20% 이상 (두꺼운 유리 벽, 1px 선 아님)
+  for (const kind of ['dark', 'light']) {
+    const png = decodePng(`assets/orb/orb-glass-front-${kind}.png`);
+    const cx = 192;
+    let thick = 0;
+    for (let k = 0; k < 192; k++) {
+      if (png.alphaAt(cx, 383 - k) > 51) thick++;
+      else if (thick > 0) break;
+    }
+    assert.ok(thick >= 192 * 0.2, `${kind} 베젤 두께 ${thick}px (반지름의 20% 이상)`);
+    // 프레넬 림 — 각도에 따라 밝기가 다르다 (아래 림 vs 오른쪽 림)
+    const at = (rad, deg) => {
+      const th = (deg * Math.PI) / 180;
+      const x = Math.round((((1 + rad * Math.cos(th)) / 2) * 384 - 0.5));
+      const y = Math.round((((1 + rad * Math.sin(th)) / 2) * 384 - 0.5));
+      return png.alphaAt(Math.min(383, Math.max(0, x)), Math.min(383, Math.max(0, y)));
+    };
+    const bottomRim = at(0.946, 90);
+    const rightRim = at(0.946, 0);
+    assert.ok(bottomRim > rightRim + 15, `${kind} 프레넬 각도 변화 bottom ${bottomRim} vs right ${rightRim}`);
+    // 위좌측 곡면 광택이 우하단 대비 뚜렷 · 아래 안쪽 깊이 그늘이 위 안쪽 띠보다 진하다
+    let tl = 0, tlN = 0, br = 0, brN = 0, bowl = 0, bowlN = 0, topb = 0, topbN = 0;
+    for (let y = 0; y < 384; y += 3) {
+      for (let x = 0; x < 384; x += 3) {
+        const dx = ((x + 0.5) / 384) * 2 - 1;
+        const dy = ((y + 0.5) / 384) * 2 - 1;
+        const r = Math.hypot(dx, dy);
+        const th = Math.atan2(dy, dx);
+        const a = png.alphaAt(x, y);
+        if (r > 0.48 && r < 0.72 && th > -2.75 && th < -1.65) { tl += a; tlN++; }
+        if (r > 0.48 && r < 0.72 && th > 0.45 && th < 1.2) { br += a; brN++; }
+        if (r > 0.68 && r < 0.9 && th > 0.85 && th < 2.3) { bowl += a; bowlN++; }
+        if (r > 0.68 && r < 0.9 && th > -1.2 && th < 0.2) { topb += a; topbN++; }
+      }
+    }
+    assert.ok(tl / tlN > (br / brN) * 1.6, `${kind} 위좌측 곡면 광택 ${(tl / tlN).toFixed(1)} vs 우하단 ${(br / brN).toFixed(1)}`);
+    assert.ok(bowl / bowlN > (topb / topbN) * 2, `${kind} 아래 깊이 그늘 ${(bowl / bowlN).toFixed(1)} vs 위 ${(topb / topbN).toFixed(1)}`);
+    // 직선 금지 — 안쪽(r<0.8)에 가로·세로로 곧게 뻗은 밝은 선이 없다: 안쪽 어떤 줄도 alpha 128 이상이 60% 이상 이어지지 않는다
+    let maxRun = 0;
+    for (let y = 0; y < 384; y += 2) {
+      let run = 0;
+      for (let x = 0; x < 384; x++) {
+        const dx = ((x + 0.5) / 384) * 2 - 1;
+        const dy = ((y + 0.5) / 384) * 2 - 1;
+        if (Math.hypot(dx, dy) < 0.8 && png.alphaAt(x, y) > 128) { run++; if (run > maxRun) maxRun = run; }
+        else run = 0;
+      }
+    }
+    for (let x = 0; x < 384; x += 2) {
+      let run = 0;
+      for (let y = 0; y < 384; y++) {
+        const dx = ((x + 0.5) / 384) * 2 - 1;
+        const dy = ((y + 0.5) / 384) * 2 - 1;
+        if (Math.hypot(dx, dy) < 0.8 && png.alphaAt(x, y) > 128) { run++; if (run > maxRun) maxRun = run; }
+        else run = 0;
+      }
+    }
+    assert.ok(maxRun < 384 * 0.6, `${kind} 안쪽 밝은 직선 없음 (최장 ${maxRun}px)`);
+  }
+  // 뒤 볼륨 — 아래 안쪽이 위보다 진하게 받쳐진다 (물결 뒤 깊이 그늘)
+  for (const kind of ['dark', 'light']) {
+    const png = decodePng(`assets/orb/orb-glass-back-${kind}.png`);
+    let bottom = 0, bottomN = 0, top = 0, topN = 0;
+    for (let y = 0; y < 384; y += 3) {
+      for (let x = 0; x < 384; x += 3) {
+        const dx = ((x + 0.5) / 384) * 2 - 1;
+        const dy = ((y + 0.5) / 384) * 2 - 1;
+        const r = Math.hypot(dx, dy);
+        const th = Math.atan2(dy, dx);
+        const a = png.alphaAt(x, y);
+        if (r > 0.5 && r < 0.9 && th > 0.75 && th < 2.3) { bottom += a; bottomN++; }
+        if (r > 0.5 && r < 0.9 && th > -1.4 && th < 0.1) { top += a; topN++; }
+      }
+    }
+    assert.ok(bottom / bottomN > (top / topN) * 2, `${kind} 물결 뒤 아래 깊이 그림자 ${(bottom / bottomN).toFixed(1)} vs 위 ${(top / topN).toFixed(1)}`);
+  }
 });

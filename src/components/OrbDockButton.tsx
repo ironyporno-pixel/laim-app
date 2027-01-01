@@ -1,11 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Image, Pressable, StyleSheet, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   Easing,
   cancelAnimation,
   useAnimatedStyle,
   useSharedValue,
+  withDelay,
   withRepeat,
   withSequence,
   withSpring,
@@ -22,19 +22,25 @@ import { getThemeSkin, useThemedStyles, useThemeVersion } from '@/theme/tokens';
  *    수학적으로 딱 맞게 선다: 래퍼가 left:0·right:0 + alignItems:'center' 라서 어떤 화면 폭에서도
  *    orbCenterX === dockCenterX === screenCenterX (16px 왼쪽 쏠림 버그 제거 — 예전 left:'50%'+marginLeft).
  *  · 1번 물결 유리 구슬: Python 정밀 셰이더로 그린 투명 PNG(assets/orb/, 384×384)를 겹친다.
- *      orb-liquid-dark/light.png — 담백한 스모크 유리 몸통(얇은 림 + 안쪽 깊은 스모크, 상단 흰 반사 제거)
- *      orb-wave-front(-light).png · orb-wave-back(-light).png — 앞·뒤 물결 레이어(투명)가 출렁이며 숨을 쉰다
+ *      orb-liquid-dark/light.png — 담백한 스모크 유리 몸통(안쪽 깊은 스모크)
+ *      orb-glass-back(-light).png — 물결 '뒤' 유리 볼륨: 안쪽 아래 깊이 그늘 · 안쪽 벽 두께 · 위좌측 산란광
+ *      orb-wave-front/back(-light).png — 앞·뒤 물결 레이어(투명)가 출렁이며 숨을 쉰다
  *      orb-wave-stream-front/back(-light).png — 물결의 표면 마루만 떼어 낸 '물줄기' 리본(× 변신용)
+ *      orb-glass-front(-light).png — 물결 '앞' 굴절 베젤: 두께 있는 유리 벽 · 프레넬 림(상/하/좌/우 각도 반사)
+ *                                    · 안쪽 베젤 반사선 · 아래 라임 굴절 초승달 · 상단 좌측 곡면 유리 광택
  *  · 2027-01-01 대표님 확정 — 유리구슬 → `×` 변신 모션 (물결 두 줄기가 맞물려 흐르는 전환):
  *      ① 평소 물결은 끝점에서 멈칫하지 않게 `Easing.inOut(Easing.sin)` + 서로 나누어떨어지지 않는
- *         비정수 주기(앞 3.7초 · 뒤 5.3초) + 미세한 위아래 호흡만 — 주기적 빛줄기 스캔 없음.
- *      ② hot 열림 (420ms · 사인 이징): 탭 순간 구슬이 살짝 눌렸다(0.92) 스프링으로 돌아오고 →
- *         아래 액체 물결이 잦아들며, 두 물결의 표면 마루가 물줄기(앞 라임 · 뒤 깊은 라임)로 떨어져 나와
- *         서로 반대 방향(±45°)으로 부드럽게 기울며 한가운데로 모이고 가늘어진다 → 두 물줄기가 교차해 × 획이
- *         되고(뒤 물줄기는 6% 늦게 출발해 맞물려 흐른다) → 형태가 완성되면 얇고 정밀한 라임 `×`
- *         두 선(두께 2 · 길이 20)이 크로스페이드로 자연스럽게 인계한다. (과한 scale · 번짝임 없음)
- *      ③ 닫힘 (340ms) — `×` 가 먼저 잦아들고, 두 물줄기가 역순으로 풀리며 물결로 다시 차오른다.
- *  · 새 네이티브 패키지 없이(Image + Reanimated + expo-linear-gradient)만 쓴다 — 무료 OTA.
+ *         비정수 주기(앞 2.6초 · 뒤 3.8초) + 미세한 위아래 호흡만 — 주기적 빛줄기 스캔 없음.
+ *      ② hot 열림 — 단일 사인 곡선 대신 **탄성 스프링 + 엇박자**:
+ *         · 첫 획(`morphA`, 앞 물줄기 → +45° × 획)이 `withSpring` 으로 먼저 감기고,
+ *           두 번째 획(`morphB`, 뒤 물줄기 → −45° × 획)이 `withDelay(60ms)` 뒤 따라 감긴다.
+ *         · 두 스프링 모두 살짝 넘쳤다(≈14% 오버슈트) 안착해 획 각도가 ±45° 를 살짝 지나 되돌아오는 여운.
+ *         · 아래 액체 물결은 열릴 때 잦아들며 미세하게 가라앉고(`opacity` · `translateY` 2.4pt),
+ *           닫힐 때 역순 엇박자 스프링(두 번째 획 먼저 → 60ms 뒤 첫 획)으로 다시 차오른다.
+ *      ③ 구슬 본체 탄성 — 누르는 순간 가로로 살짝 퍼지고(1.055) 세로로 쫀득하게 눌렸다(0.90)가
+ *         스프링으로 넘쳐(≈1.05) 안착하는 squash & stretch (`scaleX`/`scaleY`).
+ *      ④ 닫힘 — `×` 두 획이 역순 엇박자로 풀리고, `×` 받침·선은 각 획을 따라 차례로 잦아든다.
+ *  · 새 네이티브 패키지 없이(Image + Reanimated)만 쓴다 — 무료 OTA.
  *  · '동작 줄이기'(reduceMotion)면 물결·숨쉬기를 멈추고 상태만 즉시 바꾼다.
  */
 
@@ -86,18 +92,22 @@ function toneFor(skin: string, _themeVersion: number): Tone {
 const ORB_ART = {
   dark: {
     base: require('../../assets/orb/orb-liquid-dark.png'),
+    glassBack: require('../../assets/orb/orb-glass-back-dark.png'),
     wave: require('../../assets/orb/orb-wave-front.png'),
     back: require('../../assets/orb/orb-wave-back.png'),
     stream: require('../../assets/orb/orb-wave-stream-front.png'),
     streamBack: require('../../assets/orb/orb-wave-stream-back.png'),
+    glassFront: require('../../assets/orb/orb-glass-front-dark.png'),
     halo: require('../../assets/orb/orb-halo-dark.png'),
   },
   light: {
     base: require('../../assets/orb/orb-liquid-light.png'),
+    glassBack: require('../../assets/orb/orb-glass-back-light.png'),
     wave: require('../../assets/orb/orb-wave-front-light.png'),
     back: require('../../assets/orb/orb-wave-back-light.png'),
     stream: require('../../assets/orb/orb-wave-stream-front-light.png'),
     streamBack: require('../../assets/orb/orb-wave-stream-back-light.png'),
+    glassFront: require('../../assets/orb/orb-glass-front-light.png'),
     halo: require('../../assets/orb/orb-halo-light.png'),
   },
 } as const;
@@ -118,11 +128,19 @@ const WAVE_FRONT_ROT = 3.2;
 const WAVE_BACK_X = 12;
 const WAVE_BACK_Y = 2.8;
 const WAVE_BACK_ROT = 2.6;
+/** 열림·닫힘 때 물결이 잠시 가라앉는 미세 높이(pt) — opacity 와 함께 아래로 살짝 내려간다 */
+const WAVE_SETTLE_Y = 2.4;
 
-/** hot 물결 → × 변신 — 탭 눌림(0.92) · 열림 420ms · 닫힘 340ms (모두 사인 계열 이징) */
-const PRESS_SQUISH = 0.92;
-const MORPH_MS = 420;
-const MORPH_CLOSE_MS = 340;
+/**
+ * × 변신 스프링 (2027-01-01 대표님 1번 — "그 오브에서 X로 변환되는 방식이나 이런 게 좀 사람 움직이는 느낌이 나야")
+ *  · 두 획이 동시에 똑같이 도는 사인 곡선 대신, 스프링 + 60ms 엇박자.
+ *  · damping 14 · stiffness 200 · mass 0.9 → 감쇠비 ≈ 0.52, 오버슈트 ≈ 14% (살짝 넘겼다 안착하는 여운).
+ */
+const STROKE_SPRING = { damping: 14, stiffness: 200, mass: 0.9 } as const;
+/** 첫 획이 시작하고 두 번째 획이 따라붙는 시간(ms) — 열림은 A→B, 닫힘은 역순 B→A */
+const STROKE_STAGGER_MS = 60;
+/** 스프링 오버슈트를 각도·길이에 반영할 때의 상한 — ±45° 가 잠깐 ≈50° 까지 넘겼다 돌아온다 */
+const STROKE_OVER_MAX = 1.18;
 /** 물줄기가 서로 반대 방향으로 기울어 × 두 획이 되는 각도 */
 const X_TILT = 45;
 /** 물줄기 최종 배율 — 93pt 레이어가 약 23pt 길이의 얇은 물줄기로 가늘어진다 */
@@ -138,8 +156,6 @@ const STREAM_IN_FROM = 0.04;
 const STREAM_IN_TO = 0.26;
 const STREAM_OUT_FROM = 0.7;
 const STREAM_OUT_TO = 0.92;
-/** 뒤 물줄이는 앞 물줄이보다 조금 늦게 출발해 맞물려 흐른다 */
-const BACK_STREAM_DELAY = 0.06;
 /** × 두 선 · 받침 원이 물줄기 위로 크로스페이드되는 구간 */
 const X_BARS_IN_FROM = 0.62;
 const X_BARS_IN_TO = 0.9;
@@ -148,20 +164,18 @@ const X_DISC_IN_FROM = 0.66;
 const X_BAR_W = 20;
 const X_BAR_H = 2;
 /**
- * 유리 구슬의 흰 하이라이트 (2027-01-01 04:47 대표님 "구슬처럼 보여야지" — IMG_5418 의 흰 빛은 '아주 조금')
- *  · 가장자리 위·왼쪽 얇은 흰 림 1pt만 남긴다. 2027-01-01 12:30 대표님: 물결 위에 막대처럼 걸린 흰 직선이
- *    이상해 보인다 → 직선 두 개는 빼고, 하이라이트 알파 상향은 이 가장자리 림에만 적용(0.30→0.54 · 0.14→0.30).
- *  · 01-01 00:50 에 뺀 '흰 반사 덩어리'·'주기적 빛줄기 스캔'은 다시 넣지 않는다 — 정지한 얇은 선만.
+ * 구슬 본체 탄성 (2027-01-01 — "사람 움직이는 느낌")
+ *  · 누르는 순간 가로로 살짝 퍼지고(1.055) 세로로 쫀득하게 눌렸다(0.90)가
+ *    스프링으로 넘쳐(≈1.05) 안착하는 squash & stretch — 과하지 않게 80ms 눌림 + 한 번의 넘침.
  */
-const ORB_GLINT = { rim: 0.54, rim2: 0.3 } as const;
-/**
- * 구슬 입체감 (2027-01-01 12:30 대표님 "그거 좀 구슬 모양 나오게 하고") —
- *  · 위에서 아래로 사그라지는 상단 돔 광택(gloss) + 아래쪽 둥근 그늘(shade)을 원형 클립 안에 입힌다.
- *  · 직선 막대 없이 둥근 구슬임을 보여 주는 그라데이션만 (PNG 에셋 변경 없음).
- */
-const ORB_SPHERE = { gloss: 0.3, glossMid: 0.08, shade: 0.32, glossLight: 0.85, glossMidLight: 0.18, shadeLight: 0.16 } as const;
+const PRESS_SQUISH_X = 1.055;
+const PRESS_SQUISH_Y = 0.9;
+const PRESS_MS = 80;
+const PRESS_SPRING = { damping: 7.5, stiffness: 240, mass: 0.65 } as const;
 /** × 로 변한 뒤에도 구슬 몸통(물결)을 얼마나 남길지 — 0이면 납작한 ×만 남는다 (04:48 "×도 유리 구슬처럼") */
 const BODY_KEEP = 0.45;
+/** hot 상태에서 유리 베젤·광택이 부드럽게 차분해지는 정도 — 구슬 몸통은 그대로, 빛만 살짝 가라앉는다 */
+const GLASS_CALM = 0.84;
 
 const AnimatedImage = Animated.createAnimatedComponent(Image);
 
@@ -173,6 +187,12 @@ function clamp01(v: number): number {
 function ramp(v: number, a: number, b: number): number {
   'worklet';
   return clamp01((v - a) / (b - a));
+}
+/** 위 끝을 풀어 둔 구간 보간 — 스프링 오버슈트가 scale·길이에 여운으로 남도록 (아래 끝만 0 으로 자른다) */
+function rise(v: number, a: number, b: number): number {
+  'worklet';
+  const t = (v - a) / (b - a);
+  return t < 0 ? 0 : t;
 }
 function mix(a: number, b: number, t: number): number {
   'worklet';
@@ -196,18 +216,23 @@ export function OrbDockButton({
   const styles = useThemedStyles(makeStyles);
   // 스킨 버전을 인자로 넘겨 계산한다 — React Compiler 메모와 무관하게 스킨이 바뀌면 다시 칠한다
   const skin = getThemeSkin();
-  const light = skin === 'white-lime';
   const tone = toneFor(skin, themeVersion);
   const art = skin === 'white-lime' ? ORB_ART.light : ORB_ART.dark;
 
-  // 호흡(글로우)·물결 두 겹·물줄기 모핑·탭 눌림 — 모두 transform/opacity 만 움직인다
+  // 호흡(글로우)·물결 두 겹·두 획 스프링·탭 눌림 — 모두 transform/opacity 만 움직인다
   const breath = useSharedValue(0.55);
   const waveA = useSharedValue(0);
   const waveB = useSharedValue(0);
-  /** 물결 → × 변신 진행률 (0 물결 · 1 ×) */
-  const morph = useSharedValue(0);
-  /** 탭 순간 구슬 눌림 (1 보통 · 0.92 눌림) */
-  const squish = useSharedValue(1);
+  /** 첫 번째 획(앞 물줄기 +45°) 진행률 — 0 물결 · 1 × */
+  const morphA = useSharedValue(0);
+  /** 두 번째 획(뒤 물줄기 −45°) 진행률 — 열림 때 60ms 늦게 따라붙는다 */
+  const morphB = useSharedValue(0);
+  /** 구슬 본체 탄성 — 누르면 가로로 퍼지고(scaleX) 세로로 눌린다(scaleY) */
+  const squishX = useSharedValue(1);
+  const squishY = useSharedValue(1);
+  /** 직전 hot — 첫 마운트(null)는 hot=true 면 열림 스프링으로, hot=false 면 0→0(무동작)으로 흐른다.
+   *  메뉴(Modal)가 새로 띄우는 OrbDockButton 은 hot=true 로 마운트되므로 × 변신이 그대로 보여야 한다. */
+  const prevHot = useRef<boolean | null>(null);
 
   useEffect(() => {
     if (reduceMotion) {
@@ -230,7 +255,7 @@ export function OrbDockButton({
     // 앞 물결 — 0→1 전체를 완만한 sin 가속으로 왕복해야 ±12pt 를 온전히 쓴다
     waveA.value = 0;
     waveA.value = withRepeat(withTiming(1, { duration: WAVE_FRONT_MS, easing: Easing.inOut(Easing.sin) }), -1, true);
-    // 뒤 물결 — 반대 방향(좌우 반전)으로 5.3초 주기로 더 느리게 (앞과 겹치지 않는 박자)
+    // 뒤 물결 — 반대 방향(좌우 반전)으로 3.8초 주기로 더 느리게 (앞과 겹치지 않는 박자)
     waveB.value = 0;
     waveB.value = withRepeat(withTiming(1, { duration: WAVE_BACK_MS, easing: Easing.inOut(Easing.sin) }), -1, true);
     return () => {
@@ -240,73 +265,99 @@ export function OrbDockButton({
     };
   }, [reduceMotion, breath, waveA, waveB]);
 
-  // hot — 두 물줄기가 ±45° 로 기울며 × 가 되고, 닫으면 역순으로 물결이 다시 차오른다
+  // hot — 탄성 스프링 + 엇박자: 열림은 첫 획 먼저 → 60ms 뒤 두 번째 획, 닫힘은 역순으로 물결이 다시 차오른다
   useEffect(() => {
     if (reduceMotion) {
-      cancelAnimation(morph);
-      morph.value = hot ? 1 : 0;
+      cancelAnimation(morphA);
+      cancelAnimation(morphB);
+      cancelAnimation(squishX);
+      cancelAnimation(squishY);
+      morphA.value = hot ? 1 : 0;
+      morphB.value = hot ? 1 : 0;
+      squishX.value = 1;
+      squishY.value = 1;
+      prevHot.current = hot;
       return;
     }
+    const changed = prevHot.current !== hot;
+    prevHot.current = hot;
+    if (!changed) return;
+    // 첫 마운트가 hot=true(메뉴의 오브)면 0→1 열림 스프링, hot=false(도크의 오브)면 0→0 무동작
     if (hot) {
-      morph.value = withTiming(1, { duration: MORPH_MS, easing: Easing.inOut(Easing.sin) });
+      morphA.value = withSpring(1, STROKE_SPRING);
+      morphB.value = withDelay(STROKE_STAGGER_MS, withSpring(1, STROKE_SPRING));
     } else {
-      morph.value = withTiming(0, { duration: MORPH_CLOSE_MS, easing: Easing.out(Easing.sin) });
+      morphB.value = withSpring(0, STROKE_SPRING);
+      morphA.value = withDelay(STROKE_STAGGER_MS, withSpring(0, STROKE_SPRING));
     }
     return () => {
-      cancelAnimation(morph);
+      cancelAnimation(morphA);
+      cancelAnimation(morphB);
     };
-  }, [hot, reduceMotion, morph]);
+  }, [hot, reduceMotion, morphA, morphB, squishX, squishY]);
 
-  /** 탭 순간 구슬이 살짝 눌렸다(0.92) 스프링으로 탄성 있게 돌아온다 */
+  /** 탭 순간 구슬이 살짝 퍼지며 눌렸다(가로 1.055 · 세로 0.90) 스프링으로 탄성 있게 돌아온다 */
   const pressSquish = () => {
     if (reduceMotion) return;
-    cancelAnimation(squish);
-    squish.value = withSequence(
-      withTiming(PRESS_SQUISH, { duration: 80, easing: Easing.out(Easing.quad) }),
-      withSpring(1, { damping: 10, stiffness: 220, mass: 0.6 }),
+    cancelAnimation(squishX);
+    cancelAnimation(squishY);
+    squishX.value = withSequence(
+      withTiming(PRESS_SQUISH_X, { duration: PRESS_MS, easing: Easing.out(Easing.quad) }),
+      withSpring(1, PRESS_SPRING),
+    );
+    squishY.value = withSequence(
+      withTiming(PRESS_SQUISH_Y, { duration: PRESS_MS, easing: Easing.out(Easing.quad) }),
+      withSpring(1, PRESS_SPRING),
     );
   };
 
   const orbScaleStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: squish.value }],
+    transform: [{ scaleX: squishX.value }, { scaleY: squishY.value }],
   }));
   const haloStyle = useAnimatedStyle(() => ({
     opacity: (hot ? 1 : breath.value) as number,
     transform: [{ scale: hot ? 1.08 : 0.94 + breath.value * 0.10 }],
   }));
-  // 본체 물결 — morph 가 커지면 아래 액체가 잦아들며 살짝 기울어 물줄기에게 자리를 내준다
+  // 유리 베젤 — × 로 변하면 구슬 몸통은 그대로 두고 빛만 살짝 차분해진다
+  const glassStyle = useAnimatedStyle(() => ({
+    opacity: mix(1, GLASS_CALM, ramp(clamp01(morphB.value), BODY_FADE_FROM, BODY_FADE_TO)),
+  }));
+  // 본체 물결 — 열릴 때 잦아들며 미세하게 가라앉고(translateY), 닫히면 스프링으로 다시 차오른다
   const waveFrontStyle = useAnimatedStyle(() => {
-    const m = morph.value;
+    const m = morphA.value;
     // × 상태에서도 구슬 몸통의 물결을 BODY_KEEP 만큼 남긴다 — 납작한 ×가 아니라 유리 구슬 안의 ×
     const bodyFade = 1 - (1 - BODY_KEEP) * ramp(m, BODY_FADE_FROM, BODY_FADE_TO);
+    const settle = ramp(m, BODY_FADE_FROM, BODY_FADE_TO);
     return {
       opacity: bodyFade * mix(0.8, 1, waveA.value),
       transform: [
         { translateX: mix(-WAVE_FRONT_X, WAVE_FRONT_X, waveA.value) },
-        { translateY: mix(WAVE_FRONT_Y, -WAVE_FRONT_Y, waveA.value) },
-        { rotate: `${mix(-WAVE_FRONT_ROT, WAVE_FRONT_ROT, waveA.value) + 10 * Math.pow(ramp(m, 0, BODY_FADE_TO), 1.3)}deg` },
+        { translateY: mix(WAVE_FRONT_Y, -WAVE_FRONT_Y, waveA.value) + WAVE_SETTLE_Y * settle },
+        { rotate: `${mix(-WAVE_FRONT_ROT, WAVE_FRONT_ROT, waveA.value) + 10 * Math.pow(settle, 1.3)}deg` },
       ],
     };
   });
   const waveBackStyle = useAnimatedStyle(() => {
-    const m = morph.value;
+    const m = morphB.value;
     const bodyFade = 1 - (1 - BODY_KEEP) * ramp(m, BODY_FADE_FROM, BODY_FADE_TO);
+    const settle = ramp(m, BODY_FADE_FROM, BODY_FADE_TO);
     return {
       opacity: bodyFade * mix(0.8, 1, waveB.value),
       transform: [
         { translateX: mix(WAVE_BACK_X, -WAVE_BACK_X, waveB.value) },
-        { translateY: mix(-WAVE_BACK_Y, WAVE_BACK_Y, waveB.value) },
+        { translateY: mix(-WAVE_BACK_Y, WAVE_BACK_Y, waveB.value) + WAVE_SETTLE_Y * settle },
         { scaleX: -1 },
-        { rotate: `${mix(WAVE_BACK_ROT, -WAVE_BACK_ROT, waveB.value) - 10 * Math.pow(ramp(m, 0, BODY_FADE_TO), 1.3)}deg` },
+        { rotate: `${mix(WAVE_BACK_ROT, -WAVE_BACK_ROT, waveB.value) - 10 * Math.pow(settle, 1.3)}deg` },
       ],
     };
   });
-  // 앞 물줄기 — 물결 마루가 떨어져 나와 +45° 로 기울며 한가운데로 모이고 가늘어진다
+  // 앞 물줄기 — 첫 획. 물결 마루가 떨어져 나와 +45° 로 기울며 한가운데로 모이고 가늘어진다 (스프링 오버슈트 = 수학 여운)
   const frontStreamStyle = useAnimatedStyle(() => {
-    const m = morph.value;
-    const p = clamp01(m);
+    const raw = morphA.value;
+    const p = clamp01(raw);
+    const pe = Math.max(0, Math.min(raw, STROKE_OVER_MAX));
     const amb = Math.pow(1 - p, 2.2);
-    const rot = mix(-WAVE_FRONT_ROT, WAVE_FRONT_ROT, waveA.value) * amb + X_TILT * Math.pow(p, 0.72);
+    const rot = mix(-WAVE_FRONT_ROT, WAVE_FRONT_ROT, waveA.value) * amb + X_TILT * Math.pow(pe, 0.72);
     const sx = mix(1, X_RIB_SX, Math.pow(p, 1.05));
     const sy = mix(1, X_RIB_SY, Math.pow(p, 0.95));
     const rad = (rot * Math.PI) / 180;
@@ -315,18 +366,19 @@ export function OrbDockButton({
     const tx = mix(-WAVE_FRONT_X, WAVE_FRONT_X, waveA.value) * amb + Math.sin(rad) * corr;
     const ty = mix(WAVE_FRONT_Y, -WAVE_FRONT_Y, waveA.value) * amb - Math.cos(rad) * corr;
     const opacity =
-      ramp(m, STREAM_IN_FROM, STREAM_IN_TO) * (1 - ramp(m, STREAM_OUT_FROM, STREAM_OUT_TO)) * mix(0.84, 1, waveA.value);
+      ramp(p, STREAM_IN_FROM, STREAM_IN_TO) * (1 - ramp(p, STREAM_OUT_FROM, STREAM_OUT_TO)) * mix(0.84, 1, waveA.value);
     return {
       opacity,
       transform: [{ translateX: tx }, { translateY: ty }, { rotate: `${rot}deg` }, { scaleX: sx }, { scaleY: sy }],
     };
   });
-  // 뒤 물줄기 — 6% 늦게 출발해 앞 물줄기와 맞물려 흐르고, 반대(-45°)로 기울어 × 의 다른 획이 된다
+  // 뒤 물줄기 — 두 번째 획. 첫 획보다 60ms 늦게 출발해 맞물려 흐르고, 반대(−45°)로 기울어 × 의 다른 획이 된다
   const backStreamStyle = useAnimatedStyle(() => {
-    const m = morph.value;
-    const p = ramp(m, BACK_STREAM_DELAY, 1);
+    const raw = morphB.value;
+    const p = clamp01(raw);
+    const pe = Math.max(0, Math.min(raw, STROKE_OVER_MAX));
     const amb = Math.pow(1 - p, 2.2);
-    const rot = mix(WAVE_BACK_ROT, -WAVE_BACK_ROT, waveB.value) * amb - X_TILT * Math.pow(p, 0.72);
+    const rot = mix(WAVE_BACK_ROT, -WAVE_BACK_ROT, waveB.value) * amb - X_TILT * Math.pow(pe, 0.72);
     const sx = mix(1, X_RIB_SX, Math.pow(p, 1.05));
     const sy = mix(1, X_RIB_SY, Math.pow(p, 0.95));
     const rad = (rot * Math.PI) / 180;
@@ -334,7 +386,7 @@ export function OrbDockButton({
     const tx = mix(WAVE_BACK_X, -WAVE_BACK_X, waveB.value) * amb + Math.sin(rad) * corr;
     const ty = mix(-WAVE_BACK_Y, WAVE_BACK_Y, waveB.value) * amb - Math.cos(rad) * corr;
     const opacity =
-      ramp(m, STREAM_IN_FROM, STREAM_IN_TO) * (1 - ramp(m, STREAM_OUT_FROM, STREAM_OUT_TO)) * mix(0.84, 1, waveB.value);
+      ramp(p, STREAM_IN_FROM, STREAM_IN_TO) * (1 - ramp(p, STREAM_OUT_FROM, STREAM_OUT_TO)) * mix(0.84, 1, waveB.value);
     return {
       opacity,
       transform: [
@@ -346,23 +398,34 @@ export function OrbDockButton({
       ],
     };
   });
-  // 가운데 × — 물줄기가 만든 형태 위로 얇은 두 선이 크로스페이드로 인계한다 (±45° 고정)
-  const xWrapStyle = useAnimatedStyle(() => {
-    const m = morph.value;
-    const barsIn = ramp(m, X_BARS_IN_FROM, X_BARS_IN_TO);
+  // 가운데 × 받침 원 — 두 번째 획이 도착할 때 맞춰 늦게 떠오른다
+  const xDiscStyle = useAnimatedStyle(() => {
+    const m = clamp01(morphB.value);
+    const barsIn = Math.min(rise(morphB.value, X_BARS_IN_FROM, X_BARS_IN_TO), STROKE_OVER_MAX);
     return {
       opacity: ramp(m, X_DISC_IN_FROM, 1),
       transform: [{ scale: mix(0.9, 1, barsIn) }],
     };
   });
-  const xBarAStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: '45deg' }, { scaleX: mix(0.8, 1, ramp(morph.value, X_BARS_IN_FROM, X_BARS_IN_TO)) }],
-  }));
-  const xBarBStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: '-45deg' }, { scaleX: mix(0.8, 1, ramp(morph.value, X_BARS_IN_FROM, X_BARS_IN_TO)) }],
-  }));
+  // × 두 선 — 각자 자기 획의 스프링을 따라 차례로 펴지며 안착한다 (±45° 고정)
+  const xBarAStyle = useAnimatedStyle(() => {
+    const raw = morphA.value;
+    const barsIn = Math.min(rise(raw, X_BARS_IN_FROM, X_BARS_IN_TO), STROKE_OVER_MAX);
+    return {
+      opacity: ramp(clamp01(raw), X_BARS_IN_FROM, X_BARS_IN_TO),
+      transform: [{ rotate: '45deg' }, { scaleX: mix(0.78, 1, barsIn) }],
+    };
+  });
+  const xBarBStyle = useAnimatedStyle(() => {
+    const raw = morphB.value;
+    const barsIn = Math.min(rise(raw, X_BARS_IN_FROM, X_BARS_IN_TO), STROKE_OVER_MAX);
+    return {
+      opacity: ramp(clamp01(raw), X_BARS_IN_FROM, X_BARS_IN_TO),
+      transform: [{ rotate: '-45deg' }, { scaleX: mix(0.78, 1, barsIn) }],
+    };
+  });
   const xGlowStyle = useAnimatedStyle(() => {
-    const barsIn = ramp(morph.value, X_BARS_IN_FROM, X_BARS_IN_TO);
+    const barsIn = ramp(clamp01(morphB.value), X_BARS_IN_FROM, X_BARS_IN_TO);
     return {
       opacity: barsIn * 0.5,
       transform: [{ scale: mix(0.55, 1, barsIn) }],
@@ -388,52 +451,33 @@ export function OrbDockButton({
         accessibilityLabel={hot ? '빠른 실행 메뉴 닫기' : '빠른 실행 메뉴 열기'}
         accessibilityState={{ expanded: hot }}
         hitSlop={10}>
-        {/* 담백한 스모크 유리 구슬 — 원형 클립 안에서 PNG 두 겹이 출렁이고, 누르면 물줄기 두 개가 × 로 맞물린다 */}
+        {/* 담백한 스모크 유리 구슬 — 원형 클립 안에서 유리 베젤·물결이 겹치고, 누르면 두 획이 엇박자 스프링으로 × 가 된다 */}
         <Animated.View style={[styles.orb, { backgroundColor: tone.backdrop }, orbScaleStyle]}>
           <Image source={art.base} style={styles.base} resizeMode="cover" pointerEvents="none" />
+          {/* 물결 뒤 유리 볼륨 — 안쪽 아래 깊이 그늘 · 안쪽 벽 두께 · 위좌측 산란광 */}
+          <AnimatedImage source={art.glassBack} style={[styles.glass, glassStyle]} resizeMode="cover" pointerEvents="none" />
           {/* 뒤 물결 — 한 톤 깊은 반투명 라임 파도, 좌우 반전해 앞 물결과 반대 위상으로 흔들린다 */}
           <AnimatedImage source={art.back} style={[styles.wave, waveBackStyle]} resizeMode="stretch" pointerEvents="none" />
           {/* 앞 물결 — 맑고 밝은 반투명 클리어 라임 파도가 좌우로 크게 출렁이며 뒤 파도와 겹쳐 깊이감을 만든다 */}
           <AnimatedImage source={art.wave} style={[styles.wave, waveFrontStyle]} resizeMode="stretch" pointerEvents="none" />
-          {/* 뒤 물줄기 — 물결 마루가 떨어져 나와 −45° 로 기울며 × 의 한 획이 된다 */}
+          {/* 뒤 물줄기 — 물결 마루가 떨어져 나와 −45° 로 기울며 × 의 두 번째 획이 된다 (60ms 늦게 출발) */}
           <AnimatedImage source={art.streamBack} style={[styles.wave, backStreamStyle]} resizeMode="stretch" pointerEvents="none" />
-          {/* 앞 물줄기 — +45° 로 기울며 뒤 물줄기와 한가운데에서 맞물려 × 가 된다 */}
+          {/* 앞 물줄기 — +45° 로 기울며 뒤 물줄기와 한가운데에서 맞물려 × 가 된다 (첫 번째 획) */}
           <AnimatedImage source={art.stream} style={[styles.wave, frontStreamStyle]} resizeMode="stretch" pointerEvents="none" />
-          {/* 구슬 입체감 — 상단 돔 광택(위→아래로 사그라짐) + 아래쪽 둥근 그늘 (물결 위 직선 막대 없음) */}
-          <LinearGradient
-            pointerEvents="none"
-            colors={
-              light
-                ? [`rgba(255,255,255,${ORB_SPHERE.glossLight})`, `rgba(255,255,255,${ORB_SPHERE.glossMidLight})`, 'rgba(255,255,255,0)']
-                : [`rgba(255,255,255,${ORB_SPHERE.gloss})`, `rgba(255,255,255,${ORB_SPHERE.glossMid})`, 'rgba(255,255,255,0)']
-            }
-            locations={[0, 0.34, 0.64]}
-            start={{ x: 0.5, y: 0 }}
-            end={{ x: 0.5, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-          <LinearGradient
-            pointerEvents="none"
-            colors={
-              light
-                ? ['rgba(74,92,0,0)', `rgba(74,92,0,${ORB_SPHERE.shadeLight})`]
-                : ['rgba(0,0,0,0)', `rgba(0,0,0,${ORB_SPHERE.shade})`]
-            }
-            locations={[0.52, 1]}
-            start={{ x: 0.5, y: 0 }}
-            end={{ x: 0.5, y: 1 }}
-            style={StyleSheet.absoluteFill}
-          />
-          {/* 가장자리 위·왼쪽 얇은 흰 림 — 유리 구슬 테두리 빛 (정지 · × 상태에서도 그대로) */}
-          <View pointerEvents="none" style={styles.glintRim} />
+          {/* 물결 앞 유리 굴절 베젤 — 두께 있는 유리 벽 · 프레넬 림 · 안쪽 베젤 반사선 · 아래 굴절 · 위좌측 곡면 광택 */}
+          <AnimatedImage source={art.glassFront} style={[styles.glass, glassStyle]} resizeMode="cover" pointerEvents="none" />
           {/* hot — 물줄기가 만든 × 위로 얇고 정밀한 라임 × 두 선이 자연스럽게 인계한다 */}
           <Animated.View pointerEvents="none" style={[styles.xGlow, xGlowStyle]}>
             <Image source={art.halo} style={styles.xGlowImg} resizeMode="contain" pointerEvents="none" />
           </Animated.View>
-          <Animated.View testID="orb-close-x" pointerEvents="none" style={[styles.xWrap, xWrapStyle, { backgroundColor: tone.xDisc, borderColor: tone.xDiscBorder }]}>
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.xDisc, { backgroundColor: tone.xDisc, borderColor: tone.xDiscBorder }, xDiscStyle]}
+          />
+          <View testID="orb-close-x" pointerEvents="none" style={styles.xBars}>
             <Animated.View style={[styles.xBar, { backgroundColor: tone.x, shadowColor: tone.xGlow }, xBarAStyle]} />
             <Animated.View style={[styles.xBar, { backgroundColor: tone.x, shadowColor: tone.xGlow }, xBarBStyle]} />
-          </Animated.View>
+          </View>
         </Animated.View>
       </Pressable>
     </View>
@@ -485,6 +529,14 @@ const makeStyles = () =>
       width: ORB_METRICS.size,
       height: ORB_METRICS.size,
     },
+    /** 물결 앞·뒤 유리 베젤 PNG — 구슬과 같은 62pt 원 안에 꽉 채운다 */
+    glass: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      width: ORB_METRICS.size,
+      height: ORB_METRICS.size,
+    },
     /** 앞·뒤 물결·물줄기 레이어 — 구슬보다 1.5배 큰 정사각형을 가운데 맞춰 겹친다 */
     wave: {
       position: 'absolute',
@@ -492,19 +544,6 @@ const makeStyles = () =>
       top: -(ORB_METRICS.size * WAVE_OVER),
       width: ORB_METRICS.size * WAVE_SCALE,
       height: ORB_METRICS.size * WAVE_SCALE,
-    },
-    /** 가장자리 위·왼쪽에 가늘게 걸린 흰 림 (정지 — 2027-01-01 12:30 알파 상향) */
-    glintRim: {
-      position: 'absolute',
-      left: 1.5,
-      top: 1.5,
-      width: ORB_METRICS.size - 3,
-      height: ORB_METRICS.size - 3,
-      borderRadius: (ORB_METRICS.size - 3) / 2,
-      borderWidth: 1,
-      borderColor: 'transparent',
-      borderTopColor: `rgba(255,255,255,${ORB_GLINT.rim})`,
-      borderLeftColor: `rgba(255,255,255,${ORB_GLINT.rim2})`,
     },
     /** × 닫기 표식 뒤 라임 번짐 (방사형 halo PNG 를 작게) */
     xGlow: {
@@ -520,8 +559,8 @@ const makeStyles = () =>
       width: 46,
       height: 46,
     },
-    /** 가운데 × — 어두운 받침 원 위에서 얇은 두 선이 ±45° 로 교차한다 */
-    xWrap: {
+    /** 가운데 × 받침 원 — 어두운 받침 위에서 얇은 두 선이 ±45° 로 교차한다 */
+    xDisc: {
       position: 'absolute',
       left: (ORB_METRICS.size - 34) / 2,
       top: (ORB_METRICS.size - 34) / 2,
@@ -529,6 +568,14 @@ const makeStyles = () =>
       height: 34,
       borderRadius: 99,
       borderWidth: 1,
+    },
+    /** × 두 선의 그릇 — 각 선은 자기 획(morphA/morphB)을 따라 따로 나타난다 */
+    xBars: {
+      position: 'absolute',
+      left: (ORB_METRICS.size - 34) / 2,
+      top: (ORB_METRICS.size - 34) / 2,
+      width: 34,
+      height: 34,
       alignItems: 'center',
       justifyContent: 'center',
     },
