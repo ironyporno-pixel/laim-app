@@ -17,6 +17,7 @@ import {
   ORB_MENU_METRICS,
   ORB_MENU_MOTION,
   ORB_QUICK_ACTIONS,
+  ORB_SHOP_KEY,
   orbMenuBottom,
   orbMenuSearchDelayMs,
   orbRowDelayMs,
@@ -30,7 +31,8 @@ import { colors, useThemedStyles } from '@/theme/tokens';
  *  · 차분하고 절제된 다크 유리 카드(화이트 라임 스킨은 밝은 프로스티드 글래스), 1px 유리 테두리,
  *    행별 개별 박스·섹션 헤더·서브텍스트·화살표 없이 여백만으로 나눈다.
  *  · 맨 위(가로 꽉 참, X 버튼 없음): `✨ 무엇이든 말하거나 검색...  [🎤 AI]` — 누르면 기존 HomeCommandSheet.
- *  · 아래 3줄(비대칭 에디토리얼 — 큰 제목 왼쪽 21px bold · 얇은 라임 선 아이콘 오른쪽):
+ *  · 아래 4줄(비대칭 에디토리얼 — 큰 제목 왼쪽 21px bold · 얇은 라임 선 아이콘 오른쪽):
+ *      자재 편집샵 [NEW] ─── bag-handle-outline (2027-01-02 대표님 "라임 오브에 붙히자" — 맨 위 첫 줄) ·
  *      도구 ─── construct-outline · 커뮤니티 ─── people-outline · 현장노트 ─── document-text-outline
  *  · 펼침: 오브 위에서 유리 판이 솟아오르며(opacity+translateY+scale) 아래 줄부터 위로
  *      `현장노트 → 커뮤니티 → 도구 → 검색창` 45ms 간격으로 우아하게 안착, 닫힘은 부드럽게 접힌다.
@@ -120,6 +122,8 @@ function QuickRow({
   const styles = useThemedStyles(makeStyles);
   const action = ORB_QUICK_ACTIONS[index];
   const rowStyle = useStaggerIn(open, reduceMotion, orbRowDelayMs(index));
+  /** 맨 위 「자재 편집샵」 줄 — 새로 붙인 입구라 라임 글씨 + NEW 메달로 한눈에 띄게 */
+  const isShop = action.key === ORB_SHOP_KEY;
 
   return (
     <Animated.View style={rowStyle}>
@@ -130,9 +134,16 @@ function QuickRow({
         style={styles.row}
         accessibilityRole="button"
         accessibilityLabel={action.label}>
-        <Text style={styles.rowLabel} numberOfLines={1}>
-          {action.label}
-        </Text>
+        <View style={styles.rowLeft}>
+          <Text style={[styles.rowLabel, isShop && styles.rowLabelShop]} numberOfLines={1}>
+            {action.label}
+          </Text>
+          {isShop ? (
+            <View style={styles.shopBadge}>
+              <Text style={styles.shopBadgeText}>NEW</Text>
+            </View>
+          ) : null}
+        </View>
         <Ionicons name={action.icon} size={ORB_MENU_METRICS.rowIconGlyph} color={colors.limeInk} />
       </PressableScale>
     </Animated.View>
@@ -390,12 +401,37 @@ const makeStyles = () => {
       justifyContent: 'space-between',
       paddingHorizontal: 12,
     },
+    rowLeft: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
     rowLabel: {
       fontSize: 21,
       lineHeight: 27,
       fontWeight: '800',
       letterSpacing: -0.5,
       color: colors.ink,
+    },
+    /** 「자재 편집샵」 — 글씨용 라임(밝은 스킨은 진한 라임, 다크 스킨은 애시드 라임)으로 눈에 띄게 */
+    rowLabelShop: {
+      color: colors.limeInk,
+    },
+    shopBadge: {
+      paddingHorizontal: 7,
+      height: 20,
+      borderRadius: 10,
+      justifyContent: 'center',
+      backgroundColor: colors.lime,
+    },
+    shopBadgeText: {
+      fontSize: 10.5,
+      lineHeight: 14,
+      fontWeight: '800',
+      letterSpacing: 0.6,
+      color: colors.onLime,
     },
   });
 };

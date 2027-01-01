@@ -1,0 +1,170 @@
+/**
+ * 라임 자재 편집샵 — 앱 「내 주문」에 남는 주문/견적 요청 기록 (2027-01-02)
+ *
+ *  · 자재 편집샵은 웹(https://laim.co.kr/shop/)이고, 앱은 오브 퀵 메뉴 · 마이 「내 주문」에서 연다.
+ *  · 앱 안 브라우저(openAuthSessionAsync)로 열고 `?return=laim://shop-return` 을 붙인다 —
+ *    주문/견적 요청을 접수한 웹 화면이 「라임 앱으로 돌아가 내 주문에 저장」을 누르면
+ *    `laim://shop-return?orderNo=LM-…` 로 돌아오고, 앱이 이 번호로 요청을 조회해 저장한다.
+ *  · 저장은 기기 안 AsyncStorage(`laim:shop:orders:v1`)에만 한다 (서버에 내 주문 목록 API 없음 —
+ *    주문번호로 한 건씩만 조회: GET /api/shop/orders?orderNo=). 다른 사람의 주문은 볼 수 없다.
+ *  · 가격은 모두 참고가(예시) · 실제 결제 없음.
+ *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/shopOrders.test.mjs`.
+ */
+
+export const SHOP_ORDERS_KEY = 'laim:shop:orders:v1';
+/** 자재 편집샵 주소 */
+export const SHOP_URL = 'https://laim.co.kr/shop/';
+/** 앱으로 돌아오는 딥링크 (app.json scheme: laim) */
+export const SHOP_RETURN_URL = 'laim://shop-return';
+/** 앱 브라우저로 열 때 붙이는 주소 — 주문을 마치면 앱으로 돌아와 내 주문에 저장한다 */
+export const SHOP_OPEN_URL = `${SHOP_URL}?return=${encodeURIComponent(SHOP_RETURN_URL)}`;
+
+export const SHOP_ORDER_NO_RE = /^LM-\d{8}-[A-HJ-NP-Z2-9]{4}$/;
+export const SHOP_ORDER_STATUS_LABEL = '접수됨 · 확정 견적 안내 예정';
+export const SHOP_ORDER_STATUS_TEXT = '접수됨';
+export const SHOP_MAX_RECORDS = 40;
+
+export interface ShopOrderItem {
+  brand: string;
+  name: string;
+  qty: number;
+}
+
+export interface ShopOrderRecord {
+  /** LM-YYYYMMDD-XXXX */
+  orderNo: string;
+  /** 접수 시각 (epoch ms) */
+  createdAt: number;
+  /** requested */
+  status: string;
+  /** '접수됨 · 확정 견적 안내 예정' */
+  statusLabel: string;
+  /** 총 수량 */
+  itemCount: number;
+  /** 품목 수 */
+  lineCount: number;
+  /** 참고가 합계 (원) */
+  subtotalKrw: number;
+  items: ShopOrderItem[];
+}
+
+export function isShopOrderNo(v: unknown): v is string {
+  return typeof v === 'string' && SHOP_ORDER_NO_RE.test(v);
+}
+
+function str(v: unknown, max = 120): string {
+  return String(v == null ? '' : v).trim().slice(0, max);
+}
+function int(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+/** API 응답(요약) → 앱 기록. 형식이 틀리면 null */
+export function shopOrderFromApi(raw: unknown): ShopOrderRecord | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const orderNo = str(o.orderNo ?? o.order_no, 40).toUpperCase();
+  if (!isShopOrderNo(orderNo)) return null;
+  const rawItems = Array.isArray(o.items) ? (o.items as unknown[]) : [];
+  const items: ShopOrderItem[] = rawItems.slice(0, 40).map((it) => {
+    const i = it && typeof it === 'object' ? (it as Record<string, unknown>) : {};
+    return { brand: str(i.brand, 40), name: str(i.name, 120), qty: int(i.qty) };
+  }).filter((i) => i.name.length > 0 && i.qty > 0);
+  const itemCount = int(o.itemCount) || items.reduce((s, i) => s + i.qty, 0);
+  return {
+    orderNo,
+    createdAt: int(o.createdAt) || Date.now(),
+    status: str(o.status, 24) || 'requested',
+    statusLabel: str(o.statusLabel, 60) || SHOP_ORDER_STATUS_LABEL,
+    itemCount,
+    lineCount: int(o.lineCount) || items.length,
+    subtotalKrw: int(o.subtotalKrw),
+    items,
+  };
+}
+
+/** POST /api/shop/orders 응답 { orderNo, createdAt, status, statusLabel, summary } → 앱 기록 */
+export function shopOrderFromSubmitResponse(raw: unknown): ShopOrderRecord | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const summary = r.summary && typeof r.summary === 'object' ? (r.summary as Record<string, unknown>) : {};
+  return shopOrderFromApi({
+    orderNo: r.orderNo,
+    createdAt: r.createdAt,
+    status: r.status,
+    statusLabel: r.statusLabel,
+    items: summary.items,
+    itemCount: summary.itemCount,
+    lineCount: summary.lineCount,
+    subtotalKrw: summary.subtotalKrw,
+  });
+}
+
+/** `laim://shop-return?orderNo=LM-…` 에서 주문번호 꺼내기 — 딥링크가 아니거나 번호가 없으면 null */
+export function shopReturnOrderNo(url: string | null | undefined): string | null {
+  const s = String(url ?? '');
+  if (!s.startsWith(SHOP_RETURN_URL)) return null;
+  const q = s.indexOf('?');
+  if (q < 0) return null;
+  const m = /(?:^|&)orderNo=([^&#]+)/.exec(s.slice(q + 1));
+  if (!m) return null;
+  let no = m[1];
+  try { no = decodeURIComponent(no); } catch { /* 그대로 */ }
+  const up = no.trim().toUpperCase();
+  return isShopOrderNo(up) ? up : null;
+}
+
+/** AsyncStorage 에서 읽은 문자열 → 기록 목록 (망가진 값은 조용히 버린다 · 최신순 · 중복 주문번호 제거) */
+export function parseShopOrders(raw: string | null | undefined): ShopOrderRecord[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return []; }
+  if (!Array.isArray(parsed)) return [];
+  const seen = new Set<string>();
+  const out: ShopOrderRecord[] = [];
+  for (const item of parsed) {
+    const rec = shopOrderFromApi(item);
+    if (!rec || seen.has(rec.orderNo)) continue;
+    seen.add(rec.orderNo);
+    out.push(rec);
+    if (out.length >= SHOP_MAX_RECORDS) break;
+  }
+  return out.sort((a, b) => b.createdAt - a.createdAt);
+}
+
+export function serializeShopOrders(list: ShopOrderRecord[]): string {
+  return JSON.stringify(list.slice(0, SHOP_MAX_RECORDS));
+}
+
+/** 새 기록을 맨 앞에 넣거나(같은 주문번호면 교체) 최신순으로 정리 */
+export function upsertShopOrder(list: ShopOrderRecord[], rec: ShopOrderRecord): ShopOrderRecord[] {
+  const rest = (list || []).filter((o) => o && o.orderNo !== rec.orderNo);
+  return [rec, ...rest].sort((a, b) => b.createdAt - a.createdAt).slice(0, SHOP_MAX_RECORDS);
+}
+
+export function wonText(n: number): string {
+  return '₩' + Math.round(Number(n) || 0).toLocaleString('ko-KR');
+}
+
+/** '2027.01.02 00:45' (기기 현지 시간) */
+export function shopOrderDateText(ts: number): string {
+  const d = new Date(Number(ts) || 0);
+  if (Number.isNaN(d.getTime()) || !ts) return '';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/** '가구 손잡이 — 아키텍처 바 풀 192 외 2종 · 수량 3개' */
+export function shopOrderSummaryText(rec: ShopOrderRecord): string {
+  const first = rec.items[0]?.name || '주문/견적 요청';
+  const more = rec.items.length > 1 ? ` 외 ${rec.items.length - 1}종` : '';
+  const qty = rec.itemCount > 0 ? ` · 수량 ${rec.itemCount}개` : '';
+  return `${first}${more}${qty}`;
+}
+
+/** 마이 「내 주문」 타일 부제 — 기록이 있으면 '2건 · 견적 요청', 없으면 '주문 · 견적 요청' */
+export function shopOrderTileSub(count: number): string {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  return n > 0 ? `${n}건 · 견적 요청` : '주문 · 견적 요청';
+}

@@ -7,10 +7,14 @@ import { LoginSheet } from './LoginSheet';
 import { MyPanel } from './MyPanel';
 import { NotificationsPanel } from './NotificationsPanel';
 import { SettingsSheet } from './SettingsSheet';
+import { ShopOrdersSheet } from './ShopOrdersSheet';
 import { TAB_HEADER_BAR } from './TabTopHeader';
 import { WithdrawSheet } from './WithdrawSheet';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
+import { setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
+import { useApp } from '@/store/AppStore';
+import { openShopInApp } from '@/utils/shop';
 import { getThemeSkin, useThemeVersion } from '@/theme/tokens';
 
 /** 시트가 닫히는 애니메이션(220ms) 뒤에 다음 모달·화면을 연다 */
@@ -33,6 +37,9 @@ export function HeaderOverlayHost() {
   const pathname = usePathname();
   const overlay = useHeaderOverlay();
   const settingsOpen = useSettingsSheetOpen();
+  /** 「내 주문」 시트(자재 편집샵 주문/견적 요청 내역) — 마이 탭 「내 주문」 타일에서 열린다 */
+  const shopOrdersOpen = useShopOrdersOpen();
+  const { notify } = useApp();
   const [loginOpen, setLoginOpen] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
@@ -44,6 +51,7 @@ export function HeaderOverlayHost() {
     if (prevPath.current === pathname) return;
     prevPath.current = pathname;
     setSettingsSheetOpen(false);
+    setShopOrdersOpen(false);
   }, [pathname]);
 
   const afterClose = useCallback((fn: () => void) => {
@@ -96,6 +104,7 @@ export function HeaderOverlayHost() {
           onNavigate={(action) => fromSheet(action)}
           onOpenLogin={() => fromSheet(() => setLoginOpen(true))}
           onOpenSettings={() => fromSheet(() => setSettingsSheetOpen(true))}
+          onOpenOrders={() => fromSheet(() => setShopOrdersOpen(true))}
         />
       </BottomSheet>
 
@@ -112,6 +121,18 @@ export function HeaderOverlayHost() {
       />
 
       {/* 시트 안에서 이어 여는 모달들 */}
+      {/* 「내 주문」 — 자재 편집샵 주문/견적 요청 내역 (2027-01-02). 자재 편집샵 열기는 시트를 내린 뒤 이어서 연다 */}
+      <ShopOrdersSheet
+        key={`shop-orders-${skin}`}
+        onOpenShop={() => {
+          openShopInApp()
+            .then((r) => {
+              if (r.savedOrderNo) notify(`자재 편집샵 요청을 내 주문에 저장했어요 · ${r.savedOrderNo}`);
+            })
+            .catch(() => notify('자재 편집샵을 열 수 없어요. 잠시 후 다시 시도해 주세요.'));
+        }}
+      />
+
       <AlertSheet key={`alert-${skin}`} visible={alertOpen} onClose={() => setAlertOpen(false)} />
       <LoginSheet
         key={`login-${skin}`}

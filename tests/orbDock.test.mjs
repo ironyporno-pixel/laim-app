@@ -17,6 +17,7 @@ import {
   ORB_METRICS,
   ORB_QUICK_ACTIONS,
   ORB_ROUTE_TABS,
+  ORB_SHOP_KEY,
   ORB_WRITE_KEYS,
   TAB_LABELS,
   dockCenterX,
@@ -322,28 +323,30 @@ test('도크 아이콘·글씨·배지 날렵하게 — 아이콘 18 · 라벨 1
   assert.ok(/dockRim: \{[^}]*height: 1,/.test(tab));
 });
 
-test('퀵 액션 3줄 — 도구 · 커뮤니티 · 현장노트 (섹션 헤더 없이 초미니멀 · IMG_5406)', () => {
-  assert.equal(ORB_QUICK_ACTIONS.length, 3);
+test('퀵 액션 4줄 — 맨 위 자재 편집샵(2027-01-02 「라임 오브에 붙히자」) · 도구 · 커뮤니티 · 현장노트 (섹션 헤더 없이 초미니멀 · IMG_5406)', () => {
+  assert.equal(ORB_QUICK_ACTIONS.length, 4);
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.key),
-    ['tools', 'community', 'site'],
+    ['shop', 'tools', 'community', 'site'],
   );
+  assert.equal(ORB_SHOP_KEY, 'shop');
+  assert.equal(ORB_QUICK_ACTIONS[0].key, ORB_SHOP_KEY, '자재 편집샵은 맨 위 첫 줄 — 눈에 띄게');
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.label),
-    ['도구', '커뮤니티', '현장노트'],
+    ['자재 편집샵', '도구', '커뮤니티', '현장노트'],
   );
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.route),
-    ['/(tabs)/tools', '/(tabs)/community', '/site'],
+    ['https://laim.co.kr/shop/', '/(tabs)/tools', '/(tabs)/community', '/site'],
   );
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.sub === undefined),
-    [true, true, true],
+    [true, true, true, true],
     '서브텍스트 없음 — 5번 에디토리얼 큰 제목만',
   );
   assert.deepEqual(
     ORB_QUICK_ACTIONS.map((a) => a.icon),
-    ['construct-outline', 'people-outline', 'document-text-outline'],
+    ['bag-handle-outline', 'construct-outline', 'people-outline', 'document-text-outline'],
   );
   for (const a of ORB_QUICK_ACTIONS) {
     assert.ok(a.icon.length > 0, `${a.key} 아이콘`);
@@ -352,23 +355,24 @@ test('퀵 액션 3줄 — 도구 · 커뮤니티 · 현장노트 (섹션 헤더 
   // 구인 등록·구직글 쓰기는 오브 메뉴에서 빠졌다
   assert.ok(!ORB_QUICK_ACTIONS.some((a) => a.key === 'register' || a.key === 'seeker'));
   assert.ok(!ORB_QUICK_ACTIONS.some((a) => String(a.route).includes('new=1')), '현장노트는 내 현장 목록(/site)으로' );
-  // 체험 모드에서 로그인부터 이어지는 줄은 현장노트 하나
+  // 체험 모드에서 로그인부터 이어지는 줄은 현장노트 하나 — 자재 편집샵은 로그인 없이 열린다
   assert.deepEqual([...ORB_WRITE_KEYS], ['site']);
+  assert.ok(!ORB_WRITE_KEYS.includes('shop'));
 });
 
-test('퀵 액션 모션 — 현장노트 0ms → 커뮤니티 45ms → 도구 90ms → 검색창 135ms (45ms 간격) · 닫힘 120~220ms', () => {
+test('퀵 액션 모션 — 현장노트 0ms → 커뮤니티 45ms → 도구 90ms → 자재 편집샵 135ms → 검색창 180ms (45ms 간격) · 닫힘 120~220ms', () => {
   const n = ORB_QUICK_ACTIONS.length;
   assert.equal(ORB_MENU_MOTION.staggerMs, 45);
   assert.equal(orbRowDelayMs(n - 1), 0);
-  assert.equal(orbRowDelayMs(0), 90);
+  assert.equal(orbRowDelayMs(0), 135);
   for (let i = 0; i < n - 1; i++) {
     assert.ok(orbRowDelayMs(i) - orbRowDelayMs(i + 1) === 45, '위 줄이 아래 줄보다 45ms 늦다');
   }
-  assert.equal(orbMenuSearchDelayMs(), 135, '검색창은 맨 마지막');
+  assert.equal(orbMenuSearchDelayMs(), 180, '검색창은 맨 마지막');
   assert.ok(orbMenuSearchDelayMs() > orbRowDelayMs(0));
   const total = orbMenuTotalMs();
-  assert.ok(total >= 300 && total <= 400, `total ${total}ms`);
-  assert.equal(total, 135 + ORB_MENU_MOTION.durationMs);
+  assert.ok(total >= 300 && total <= 420, `total ${total}ms`);
+  assert.equal(total, 180 + ORB_MENU_MOTION.durationMs);
   assert.ok(ORB_MENU_MOTION.durationMs >= 180 && ORB_MENU_MOTION.durationMs <= 260);
   assert.ok(ORB_MENU_MOTION.fromY > 0 && ORB_MENU_MOTION.fromScale < 1);
   assert.ok(ORB_MENU_MOTION.closeMs >= 120 && ORB_MENU_MOTION.closeMs <= 220);
@@ -377,14 +381,14 @@ test('퀵 액션 모션 — 현장노트 0ms → 커뮤니티 45ms → 도구 90
 test('퀵 액션 메뉴 판 — 390×844 화면에서 헤더 아래·도크 위에 다 들어온다', () => {
   const h = orbMenuPanelHeight();
   assert.ok(h >= ORB_QUICK_ACTIONS.length * ORB_MENU_METRICS.rowHeight, `panel ${h}`);
-  assert.equal(ORB_QUICK_ACTIONS.length, 3);
-  assert.ok(h <= 280, `3줄 컴팩트 카드 ${h}`);
+  assert.equal(ORB_QUICK_ACTIONS.length, 4);
+  assert.ok(h <= 340, `4줄 컴팩트 카드 ${h}`);
   assert.equal(orbMenuFits(844, 34), true);
   assert.equal(orbMenuFits(844, 10), true);
   // 작은 화면(568)에서도 판 자체는 헤더 아래로 들어온다
   assert.equal(orbMenuFits(568, 0), true);
-  // 390×844 기준으로 위에 남는 여유가 100pt 이상 — 헤더·알림에 가리지 않는다
-  assert.ok(844 - 47 - 54 - orbMenuBottom(34) - h >= 100);
+  // 390×844 기준으로 위에 남는 여유가 40pt 이상 — 헤더·알림에 가리지 않는다 (줄 4개 = 판 316pt)
+  assert.ok(844 - 47 - 54 - orbMenuBottom(34) - h >= 40, `여유 ${844 - 47 - 54 - orbMenuBottom(34) - h}`);
 });
 
 test('스크롤 축소 문턱 — 제거됨: 어느 스크롤 위치에서도 compact 로 바뀌지 않는다', () => {
@@ -841,13 +845,13 @@ test('오브 메뉴 맨 위 AI 검색 — 기존 HomeCommandSheet(규칙 파서 
   assert.ok(menu.includes('accessibilityLabel="AI 검색 — 무엇이든 말하거나 검색"'));
   // 검색 바(head)가 줄보다 먼저(맨 위)에 온다
   assert.ok(menu.indexOf('orb-menu-search') < menu.indexOf('ORB_QUICK_ACTIONS.map'));
-  // 3줄 — 도구 · 커뮤니티 · 현장노트
-  assert.equal(ORB_QUICK_ACTIONS.length, 3);
-  assert.deepEqual(ORB_QUICK_ACTIONS.map((a) => a.label), ['도구', '커뮤니티', '현장노트']);
+  // 4줄 — 자재 편집샵 · 도구 · 커뮤니티 · 현장노트 (2027-01-02 맨 위에 자재 편집샵)
+  assert.equal(ORB_QUICK_ACTIONS.length, 4);
+  assert.deepEqual(ORB_QUICK_ACTIONS.map((a) => a.label), ['자재 편집샵', '도구', '커뮤니티', '현장노트']);
   // 검색 바가 메뉴 판 높이에 반영된다
   assert.ok(ORB_MENU_METRICS.searchHeight >= 34 && ORB_MENU_METRICS.searchHeight <= ORB_MENU_METRICS.head);
   const h = orbMenuPanelHeight();
-  assert.ok(h >= ORB_MENU_METRICS.head + 3 * ORB_MENU_METRICS.rowHeight, `panel ${h}`);
+  assert.ok(h >= ORB_MENU_METRICS.head + 4 * ORB_MENU_METRICS.rowHeight, `panel ${h}`);
   assert.equal(orbMenuFits(844, 34), true);
   assert.equal(orbMenuFits(568, 0), true);
   // TabBar — 오브 메뉴 검색 → 메뉴를 닫고 HomeCommandSheet 를 TabBar 레벨에서 띄운다 (어느 탭에서든)

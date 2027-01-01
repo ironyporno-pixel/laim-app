@@ -1,6 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,6 +13,9 @@ import { tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { TempGauge } from '@/components/TempGauge';
 import { LEVELS, levelOf, levelSpec, nextLevelInfo } from '@/domain/levels';
 import { MY_ACTIVITY_TILES, myActivityTileSub } from '@/domain/mySettings';
+import { shopOrderTileSub } from '@/domain/shopOrders';
+import { useShopOrdersOpen } from '@/store/ShopOrdersStore';
+import { loadShopOrders } from '@/utils/shop';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { useLayout } from '@/hooks/useLayout';
 import type { LevelMetrics } from '@/domain/types';
@@ -31,6 +34,8 @@ export interface MyPanelProps {
   onOpenLogin?: () => void;
   /** 프로필 카드를 누르면 「내 프로필 · 설정」 카드를 연다 — 호스트가 오버레이를 닫거나 카드를 여는 걸 감싼다 */
   onOpenSettings?: () => void;
+  /** 「내 주문」 타일을 누르면 자재 편집샵 주문/견적 요청 내역 시트(ShopOrdersSheet)를 연다 — 호스트가 연다 */
+  onOpenOrders?: () => void;
 }
 
 /**
@@ -40,7 +45,7 @@ export interface MyPanelProps {
  * 2026-12-30 개편: 본문은 내 정보·내 활동·목록 중심으로 두고, 계정 일(프로필 편집·약관·문의·초기화·탈퇴·로그아웃)은
  * 프로필 카드를 누르면 열리는 「내 프로필 · 설정」 카드(SettingsSheet)로 옮겼다.
  */
-export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSettings }: MyPanelProps) {
+export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSettings, onOpenOrders }: MyPanelProps) {
   // 스킨이 바뀌면 스타일 객체를 새로 만들어 JSX 가 확실히 다시 그려지게 한다 (useThemeVersion 구독 포함)
   const styles = useThemedStyles(makeStyles);
   const router = useRouter();
@@ -53,6 +58,22 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
   const currentPref: ThemePref = themePref ?? (themeSkin === 'white-lime' ? 'light' : 'dark');
   /** 시트에서는 오버레이를 먼저 닫고 이동하도록 호스트가 감싼다 */
   const navigate = (action: () => void) => (onNavigate ? onNavigate(action) : action());
+  /** 「내 주문」 타일 부제 — 기기에 저장된 자재 편집샵 주문/견적 요청 건수 (2027-01-02) */
+  const [shopOrderCount, setShopOrderCount] = useState(0);
+  const ordersSheetOpen = useShopOrdersOpen();
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      loadShopOrders()
+        .then((list) => {
+          if (alive) setShopOrderCount(list.length);
+        })
+        .catch(() => {});
+      return () => {
+        alive = false;
+      };
+    }, [ordersSheetOpen]),
+  );
   const reviewsCount = React.useMemo(
     () => state.rooms.reduce(
       (n, r) => n + r.messages.filter((m) => m.kind === 'review' && m.review?.direction === 'to-me').length,
@@ -135,40 +156,56 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
       showsVerticalScrollIndicator={false}>
       <Text style={styles.title}>마이</Text>
 
-        {/* 현장 노트 입구 (2026-12-30) — 맨 위 「내 현장」 · 「내 달력」 · 「내 지갑」 세 칸 (진짜 화면으로 이동) */}
+        {/* 현장 노트 입구 (2026-12-30) — 맨 위 「내 현장」 · 「내 달력」 · 「내 지갑」 · 「내 주문」 네 칸 (진짜 화면으로 이동)
+            2027-01-02: 같은 줄 끝에 「내 주문」 — 자재 편집샵 주문/견적 요청 내역 시트를 연다 */}
         <View style={styles.quickTiles}>
           <PressableScale
             onPress={() => navigate(() => router.push('/site' as never))}
             haptic="light"
+            style={styles.quickTileCol}
             accessibilityRole="button"
             accessibilityLabel="내 현장, 현장 노트 열기">
             <View style={styles.quickIconBox}>
               <Ionicons name="business-outline" size={21} color={colors.limeInk} />
             </View>
-            <Text style={styles.quickTitle}>내 현장</Text>
-            <Text style={styles.quickSub}>현장 노트 · 3D</Text>
+            <Text style={styles.quickTitle} numberOfLines={1}>내 현장</Text>
+            <Text style={styles.quickSub} numberOfLines={2}>현장 노트 · 3D</Text>
           </PressableScale>
           <PressableScale
             onPress={() => navigate(() => router.push('/site/calendar' as never))}
             haptic="light"
+            style={styles.quickTileCol}
             accessibilityRole="button"
             accessibilityLabel="내 달력, 내 현장 일정 모아보기">
             <View style={styles.quickIconBox}>
               <Ionicons name="calendar-outline" size={21} color={colors.limeInk} />
             </View>
-            <Text style={styles.quickTitle}>내 달력</Text>
-            <Text style={styles.quickSub}>현장 일정 모아보기</Text>
+            <Text style={styles.quickTitle} numberOfLines={1}>내 달력</Text>
+            <Text style={styles.quickSub} numberOfLines={2}>현장 일정 모아보기</Text>
           </PressableScale>
           <PressableScale
             onPress={() => navigate(() => router.push('/wallet' as never))}
             haptic="light"
+            style={styles.quickTileCol}
             accessibilityRole="button"
             accessibilityLabel="내 지갑, 받을 돈과 나갈 돈·내 일당">
             <View style={styles.quickIconBox}>
               <Ionicons name="wallet-outline" size={21} color={colors.limeInk} />
             </View>
-            <Text style={styles.quickTitle}>내 지갑</Text>
-            <Text style={styles.quickSub}>받을 돈 · 나갈 돈</Text>
+            <Text style={styles.quickTitle} numberOfLines={1}>내 지갑</Text>
+            <Text style={styles.quickSub} numberOfLines={2}>받을 돈 · 나갈 돈</Text>
+          </PressableScale>
+          <PressableScale
+            onPress={() => onOpenOrders?.()}
+            haptic="light"
+            style={styles.quickTileCol}
+            accessibilityRole="button"
+            accessibilityLabel="내 주문, 자재 편집샵 주문과 견적 요청 내역">
+            <View style={styles.quickIconBox}>
+              <Ionicons name="receipt-outline" size={21} color={colors.limeInk} />
+            </View>
+            <Text style={styles.quickTitle} numberOfLines={1}>내 주문</Text>
+            <Text style={styles.quickSub} numberOfLines={2}>{shopOrderTileSub(shopOrderCount)}</Text>
           </PressableScale>
         </View>
 
@@ -468,8 +505,13 @@ const makeStyles = () =>
   },
   quickTiles: {
     flexDirection: 'row',
-    gap: 10,
+    gap: 8,
     marginBottom: 12,
+  },
+  /** 네 칸이 화면 너비를 똑같이 나눠 쓴다 — 부제는 두 줄까지 접힌다 (2027-01-02 「내 주문」 네 번째 칸) */
+  quickTileCol: {
+    flex: 1,
+    minWidth: 0,
   },
   quickTile: {
     flex: 1,

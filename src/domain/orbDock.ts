@@ -227,8 +227,19 @@ export function orbMenuBottom(bottomSpace: number): number {
   return bottomSpace + ORB_METRICS.expandedHeight + ORB_MENU_GAP_ABOVE;
 }
 
-/** 오브 퀵 액션 3줄 — 위→아래 순서 (도구 · 커뮤니티 · 현장노트 — 2027-01-01 대표님 확정 5번 에디토리얼: 큰 제목 왼쪽 · 라임 선 아이콘 오른쪽) */
+/**
+ * 오브 퀵 액션 4줄 — 위→아래 순서 (자재 편집샵 · 도구 · 커뮤니티 · 현장노트 — 2027-01-02 대표님 "라임 오브에 붙히자")
+ *  · 대표님이 새로 붙인 것은 맨 위 첫 줄 「자재 편집샵」 — 앱 안 브라우저로 https://laim.co.kr/shop/ 을 연다(route 는 안내용 주소).
+ *  · 나머지 3줄(도구 · 커뮤니티 · 현장노트)은 그대로 — 큰 제몰 왼쪽 · 라임 선 아이콘 오른쪽.
+ *  · shop 은 체험 모드에서도 로그인 없이 바로 열린다(ORB_WRITE_KEYS 에 넣지 않는다).
+ */
 export const ORB_QUICK_ACTIONS = [
+  {
+    key: 'shop',
+    label: '자재 편집샵',
+    icon: 'bag-handle-outline',
+    route: 'https://laim.co.kr/shop/',
+  },
   {
     key: 'tools',
     label: '도구',
@@ -250,10 +261,13 @@ export const ORB_QUICK_ACTIONS = [
 ] as const;
 export type OrbQuickKey = (typeof ORB_QUICK_ACTIONS)[number]['key'];
 
+/** 맨 위 「자재 편집샵」 줄에만 붙는 라임 NEW 메달 — 새로 붙인 입구임을 눈에 띄게 */
+export const ORB_SHOP_KEY: OrbQuickKey = 'shop';
+
 /** 체험 모드에서 회원가입(LoginSheet)을 먼저 거치는 줄 — 탭 라우트 이동(도구·커뮤니티)은 누구나 */
 export const ORB_WRITE_KEYS: OrbQuickKey[] = ['site'];
 
-/** 퀵 액션 모션 — 아래 줄부터 위로 45ms 간격(현장노트 → 커뮤니티 → 도구 → 검색창), 닫힘 160ms */
+/** 퀵 액션 모션 — 아래 줄부터 위로 45ms 간격(현장노트 → 커뮤니티 → 도구 → 자재 편집샵 → 검색창), 닫힘 160ms */
 export const ORB_MENU_MOTION = {
   fromY: 24,
   fromScale: 0.96,
@@ -267,7 +281,7 @@ export function orbRowDelayMs(indexFromTop: number, count: number = ORB_QUICK_AC
   return (count - 1 - indexFromTop) * ORB_MENU_MOTION.staggerMs;
 }
 
-/** 맨 위 검색 바는 마지막에 안착 — 줄 3개 뒤 45ms 간격 */
+/** 맨 위 검색 바는 마지막에 안착 — 줄 4개 뒤 45ms 간격 */
 export function orbMenuSearchDelayMs(count: number = ORB_QUICK_ACTIONS.length): number {
   return count * ORB_MENU_MOTION.staggerMs;
 }
@@ -277,7 +291,7 @@ export function orbMenuTotalMs(count: number = ORB_QUICK_ACTIONS.length): number
   return count * ORB_MENU_MOTION.staggerMs + ORB_MENU_MOTION.durationMs;
 }
 
-/** 퀵 액션 메뉴 판 크기 — 맨 위 검색 바(44) + 3줄(줄 60) + 여백 — 5번 에디토리얼 다크 유리 카드 (2027-01-01) */
+/** 퀵 액션 메뉴 판 크기 — 맨 위 검색 바(44) + 4줄(줄 60) + 여백 — 5번 에디토리얼 다크 유리 카드 (2027-01-01) */
 export const ORB_MENU_METRICS = {
   rowHeight: 60,
   rowGap: 2,
@@ -292,7 +306,7 @@ export const ORB_MENU_METRICS = {
   radius: 24,
 } as const;
 
-/** 퀵 액션 메뉴 판 전체 높이 (검색 바 + 줄 3개, 섹션 헤더·행 박스 없음) */
+/** 퀵 액션 메뉴 판 전체 높이 (검색 바 + 줄 4개, 섹션 헤더·행 박스 없음) */
 export function orbMenuPanelHeight(): number {
   const rows = ORB_QUICK_ACTIONS.length;
   return (

@@ -7,6 +7,7 @@ import { LoginSheet } from '@/components/LoginSheet';
 import { MyPanel } from '@/components/MyPanel';
 import { TabTopHeader } from '@/components/TabTopHeader';
 import { setSettingsSheetOpen } from '@/store/SettingsSheetStore';
+import { setShopOrdersOpen } from '@/store/ShopOrdersStore';
 import { colors, themedStyles, useThemeVersion } from '@/theme/tokens';
 import { useLayout } from '@/hooks/useLayout';
 
@@ -31,6 +32,7 @@ export default function MyScreen() {
           variant="screen"
           onOpenLogin={() => setLoginOpen(true)}
           onOpenSettings={() => setSettingsSheetOpen(true)}
+          onOpenOrders={() => setShopOrdersOpen(true)}
         />
 
         <LoginSheet

@@ -44,6 +44,8 @@ import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { unreadTotal, useApp } from '@/store/AppStore';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
+import { setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
+import { openShopInApp } from '@/utils/shop';
 import { GLASS } from '@/theme/spatial';
 import { colors, useThemedStyles } from '@/theme/tokens';
 
@@ -120,7 +122,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const styles = useThemedStyles(makeStyles);
   const router = useRouter();
   const layout = useLayout();
-  const { state: appState, mode } = useApp();
+  const { state: appState, mode, notify } = useApp();
   const unread = unreadTotal(appState);
   const reduceMotion = useReduceMotion();
   const { routes } = state;
@@ -131,6 +133,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const headerOverlay = useHeaderOverlay();
   /** 「내 프로필 · 설정」 카드 — 탭을 옮길 때 닫는다 */
   const settingsOpen = useSettingsSheetOpen();
+  /** 「내 주문」 시트 — 탭을 옮길 때 닫는다 */
+  const ordersOpen = useShopOrdersOpen();
   const [loginOpen, setLoginOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   /** 오브 메뉴 맨 위 AI 검색 → 기존 HomeCommandSheet(규칙 파서 + AI 해석 + 음성 마이크) */
@@ -229,8 +233,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       if (menuOpen) setMenuOpen(false);
       // 헤더 알림 오버레이가 열려 있으면 닫고 탭을 옮긴다
       if (headerOverlay) setHeaderOverlay(null);
-      // 설정 카드가 열려 있으면 닫고 탭을 옮긴다 — 카드가 다른 탭 위에 얹혀 남지 않게
+      // 설정 카드 · 내 주문 시트가 열려 있으면 닫고 탭을 옮긴다 — 다른 탭 위에 얹혀 남지 않게
       if (settingsOpen) setSettingsSheetOpen(false);
+      if (ordersOpen) setShopOrdersOpen(false);
       const event = emitter.emit({
         type: 'tabPress',
         target: route.key,
@@ -279,6 +284,18 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       const run = () => {
         if (headerOverlay) setHeaderOverlay(null);
         if (settingsOpen) setSettingsSheetOpen(false);
+        if (ordersOpen) setShopOrdersOpen(false);
+        if (key === 'shop') {
+          // 자재 편집샵 (2027-01-02 대표님 "라임 오브에 붙히자") — 앱 안 브라우저로 https://laim.co.kr/shop/ 을 연다.
+          // 웹에서 주문/견적 요청을 접수하고 돌아오면(laim://shop-return?orderNo=…) 조회해 「내 주문」에 저장한다.
+          // 체험 모드에서도 로그인 없이 바로 열린다.
+          openShopInApp()
+            .then((r) => {
+              if (r.savedOrderNo) notify(`자재 편집샵 요청을 내 주문에 저장했어요 · ${r.savedOrderNo}`);
+            })
+            .catch(() => notify('자재 편집샵을 열 수 없어요. 잠시 후 다시 시도해 주세요.'));
+          return;
+        }
         if (key === 'community' || key === 'tools') {
           // 탭 내비게이터의 탭을 그대로 바꾼다 — 도크 인디케이터·다른 탭과 같은 상태가 되어야 활성 표시가 어긋나지 않는다
           const target = routes.find((r) => r.name === key);
@@ -300,7 +317,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       };
       afterClose(run, 80);
     },
-    [afterClose, emitter, headerOverlay, mode, navigateToTab, router, routes, settingsOpen],
+    [afterClose, emitter, headerOverlay, mode, navigateToTab, notify, ordersOpen, router, routes, settingsOpen],
   );
 
   /** AI 검색 — 메뉴 Modal 이 완전히 내려간 뒤에만 커맨드 시트를 연다 (중복 실행 방지 ref 가드) */
@@ -324,6 +341,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     setMenuOpen(false);
     if (headerOverlay) setHeaderOverlay(null);
     if (settingsOpen) setSettingsSheetOpen(false);
+    if (ordersOpen) setShopOrdersOpen(false);
     pendingCommandRef.current = true;
     if (pendingCommandTimerRef.current) clearTimeout(pendingCommandTimerRef.current);
     pendingCommandTimerRef.current = setTimeout(() => {
