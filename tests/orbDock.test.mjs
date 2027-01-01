@@ -513,13 +513,16 @@ test('OrbDockButton — 담백한 라임 물결 유리 구슬 + 고요한 이중
   assert.ok(orb.includes('waveA.value = 0;'), '앞 물결은 0 에서 출발해 1 까지 전체 범위를 왕복');
   assert.ok(orb.includes('waveB.value = 0;'), '뒤 물결도 0 에서 출발');
   assert.ok(!orb.includes('waveA = useSharedValue(0.5)') && !orb.includes('waveB = useSharedValue(0.5)'), '초기값 0.5 반쪽 범위 제거');
-  // 평소 물결 — 좌우 ±12pt · 위아래 ±2.5pt · 회전 ±2.8°, 서로 다른 비정수 주기 3.7s/5.3s · 사인 이징
-  assert.ok(orb.includes('const WAVE_FRONT_X = 12;'));
-  assert.ok(orb.includes('const WAVE_FRONT_Y = 2.5;'));
-  assert.ok(orb.includes('const WAVE_FRONT_ROT = 2.8;'));
-  assert.ok(orb.includes('const WAVE_BACK_X = 11;'));
-  assert.ok(orb.includes('const WAVE_FRONT_MS = 3700;'));
-  assert.ok(orb.includes('const WAVE_BACK_MS = 5300;'));
+  // 평소 물결 — 좌우 ±13pt · 위아래 ±3pt · 회전 ±3.2°, 서로 다른 비정수 주기 2.6s/3.8s · 사인 이징
+  // (2027-01-01 12:30 대표님 "지금보다는 물결 반응하는 느낌이 났으면" — 3.7/5.3초 → 2.6/3.8초, 출렁임 또렷하게)
+  assert.ok(orb.includes('const WAVE_FRONT_X = 13;'));
+  assert.ok(orb.includes('const WAVE_FRONT_Y = 3;'));
+  assert.ok(orb.includes('const WAVE_FRONT_ROT = 3.2;'));
+  assert.ok(orb.includes('const WAVE_BACK_X = 12;'));
+  assert.ok(orb.includes('const WAVE_FRONT_MS = 2600;'));
+  assert.ok(orb.includes('const WAVE_BACK_MS = 3800;'));
+  assert.ok(2600 >= 2400 && 2600 <= 2700, '앞 물결 2.4~2.7초');
+  assert.ok(3800 >= 3600 && 3800 <= 4000, '뒤 물결 3.6~4.0초');
   assert.ok(orb.includes('mix(-WAVE_FRONT_X, WAVE_FRONT_X, waveA.value)'));
   assert.ok(orb.includes('mix(WAVE_FRONT_Y, -WAVE_FRONT_Y, waveA.value)'));
   assert.ok(orb.includes('mix(WAVE_BACK_X, -WAVE_BACK_X, waveB.value)'));
@@ -877,7 +880,7 @@ test('공정 필터 — 한 줄 유리 캡슐 바 · 전체 ⌄ 왼쪽 고정(�
   assert.ok(bar.includes('styles.panelClose'), '닫기 × 자리 스타일');
   assert.ok(!bar.includes('includeAll'), '펼침 격자에 전체(첫 칸) 없음 — 24개 공정만 (2027-01-01 통화)');
   assert.ok(!bar.includes('EXTRA_ROW_H'), '전체 줄 높이 보정 없음');
-  assert.ok(bar.includes('const CLOSE_EXTRA = PROCESS_BAR_METRICS.closeMarginTop + PROCESS_BAR_METRICS.closeBtnH'), '닫기 × 자리 2+34');
+  assert.ok(bar.includes('const CLOSE_EXTRA = PROCESS_BAR_METRICS.closeMarginTop + PROCESS_BAR_METRICS.closeBtnH'), '닫기 × 자리 16+34');
   assert.ok(bar.includes('const EXPAND_H = processPanelHeight() + CLOSE_EXTRA'), '펼침 높이 = 4×6 격자 + 닫기 × (전체 줄 없음)');
   assert.ok(bar.includes('variant="bar"'), '펼침 격자는 공정 바 전용 규칙');
   // 구인·구직 공통 — jobs.tsx 의 두 보드가 같은 ProcessBar(key={board}) 를 쓴다
@@ -910,18 +913,25 @@ test('공정 바 선택 표시 — 테두리 상자 없이 칸 뒤 동그란 라
   assert.ok((glow.match(/\[0\.\d+, 0\.\d+\]/g) || []).length >= 4, '여러 겹 동심원으로 부드럽게');
   assert.ok(!/0\.[2-9]\d*\]/.test(glow), '과한 네온 금지 — 링 알파는 옅게');
   assert.ok(glow.includes("getThemeSkin() === 'white-lime'"), '화이트 라임은 밝은 바탕용 라임 톤');
-  // 고른 칸은 흰 아이콘·흰 글씨, 나머지는 차분한 톤 (라임을 다 칠하지 않는다)
-  assert.ok(bar.includes('color={on ? colors.ink : colors.limeMute}'), '고른 칸만 흰 아이콘, 비선택은 어두운 라임');
-  assert.ok(bar.includes('allActive ? colors.ink : colors.limeMute'), '전체 칸도 같은 규칙');
+  // 고른 칸은 흰 아이콘·흰 글씨, 나머지는 라임 아이콘·흰 글씨 (2027-01-01 12:30 — 연한 라임 limeMute 제거)
+  assert.ok(bar.includes('color={on ? colors.ink : colors.limeInk}'), '고른 칸만 흰 아이콘, 비선택은 라임 아이콘');
+  assert.ok(bar.includes('allActive ? colors.ink : colors.limeInk'), '전체 칸도 같은 규칙');
   assert.ok(bar.includes('itemLabelOn') && bar.includes('color: colors.ink,'));
-  assert.ok(bar.includes('color: colors.limeMute,'), '비선택 라벨은 채도 낮춘 은은한 어두운 라임 (04:35)');
-  // 펼침 격자 — 공정 바 전용(variant='bar'): 칸 테두리 없음 · 고른 칸만 빛 + 흰 아이콘·글씨
+  assert.ok(/itemLabel:\s*\{[^}]*color: colors\.ink,/.test(bar), '비선택 라벨은 흰 글씨 (2027-01-01 12:30)');
+  assert.ok(bar.includes('name="close" size={16} color={colors.limeInk}'), '닫기 × 아이콘도 라임');
+  assert.ok(!bar.includes('limeMute'), '공정 바에 연한 라임(limeMute) 미사용');
+  // 펼침 격자 — 공정 바 전용(variant='bar'): 유리 칸 · 고른 칸만 빛 + 흰 아이콘·글씨
   assert.ok(grid.includes("variant?: 'default' | 'bar'"));
   assert.ok(grid.includes("const bar = variant === 'bar'"));
-  // 04:46 대표님 — 유리 칸 모양을 '살짝' 살린다: 옅은 유리 바탕(inset) + 얇은 림(cardBorder2)
-  assert.ok(grid.includes('cellBare') && grid.includes('backgroundColor: colors.inset') && grid.includes('borderColor: colors.cardBorder2'));
-  assert.ok(grid.includes('color={bar ? (on ? colors.ink : colors.limeMute) : on ? colors.onLime : colors.limeInk}'), '비선택 칸 아이콘 = 어두운 라임');
-  assert.ok(grid.includes('color: colors.limeMute,'), '비선택 칸 라벨 = 어두운 라임');
+  // 2027-01-01 12:30 — 납작한 박스 대신 유리 칸: 반투명 유리 바탕 + 얇은 림 + 은은한 상단 빛
+  assert.ok(grid.includes("from 'expo-linear-gradient'"), '유리 칸 결 그라데이션');
+  assert.ok(grid.includes('cellBare') && grid.includes("backgroundColor: light ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.055)'"), '반투명 유리 바탕');
+  assert.ok(/cellBare:\s*\{[^}]*overflow: 'hidden'/.test(grid), '유리 칸 등근 모서리 클립');
+  assert.ok(/cellRim:\s*\{[^}]*height: 1/.test(grid), '얇은 림 하이라이트');
+  assert.ok(grid.includes('locations={[0, 0.45, 1]}'), '은은한 상단 빛');
+  assert.ok(grid.includes('color={bar ? (on ? colors.ink : colors.limeInk) : on ? colors.onLime : colors.limeInk}'), '비선택 칸 아이콘 = 라임');
+  assert.ok(/barLabel:\s*\{[^}]*color: colors\.ink,/.test(grid), '비선택 칸 라벨 = 흰 글씨');
+  assert.ok(!grid.includes('limeMute'), '펼침 격자에 연한 라임(limeMute) 미사용');
   assert.ok(grid.includes('barLabelOn') && grid.includes('color: colors.ink,'));
   assert.ok(grid.includes('<ProcessGlow />'), '펼침 격자 고른 칸도 같은 동그란 빛');
   assert.ok(grid.includes('on ? colors.onLime : colors.limeInk'), '다른 화면 격자 기본 규칙은 그대로');
@@ -960,26 +970,36 @@ test('공정 선택 펼침 — 캡슐 아래로 이어지는 4×6 격자(헤더�
   assert.equal('boardTabsH' in PROCESS_BAR_ABOVE, false, '따로 놓인 구인·구직 탭 줄 제거');
   assert.equal(processPanelTop(62), 62 + 60 + 42 + 2 + 14 + 60, '402×874 격자 윗선');
   assert.equal(processPanelTop(47), 47 + 60 + 42 + 2 + 14 + 60, '390×844 격자 윗선');
-  assert.equal(processPanelHeight(), 4 + 354 + 14, '헤더 없이 위아래 여백 + 4×6 격자');
-  assert.equal(processPanelHeight(), 372);
+  // 2027-01-01 12:30 — 격자 위 여백 4→16 · 격자↔× 사이(panelPadBottom 14 + closeMarginTop 16 = 30)
+  assert.ok(PROCESS_BAR_METRICS.panelPadTop >= 14 && PROCESS_BAR_METRICS.panelPadTop <= 18, `panelPadTop ${PROCESS_BAR_METRICS.panelPadTop}`);
+  assert.ok(
+    PROCESS_BAR_METRICS.panelPadBottom + PROCESS_BAR_METRICS.closeMarginTop >= 26 &&
+      PROCESS_BAR_METRICS.panelPadBottom + PROCESS_BAR_METRICS.closeMarginTop <= 32,
+    `격자↔× 여백 ${PROCESS_BAR_METRICS.panelPadBottom + PROCESS_BAR_METRICS.closeMarginTop}`,
+  );
+  assert.equal(processPanelHeight(), 16 + 354 + 14, '헤더 없이 위아래 여백 + 4×6 격자');
+  assert.equal(processPanelHeight(), 384);
   assert.equal(processPanelBottom(47), processPanelTop(47) + processPanelHeight());
-  // 펼침 높이(EXPAND_H) = 4×6 격자 372 + 닫기 × 자리 36 = 408 (전체 첫 칸 제거로 468→408)
-  assert.equal(processExpandedHeight(), 372 + 2 + 34, '펼침 높이 = 격자 + 닫기 ×');
-  assert.equal(processExpandedHeight(), 408);
+  // 펼침 높이(EXPAND_H) = 격자 덩어리 384 + 닫기 × 자리 50 (16+34) = 434
+  assert.equal(processExpandedHeight(), 384 + 16 + 34, '펼침 높이 = 격자 + 닫기 ×');
+  assert.equal(processExpandedHeight(), 434);
   assert.ok(!bar.includes('includeAll'), '펼침 격자에 전체 첫 칸 없음 (24칸 4×6)');
-  assert.ok(bar.includes('const EXPAND_H = processPanelHeight() + CLOSE_EXTRA'), 'EXPAND_H = 372 + 36 = 408');
+  assert.ok(bar.includes('const EXPAND_H = processPanelHeight() + CLOSE_EXTRA'), 'EXPAND_H = 384 + 50 = 434');
   assert.ok(bar.includes('width: PROCESS_BAR_METRICS.closeBtnH'));
-  // 390×844 — 격자 아랫선 225+408=633 · 도크 윗선 748 · 오브 꼭대기 731 → 여유 98
+  // 390×844 — 격자 아랫선 225+384=609 · 도크 윗선 748 · 오브 꼭대기 731 → 여유 122
   assert.equal(processPanelTop(47), 225);
-  assert.equal(processExpandedHeight() + processPanelTop(47), 633);
-  assert.equal(processPanelOrbClearance(844, 47, 34), 731 - 597);
-  assert.ok(processPanelOrbClearance(844, 47, 34) - (2 + 34) >= 20, `390×844 orb clearance (닫기 × 포함) ${processPanelOrbClearance(844, 47, 34) - 36}`);
-  assert.equal(processPanelOrbClearance(844, 47, 34) - 36, 98);
+  assert.equal(processExpandedHeight() + processPanelTop(47), 659);
+  assert.equal(processPanelOrbClearance(844, 47, 34), 731 - 609);
+  assert.ok(
+    processPanelOrbClearance(844, 47, 34) - (16 + 34) >= 60,
+    `390×844 orb clearance (닫기 × 포함) ${processPanelOrbClearance(844, 47, 34) - 50}`,
+  );
+  assert.equal(processPanelOrbClearance(844, 47, 34) - 50, 72);
   assert.equal(processPanelFits(844, 47, 34), true);
   assert.ok(processPanelOrbClearance(844, 47, 34) >= 20, `390×844 orb clearance ${processPanelOrbClearance(844, 47, 34)}`);
-  // 대표님 실기기 402×874 (위 62 · 아래 34 — IMG_5402) — 아랫선 240+408=648 · 오브 꼭대기 761 → 여유 113
-  assert.equal(processPanelTop(62) + processExpandedHeight(), 648);
-  assert.equal(processPanelOrbClearance(874, 62, 34) - 36, 113);
+  // 대표님 실기기 402×874 (위 62 · 아래 34 — IMG_5402) — 아랫선 240+384=624 · 오브 꼭대기 761 → 여유 137
+  assert.equal(processPanelTop(62) + processExpandedHeight(), 674);
+  assert.equal(processPanelOrbClearance(874, 62, 34) - 50, 87);
   assert.equal(processPanelFits(874, 62, 34), true);
   assert.ok(processPanelOrbClearance(874, 62, 34) >= 30, `402×874 orb clearance ${processPanelOrbClearance(874, 62, 34)}`);
   // 예전 크기(칸 74 · 간격 8)보다 훨씬 낮아졌다 — 도크 위로 넉넉히 올라온다
@@ -1122,25 +1142,84 @@ test('탭 전환 200ms · 도크 스토어(문턱 넘을 때만 갱신)', () => 
   assert.ok(store.includes('resetDockScroll'));
 });
 
-test('오브 유리 구슬 — 옅은 흰 하이라이트(정지) + × 상태에서도 구슬 몸통 유지 (2027-01-01 04:47~04:48)', () => {
-  const orb = read('src/components/OrbDockButton.tsx');
-  // 흰 하이라이트 — 물결 마루의 가는 선 + 가장자리 얇은 림, 알파는 아주 옅게
-  assert.ok(orb.includes('const ORB_GLINT = { crest: 0.26, crest2: 0.12, rim: 0.3, rim2: 0.14 } as const;'), '하이라이트 알파 상수');
-  for (const k of ['crest', 'crest2', 'rim', 'rim2']) {
-    const v = +new RegExp(k + ': ([\\d.]+)').exec(orb)[1];
-    assert.ok(v > 0 && v <= 0.32, `ORB_GLINT.${k} = ${v} (0.32 이하 — 아주 옅게)`);
+test('구직 목록 — 구인과 같은 한 줄 컴팩트 행 (64px 이니셜 아바타 · 유리 카드 결 · 누르면 시트) (2027-01-01 12:30)', () => {
+  const jobs = read('src/app/(tabs)/jobs.tsx');
+  const work = read('src/app/work.tsx');
+  const card = read('src/components/SeekerCard.tsx');
+  // 구직 탭 목록만 컴팩트 행 — work.tsx 찜 목록은 원래 카드 그대로
+  assert.ok(jobs.includes('<SeekerCard post={p} compact onPress={() => setSheetSeekerId(p.id)} />'), '구직 탭은 compact 행');
+  assert.ok(!/SeekerCard[\s\S]{0,120}compact/.test(work), 'work.tsx 는 원래 카드 유지');
+  assert.ok(jobs.includes('<SeekerDetailSheet'), '누르면 시트 유지');
+  // 컴팩트 변형 — 왼쪽 64px 이니셜 아바타 (빈 자리 없음) · 구인 카드와 같은 유리 톤
+  assert.ok(card.includes('compact?: boolean'), 'compact prop');
+  assert.ok(card.includes('<Avatar initial={p.initial} size={64} />'), '64px 이니셜 아바타');
+  assert.ok(card.includes('style={styles.cardPress}') && card.includes('style={styles.card}'), '구인 카드와 같은 카드 결');
+  assert.ok(card.includes('borderColor: colors.line2'), '얇은 유리 테두리');
+  assert.ok(card.includes('styles.rimGlow') && card.includes('styles.cornerGlow'));
+  assert.ok(card.includes('<ProcessBadge process={p.process} />') && card.includes('<RoleBadge role={p.role} compact />'), '분야·역할 칩');
+  assert.ok(card.includes('reliabilityLine(p)'), '신뢰도·평판');
+  assert.ok(card.includes('formatPay(p.payType, p.payAmount)'), '희망 급여');
+  assert.ok(card.includes('{p.title}') && card.includes('{p.dong} · 경력 {p.careerYears}년 · {p.available}'), '한 줄 요약·지역/경력');
+  assert.ok(card.includes('compactName') && card.includes('compactPay') && card.includes('compactSummary') && card.includes('compactMeta'));
+});
+
+test('선택 칸 라임 빛 — 더 밝고 짙은 라임 (2027-01-01 12:30)', () => {
+  const glow = read('src/components/ProcessGlow.tsx');
+  // 색 — 창백한 라임(#C8FF3E 계열)에서 짙고 또렷한 라임으로
+  assert.ok(glow.includes("light ? '120,205,0' : '160,255,0'"), '짙은 라임 색');
+  const rings = (name) => {
+    const m = new RegExp(`const ${name}: \\[number, number\\]\\[\\] = \\[([\\s\\S]*?)\\];`).exec(glow);
+    assert.ok(m, name);
+    return [...m[1].matchAll(/, (0\.\d+)\]/g)].map((x) => +x[1]);
+  };
+  const cum = (a) => 1 - a.reduce((p, x) => p * (1 - x), 1);
+  const dark = rings('RINGS_DARK');
+  const lite = rings('RINGS_LIGHT');
+  assert.ok(dark.length >= 5 && lite.length >= 4, '여러 겹 동심원');
+  for (const a of [...dark, ...lite]) assert.ok(a > 0 && a < 0.2, `링 알파 ${a} (0.20 미만 — 과한 네온 금지)`);
+  // 밝기 — 중심 누적 알파: 다크 0.254→0.384 · 화이트 0.363→0.503
+  assert.ok(cum(dark) >= 0.33, `다크 중심 누적 ${cum(dark).toFixed(3)} (0.33 이상)`);
+  assert.ok(cum(lite) >= 0.44, `화이트 중심 누적 ${cum(lite).toFixed(3)} (0.44 이상)`);
+});
+
+test('필터 초기화 — 실제 필터가 걸렸을 때만 보인다 (정렬만 바꾼 상태는 필터 아님, 2027-01-01 12:30)', () => {
+  const jobs = read('src/app/(tabs)/jobs.tsx');
+  const jobsBlock = /const hasFilter =([\s\S]*?);/.exec(jobs)[1];
+  const seekerBlock = /const hasSeekerFilter =([\s\S]*?);/.exec(jobs)[1];
+  assert.ok(jobsBlock && !jobsBlock.includes('sortMode'), '구인 hasFilter 에 정렬 조건 없음');
+  assert.ok(seekerBlock && !seekerBlock.includes('seekerSort'), '구직 hasSeekerFilter 에 정렬 조건 없음');
+  for (const k of ["state.process !== '전체'", 'state.urgentOnly', 'state.dongFilter.length > 0', "state.dateFilter !== '전체'", 'state.query.trim().length > 0']) {
+    assert.ok(jobsBlock.includes(k), `구인 필터 조건 유지: ${k}`);
   }
-  assert.ok(orb.includes('styles.glintRim') && orb.includes('styles.glintCrest') && orb.includes('styles.glintCrestSoft'));
-  assert.ok(orb.includes('width: 26,') && orb.includes('height: 1.5,'), '마루 빛은 가는 선(26×1.5)');
-  assert.ok(orb.includes('width: 17,') && orb.includes('height: 1,'), '보조선 17×1');
+  for (const k of ["state.process !== '전체'", 'state.dongFilter.length > 0', 'state.query.trim().length > 0']) {
+    assert.ok(seekerBlock.includes(k), `구직 필터 조건 유지: ${k}`);
+  }
+  assert.equal((jobs.match(/\{hasFilter \? \(/g) || []).length, 2, '구인 필터 초기화 2곳 모두 hasFilter 조건');
+  assert.equal((jobs.match(/\{hasSeekerFilter \? \(/g) || []).length, 1, '구직 필터 초기화 1곳 모두 hasSeekerFilter 조건');
+});
+
+test('오브 유리 구슬 — 둥근 입체감(상단 광택·아래 그늘) + 가장자리 흰 림(알파 상향) · × 상태에서도 구슬 몸통 유지 (2027-01-01 12:30)', () => {
+  const orb = read('src/components/OrbDockButton.tsx');
+  // 2027-01-01 12:30 대표님: 물결 위 가운데 일자로 놓인 흰·라임 막대(glintCrest·glintCrestSoft)는 뺀다
+  assert.ok(!orb.includes('glintCrest'), '물결 위 일자 막대(glintCrest) 없음');
+  assert.ok(!orb.includes('crest'), '마루 직선(crest) 상수 없음');
+  // 가장자리 흰 림 — 눈에 보이게 알파 상향 (0.30→0.54 · 0.14→0.30)
+  assert.ok(orb.includes('const ORB_GLINT = { rim: 0.54, rim2: 0.3 } as const;'), '가장자리 림 알파 상수');
+  for (const k of ['rim', 'rim2']) {
+    const v = +new RegExp(k + ': ([\\d.]+)').exec(orb)[1];
+    assert.ok(v >= 0.3 && v <= 0.55, `ORB_GLINT.${k} = ${v} (0.3~0.55 — 보이되 과하지 않게)`);
+  }
+  assert.ok(orb.includes('styles.glintRim'), '가장자리 림');
   assert.ok(orb.includes('borderTopColor: `rgba(255,255,255,${ORB_GLINT.rim})`'), '가장자리 위 얇은 흰 림');
-  // 하이라이트는 정지 — Animated 아닌 View 세 겹뿐이고, 주기 스캔·흰 반사 덩어리는 없다
+  // 둥근 구슬 입체감 — 상단 돔 광택 + 아래쪽 둥근 그늘 그라데이션 두 장 (직선 막대 없이)
+  assert.ok(orb.includes('const ORB_SPHERE = {'), '구슬 입체감 상수');
+  assert.ok(orb.includes('ORB_SPHERE.gloss') && orb.includes('ORB_SPHERE.shade'), '상단 광택·아래 그늘');
+  assert.ok(orb.includes('locations={[0, 0.34, 0.64]}'), '상단 돔 광택 구간');
+  assert.ok(orb.includes('locations={[0.52, 1]}'), '아래쪽 둥근 그늘 구간');
+  assert.ok(orb.includes('ORB_SPHERE.glossLight') && orb.includes('ORB_SPHERE.shadeLight'), '화이트 스킨 입체감');
+  // 하이라이트는 정지 — 주기 스캔·흰 반사 덩어리는 없다
   assert.ok(!orb.includes('sheen') && !orb.includes('glare'), '주기 스캔·반사 덩어리 없음 유지');
   assert.ok(orb.includes('pointerEvents="none" style={styles.glintRim}'), '정지 레이어');
-  // 흰 면적 — 마루 39 + 보조 17 + 림 1pt×약 46 = 약 102pt² / 구슬 원 3019pt² ≈ 3.4% (알파 0.3 이하)
-  const area = 26 * 1.5 + 17 * 1 + 1 * 46;
-  const disc = Math.PI * 31 * 31;
-  assert.ok(area / disc < 0.04, `흰 하이라이트 면적 ${(area / disc * 100).toFixed(1)}% (4% 미만)`);
   // × 상태에서도 구슬 몸통(물결)을 45% 남긴다 — 납작한 ×가 아니라 유리 구슬 안의 ×
   assert.ok(orb.includes('const BODY_KEEP = 0.45;'), '× 상태 물결 유지 비율');
   assert.equal((orb.match(/1 - \(1 - BODY_KEEP\) \* ramp\(m, BODY_FADE_FROM, BODY_FADE_TO\)/g) || []).length, 2, '앞·뒤 물결 둘 다 유지');

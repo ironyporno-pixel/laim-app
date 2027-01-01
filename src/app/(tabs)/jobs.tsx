@@ -141,14 +141,14 @@ export default function JobsScreen() {
     [state, seekerSort, myReports],
   );
 
-  // 필터가 실제로 걸렸을 때만 '필터 초기화'를 보여 준다 (공정 · 급구만 · 날짜 · 기본(가까운 순)이 아닌 정렬 · 검색어 · 역할)
+  // 필터가 실제로 걸렸을 때만 '필터 초기화'를 보여 준다 (공정 · 급구만 · 날짜 · 검색어 · 역할)
+  // 정렬만 바꾼 상태는 필터가 아니다 (2027-01-01 12:30 대표님 — '필터 초기화'가 늘 보이던 것 수정)
   const hasFilter =
     state.process !== '전체' ||
     state.role !== '전체' ||
     state.urgentOnly ||
     state.dongFilter.length > 0 ||
     state.dateFilter !== '전체' ||
-    state.sortMode !== '가까운 순' ||
     state.query.trim().length > 0;
 
   const resetFilters = () => {
@@ -161,12 +161,11 @@ export default function JobsScreen() {
     setQuery('');
   };
 
-  // 구직은 공정 · 동네 · 검색어 · 기본(추천순)이 아닌 정렬이 걸렸을 때만 필터 초기화를 보여 준다
+  // 구직은 공정 · 동네 · 검색어가 걸렸을 때만 필터 초기화를 보여 준다 (정렬만 바꾼 상태는 필터가 아니다)
   const hasSeekerFilter =
     state.process !== '전체' ||
     state.dongFilter.length > 0 ||
-    state.query.trim().length > 0 ||
-    seekerSort !== '추천순';
+    state.query.trim().length > 0;
   const resetSeekerFilters = () => {
     setProcess('전체');
     setDongFilter([]);
@@ -450,7 +449,7 @@ export default function JobsScreen() {
                 <View style={grid ? styles.listGrid : styles.list}>
                   {seekerItems.map((p) => (
                     <View key={p.id} style={grid ? { width: cardW } : undefined}>
-                      <SeekerCard post={p} onPress={() => setSheetSeekerId(p.id)} />
+                      <SeekerCard post={p} compact onPress={() => setSheetSeekerId(p.id)} />
                     </View>
                   ))}
                 </View>

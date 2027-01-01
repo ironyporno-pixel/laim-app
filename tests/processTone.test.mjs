@@ -1,10 +1,11 @@
 // 실행: node --experimental-strip-types --test tests/processTone.test.mjs
 //
-// 2027-01-01 04:35~04:46 대표님 확정:
-//  · 펼침 공정 격자·공정 바의 비선택 칸은 흰·회색이 아니라 채도 낮춘 은은한 어두운 라임(limeMute) — 고른 칸만 동그란 빛 + 흰 글씨.
+// 2027-01-01 12:30 대표님 확정 (04:35 의 limeMute 안은 폐기):
+//  · 펼침 공정 격자·공정 바의 비선택 칸은 **아이콘이 라임(limeInk) · 글씨는 흰색(ink)** — 연한 라임(limeMute)은 쓰지 않는다.
+//  · 펼침 격자 칸은 납작한 박스가 아니라 유리 칸(반투명 유리 바탕 + 얇은 림 + 은은한 상단 빛).
 //  · 구인|구직 세그먼트는 고른 쪽을 라임 채운 알약 + 흰 점, 비선택은 톤다운 회색 (04:45 컨펌).
 //  · 정렬 칩(유리)도 고른 칩에 라임 글씨·라임 점·라임 테두리.
-// 이 테스트는 토큰 값의 대비를 실제 색으로 계산해 4.5:1 이상인지 검사한다.
+// 이 테스트는 토큰 값의 대비를 실제 색으로 계산해 통과하는지 검사한다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,6 +14,8 @@ const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8')
 const tokensSrc = read('src/theme/tokens.ts');
 const jobsSrc = read('src/app/(tabs)/jobs.tsx');
 const buttonsSrc = read('src/components/Buttons.tsx');
+const barSrc = read('src/components/ProcessBar.tsx');
+const gridSrc = read('src/components/ProcessGrid.tsx');
 
 function parseColor(s) {
   let m = /^#([0-9a-fA-F]{6})$/.exec(String(s).trim());
@@ -60,33 +63,41 @@ const SKINS = {
   laser: palette('LASER'),
 };
 
-test('비선택 공정 칸 = 채도 낮춘 은은한 어두운 라임(limeMute) — 3스킨 모두 캡슐·칸 유리 위 대비 4.5 이상', () => {
-  const capsuleAlpha = { 'black-lime': ['rgba(9,15,12,0.80)', 'rgba(9,15,12,0.80)'], 'white-lime': ['rgba(255,255,255,0.90)', 'rgba(255,255,255,0.90)'], laser: ['rgba(9,15,12,0.80)', 'rgba(9,15,12,0.80)'] };
+test('비선택 공정 칸 = 라임 아이콘(limeInk) + 흰 글씨(ink) — 연한 라임(limeMute) 안 씀, 3스킨 모두 유리 위 대비 통과', () => {
+  // 연한 라임(limeMute)은 공정 바·펼침 격자 어디에도 쓰지 않는다 (2027-01-01 12:30)
+  assert.ok(!barSrc.includes('limeMute'), 'ProcessBar 에 limeMute 없음');
+  assert.ok(!gridSrc.includes('limeMute'), 'ProcessGrid 에 limeMute 없음');
+  assert.ok(barSrc.includes('color={on ? colors.ink : colors.limeInk}'), '공정 바 비선택 아이콘 = limeInk');
+  assert.ok(/itemLabel:\s*\{[^}]*color: colors\.ink,/.test(barSrc), '공정 바 비선택 글씨 = ink');
+  assert.ok(gridSrc.includes('color={bar ? (on ? colors.ink : colors.limeInk) : on ? colors.onLime : colors.limeInk}'), '격자 비선택 아이콘 = limeInk');
+  assert.ok(/barLabel:\s*\{[^}]*color: colors\.ink,/.test(gridSrc), '격자 비선택 글씨 = ink');
+  // 유리 칸 바탕 — 반투명 유리(다크 rgba(255,255,255,0.055) · 화이트 rgba(255,255,255,0.55)) 위에서 대비를 계산한다
+  const glass = {
+    'black-lime': { capsule: 'rgba(9,15,12,0.80)', cell: 'rgba(255,255,255,0.055)' },
+    'white-lime': { capsule: 'rgba(255,255,255,0.90)', cell: 'rgba(255,255,255,0.55)' },
+    laser: { capsule: 'rgba(9,15,12,0.80)', cell: 'rgba(255,255,255,0.055)' },
+  };
   for (const [name, p] of Object.entries(SKINS)) {
-    assert.match(p.limeMute, /^#[0-9A-Fa-f]{6}$/, name + ' limeMute');
-    // 흰·회색이 아니다 — 라임 계열(녹색 채널이 가장 크고 빨강 > 파랑)
-    const c = parseColor(p.limeMute);
-    assert.ok(c.g > c.r && c.r > c.b, `${name}: ${p.limeMute} 는 라임 계열이어야 한다`);
+    assert.match(p.ink, /^#[0-9A-Fa-f]{6}$/, name + ' ink');
+    assert.match(p.limeInk, /^#[0-9A-Fa-f]{6}$/, name + ' limeInk');
     const bg = parseColor(p.bg);
-    // 캡슐 유리 바탕(유리 농도 0.80 / 0.90) 위
-    const cap = over(parseColor(capsuleAlpha[name][0]), bg);
-    const onCapsule = ratio(c, cap);
-    assert.ok(onCapsule >= 4.5, `${name}: limeMute on 캡슐 유리 ${onCapsule.toFixed(2)} (4.5 이상)`);
-    // 칸 유리 바탕(inset) 위
-    const cell = over(parseColor(p.inset), cap);
-    const onCell = ratio(c, cell);
-    assert.ok(onCell >= 4.5, `${name}: limeMute on 칸 유리 ${onCell.toFixed(2)} (4.5 이상)`);
-    // 흰·회색(ink2)보다는 확실히 톤다운 — 밝기(휘도)가 ink2 보다 낮다 (white-lime 은 반대: 어두운 라임)
-    const ink2 = parseColor(p.ink2);
-    if (name !== 'white-lime') assert.ok(lum(c) < lum(ink2), name + ': 어두운 바탕에서는 흰·회색보다 어둡게 톤다운');
+    const cap = over(parseColor(glass[name].capsule), bg);
+    const cell = over(parseColor(glass[name].cell), cap);
+    const ink = parseColor(p.ink);
+    const limeInk = parseColor(p.limeInk);
+    // 글씨(ink) — 캡슐 유리 위·칸 유리 위 모두 4.5 이상
+    assert.ok(ratio(ink, cap) >= 4.5, `${name}: ink on 캡슐 유리 ${ratio(ink, cap).toFixed(2)} (4.5 이상)`);
+    assert.ok(ratio(ink, cell) >= 4.5, `${name}: ink on 유리 칸 ${ratio(ink, cell).toFixed(2)} (4.5 이상)`);
+    // 아이콘(limeInk) — 3.0(아이콘 기준) 넘어 4.5 이상
+    assert.ok(ratio(limeInk, cap) >= 4.5, `${name}: limeInk on 캡슐 유리 ${ratio(limeInk, cap).toFixed(2)} (4.5 이상)`);
+    assert.ok(ratio(limeInk, cell) >= 4.5, `${name}: limeInk on 유리 칸 ${ratio(limeInk, cell).toFixed(2)} (4.5 이상)`);
   }
-  // 참고 수치 (2027-01-01 04:35 구현)
-  const bl = parseColor(SKINS['black-lime'].limeMute);
-  const capBL = over(parseColor('rgba(9,15,12,0.80)'), parseColor('#050608'));
-  assert.equal(+(ratio(bl, capBL)).toFixed(2), 6.72);
-  const wl = parseColor(SKINS['white-lime'].limeMute);
-  const capWL = over(parseColor('rgba(255,255,255,0.90)'), parseColor('#F1EADB'));
-  assert.equal(+(ratio(wl, capWL)).toFixed(2), 6.28);
+  // 참고 수치 (2027-01-01 12:30 구현 — 유리 칸 위)
+  const cellOf = (name) => over(parseColor(glass[name].cell), over(parseColor(glass[name].capsule), parseColor(SKINS[name].bg)));
+  assert.equal(+ratio(parseColor(SKINS['black-lime'].ink), cellOf('black-lime')).toFixed(2), 17.51);
+  assert.equal(+ratio(parseColor(SKINS['black-lime'].limeInk), cellOf('black-lime')).toFixed(2), 14.86);
+  assert.equal(+ratio(parseColor(SKINS['white-lime'].ink), cellOf('white-lime')).toFixed(2), 17.55);
+  assert.equal(+ratio(parseColor(SKINS['white-lime'].limeInk), cellOf('white-lime')).toFixed(2), 7.75);
 });
 
 test('구인|구직 세그먼트 — 고른 쪽 라임 채운 알약 + 흰 점(onLime 글씨), 비선택은 톤다운 회색 (04:45 컨펌)', () => {

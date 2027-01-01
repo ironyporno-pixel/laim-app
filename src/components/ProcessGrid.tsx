@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions, type ScrollViewInstance } from 'react-native';
 
 import { PressableScale } from './PressableScale';
@@ -7,7 +8,7 @@ import { ProcessGlow } from './ProcessGlow';
 import { processIcon } from './ProcessIcon';
 import { PROCESS_FILTERS } from '@/data/seed';
 import type { ProcessFilter } from '@/domain/types';
-import { colors, type, themedStyles } from '@/theme/tokens';
+import { colors, getThemeSkin, type, themedStyles } from '@/theme/tokens';
 
 interface Props {
   /** 선택된 공정 목록 (단일 선택이면 1개, 다중 선택이면 여러 개) */
@@ -33,8 +34,9 @@ interface Props {
   /**
    * 'bar' — 공정 바(ProcessBar) 펼침 격자 전용.
    *          2027-01-01 04:46 대표님: "그룹 나누지 말고 한 판 격자로 가되, 유리 칸 모양은 살릴까요?" → "응. 그래, 살짝."
-   *          → 칸마다 흐린 유리 바탕 + 얇은 림을 '살짝' 입히고, 고른 칸은 뒤에서 동그란 라임 빛 + 흰 아이콘·글씨.
-   *          비선택 칸은 흰·회색이 아니라 채도 낮춘 은은한 어두운 라임(colors.limeMute).
+   *          → 칸마다 흐린 유리 바탕(반투명 유리 + 얕은 림 + 은은한 상단 빛)을 입히고, 고른 칸은 뒤에서 동그란 라임 빛 + 흰 아이콘·글씨.
+   *          비선택 칸은 아이콘이 라임(colors.limeInk) · 글씨는 흰색(colors.ink).
+   *          (2027-01-01 12:30 대표님: 연한 라임 대신 예전처럼 '라임 아이콘 + 흰 글씨', 칸은 유리 느낌으로)
    */
   variant?: 'default' | 'bar';
 }
@@ -55,6 +57,7 @@ export function ProcessGrid({
   variant = 'default',
 }: Props) {
   const bar = variant === 'bar';
+  const light = getThemeSkin() === 'white-lime';
   const { width: winW } = useWindowDimensions();
   const [gridW, setGridW] = useState(0);
 
@@ -84,6 +87,36 @@ export function ProcessGrid({
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
             accessibilityLabel={`${p} 공정`}>
+            {bar ? (
+              <>
+                {/* 유리 칸 결(위→아래 은은한 상단 빛) — 반투명 유리 바탕 위에 입힌다 */}
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={
+                    light
+                      ? ['rgba(255,255,255,0.62)', 'rgba(255,255,255,0.16)', 'rgba(255,255,255,0)']
+                      : ['rgba(255,255,255,0.09)', 'rgba(255,255,255,0.025)', 'rgba(255,255,255,0)']
+                  }
+                  locations={[0, 0.45, 1]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+                {/* 윗선 가운데 얇은 림 하이라이트 — 도크·캡슐 유리와 같은 결 */}
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={
+                    light
+                      ? ['rgba(255,255,255,0)', 'rgba(255,255,255,0.95)', 'rgba(255,255,255,0)']
+                      : ['rgba(200,255,62,0)', 'rgba(200,255,62,0.55)', 'rgba(200,255,62,0)']
+                  }
+                  locations={[0, 0.5, 1]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.cellRim}
+                />
+              </>
+            ) : null}
             {bar && on ? (
               <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.cellGlow]}>
                 <ProcessGlow />
@@ -92,7 +125,7 @@ export function ProcessGrid({
             <Ionicons
               name={processIcon(p)}
               size={iconSize}
-              color={bar ? (on ? colors.ink : colors.limeMute) : on ? colors.onLime : colors.limeInk}
+              color={bar ? (on ? colors.ink : colors.limeInk) : on ? colors.onLime : colors.limeInk}
             />
             <Text
               style={[
@@ -185,7 +218,9 @@ function ProcessChipRow({
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const styles = themedStyles(() => {
+  const light = getThemeSkin() === 'white-lime';
+  return StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -204,11 +239,20 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.lime,
     borderColor: 'transparent',
   },
-  /** 공정 바 펼침 전용 — 흐린 유리 칸을 '살짝' (옅은 유리 바탕 + 얇은 림, 과하지 않게) */
+  /** 공정 바 펼침 전용 — 유리 칸: 반투명 유리 바탕 + 얕은 유리 림 (2027-01-01 12:30 '박스 말고 유리 느낌') */
   cellBare: {
-    backgroundColor: colors.inset,
-    borderColor: colors.cardBorder2,
+    backgroundColor: light ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.055)',
+    borderColor: light ? 'rgba(60,48,28,0.10)' : 'rgba(200,255,62,0.20)',
     borderRadius: 14,
+    overflow: 'hidden',
+  },
+  /** 유리 칸 윗선 가운데 얇은 림 하이라이트 */
+  cellRim: {
+    position: 'absolute',
+    top: 0,
+    left: 12,
+    right: 12,
+    height: 1,
   },
   /** 고른 칸 뒤에서 퍼지는 동그란 라임 빛 — 칸 가운데에 놓는다 */
   cellGlow: {
@@ -222,9 +266,9 @@ const styles = themedStyles(() => StyleSheet.create({
     fontWeight: '700',
     color: colors.limeInk,
   },
-  /** 비선택 칸 — 흰·회색이 아니라 채도 낮춘 은은한 어두운 라임 (2027-01-01 04:35) */
+  /** 비선택 칸 — 아이콘은 라임(colors.limeInk), 글씨는 흰색(colors.ink) (2027-01-01 12:30) */
   barLabel: {
-    color: colors.limeMute,
+    color: colors.ink,
   },
   barLabelOn: {
     color: colors.ink,
@@ -263,4 +307,5 @@ const styles = themedStyles(() => StyleSheet.create({
   rowLabelOn: {
     color: colors.onLime,
   },
-}));
+});
+});

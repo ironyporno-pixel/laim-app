@@ -22,9 +22,10 @@ export const PROCESS_BAR_METRICS = {
   /** 칸 글씨 10 · 아이콘 18 (전체 포함 모든 칸 통일) */
   labelSize: 10,
   iconSize: 18,
-  /** 캡슐 아래로 이어서 내려오는 공정 격자 — 여백 (별도 박스 테두리·헤더 없음) */
+  /** 캡슐 아래로 이어서 내려오는 공정 격자 — 여백 (별도 박스 테두리·헤더 없음)
+   *  2027-01-01 12:30 대표님: 첫 줄(목공…)이 캡슐 윗선에 너무 붙는다 → 위 숨 쉴 여백을 4→16 으로 넓힘 */
   panelPadX: 12,
-  panelPadTop: 4,
+  panelPadTop: 16,
   panelPadBottom: 14,
   /** 4×6 공정 격자 — 아이콘 17 · 칸 높이 54 · 줄 간격 6 (24개 공정만 — '전체' 첫 칸 없음) */
   gridRows: 6,
@@ -32,8 +33,9 @@ export const PROCESS_BAR_METRICS = {
   gridGap: 6,
   gridIcon: 17,
   gridIconGap: 4,
-  /** 펼침 격자 아래 가운데 닫기 × — 조용한 유리 원 (marginTop 2 · 지름 34) */
-  closeMarginTop: 2,
+  /** 펼침 격자 아래 가운데 닫기 × — 조용한 유리 원 (marginTop 16 · 지름 34)
+   *  격자↔× 사이가 너무 타이트했다 → closeMarginTop 2→16 (격자 아래 여백 panelPadBottom 14 + 16 = 30) */
+  closeMarginTop: 16,
   closeBtnH: 34,
 } as const;
 

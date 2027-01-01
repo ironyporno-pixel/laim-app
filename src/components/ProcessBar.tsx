@@ -45,7 +45,7 @@ const REST_FILTERS = PROCESS_FILTERS.filter((p) => p !== '전체');
 /** 펼침 높이·opacity 220ms / 접힘 160ms (ease-out / ease-in) */
 const PANEL_MS = 220;
 const PANEL_CLOSE_MS = 160;
-/** 펼침 격자 아래 가운데 닫기 × 자리 — marginTop 2 + 버튼 34 */
+/** 펼침 격자 아래 가운데 닫기 × 자리 — marginTop 16 + 버튼 34 */
 const CLOSE_EXTRA = PROCESS_BAR_METRICS.closeMarginTop + PROCESS_BAR_METRICS.closeBtnH;
 /** 캡슐 아래로 이어서 내려오는 공정 격자 한 덩어리 — 24개 공정만 4열 6행 (2027-01-01 통화: '전체' 첫 칸은 뺀다) */
 const EXPAND_H = processPanelHeight() + CLOSE_EXTRA;
@@ -74,7 +74,8 @@ interface ProcessBarProps {
  *   가로 줄은 같은 `expand` 값으로 높이 58→0·opacity 1→0 (펼침 220ms / 접힘 160ms) 로 접히고, 펼친 동안 터치·접근성에서 빠진다.
  *   가로 줄과 함께 오른쪽 끝 페이드(검정 사각 박스)도 사라진다.
  * · 접는 방법: 격자 아래 가운데의 조용한 원형 `×` 버튼, 바깥(어두운 배경) 탭, 격자에서 하나 고르면 접힌다.
- * · 펼친 격자의 비선택 칸은 흰·회색이 아니라 **채도 낮춘 은은한 어두운 라임**(colors.limeMute), 고른 칸만 동그란 빛 + 흰 아이콘·글씨.
+ * · 펼친 격자·공정 바의 비선택 칸은 **아이콘이 라임(colors.limeInk) · 글씨는 흰색(colors.ink)**, 고른 칸만 동그란 빛 + 흰 아이콘·글씨.
+ *   (2027-01-01 12:30 대표님 — 연한 라임 대신 '라임 아이콘 + 흰 글씨'로. 닫기 × 아이콘도 라임.)
  * · 격자 칸에는 테두리가 없고, 고른 칸만 같은 규칙(동그란 빛 + 흰 아이콘·글씨)으로 강조된다.
  * · '동작 줄이기'(reduceMotion)면 빛 이동·펼침·접힘 모두 애니메이션 없이 즉시 바뀐다.
  */
@@ -249,7 +250,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
               <Ionicons
                 name={processIcon('전체')}
                 size={ICON}
-                color={allActive ? colors.ink : colors.limeMute}
+                color={allActive ? colors.ink : colors.limeInk}
               />
               <View style={styles.itemLabelRow}>
                 <Text style={[styles.itemLabel, allActive && styles.itemLabelOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
@@ -258,7 +259,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
                 <Ionicons
                   name={expanded ? 'close' : 'chevron-down'}
                   size={expanded ? ARROW + 1 : ARROW}
-                  color={allActive ? colors.ink : colors.limeMute}
+                  color={allActive ? colors.ink : colors.limeInk}
                 />
               </View>
             </PressableScale>
@@ -290,7 +291,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
                     accessibilityRole="button"
                     accessibilityState={{ selected: on, expanded: undefined }}
                     accessibilityLabel={`${p} 공정`}>
-                    <Ionicons name={processIcon(p)} size={ICON} color={on ? colors.ink : colors.limeMute} />
+                    <Ionicons name={processIcon(p)} size={ICON} color={on ? colors.ink : colors.limeInk} />
                     <View style={styles.itemLabelRow}>
                       <Text style={[styles.itemLabel, on && styles.itemLabelOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
                         {p}
@@ -326,7 +327,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
                 style={styles.panelClose}
                 accessibilityRole="button"
                 accessibilityLabel="공정 선택 닫기">
-                <Ionicons name="close" size={16} color={colors.ink2} />
+                <Ionicons name="close" size={16} color={colors.limeInk} />
               </PressableScale>
             </View>
           </Animated.View>
@@ -487,13 +488,13 @@ const makeStyles = () => {
       alignItems: 'center',
       gap: 1,
     },
-    /** 전체 포함 모든 칸 글씨 10 — 비선택은 차분한 톤, 고른 칸만 흰색으로 켜진다 */
+    /** 전체 포함 모든 칸 글씨 10 — 비선택은 흰 글씨(colors.ink), 고른 칸은 더 굵게(800) 켜진다 */
     itemLabel: {
       fontSize: 10,
       lineHeight: 14,
       fontWeight: '700',
       letterSpacing: -0.2,
-      color: colors.limeMute,
+      color: colors.ink,
     },
     itemLabelOn: {
       color: colors.ink,

@@ -108,17 +108,18 @@ const ORB_ART = {
 const WAVE_SCALE = 1.5;
 const WAVE_OVER = 0.25;
 
-/** 물결 모션 — 앞 3.7초 · 뒤 5.3초 (나누어떨어지지 않는 비정수 주기)만 조용히 흐른다 · 주기 빛줄기 스캔 없음 */
-const WAVE_FRONT_MS = 3700;
-const WAVE_BACK_MS = 5300;
+/** 물결 모션 — 앞 2.6초 · 뒤 3.8초 (나누어떨어지지 않는 비정수 주기)로 출렁인다 · 주기 빛줄기 스캔 없음
+ *  2027-01-01 12:30 대표님: "지금보다는 이게 물결 반응하는 느낌이 났으면" — 3.7/5.3초도 1.5/2.3초도 아닌 중간(2.6/3.8초) */
+const WAVE_FRONT_MS = 2600;
+const WAVE_BACK_MS = 3800;
 
-/** 물결 이동 폭 (pt) — 62pt 구슬에서 한눈에 보이도록 좌우 ±12pt · 위아래 ±2.5pt · 회전 ±2.8° */
-const WAVE_FRONT_X = 12;
-const WAVE_FRONT_Y = 2.5;
-const WAVE_FRONT_ROT = 2.8;
-const WAVE_BACK_X = 11;
-const WAVE_BACK_Y = 2.2;
-const WAVE_BACK_ROT = 2.2;
+/** 물결 이동 폭 (pt) — 62pt 구슬에서 출렁임이 또렷하도록 앞 좌우 ±13 · 위아래 ±3 · 회전 ±3.2°, 뒤 ±12 · ±2.8 · ±2.6° */
+const WAVE_FRONT_X = 13;
+const WAVE_FRONT_Y = 3;
+const WAVE_FRONT_ROT = 3.2;
+const WAVE_BACK_X = 12;
+const WAVE_BACK_Y = 2.8;
+const WAVE_BACK_ROT = 2.6;
 
 /** hot 물결 → × 변신 — 탭 눌림(0.92) · 열림 420ms · 닫힘 340ms (모두 사인 계열 이징) */
 const PRESS_SQUISH = 0.92;
@@ -153,11 +154,18 @@ const FLASH_TO = 70;
 const X_BAR_W = 20;
 const X_BAR_H = 2;
 /**
- * 유리 구슬의 옅은 흰 하이라이트 (2027-01-01 04:47 대표님 "구슬처럼 보여야지" — IMG_5418 의 흰 빛은 '아주 조금')
- *  · 물결 마루에 가늘게 걸린 흰 선(26×1.5 · alpha 0.26, 아래 보조선 17×1 · 0.12) + 가장자리 위·왼쪽 얇은 림(1pt · 0.30/0.14).
- *  · 01-01 00:50 에 뺀 '흰 반사 덩어리'·'주기적 빛줄기 스캔'은 다시 넣지 않는다 — 정지한 얇은 선만. 흰 면적은 구슬의 3.5% 미만.
+ * 유리 구슬의 흰 하이라이트 (2027-01-01 04:47 대표님 "구슬처럼 보여야지" — IMG_5418 의 흰 빛은 '아주 조금')
+ *  · 가장자리 위·왼쪽 얇은 흰 림 1pt만 남긴다. 2027-01-01 12:30 대표님: 물결 위에 막대처럼 걸린 흰 직선이
+ *    이상해 보인다 → 직선 두 개는 빼고, 하이라이트 알파 상향은 이 가장자리 림에만 적용(0.30→0.54 · 0.14→0.30).
+ *  · 01-01 00:50 에 뺀 '흰 반사 덩어리'·'주기적 빛줄기 스캔'은 다시 넣지 않는다 — 정지한 얇은 선만.
  */
-const ORB_GLINT = { crest: 0.26, crest2: 0.12, rim: 0.3, rim2: 0.14 } as const;
+const ORB_GLINT = { rim: 0.54, rim2: 0.3 } as const;
+/**
+ * 구슬 입체감 (2027-01-01 12:30 대표님 "그거 좀 구슬 모양 나오게 하고") —
+ *  · 위에서 아래로 사그라지는 상단 돔 광택(gloss) + 아래쪽 둥근 그늘(shade)을 원형 클립 안에 입힌다.
+ *  · 직선 막대 없이 둥근 구슬임을 보여 주는 그라데이션만 (PNG 에셋 변경 없음).
+ */
+const ORB_SPHERE = { gloss: 0.3, glossMid: 0.08, shade: 0.32, glossLight: 0.85, glossMidLight: 0.18, shadeLight: 0.16 } as const;
 /** × 로 변한 뒤에도 구슬 몸통(물결)을 얼마나 남길지 — 0이면 납작한 ×만 남는다 (04:48 "×도 유리 구슬처럼") */
 const BODY_KEEP = 0.45;
 
@@ -194,6 +202,7 @@ export function OrbDockButton({
   const styles = useThemedStyles(makeStyles);
   // 스킨 버전을 인자로 넘겨 계산한다 — React Compiler 메모와 무관하게 스킨이 바뀌면 다시 칠한다
   const skin = getThemeSkin();
+  const light = skin === 'white-lime';
   const tone = toneFor(skin, themeVersion);
   const art = skin === 'white-lime' ? ORB_ART.light : ORB_ART.dark;
 
@@ -411,10 +420,33 @@ export function OrbDockButton({
           <AnimatedImage source={art.streamBack} style={[styles.wave, backStreamStyle]} resizeMode="stretch" pointerEvents="none" />
           {/* 앞 물줄기 — +45° 로 기울며 뒤 물줄기와 한가운데에서 맞물려 × 가 된다 */}
           <AnimatedImage source={art.stream} style={[styles.wave, frontStreamStyle]} resizeMode="stretch" pointerEvents="none" />
-          {/* 옅은 흰 하이라이트 — 물결 마루에 가늘게 걸린 빛 + 가장자리 얇은 림 (정지 · × 상태에서도 그대로) */}
+          {/* 구슬 입체감 — 상단 돔 광택(위→아래로 사그라짐) + 아래쪽 둥근 그늘 (물결 위 직선 막대 없음) */}
+          <LinearGradient
+            pointerEvents="none"
+            colors={
+              light
+                ? [`rgba(255,255,255,${ORB_SPHERE.glossLight})`, `rgba(255,255,255,${ORB_SPHERE.glossMidLight})`, 'rgba(255,255,255,0)']
+                : [`rgba(255,255,255,${ORB_SPHERE.gloss})`, `rgba(255,255,255,${ORB_SPHERE.glossMid})`, 'rgba(255,255,255,0)']
+            }
+            locations={[0, 0.34, 0.64]}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <LinearGradient
+            pointerEvents="none"
+            colors={
+              light
+                ? ['rgba(74,92,0,0)', `rgba(74,92,0,${ORB_SPHERE.shadeLight})`]
+                : ['rgba(0,0,0,0)', `rgba(0,0,0,${ORB_SPHERE.shade})`]
+            }
+            locations={[0.52, 1]}
+            start={{ x: 0.5, y: 0 }}
+            end={{ x: 0.5, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+          {/* 가장자리 위·왼쪽 얇은 흰 림 — 유리 구슬 테두리 빛 (정지 · × 상태에서도 그대로) */}
           <View pointerEvents="none" style={styles.glintRim} />
-          <View pointerEvents="none" style={styles.glintCrest} />
-          <View pointerEvents="none" style={styles.glintCrestSoft} />
           {/* 열림 때 한 번 스치는 빛줄기 — 18° 기운 얇은 띠가 왼쪽에서 오른쪽으로 지나간다 (주기 스캔 없음) */}
           <View pointerEvents="none" style={styles.flashTilt}>
             <Animated.View style={[styles.flashSweep, flashStyle]}>
@@ -493,7 +525,7 @@ const makeStyles = () =>
       width: ORB_METRICS.size * WAVE_SCALE,
       height: ORB_METRICS.size * WAVE_SCALE,
     },
-    /** 가장자리 위·왼쪽에 가늘게 걸린 옅은 흰 림 (정지) */
+    /** 가장자리 위·왼쪽에 가늘게 걸린 흰 림 (정지 — 2027-01-01 12:30 알파 상향) */
     glintRim: {
       position: 'absolute',
       left: 1.5,
@@ -505,28 +537,6 @@ const makeStyles = () =>
       borderColor: 'transparent',
       borderTopColor: `rgba(255,255,255,${ORB_GLINT.rim})`,
       borderLeftColor: `rgba(255,255,255,${ORB_GLINT.rim2})`,
-    },
-    /** 물결 마루에 가늘게 걸린 흰 빛 — 아주 옅고 가는 선 하나 (정지) */
-    glintCrest: {
-      position: 'absolute',
-      left: 17,
-      top: 25.5,
-      width: 26,
-      height: 1.5,
-      borderRadius: 1,
-      backgroundColor: `rgba(255,255,255,${ORB_GLINT.crest})`,
-      transform: [{ rotate: '-7deg' }],
-    },
-    /** 마루 빛 아래 짧은 보조선 — 흰 면적을 조금 더 옅게 나눈다 */
-    glintCrestSoft: {
-      position: 'absolute',
-      left: 21,
-      top: 30.5,
-      width: 17,
-      height: 1,
-      borderRadius: 1,
-      backgroundColor: `rgba(255,255,255,${ORB_GLINT.crest2})`,
-      transform: [{ rotate: '-7deg' }],
     },
     /** 열림 빛줄기 — 18° 기운 얇은 띠가 가로로 한 번 지나간다 */
     flashTilt: {
