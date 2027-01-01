@@ -7,7 +7,7 @@ import { LoginSheet } from '@/components/LoginSheet';
 import { MyPanel } from '@/components/MyPanel';
 import { TabTopHeader } from '@/components/TabTopHeader';
 import { setSettingsSheetOpen } from '@/store/SettingsSheetStore';
-import { colors, themedStyles } from '@/theme/tokens';
+import { colors, themedStyles, useThemeVersion } from '@/theme/tokens';
 import { useLayout } from '@/hooks/useLayout';
 
 /**
@@ -17,6 +17,8 @@ import { useLayout } from '@/hooks/useLayout';
  * 카드 호스트는 (tabs)/_layout 의 HeaderOverlayHost 에 하나만 있고, 여기서는 스토어로 열기만 한다.
  */
 export default function MyScreen() {
+  // 화면 루트도 스킨 변경을 구독한다 — 마이 탭에 머문 채 스킨을 바꿔도 배경·헤더가 바로 갱신된다
+  useThemeVersion();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const layout = useLayout();

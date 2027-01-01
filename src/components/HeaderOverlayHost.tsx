@@ -11,6 +11,7 @@ import { TAB_HEADER_BAR } from './TabTopHeader';
 import { WithdrawSheet } from './WithdrawSheet';
 import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
+import { getThemeSkin, useThemeVersion } from '@/theme/tokens';
 
 /** 시트가 닫히는 애니메이션(220ms) 뒤에 다음 모달·화면을 연다 */
 const AFTER_CLOSE_MS = 280;
@@ -25,6 +26,9 @@ const AFTER_CLOSE_MS = 280;
  *    먼저 오버레이를 닫고 220ms 뒤에 이어서 연다 (iOS 에서 Modal 두 개가 겹치지 않게 — + 시트와 같은 규칙).
  */
 export function HeaderOverlayHost() {
+  // 스킨이 바뀌면 시트 내용 컴포넌트를 스킨별로 새로 마운트한다 — 이전 스킨 색이 남는 '부분만 갱신' 방지
+  useThemeVersion();
+  const skin = getThemeSkin();
   const router = useRouter();
   const pathname = usePathname();
   const overlay = useHeaderOverlay();
@@ -77,6 +81,7 @@ export function HeaderOverlayHost() {
       {/* 알림 오버레이 — 헤더 종이 360° 돌며 X 가 되는 시트 */}
       <BottomSheet visible={showNotifications} onClose={close} floating topReserve={headerReserve}>
         <NotificationsPanel
+          key={`notifications-${skin}`}
           variant="sheet"
           onOpenAlert={() => fromSheet(() => setAlertOpen(true))}
           onNavigate={(action) => fromSheet(action)}
@@ -86,6 +91,7 @@ export function HeaderOverlayHost() {
       {/* 마이 오버레이 — 헤더 마이 아이콘이 살짝 돌며 X 가 되는 시트 */}
       <BottomSheet visible={showMe} onClose={close} floating topReserve={headerReserve}>
         <MyPanel
+          key={`me-${skin}`}
           variant="sheet"
           onNavigate={(action) => fromSheet(action)}
           onOpenLogin={() => fromSheet(() => setLoginOpen(true))}
@@ -96,6 +102,7 @@ export function HeaderOverlayHost() {
       {/* 「내 프로필 · 설정」 카드 — 마이 탭 프로필 카드에서 열린다 (2026-12-30 개편).
           도크 탭은 BottomSheet 의 도크 탭 층이 이 카드를 먼저 닫고 그 탭으로 옮긴다 */}
       <SettingsSheet
+        key={`settings-${skin}`}
         visible={settingsOpen}
         onClose={() => setSettingsSheetOpen(false)}
         onOpenWithdraw={() => {
@@ -105,8 +112,9 @@ export function HeaderOverlayHost() {
       />
 
       {/* 시트 안에서 이어 여는 모달들 */}
-      <AlertSheet visible={alertOpen} onClose={() => setAlertOpen(false)} />
+      <AlertSheet key={`alert-${skin}`} visible={alertOpen} onClose={() => setAlertOpen(false)} />
       <LoginSheet
+        key={`login-${skin}`}
         visible={loginOpen}
         aboveDock
         onClose={() => setLoginOpen(false)}
@@ -116,6 +124,7 @@ export function HeaderOverlayHost() {
         }}
       />
       <WithdrawSheet
+        key={`withdraw-${skin}`}
         visible={withdrawOpen}
         onClose={() => {
           setWithdrawOpen(false);

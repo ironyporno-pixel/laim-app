@@ -39,7 +39,10 @@ import {
 } from '@/domain/plusMenuLayout';
 import { GLASS } from '@/theme/spatial';
 import { sheetMaxHeightWithKeyboard } from '@/domain/keyboardLayout';
-import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
+import { colors, getThemeSkin, radius, sp, type, themedStyles, useThemeVersion } from '@/theme/tokens';
+
+/** white-lime 떠 있는 판의 윗선 림 — 밝은 유리 위 흰 하이라이트 */
+const LIGHT_RIM = ['rgba(255,255,255,0)', 'rgba(255,255,255,0.95)', 'rgba(255,255,255,0)'] as const;
 
 interface BottomSheetProps {
   visible: boolean;
@@ -108,6 +111,9 @@ export function BottomSheet({
 }: BottomSheetProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  // 스킨이 바뀌면 시트 판(특히 floating)도 바로 다시 그린다
+  useThemeVersion();
+  const light = getThemeSkin() === 'white-lime';
   const { width: winW, height: winH } = useWindowDimensions();
   /** 넓은 화면(폴드 펼침·태블릿): 시트 판이 화면 끝까지 넓어지지 않게 가운데 최대 560 으로 묶는다 */
   const wide = winW >= 600;
@@ -362,7 +368,7 @@ export function BottomSheet({
         }}>
         {floating || glass ? (
           <LinearGradient
-            colors={GLASS.rim}
+            colors={light ? LIGHT_RIM : GLASS.rim}
             locations={[0, 0.5, 1]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
@@ -386,7 +392,7 @@ export function BottomSheet({
                 style={styles.floatClose}
                 accessibilityRole="button"
                 accessibilityLabel="닫기">
-                <Ionicons name="close" size={22} color={GLASS.text2} />
+                <Ionicons name="close" size={22} color={light ? colors.ink2 : GLASS.text2} />
               </PressableScale>
             ) : null}
           </View>
@@ -494,7 +500,10 @@ export function BottomSheet({
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const styles = themedStyles(() => {
+  /** white-lime: 떠 있는 판을 밝은 미색 유리 + 읽히는 글씨로. glass 판(로그인·현장노트 등 다크 고정 화면)은 그대로 둔다 */
+  const light = getThemeSkin() === 'white-lime';
+  return StyleSheet.create({
   flex: { flex: 1 },
   root: {
     flex: 1,
@@ -526,8 +535,8 @@ const styles = themedStyles(() => StyleSheet.create({
     marginHorizontal: DOCK_SIDE,
     borderRadius: 34,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.24)',
-    backgroundColor: 'rgba(10,16,12,0.97)',
+    borderColor: light ? colors.line2 : 'rgba(200,255,62,0.24)',
+    backgroundColor: light ? 'rgba(252,248,240,0.97)' : 'rgba(10,16,12,0.97)',
     overflow: 'hidden',
   },
   floatRim: {
@@ -582,9 +591,9 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.045)',
+    backgroundColor: light ? 'rgba(60,48,28,0.06)' : 'rgba(255,255,255,0.045)',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.11)',
+    borderColor: light ? colors.line2 : 'rgba(255,255,255,0.11)',
   },
   bodyFloating: {
     paddingHorizontal: 16,
@@ -607,7 +616,7 @@ const styles = themedStyles(() => StyleSheet.create({
     backgroundColor: colors.surface3,
   },
   handleFloating: {
-    backgroundColor: 'rgba(255,255,255,0.22)',
+    backgroundColor: light ? 'rgba(60,48,28,0.22)' : 'rgba(255,255,255,0.22)',
   },
   header: {
     flexDirection: 'row',
@@ -675,4 +684,5 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: sp.xl,
     paddingTop: sp.sm,
   },
-}));
+  });
+});

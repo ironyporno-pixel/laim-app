@@ -10,7 +10,34 @@ import { useLayout } from '@/hooks/useLayout';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { getDong, useApp } from '@/store/AppStore';
 import { SPATIAL } from '@/theme/spatial';
-import { colors, themedStyles } from '@/theme/tokens';
+import { colors, getThemeSkin, themedStyles } from '@/theme/tokens';
+
+/**
+ * 탭 상단 헤더 색 — white-lime 에서는 미색 바탕 위에 읽히는 흑갈색 워드마크·진한 라임 포인트·밝은 유리 칩,
+ * 어두운 스킨(black-lime · laser)에서는 기존 그대로(흰 워드마크·라임 점·어두운 유리 칩)
+ */
+function topHeaderTone() {
+  if (getThemeSkin() === 'white-lime') {
+    return {
+      ink: colors.ink,
+      accent: colors.limeInk,
+      chevron: colors.ink3,
+      pillBg: 'rgba(255,255,255,0.72)',
+      pillBorder: colors.line2,
+      bell: colors.ink,
+      dotShadow: 'rgba(54,92,0,0.45)',
+    };
+  }
+  return {
+    ink: '#FFFFFF',
+    accent: SPATIAL.lime,
+    chevron: 'rgba(255,255,255,0.62)',
+    pillBg: 'rgba(255,255,255,0.07)',
+    pillBorder: 'rgba(255,255,255,0.11)',
+    bell: SPATIAL.text,
+    dotShadow: SPATIAL.lime,
+  };
+}
 
 /** 상단 헤더 바 높이(상태바 제외) — 홈 헤더와 같은 54 */
 export const TAB_HEADER_BAR = 54;
@@ -55,9 +82,11 @@ export function TabTopHeader({
 }) {
   const reduceMotion = useReduceMotion();
   const layout = useLayout();
+  // useApp 이 스킨 변경을 구독한다(useThemeVersion) — 스킨이 바뀌면 헤더 색도 바로 따라간다
   const { state } = useApp();
   const dong = getDong(state);
   const [locOpen, setLocOpen] = useState(false);
+  const tone = topHeaderTone();
 
   return (
     <>
@@ -85,16 +114,16 @@ export function TabTopHeader({
             style={styles.locPill}
             accessibilityRole="button"
             accessibilityLabel={`${dong.name}, 위치 변경`}>
-            <Ionicons name="location-sharp" size={12} color={SPATIAL.lime} />
+            <Ionicons name="location-sharp" size={12} color={tone.accent} />
             <Text style={styles.locName} numberOfLines={1}>
               {dong.name}
             </Text>
-            <Ionicons name="chevron-down" size={13} color="rgba(255,255,255,0.62)" />
+            <Ionicons name="chevron-down" size={13} color={tone.chevron} />
           </PressableScale>
         ) : null}
         <View style={{ flex: 1 }} />
         {/* 알림 종 — 사람(프로필) 아이콘은 마이가 도크로 내려가면서 제거 */}
-        <HeaderRightActions />
+        <HeaderRightActions color={tone.bell} />
       </View>
 
       {/* 홈 헤더와 같은 위치 변경 시트 — 헤더의 동네 칩을 누르면 연다 */}
@@ -141,8 +170,9 @@ function BrandDot({ animate }: { animate: boolean }) {
   return <Animated.View pointerEvents="none" style={[styles.brandDot, { opacity }]} />;
 }
 
-const styles = themedStyles(() =>
-  StyleSheet.create({
+const styles = themedStyles(() => {
+  const tone = topHeaderTone();
+  return StyleSheet.create({
     header: {
       position: 'absolute',
       left: 0,
@@ -168,7 +198,7 @@ const styles = themedStyles(() =>
       lineHeight: 30,
       fontWeight: '900',
       letterSpacing: -0.6,
-      color: '#FFFFFF',
+      color: tone.ink,
     },
     brandDot: {
       width: 7,
@@ -176,14 +206,14 @@ const styles = themedStyles(() =>
       borderRadius: 4,
       marginLeft: 3,
       marginTop: 1,
-      backgroundColor: SPATIAL.lime,
-      shadowColor: SPATIAL.lime,
+      backgroundColor: tone.accent,
+      shadowColor: tone.dotShadow,
       shadowOpacity: 0.9,
       shadowRadius: 6,
       shadowOffset: { width: 0, height: 0 },
       elevation: 6,
     },
-    /** 홈 헤더 locPill 과 같은 모양·크기·색·간격 (home.tsx styles.locPill 복제) */
+    /** 홈 헤더 locPill 과 같은 모양·크기·색·간격 (home.tsx styles.locPill 복제) — 스킨 대응 색 */
     locPill: {
       height: 32,
       maxWidth: 112,
@@ -193,17 +223,17 @@ const styles = themedStyles(() =>
       paddingLeft: 10,
       paddingRight: 8,
       borderRadius: 16,
-      backgroundColor: 'rgba(255,255,255,0.07)',
+      backgroundColor: tone.pillBg,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.11)',
+      borderColor: tone.pillBorder,
     },
     locName: {
       fontSize: 13.5,
       lineHeight: 18,
       fontWeight: '700',
       letterSpacing: -0.2,
-      color: SPATIAL.text,
+      color: tone.ink,
       flexShrink: 1,
     },
-  }),
-);
+  });
+});

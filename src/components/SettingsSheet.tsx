@@ -9,7 +9,7 @@ import { PressableScale } from './PressableScale';
 import { TAB_HEADER_BAR } from './TabTopHeader';
 import { settingsRowSub, settingsSectionsForMode, type MySettingsRowSpec } from '@/domain/mySettings';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, type, useThemedStyles } from '@/theme/tokens';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -34,6 +34,8 @@ export interface SettingsSheetProps {
  *  · 카드 안에서 화면을 옮기거나 시트를 열 때는 이 카드를 먼저 닫고 280ms 뒤에 이어서 연다 (iOS 모달 겹침 방지).
  */
 export function SettingsSheet({ visible, onClose, onOpenWithdraw }: SettingsSheetProps) {
+  // 스킨이 바뀌면 스타일을 새로 만들어 제목·부제까지 확실히 새 스킨 색으로 그린다
+  const styles = useThemedStyles(makeStyles);
   const router = useRouter();
   const { state, mode, resetDemo, logout } = useApp();
   const me = state.me;
@@ -180,7 +182,7 @@ export function SettingsSheet({ visible, onClose, onOpenWithdraw }: SettingsShee
   );
 }
 
-const styles = themedStyles(() =>
+const makeStyles = () =>
   StyleSheet.create({
     head: {
       marginBottom: 14,
@@ -273,5 +275,4 @@ const styles = themedStyles(() =>
       marginTop: 2,
       color: colors.ink3,
     },
-  }),
-);
+});

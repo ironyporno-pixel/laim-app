@@ -87,8 +87,21 @@ import {
   type SocialPending,
   type SocialProvider,
 } from '@/domain/socialAuth';
-import { applyThemeSkin, colors, getThemeSkin, radius, shadow, sp, type, themedStyles, useThemeVersion } from '@/theme/tokens';
-import type { ThemeSkin } from '@/theme/tokens';
+import {
+  applyThemeSkin,
+  colors,
+  getThemeSkin,
+  normalizeThemePref,
+  radius,
+  resolveThemeSkin,
+  shadow,
+  sp,
+  type,
+  themedStyles,
+  useThemeVersion,
+  THEME_PREF_KEY,
+} from '@/theme/tokens';
+import type { ThemePref, ThemeSkin } from '@/theme/tokens';
 
 export type AppMode = 'demo' | 'live';
 
@@ -204,6 +217,8 @@ const LS_KEYS = {
   alerts: 'laim.alerts.v1',
   seenAlerts: 'laim.alerts.seen.v1',
   communityComments: 'laim.community.comments.v1',
+  /** 마이 탭 [다크 | 라이트] 화면 테마 선택 — 값 'dark' | 'light' */
+  themePref: THEME_PREF_KEY,
 } as const;
 
 function loadLocal<T>(key: string, fallback: T): T {
@@ -265,6 +280,40 @@ function clearProfileLocal(): void {
   } catch {
     /* 무시 */
   }
+}
+
+/** 화면 테마 선택(다크/라이트) — 웹은 localStorage, 아이폰은 AsyncStorage. 값은 'dark' | 'light' 그대로 저장한다 */
+function readThemePrefSync(): ThemePref | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return normalizeThemePref(localStorage.getItem(LS_KEYS.themePref));
+  } catch {
+    return null;
+  }
+}
+
+async function loadThemePref(): Promise<ThemePref | null> {
+  try {
+    if (typeof localStorage !== 'undefined') return normalizeThemePref(localStorage.getItem(LS_KEYS.themePref));
+    return normalizeThemePref(await AsyncStorage.getItem(LS_KEYS.themePref));
+  } catch {
+    return null;
+  }
+}
+
+function saveThemePrefLocal(pref: ThemePref): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(LS_KEYS.themePref, pref);
+    else AsyncStorage.setItem(LS_KEYS.themePref, pref).catch(() => {});
+  } catch {
+    /* 무시 */
+  }
+}
+
+// 웹: 첫 렌더 전에 저장된 화면 테마 선택을 먼저 적용해 깜빡임을 막는다 (SSR·네이티브에서는 아무 일도 하지 않는다)
+if (Platform.OS === 'web') {
+  const bootPref = readThemePrefSync();
+  if (bootPref) applyThemeSkin(resolveThemeSkin(getThemeSkin(), bootPref));
 }
 
 /** 커뮤니티 댓글 맵 — 웹은 localStorage, 아이폰은 AsyncStorage 에 남겨 앱을 다시 열어도 유지된다 */
@@ -556,8 +605,12 @@ interface AppContextValue {
   mode: AppMode;
   /** 앱을 열 때 저장된 로그인 토큰으로 서버 상태를 불러오는 중인지 */
   booting: boolean;
-  /** 현재 스킨 — 관리자 콘솔의 스킨 스위치가 /api/config 로 내려 주는 값 */
+  /** 현재 스킨 — 사용자 선택(themePref) > 서버 /api/config.themeSkin > black-lime 순으로 정해진다 */
   themeSkin: ThemeSkin;
+  /** 마이 탭 [다크 | 라이트] 스위치로 고른 화면 테마 — null 이면 고르지 않은 것(서버 스킨을 따라간다) */
+  themePref: ThemePref | null;
+  /** 화면 테마 스위치 — 누르는 즉시 저장하고 앱 전체 스킨을 바꾼다 (3초 /api/config 폴링이 덮어쓰지 않는다) */
+  setThemePref: (pref: ThemePref) => void;
   /** 단골 작업자 · 팀 (다시 부르기) */
   regulars: RegularWorker[];
   /** 수입 · 미수금 메모 */
@@ -790,6 +843,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<{ id: number; text: string } | null>(null);
   const [realtime, setRealtime] = useState<RealtimeState>('offline');
   const [themeSkin, setThemeSkin] = useState<ThemeSkin>(() => getThemeSkin());
+  /** 화면 테마 선택 — 웹은 첫 렌더 전에 localStorage 에서 읽어 둔 값으로 시작한다 */
+  const [themePref, setThemePrefState] = useState<ThemePref | null>(() => (Platform.OS === 'web' ? readThemePrefSync() : null));
+  const themePrefRef = useRef<ThemePref | null>(themePref);
+  themePrefRef.current = themePref;
+  /** 서버(/api/config)가 마지막으로 내려 준 themeSkin — 스위치를 누를 때 이 값과 상관없이 선택이 이긴다 */
+  const serverSkinRef = useRef<string | undefined>(undefined);
+  /** 사용자가 스위치를 직접 눌렀으면 늦게 끝난 저장값 복원이 선택을 덮지 않는다 */
+  const themeTouchedRef = useRef(false);
   const [chatVideoEnabled, setChatVideoEnabled] = useState(false);
   const [regulars, setRegulars] = useState<RegularWorker[]>(() => loadLocal(LS_KEYS.regulars, defaultRegulars()));
   const [ledger, setLedger] = useState<LedgerEntry[]>(() => loadLocal(LS_KEYS.ledger, defaultLedger()));
@@ -858,14 +919,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveStoredCommentMap(state.communityComments);
   }, [state.communityComments]);
 
+  // 화면 테마 선택(다크/라이트) — 저장된 선택을 먼저 적용하고, /api/config 폴링과 겹치지 않게 resolveThemeSkin 으로 합친다
+  const setThemePref = useCallback((pref: ThemePref) => {
+    const next = normalizeThemePref(pref);
+    if (!next) return;
+    themeTouchedRef.current = true;
+    themePrefRef.current = next;
+    setThemePrefState(next);
+    saveThemePrefLocal(next);
+    const applied = applyThemeSkin(resolveThemeSkin(serverSkinRef.current, next));
+    setThemeSkin(applied);
+  }, []);
+
   // 스킨(테마) — 앱 진입 시 /api/config 를 읽어 적용하고, 바뀌면 실시간으로 따라간다
+  // 사용자가 로컬에서 고른 선택(themePref)이 있으면 서버 값보다 그 선택이 우선한다
   useEffect(() => {
     let cancelled = false;
     const syncTheme = async () => {
       try {
         const cfg = await api.apiConfig();
         if (cancelled) return;
-        const applied = applyThemeSkin(cfg.themeSkin);
+        serverSkinRef.current = cfg.themeSkin;
+        const applied = applyThemeSkin(resolveThemeSkin(cfg.themeSkin, themePrefRef.current));
         setThemeSkin(applied);
         setChatVideoEnabled(cfg.chatVideo === true);
       } catch {
@@ -1429,6 +1504,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const epoch = sessionEpochRef.current;
     (async () => {
       await api.hydrateStoredToken();
+      // 저장된 화면 테마 선택을 먼저 읽어 적용한다 — 첫 화면(로딩 → 웰컴/홈) 깜빡임 방지
+      const savedPref = await loadThemePref();
+      if (savedPref && !cancelled && !themeTouchedRef.current) {
+        themePrefRef.current = savedPref;
+        setThemePrefState(savedPref);
+        setThemeSkin(applyThemeSkin(resolveThemeSkin(serverSkinRef.current, savedPref)));
+      }
       const savedMe = await loadProfileLocal();
       if (savedMe && !cancelled) {
         setState((prev) => ({ ...prev, me: { ...prev.me, ...savedMe } }));
@@ -3342,6 +3424,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       mode,
       booting,
       themeSkin,
+      themePref,
+      setThemePref,
       realtime,
       toast,
       regulars,
@@ -3426,6 +3510,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       mode,
       booting,
       themeSkin,
+      themePref,
+      setThemePref,
       realtime,
       toast,
       regulars,

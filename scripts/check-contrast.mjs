@@ -335,6 +335,14 @@ const DEFAULT_FILES = [
   'src/app/user/[id].tsx',
   // 32번 현장 출퇴근 지오펜스 알림 도구
   'src/components/GeofenceTool.tsx',
+  // 2027-01-01 white-lime 전수 수정 — 상단 헤더·시트·마이·도구 아이콘·AI 검색 시트
+  'src/components/TabTopHeader.tsx',
+  'src/components/BottomSheet.tsx',
+  'src/components/SettingsSheet.tsx',
+  'src/components/NotificationsPanel.tsx',
+  'src/components/MyPanel.tsx',
+  'src/components/ToolGlyph.tsx',
+  'src/components/HomeCommandSheet.tsx',
 ];
 
 /** 파일에서 스타일 규칙 { name: { backgroundColor: colors.X, color: colors.Y, fontSize: 26 ... } } 를 뽑는다 */

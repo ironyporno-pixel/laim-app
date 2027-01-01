@@ -25,6 +25,7 @@ import type { PublicPortfolioItem, PublicProfileResponse, SelfProjectSummary } f
 import { PROCESSES } from '@/data/seed';
 import { useApp } from '@/store/AppStore';
 import { GLASS } from '@/theme/spatial';
+import { colors, themedStyles, useThemeVersion } from '@/theme/tokens';
 import { pickImages } from '@/utils/photoPicker';
 
 /**
@@ -51,6 +52,8 @@ export function ProfileEditSheet({
   onRefresh: () => Promise<void> | void;
 }) {
   const { notify } = useApp();
+  // 스킨이 바뀌면 시트 안 아이콘·입력칸 글씨 색도 바로 따라간다
+  useThemeVersion();
   const profile = data.profile;
 
   const [coverUrl, setCoverUrl] = useState<string | null>(data.coverUrl);
@@ -223,7 +226,7 @@ export function ProfileEditSheet({
       </View>
       <View style={styles.rowBtns}>
         <PressableScale onPress={() => void pickCover()} haptic="selection" style={styles.outlineBtn} accessibilityRole="button" accessibilityLabel="커버 사진 고르기">
-          <Ionicons name="images-outline" size={16} color={GLASS.lime} />
+          <Ionicons name="images-outline" size={16} color={colors.limeInk} />
           <Text style={styles.outlineBtnText}>{coverUrl ? '사진 바꾸기' : '사진 고르기'}</Text>
         </PressableScale>
         {coverUrl ? (
@@ -240,7 +243,7 @@ export function ProfileEditSheet({
         onChangeText={setHeadline}
         style={styles.input}
         placeholder={placeholderHeadline}
-        placeholderTextColor={GLASS.text4}
+        placeholderTextColor={colors.ink4}
         maxLength={60}
         accessibilityLabel="한 줄 소개"
       />
@@ -286,7 +289,7 @@ export function ProfileEditSheet({
               onChangeText={(v) => setSelfProject((prev) => ({ ...prev, [f.key]: v }))}
               style={styles.input}
               placeholder={f.ph}
-              placeholderTextColor={GLASS.text4}
+              placeholderTextColor={colors.ink4}
               maxLength={30}
               accessibilityLabel={`공사 기록 ${f.label}`}
             />
@@ -310,7 +313,7 @@ export function ProfileEditSheet({
                   onChangeText={(v) => setCaptions((prev) => ({ ...prev, [it.id]: v }))}
                   style={styles.input}
                   placeholder="설명 (선택 · 예: 32평 전체 리모델링)"
-                  placeholderTextColor={GLASS.text4}
+                  placeholderTextColor={colors.ink4}
                   maxLength={40}
                   accessibilityLabel={`${portfolioCaption(it) || '사진'} 설명`}
                 />
@@ -337,7 +340,7 @@ export function ProfileEditSheet({
                   style={styles.trashBtn}
                   accessibilityRole="button"
                   accessibilityLabel={`${portfolioCaption(it) || '사진'} 지우기`}>
-                  <Ionicons name="trash-outline" size={17} color={GLASS.text2} />
+                  <Ionicons name="trash-outline" size={17} color={colors.ink2} />
                 </PressableScale>
               )}
             </View>
@@ -351,7 +354,7 @@ export function ProfileEditSheet({
         style={styles.addBtn}
         accessibilityRole="button"
         accessibilityLabel="사진 추가">
-        {adding ? <ActivityIndicator size="small" color={GLASS.lime} /> : <Ionicons name="add" size={18} color={GLASS.lime} />}
+        {adding ? <ActivityIndicator size="small" color={colors.limeInk} /> : <Ionicons name="add" size={18} color={colors.limeInk} />}
         <Text style={styles.addBtnText}>{adding ? '올리는 중…' : '사진 추가'}</Text>
       </PressableScale>
       <View style={{ height: 8 }} />
@@ -359,17 +362,18 @@ export function ProfileEditSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() =>
+  StyleSheet.create({
   footer: { flexDirection: 'row', gap: 10 },
-  label: { fontSize: 15.5, lineHeight: 21, fontWeight: '800', color: GLASS.text, marginTop: 18 },
-  hint: { fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: GLASS.text3, marginTop: 4, marginBottom: 8 },
+  label: { fontSize: 15.5, lineHeight: 21, fontWeight: '800', color: colors.ink, marginTop: 18 },
+  hint: { fontSize: 12.5, lineHeight: 17, fontWeight: '500', color: colors.ink3, marginTop: 4, marginBottom: 8 },
   coverPreview: {
     height: 116,
     borderRadius: 16,
     overflow: 'hidden',
-    backgroundColor: GLASS.inset,
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: GLASS.borderSoft,
+    borderColor: colors.line2,
     marginTop: 8,
   },
   coverDefaultHint: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 6 },
@@ -382,31 +386,31 @@ const styles = StyleSheet.create({
     height: 40,
     paddingHorizontal: 14,
     borderRadius: 999,
-    backgroundColor: GLASS.limeDim,
+    backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: GLASS.borderActive,
+    borderColor: colors.limeLine,
   },
-  outlineBtnText: { fontSize: 13.5, lineHeight: 18, fontWeight: '800', color: GLASS.lime },
+  outlineBtnText: { fontSize: 13.5, lineHeight: 18, fontWeight: '800', color: colors.limeInk },
   ghostBtn: {
     height: 36,
     paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 999,
-    backgroundColor: GLASS.inset,
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: GLASS.borderSoft,
+    borderColor: colors.line2,
   },
-  ghostBtnText: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: GLASS.text2 },
+  ghostBtnText: { fontSize: 12.5, lineHeight: 17, fontWeight: '700', color: colors.ink2 },
 
   input: {
     height: 46,
     borderRadius: 12,
     paddingHorizontal: 12,
-    backgroundColor: GLASS.inset,
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: GLASS.borderSoft,
-    color: GLASS.text,
+    borderColor: colors.line2,
+    color: colors.ink,
     fontSize: 15,
     lineHeight: 20,
   },
@@ -417,31 +421,31 @@ const styles = StyleSheet.create({
     height: 36,
     justifyContent: 'center',
     borderRadius: 999,
-    backgroundColor: GLASS.inset,
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: GLASS.borderSoft,
+    borderColor: colors.line2,
   },
-  chipOn: { backgroundColor: GLASS.lime, borderColor: GLASS.lime },
-  chipText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700', color: GLASS.text2 },
-  chipTextOn: { color: GLASS.onLime },
+  chipOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+  chipText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700', color: colors.ink2 },
+  chipTextOn: { color: colors.onLime },
 
   tileInputs: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tileInputBox: { width: '48.4%', flexGrow: 1, gap: 6 },
-  tileInputLabel: { fontSize: 12.5, lineHeight: 17, fontWeight: '600', color: GLASS.text3 },
+  tileInputLabel: { fontSize: 12.5, lineHeight: 17, fontWeight: '600', color: colors.ink3 },
 
-  emptyItems: { fontSize: 13.5, lineHeight: 19, color: GLASS.text3, paddingVertical: 6 },
+  emptyItems: { fontSize: 13.5, lineHeight: 19, color: colors.ink3, paddingVertical: 6 },
   itemList: { gap: 8 },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  itemThumb: { width: 52, height: 52, borderRadius: 12, backgroundColor: GLASS.inset },
+  itemThumb: { width: 52, height: 52, borderRadius: 12, backgroundColor: colors.inset },
   trashBtn: {
     width: 40,
     height: 40,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
-    backgroundColor: GLASS.inset,
+    backgroundColor: colors.inset,
     borderWidth: 1,
-    borderColor: GLASS.borderSoft,
+    borderColor: colors.line2,
   },
   confirmCol: { gap: 4 },
   dangerBtn: {
@@ -450,11 +454,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 999,
-    backgroundColor: GLASS.dangerDim,
+    backgroundColor: colors.dangerDim,
     borderWidth: 1,
-    borderColor: GLASS.danger,
+    borderColor: colors.danger,
   },
-  dangerBtnText: { fontSize: 11.5, lineHeight: 15, fontWeight: '800', color: GLASS.danger },
+  dangerBtnText: { fontSize: 11.5, lineHeight: 15, fontWeight: '800', color: colors.danger },
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -463,10 +467,11 @@ const styles = StyleSheet.create({
     height: 46,
     marginTop: 10,
     borderRadius: 14,
-    backgroundColor: GLASS.limeDim,
+    backgroundColor: colors.limeDim,
     borderWidth: 1,
-    borderColor: GLASS.borderActive,
+    borderColor: colors.limeLine,
     borderStyle: 'dashed',
   },
-  addBtnText: { fontSize: 14, lineHeight: 19, fontWeight: '800', color: GLASS.lime },
-});
+  addBtnText: { fontSize: 14, lineHeight: 19, fontWeight: '800', color: colors.limeInk },
+  }),
+);

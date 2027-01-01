@@ -15,7 +15,7 @@ import { reportDockScroll } from '@/store/DockScrollStore';
 import { useLayout } from '@/hooks/useLayout';
 import type { ChatRoom } from '@/domain/types';
 import { sortedRooms, useApp } from '@/store/AppStore';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, type, themedStyles, useThemeVersion } from '@/theme/tokens';
 
 function roomTimeLabel(ts: number): string {
   const d = new Date(ts);
@@ -39,6 +39,8 @@ function previewOf(room: ChatRoom): string {
 }
 
 export default function ChatsScreen() {
+  // 화면 루트가 스킨 변경을 구독한다 — 채팅 목록·헤더·도크가 실시간 스킨 전환을 바로 따라간다
+  useThemeVersion();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const layout = useLayout();

@@ -17,7 +17,8 @@ import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { useLayout } from '@/hooks/useLayout';
 import type { LevelMetrics } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, type, useThemedStyles } from '@/theme/tokens';
+import type { ThemePref } from '@/theme/tokens';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -40,12 +41,16 @@ export interface MyPanelProps {
  * 프로필 카드를 누르면 열리는 「내 프로필 · 설정」 카드(SettingsSheet)로 옮겼다.
  */
 export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSettings }: MyPanelProps) {
+  // 스킨이 바뀌면 스타일 객체를 새로 만들어 JSX 가 확실히 다시 그려지게 한다 (useThemeVersion 구독 포함)
+  const styles = useThemedStyles(makeStyles);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const layout = useLayout();
-  const { state, mode, regulars, notify } = useApp();
+  const { state, mode, regulars, notify, themeSkin, themePref, setThemePref } = useApp();
   const me = state.me;
   const sheet = variant === 'sheet';
+  /** 지금 켜져 있는 화면 테마 — 고른 값이 있으면 그 값, 없으면 서버 스킨을 따른다(white-lime=라이트, 그 외=다크) */
+  const currentPref: ThemePref = themePref ?? (themeSkin === 'white-lime' ? 'light' : 'dark');
   /** 시트에서는 오버레이를 먼저 닫고 이동하도록 호스트가 감싼다 */
   const navigate = (action: () => void) => (onNavigate ? onNavigate(action) : action());
   const reviewsCount = React.useMemo(
@@ -138,7 +143,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
             accessibilityRole="button"
             accessibilityLabel="내 현장, 현장 노트 열기">
             <View style={styles.quickIconBox}>
-              <Ionicons name="business-outline" size={21} color={colors.lime} />
+              <Ionicons name="business-outline" size={21} color={colors.limeInk} />
             </View>
             <Text style={styles.quickTitle}>내 현장</Text>
             <Text style={styles.quickSub}>현장 노트 · 3D</Text>
@@ -149,7 +154,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
             accessibilityRole="button"
             accessibilityLabel="내 달력, 내 현장 일정 모아보기">
             <View style={styles.quickIconBox}>
-              <Ionicons name="calendar-outline" size={21} color={colors.lime} />
+              <Ionicons name="calendar-outline" size={21} color={colors.limeInk} />
             </View>
             <Text style={styles.quickTitle}>내 달력</Text>
             <Text style={styles.quickSub}>현장 일정 모아보기</Text>
@@ -160,7 +165,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
             accessibilityRole="button"
             accessibilityLabel="내 지갑, 받을 돈과 나갈 돈·내 일당">
             <View style={styles.quickIconBox}>
-              <Ionicons name="wallet-outline" size={21} color={colors.lime} />
+              <Ionicons name="wallet-outline" size={21} color={colors.limeInk} />
             </View>
             <Text style={styles.quickTitle}>내 지갑</Text>
             <Text style={styles.quickSub}>받을 돈 · 나갈 돈</Text>
@@ -269,6 +274,45 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
           </View>
         </View>
 
+        {/* 화면 테마 — [다크 | 라이트] (2027-01-01 대표님 지시) · 누르면 바로 저장되고 앱 전체가 즉시 바뀐다 */}
+        <View style={styles.themeCard}>
+          <View style={styles.themeLabelWrap}>
+            <View style={styles.themeIconBox}>
+              <Ionicons
+                name={currentPref === 'light' ? 'sunny-outline' : 'moon-outline'}
+                size={18}
+                color={colors.limeInk}
+              />
+            </View>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={styles.themeLabel}>화면 테마</Text>
+              <Text style={styles.themeSub}>이 기기에 저장돼요</Text>
+            </View>
+          </View>
+          <View style={styles.themeSeg} accessibilityRole="tablist">
+            {(['dark', 'light'] as const).map((pref) => {
+              const on = currentPref === pref;
+              return (
+                <PressableScale
+                  key={pref}
+                  onPress={() => {
+                    if (!on) setThemePref(pref);
+                  }}
+                  haptic="selection"
+                  pressedScale={0.95}
+                  style={[styles.themeOpt, on && styles.themeOptOn]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={pref === 'dark' ? '화면 테마 다크' : '화면 테마 라이트'}>
+                  <Text style={[styles.themeOptText, on && styles.themeOptTextOn]}>
+                    {pref === 'dark' ? '다크' : '라이트'}
+                  </Text>
+                </PressableScale>
+              );
+            })}
+          </View>
+        </View>
+
         {/* 받은 평판 */}
         <View style={styles.sectionHead}>
           <Text style={styles.sectionTitle}>받은 평판</Text>
@@ -341,7 +385,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
             accessibilityRole="button"
             accessibilityLabel="관리자 콘솔">
             <View style={styles.adminIconBox}>
-              <Ionicons name="construct-outline" size={20} color={colors.lime} />
+              <Ionicons name="construct-outline" size={20} color={colors.limeInk} />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={styles.adminTitle}>관리자 콘솔</Text>
@@ -371,7 +415,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
               accessibilityRole="button"
               accessibilityLabel={tile.label}>
               <View style={styles.activityIconBox}>
-                <Ionicons name={tile.icon as IoniconName} size={20} color={colors.lime} />
+                <Ionicons name={tile.icon as IoniconName} size={20} color={colors.limeInk} />
               </View>
               <Text style={styles.activityTitle} numberOfLines={1}>
                 {tile.label}
@@ -394,6 +438,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
 }
 
 function Stat({ label, value }: { label: string; value: string }) {
+  const styles = useThemedStyles(makeStyles);
   return (
     <View style={styles.stat}>
       <Text style={styles.statValue}>{value}</Text>
@@ -402,7 +447,8 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const makeStyles = () =>
+  StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: {
@@ -672,6 +718,77 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 11.5,
     marginTop: 2,
   },
+  /** 화면 테마 [다크 | 라이트] — 한 줄 유리 카드 */
+  themeCard: {
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+  },
+  themeLabelWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flexShrink: 1,
+  },
+  themeIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.limeDim,
+  },
+  themeLabel: {
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '800',
+    letterSpacing: -0.2,
+    color: colors.ink,
+  },
+  themeSub: {
+    fontSize: 11.5,
+    lineHeight: 15,
+    fontWeight: '600',
+    color: colors.ink4,
+    marginTop: 1,
+  },
+  themeSeg: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    padding: 3,
+    borderRadius: radius.pill,
+    backgroundColor: colors.inset,
+    borderWidth: 1,
+    borderColor: colors.cardBorder2,
+  },
+  themeOpt: {
+    height: 34,
+    paddingHorizontal: 15,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  themeOptOn: {
+    backgroundColor: colors.lime,
+  },
+  themeOptText: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: '800',
+    color: colors.ink3,
+  },
+  themeOptTextOn: {
+    color: colors.onLime,
+  },
   sectionHead: {
     marginTop: 22,
     marginBottom: 10,
@@ -898,5 +1015,4 @@ const styles = themedStyles(() => StyleSheet.create({
     color: colors.ink,
     lineHeight: 19,
   },
-}));
-
+});

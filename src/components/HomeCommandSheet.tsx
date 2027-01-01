@@ -33,12 +33,14 @@ import Reanimated, {
   useSharedValue,
   withRepeat,
   withSequence,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
 import { ago } from './CommunityCard';
 import { PressableScale } from './PressableScale';
 import { ApiClientError, apiHomeCommand, apiHomeTranscribe } from '@/api/client';
+import { sheetMaxHeightWithKeyboard } from '@/domain/keyboardLayout';
 import { formatPay } from '@/domain/format';
 import {
   describeHomeIntent,
@@ -68,6 +70,7 @@ import {
 } from '@/domain/voiceMeter';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { SPATIAL, payManShort } from '@/theme/spatial';
+import { colors, getThemeSkin, themedStyles, useThemeVersion } from '@/theme/tokens';
 
 type QuickId = 'scan' | 'level' | 'ruler' | 'calc';
 
@@ -104,12 +107,30 @@ const RED = '#FF5A50';
  */
 const VOICE_RECORDING_OPTIONS = { ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true };
 
-/* ── 목소리 반응 미니 유리 오브 (시트 안 녹음 중) ── */
-const VOICE_ORB_SIZE = 54;
-const VOICE_ORB_HALO = 96;
-const VOICE_ORB_WAVE_SCALE = 1.5;
+/* ── 목소리 반응 큰 유리 오브 (AI 검색 시트 히어로) — 시리급 연출 (2027-01-01) ──
+ *  · 시트가 열리면 시트 최상단 히어로 자리에서 124pt 오브가 아래에서 스르르 올라오며 탄성으로 커져 자리 잡는다.
+ *  · 녹음 중에는 expo-audio metering(80ms 폴링)의 목소리 레벨에 맞춰 본체·물결·광원·halo 가 실시간으로 출렁인다.
+ *  · 대기 중에는 은은하게 숨 쉬고(3.7초 주기 · 3.2~4.2초), 받아쓰기·AI 해석 중에는 차분한 생각 중 펄스(2.1초).
+ *  · 닫을 때는 반대로 내려가며 작아진다(170ms) · 동작 줄이기(reduceMotion) 존중.
+ *  · white-lime 에서는 밝은 오브 아트(-light)로 밝은 시트와 어울리게, 어두운 스킨은 기존 다크 오브 아트 그대로.
+ */
+const HERO_ORB_SIZE = 124;
+const HERO_ORB_HALO = 204;
+const HERO_ORB_WAVE_SCALE = 1.5;
+const HERO_ORB_STAGE_H = 166;
+/** 오브가 올라오며 커지는 스프링 — 살짝 튀어 오른 뒤 자리 잡는다 */
+const HERO_ORB_SPRING = { damping: 15, stiffness: 150, mass: 0.85 };
+/** 닫힘 — 반대로 내려가며 축소 (ms) */
+const HERO_ORB_EXIT_MS = 170;
+/** 대기 호흡 — 1.85초 × 2 = 3.7초 주기 (3.2~4.2초) */
+const HERO_BREATH_HALF_MS = 1850;
+const HERO_BREATH_MIN = 0.05;
+const HERO_BREATH_MAX = 0.3;
+/** 받아쓰기 · AI 해석 중 차분한 생각 펄스 — 1.05초 × 2 = 2.1초 주기 */
+const HERO_THINK_HALF_MS = 1050;
+const HERO_THINK_MIN = 0.12;
+const HERO_THINK_MAX = 0.5;
 const VOICE_ORB_SWING = VOICE_ORB_MAX_SCALE - VOICE_ORB_MIN_SCALE;
-/** 시트는 항상 어두운 스모크 유리 — OrbDockButton 의 다크 오브 PNG 를 그대로 재사용한다 */
 const VOICE_ORB_ART = {
   base: require('../../assets/orb/orb-liquid-dark.png'),
   glassBack: require('../../assets/orb/orb-glass-back-dark.png'),
@@ -117,6 +138,15 @@ const VOICE_ORB_ART = {
   back: require('../../assets/orb/orb-wave-back.png'),
   glassFront: require('../../assets/orb/orb-glass-front-dark.png'),
   halo: require('../../assets/orb/orb-halo-dark.png'),
+} as const;
+/** white-lime 용 밝은 오브 아트 — OrbDockButton 과 같은 자산 */
+const VOICE_ORB_ART_LIGHT = {
+  base: require('../../assets/orb/orb-liquid-light.png'),
+  glassBack: require('../../assets/orb/orb-glass-back-light.png'),
+  wave: require('../../assets/orb/orb-wave-front-light.png'),
+  back: require('../../assets/orb/orb-wave-back-light.png'),
+  glassFront: require('../../assets/orb/orb-glass-front-light.png'),
+  halo: require('../../assets/orb/orb-halo-light.png'),
 } as const;
 
 const AnimatedImage = Reanimated.createAnimatedComponent(Image);
@@ -131,37 +161,70 @@ function mixv(a: number, b: number, t: number): number {
 }
 
 /**
- * 목소리 반응 미니 유리 오브 — 녹음 중 말소리 크기(recState.metering, dBFS)에 맞춰 실시간으로 반응한다.
+ * 목소리 반응 큰 유리 오브 — 녹음 중 말소리 크기(recState.metering, dBFS)에 맞춰 실시간으로 반응한다.
  *  · 구슬 본체가 부풀고(scale 1.00 → 1.18 · voiceMeter.VOICE_ORB_MAX_SCALE),
  *  · 안쪽 라임 물결·광원이 밝아지고(물결 opacity·광원 opacity/scale),
  *  · 바깥 라임 halo 가 숨 쉬듯 퍼지고(opacity·scale) 유리 림이 밝아진다.
  *  · dBFS 는 부모(HomeCommandSheet)에서 그대로 받아 여기서 smoothVoiceLevel 로 스무딩한 뒤
  *    withTiming 으로 UI 스레드에 넘긴다 — React 상태 업데이트를 늘리지 않는다.
- *  · metering 이 undefined 인 기기·웹: 은은한 호흡(0.14 ↔ 0.42 · 1.1초) 폴백.
+ *  · 녹음 중이 아니면: 대기 = 은은한 호흡(3.7초) · 받아쓰기/AI 해석 = 차분한 생각 펄스(2.1초).
+ *  · metering 이 undefined 인 기기·웹: 녹음 중 은은한 호흡 폴백.
  *  · '동작 줄이기'(reduceMotion): 애니메이션을 멈추고 정지 상태(scale 1.0)로 둔다.
- *  · 녹음이 끝나거나 시트가 닫히면(running=false) 레벨을 곧바로 0으로 되돌린다.
+ *  · 녹음이 끝나거나 시트가 닫히면(running=false) 목소리 레벨은 곧바로 0으로 되돌린다.
  */
 function VoiceReactiveOrb({
   db,
   running,
+  transcribing = false,
+  thinking = false,
+  closing = false,
+  light = false,
   reduceMotion,
 }: {
   /** expo-audio metering dBFS (없으면 undefined) */
   db?: number;
   running: boolean;
+  /** 받아쓰기 중 — 차분한 생각 펄스 */
+  transcribing?: boolean;
+  /** AI 해석 중 — 차분한 생각 펄스 */
+  thinking?: boolean;
+  /** 닫힘 — 아래로 내려가며 작아진다 */
+  closing?: boolean;
+  /** white-lime — 밝은 오브 아트 */
+  light?: boolean;
   reduceMotion: boolean;
 }) {
-  /** 목소리 레벨 0~1 (스무딩된 값) */
+  const art = light ? VOICE_ORB_ART_LIGHT : VOICE_ORB_ART;
+  /** 목소리 레벨 0~1 (스무딩된 값) — 대기·생각 중에는 호흡/펄스로 오르내린다 */
   const lvl = useSharedValue(0);
   /** 앞·뒤 물결의 좌우 출렁임 위상 0~1 — OrbDockButton 과 같은 사인 왕복 */
   const waveA = useSharedValue(0.5);
   const waveB = useSharedValue(0.5);
+  /** 등장 0→1 (아래에서 올라오며 커짐) · 닫힘 1→0 (내려가며 작아짐) */
+  const enter = useSharedValue(reduceMotion ? 1 : 0);
   const smoothRef = useRef(0);
   const hasMeter = hasMetering(db);
+  /** 54pt 오브 기준 물결 이동량을 124pt 에 맞게 키운다 */
+  const waveK = HERO_ORB_SIZE / 54;
 
-  // 물결 출렁임 — 녹음 중이고 동작 줄이기가 아니면 앞 1.15초 · 뒤 1.65초 주기로 은은하게 흔들린다
+  // 열림 — 아래에서 스르르 올라오며 탄성으로 커져 자리 잡는다 / 닫힘 — 반대로 내려가며 축소
   useEffect(() => {
-    if (!running || reduceMotion) {
+    if (reduceMotion) {
+      cancelAnimation(enter);
+      enter.value = closing ? 0 : 1;
+      return;
+    }
+    if (closing) {
+      enter.value = withTiming(0, { duration: HERO_ORB_EXIT_MS, easing: REasing.in(REasing.cubic) });
+      return;
+    }
+    enter.value = 0;
+    enter.value = withSpring(1, HERO_ORB_SPRING);
+  }, [closing, reduceMotion, enter]);
+
+  // 물결 출렁임 — 녹음 중에는 활발하게, 대기·생각 중에는 느긋하게 흔들린다
+  useEffect(() => {
+    if (reduceMotion) {
       cancelAnimation(waveA);
       cancelAnimation(waveB);
       waveA.value = 0.5;
@@ -169,21 +232,37 @@ function VoiceReactiveOrb({
       return;
     }
     waveA.value = 0;
-    waveA.value = withRepeat(withTiming(1, { duration: 1150, easing: REasing.inOut(REasing.sin) }), -1, true);
+    waveA.value = withRepeat(withTiming(1, { duration: running ? 1150 : 2600, easing: REasing.inOut(REasing.sin) }), -1, true);
     waveB.value = 0;
-    waveB.value = withRepeat(withTiming(1, { duration: 1650, easing: REasing.inOut(REasing.sin) }), -1, true);
+    waveB.value = withRepeat(withTiming(1, { duration: running ? 1650 : 3700, easing: REasing.inOut(REasing.sin) }), -1, true);
     return () => {
       cancelAnimation(waveA);
       cancelAnimation(waveB);
     };
   }, [running, reduceMotion, waveA, waveB]);
 
-  // 레벨 — metering 이 오면(80ms 폴링) 비대칭 스무딩 후 withTiming, 없으면 은은한 호흡 폴백
+  // 레벨 — 녹음 중: metering(80ms) 비대칭 스무딩 · 대기: 숨쉬기(3.7초) · 받아쓰기·AI 해석: 생각 펄스(2.1초)
   useEffect(() => {
     if (!running) {
       smoothRef.current = 0;
       cancelAnimation(lvl);
-      lvl.value = reduceMotion ? 0 : withTiming(0, { duration: 160, easing: REasing.out(REasing.quad) });
+      if (reduceMotion) {
+        lvl.value = 0;
+        return;
+      }
+      const thinkingPulse = transcribing || thinking;
+      const lo = thinkingPulse ? HERO_THINK_MIN : HERO_BREATH_MIN;
+      const hi = thinkingPulse ? HERO_THINK_MAX : HERO_BREATH_MAX;
+      const halfMs = thinkingPulse ? HERO_THINK_HALF_MS : HERO_BREATH_HALF_MS;
+      lvl.value = lo;
+      lvl.value = withRepeat(
+        withSequence(
+          withTiming(hi, { duration: halfMs, easing: REasing.inOut(REasing.sin) }),
+          withTiming(lo, { duration: halfMs, easing: REasing.inOut(REasing.sin) }),
+        ),
+        -1,
+        false,
+      );
       return;
     }
     if (reduceMotion) {
@@ -206,17 +285,23 @@ function VoiceReactiveOrb({
         false,
       );
     }
-  }, [running, reduceMotion, hasMeter, db, lvl]);
+  }, [running, transcribing, thinking, reduceMotion, hasMeter, db, lvl]);
 
   useEffect(
     () => () => {
       cancelAnimation(lvl);
       cancelAnimation(waveA);
       cancelAnimation(waveB);
+      cancelAnimation(enter);
     },
-    [lvl, waveA, waveB],
+    [lvl, waveA, waveB, enter],
   );
 
+  // 히어로 등장·퇴장 — 아래(54pt)에서 올라와 0.56 → 1.0 으로 커진다 (스프링이 살짝 넘겼다 자리 잡음)
+  const stageStyle = useAnimatedStyle(() => ({
+    opacity: clamp01v(enter.value * 1.6),
+    transform: [{ translateY: mixv(54, 0, enter.value) }, { scale: mixv(0.56, 1, enter.value) }],
+  }));
   // 구슬 본체 — 목소리 레벨에 따라 1.00 → 1.18 로 부푼다
   const orbStyle = useAnimatedStyle(() => ({
     transform: [{ scale: VOICE_ORB_MIN_SCALE + VOICE_ORB_SWING * clamp01v(lvl.value) }],
@@ -244,8 +329,8 @@ function VoiceReactiveOrb({
     return {
       opacity: mixv(0.4, 1, l),
       transform: [
-        { translateX: (a - 0.5) * 10 },
-        { translateY: (0.5 - a) * 2.4 },
+        { translateX: (a - 0.5) * 10 * waveK },
+        { translateY: (0.5 - a) * 2.4 * waveK },
         { rotate: `${(a - 0.5) * 9 + l * 4}deg` },
       ],
     };
@@ -257,8 +342,8 @@ function VoiceReactiveOrb({
     return {
       opacity: mixv(0.34, 0.84, l),
       transform: [
-        { translateX: (0.5 - b) * 9 },
-        { translateY: (b - 0.5) * 2.2 },
+        { translateX: (0.5 - b) * 9 * waveK },
+        { translateY: (b - 0.5) * 2.2 * waveK },
         { scaleX: -1 },
         { rotate: `${(b - 0.5) * 8 - l * 4}deg` },
       ],
@@ -278,32 +363,34 @@ function VoiceReactiveOrb({
   });
 
   return (
-    <View
-      style={styles.orbStage}
+    <Reanimated.View
+      style={[styles.heroStage, stageStyle]}
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants">
-      <Reanimated.View style={[styles.orbHaloWrap, haloStyle]}>
-        <Image source={VOICE_ORB_ART.halo} style={styles.orbHalo} resizeMode="contain" />
-      </Reanimated.View>
-      <Reanimated.View style={[styles.orbBody, orbStyle]}>
-        {/* 담백한 스모크 유리 몸통 */}
-        <Image source={VOICE_ORB_ART.base} style={styles.orbFill} resizeMode="cover" />
-        {/* 물결 뒤 유리 볼륨 */}
-        <AnimatedImage source={VOICE_ORB_ART.glassBack} style={[styles.orbFill, glassStyle]} resizeMode="cover" />
-        {/* 안쪽 라임 광원 — 말소리 크기에 따라 밝아진다 */}
-        <Reanimated.View style={[styles.orbGlowWrap, glowStyle]}>
-          <Image source={VOICE_ORB_ART.halo} style={styles.orbGlowImg} resizeMode="contain" />
+      <View style={styles.orbStage}>
+        <Reanimated.View style={[styles.orbHaloWrap, haloStyle]}>
+          <Image source={art.halo} style={styles.orbHalo} resizeMode="contain" />
         </Reanimated.View>
-        {/* 뒤·앞 물결 — 출렁이며 밝아진다 */}
-        <AnimatedImage source={VOICE_ORB_ART.back} style={[styles.orbWave, waveBackStyle]} resizeMode="stretch" />
-        <AnimatedImage source={VOICE_ORB_ART.wave} style={[styles.orbWave, waveFrontStyle]} resizeMode="stretch" />
-        {/* 물결 앞 유리 굴절 베젤 */}
-        <AnimatedImage source={VOICE_ORB_ART.glassFront} style={[styles.orbFill, glassStyle]} resizeMode="cover" />
-        {/* 라임 유리 림 */}
-        <Reanimated.View style={[styles.orbRim, rimStyle]} />
-      </Reanimated.View>
-    </View>
+        <Reanimated.View style={[styles.orbBody, orbStyle]}>
+          {/* 담백한 스모크 유리 몸통 */}
+          <Image source={art.base} style={styles.orbFill} resizeMode="cover" />
+          {/* 물결 뒤 유리 볼륨 */}
+          <AnimatedImage source={art.glassBack} style={[styles.orbFill, glassStyle]} resizeMode="cover" />
+          {/* 안쪽 라임 광원 — 말소리 크기에 따라 밝아진다 */}
+          <Reanimated.View style={[styles.orbGlowWrap, glowStyle]}>
+            <Image source={art.halo} style={styles.orbGlowImg} resizeMode="contain" />
+          </Reanimated.View>
+          {/* 뒤·앞 물결 — 출렁이며 밝아진다 */}
+          <AnimatedImage source={art.back} style={[styles.orbWave, waveBackStyle]} resizeMode="stretch" />
+          <AnimatedImage source={art.wave} style={[styles.orbWave, waveFrontStyle]} resizeMode="stretch" />
+          {/* 물결 앞 유리 굴절 베젤 */}
+          <AnimatedImage source={art.glassFront} style={[styles.orbFill, glassStyle]} resizeMode="cover" />
+          {/* 라임 유리 림 */}
+          <Reanimated.View style={[styles.orbRim, rimStyle]} />
+        </Reanimated.View>
+      </View>
+    </Reanimated.View>
   );
 }
 
@@ -358,6 +445,157 @@ export interface HomeCommandSheetProps {
   autoRecord?: boolean;
 }
 
+/* ── AI 검색 시트 색 — white-lime 은 밝은 유리 시트, black-lime·laser 는 기존 어두운 유리 그대로 (2027-01-01) ── */
+type CommandTone = {
+  scrim: string;
+  sheetBg: string;
+  sheetBorder: string;
+  handle: string;
+  inputBg: string;
+  inputBorder: string;
+  inputText: string;
+  placeholder: string;
+  inputRecBorder: string;
+  inputRecBg: string;
+  lime: string;
+  limeSoft: string;
+  limeDim: string;
+  limeLine: string;
+  limeFill: string;
+  onLime: string;
+  text: string;
+  text2: string;
+  text3: string;
+  text4: string;
+  divider: string;
+  tileBg: string;
+  tileBorder: string;
+  chipBg: string;
+  chipBorder: string;
+  chipText: string;
+  boxBg: string;
+  boxBorder: string;
+  cardLimeBg: string;
+  cardLimeBorder: string;
+  cardPlainBg: string;
+  cardPlainBorder: string;
+  noticeBg: string;
+  noticeBorder: string;
+  softLimeBg: string;
+  softLimeBorder: string;
+  propBadgeBg: string;
+  propBorder: string;
+  resultBorder: string;
+  matchBorder: string;
+  micBorder: string;
+  errorBorder: string;
+  danger: string;
+  dangerDim: string;
+  orbBody: string;
+  orbRim: string;
+};
+
+function commandTone(): CommandTone {
+  if (getThemeSkin() === 'white-lime') {
+    return {
+      scrim: colors.scrim,
+      sheetBg: 'rgba(253,250,244,0.97)',
+      sheetBorder: colors.line2,
+      handle: 'rgba(60,48,28,0.20)',
+      inputBg: colors.surface2,
+      inputBorder: 'rgba(54,92,0,0.30)',
+      inputText: colors.ink,
+      placeholder: colors.ink4,
+      inputRecBorder: 'rgba(179,38,30,0.55)',
+      inputRecBg: 'rgba(179,38,30,0.07)',
+      lime: colors.limeInk,
+      limeSoft: colors.limeInk,
+      limeDim: colors.limeDim,
+      limeLine: colors.limeLine,
+      limeFill: colors.lime,
+      onLime: colors.onLime,
+      text: colors.ink,
+      text2: colors.ink2,
+      text3: colors.ink3,
+      text4: colors.ink4,
+      divider: 'rgba(60,48,28,0.10)',
+      tileBg: colors.surface2,
+      tileBorder: colors.line2,
+      chipBg: colors.surface3,
+      chipBorder: colors.line2,
+      chipText: colors.ink2,
+      boxBg: colors.inset,
+      boxBorder: colors.line2,
+      cardLimeBg: colors.limeDim,
+      cardLimeBorder: colors.limeLine,
+      cardPlainBg: colors.surface2,
+      cardPlainBorder: colors.line2,
+      noticeBg: colors.surface2,
+      noticeBorder: colors.line2,
+      softLimeBg: 'rgba(170,215,30,0.16)',
+      softLimeBorder: colors.limeLine,
+      propBadgeBg: colors.limeDim,
+      propBorder: colors.limeLine,
+      resultBorder: 'rgba(54,92,0,0.24)',
+      matchBorder: colors.line2,
+      micBorder: 'rgba(54,92,0,0.34)',
+      errorBorder: 'rgba(179,38,30,0.32)',
+      danger: colors.danger,
+      dangerDim: colors.dangerDim,
+      orbBody: '#F3EEE1',
+      orbRim: 'rgba(54,92,0,0.55)',
+    };
+  }
+  return {
+    scrim: SPATIAL.scrim,
+    sheetBg: '#0A0F0C',
+    sheetBorder: 'rgba(200,255,62,0.16)',
+    handle: 'rgba(255,255,255,0.18)',
+    inputBg: 'rgba(255,255,255,0.055)',
+    inputBorder: 'rgba(200,255,62,0.30)',
+    inputText: SPATIAL.text,
+    placeholder: 'rgba(255,255,255,0.42)',
+    inputRecBorder: 'rgba(255,90,80,0.65)',
+    inputRecBg: 'rgba(255,90,80,0.08)',
+    lime: SPATIAL.lime,
+    limeSoft: SPATIAL.limeSoft,
+    limeDim: SPATIAL.limeDim,
+    limeLine: SPATIAL.limeLine,
+    limeFill: SPATIAL.lime,
+    onLime: SPATIAL.onLime,
+    text: SPATIAL.text,
+    text2: SPATIAL.text2,
+    text3: SPATIAL.text3,
+    text4: SPATIAL.text4,
+    divider: 'rgba(255,255,255,0.07)',
+    tileBg: 'rgba(255,255,255,0.05)',
+    tileBorder: 'rgba(255,255,255,0.09)',
+    chipBg: 'rgba(255,255,255,0.07)',
+    chipBorder: 'rgba(255,255,255,0.12)',
+    chipText: SPATIAL.text2,
+    boxBg: 'rgba(255,255,255,0.035)',
+    boxBorder: 'rgba(255,255,255,0.08)',
+    cardLimeBg: 'rgba(200,255,62,0.075)',
+    cardLimeBorder: 'rgba(200,255,62,0.32)',
+    cardPlainBg: 'rgba(255,255,255,0.05)',
+    cardPlainBorder: 'rgba(255,255,255,0.12)',
+    noticeBg: 'rgba(255,255,255,0.045)',
+    noticeBorder: 'rgba(255,255,255,0.14)',
+    softLimeBg: 'rgba(200,255,62,0.075)',
+    softLimeBorder: 'rgba(200,255,62,0.26)',
+    propBadgeBg: 'rgba(200,255,62,0.14)',
+    propBorder: 'rgba(200,255,62,0.34)',
+    resultBorder: 'rgba(200,255,62,0.22)',
+    matchBorder: 'rgba(200,255,62,0.18)',
+    micBorder: 'rgba(200,255,62,0.38)',
+    errorBorder: 'rgba(255,138,122,0.4)',
+    danger: SPATIAL.danger,
+    dangerDim: SPATIAL.dangerDim,
+    orbBody: '#0B140E',
+    orbRim: 'rgba(200,255,62,0.85)',
+  };
+}
+
 /**
  * 홈 커맨드 시트 — '무엇이든 말하거나 검색...' 커맨드 바를 누르면 아래에서 올라오는 어두운 유리 시트
  *
@@ -370,9 +608,47 @@ export interface HomeCommandSheetProps {
  *     → POST /api/home/transcribe (Workers AI Whisper → Gemini 폴백) → 받아쓴 말을 똑같이 해석
  *   · 아래에는 기존 글자 검색 결과(구인 · 구직 · 커뮤니티)를 그대로 유지한다.
  */
-export function HomeCommandSheet({
+/**
+ * AI 검색 시트의 바깥 껍데기 — 닫을 때 오브가 반대로 내려가며 작아지는 모션(170ms)을 먼저 보여 준 뒤
+ * 부모의 onClose 로 실제 시트를 내린다. 보이지 않으면 Modal 자체를 그리지 않는다(터치 차단 0%).
+ */
+export function HomeCommandSheet(props: HomeCommandSheetProps) {
+  const { visible, onClose } = props;
+  const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 닫힘 모션을 재생한 뒤 부모에게 닫기를 알린다 — 여러 번 눌러도 한 번만 */
+  const requestClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setClosing(true);
+    closeTimerRef.current = setTimeout(() => {
+      closingRef.current = false;
+      setClosing(false);
+      onClose();
+    }, HERO_ORB_EXIT_MS);
+  }, [onClose]);
+  useEffect(() => {
+    if (!visible) {
+      closingRef.current = false;
+      setClosing(false);
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    }
+  }, [visible]);
+  useEffect(
+    () => () => {
+      if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    },
+    [],
+  );
+  if (!visible) return null;
+  return <CommandSheetInner {...props} closing={closing} onClose={requestClose} />;
+}
+
+function CommandSheetInner({
   visible,
   onClose,
+  closing = false,
   jobs,
   seekers,
   posts,
@@ -387,9 +663,25 @@ export function HomeCommandSheet({
   onOpenTab,
   initialQuery,
   autoRecord = false,
-}: HomeCommandSheetProps) {
+}: HomeCommandSheetProps & { closing?: boolean }) {
   const insets = useSafeAreaInsets();
-  const { width: winW } = useWindowDimensions();
+  const { width: winW, height: winH } = useWindowDimensions();
+  /** iOS 키보드 높이 — 키보드가 뜨면 시트 높이를 "화면 − 키보드 − 세이프 에어리어" 안으로 제한한다 */
+  const [kbHeight, setKbHeight] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const onFrame = (e: { endCoordinates?: { height?: number } }) => setKbHeight(Math.max(0, e.endCoordinates?.height ?? 0));
+    const showSub = Keyboard.addListener('keyboardWillChangeFrame', onFrame);
+    const hideSub = Keyboard.addListener('keyboardWillHide', () => setKbHeight(0));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+  // 스킨이 바뀌면 시트 색·오브 아트도 바로 다시 그린다
+  useThemeVersion();
+  const light = getThemeSkin() === 'white-lime';
+  const tone = commandTone();
   const [query, setQuery] = useState('');
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
@@ -686,6 +978,11 @@ export function HomeCommandSheet({
   const isRecordingUi = isRecording && !transcribing;
 
   const sheetMaxW = Math.min(winW, 560);
+  /** 시트 최대 높이 — 화면의 86% · 키보드가 뜨면 그 만큼 줄여 히어로 오브·입력줄이 화면 밖으로 밀리지 않게 */
+  const sheetMaxH =
+    kbHeight > 0
+      ? sheetMaxHeightWithKeyboard({ winH, kbHeight, topInset: insets.top, gap: 8 })
+      : Math.min(Math.round(winH * 0.86), winH - insets.top - 8);
   const innerW = sheetMaxW - 36;
   const tileW = Math.floor((innerW - 20) / 3);
 
@@ -711,12 +1008,23 @@ export function HomeCommandSheet({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="검색 시트 닫기" />
         <View style={[styles.sheetWrap, { maxWidth: sheetMaxW }]}>
-          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 14) + 8 }]}>
+          <View style={[styles.sheet, { maxHeight: sheetMaxH, paddingBottom: Math.max(insets.bottom, 14) + 8 }]}>
             <View style={styles.handle} />
+
+            {/* 히어로 — 큰 유리 오브가 아래에서 올라와 자리 잡는다 */}
+            <VoiceReactiveOrb
+              db={recState.metering}
+              running={isRecordingUi}
+              transcribing={transcribing}
+              thinking={aiLoading}
+              closing={closing}
+              light={light}
+              reduceMotion={reduceMotion}
+            />
 
             {/* 검색 · 음성 입력 */}
             <View style={[styles.inputRow, isRecordingUi && styles.inputRowRec]}>
-              <Ionicons name="sparkles" size={18} color={SPATIAL.lime} />
+              <Ionicons name="sparkles" size={18} color={tone.lime} />
               <TextInput
                 ref={inputRef}
                 value={query}
@@ -727,13 +1035,13 @@ export function HomeCommandSheet({
                   }
                 }}
                 placeholder="무엇이든 말하거나 검색..."
-                placeholderTextColor="rgba(255,255,255,0.42)"
+                placeholderTextColor={tone.placeholder}
                 style={styles.input}
                 returnKeyType="search"
                 autoCorrect={false}
                 autoCapitalize="none"
                 editable={!isRecordingUi && !transcribing}
-                selectionColor={SPATIAL.lime}
+                selectionColor={tone.lime}
                 accessibilityLabel="검색어 입력"
               />
               {query.length > 0 && !isRecordingUi && !transcribing ? (
@@ -747,7 +1055,7 @@ export function HomeCommandSheet({
                   style={styles.inputBtn}
                   accessibilityRole="button"
                   accessibilityLabel="검색어 지우기">
-                  <Ionicons name="close-circle" size={19} color={SPATIAL.text3} />
+                  <Ionicons name="close-circle" size={19} color={tone.text3} />
                 </PressableScale>
               ) : null}
 
@@ -769,12 +1077,12 @@ export function HomeCommandSheet({
                   accessibilityRole="button"
                   accessibilityLabel={isRecordingUi ? '녹음 멈추기' : '음성으로 말하기'}>
                   {transcribing ? (
-                    <ActivityIndicator size="small" color={SPATIAL.lime} />
+                    <ActivityIndicator size="small" color={tone.lime} />
                   ) : (
                     <Ionicons
                       name={isRecordingUi ? 'stop' : 'mic'}
                       size={isRecordingUi ? 18 : 19}
-                      color={isRecordingUi ? '#FFFFFF' : SPATIAL.lime}
+                      color={isRecordingUi ? '#FFFFFF' : tone.lime}
                     />
                   )}
                 </PressableScale>
@@ -787,15 +1095,13 @@ export function HomeCommandSheet({
                 style={styles.inputBtn}
                 accessibilityRole="button"
                 accessibilityLabel="닫기">
-                <Ionicons name="close" size={20} color={SPATIAL.text2} />
+                <Ionicons name="close" size={20} color={tone.text2} />
               </PressableScale>
             </View>
 
             {/* 녹음 중 · 받아쓰는 중 · 안내(권한/오류/음성 결과) */}
             {isRecordingUi ? (
               <View style={styles.recBar}>
-                {/* 목소리 볼륨(expo-audio metering)에 맞춰 부풀고 밝아지는 미니 유리 오브 */}
-                <VoiceReactiveOrb db={recState.metering} running={isRecordingUi} reduceMotion={reduceMotion} />
                 <View style={styles.recInfo}>
                   <View style={styles.recTitleRow}>
                     <Animated.View style={[styles.recDot, { opacity: pulse }]} />
@@ -809,12 +1115,12 @@ export function HomeCommandSheet({
               </View>
             ) : transcribing ? (
               <View style={styles.voiceBar}>
-                <ActivityIndicator size="small" color={SPATIAL.lime} />
+                <ActivityIndicator size="small" color={tone.lime} />
                 <Text style={styles.voiceBarText}>음을 글로 바꾸는 중…</Text>
               </View>
             ) : notice ? (
               <View style={styles.noticeRow}>
-                <Ionicons name="information-circle-outline" size={15} color={SPATIAL.limeSoft} />
+                <Ionicons name="information-circle-outline" size={15} color={tone.limeSoft} />
                 <Text style={styles.noticeText}>{notice}</Text>
               </View>
             ) : !trimmed ? (
@@ -833,7 +1139,7 @@ export function HomeCommandSheet({
                   {/* AI 해석 중 */}
                   {aiLoading ? (
                     <View style={styles.aiRow}>
-                      <ActivityIndicator size="small" color={SPATIAL.lime} />
+                      <ActivityIndicator size="small" color={tone.lime} />
                       <Text style={styles.aiRowText}>AI가 뜻을 살펴보는 중…</Text>
                     </View>
                   ) : null}
@@ -844,7 +1150,7 @@ export function HomeCommandSheet({
                       <View style={styles.answerCard}>
                         <View style={styles.propHead}>
                           <View style={styles.propBadge}>
-                            <Ionicons name="sparkles" size={11} color={SPATIAL.lime} />
+                            <Ionicons name="sparkles" size={11} color={tone.lime} />
                             <Text style={styles.propBadgeText}>{showMatch.source === 'ai' ? 'AI 답변' : '안내'}</Text>
                           </View>
                         </View>
@@ -854,14 +1160,14 @@ export function HomeCommandSheet({
                       <View style={styles.proposalCard}>
                         <View style={styles.propHead}>
                           <View style={styles.propIcon}>
-                            <Ionicons name={intentIcon(showMatch.intent)} size={16} color={SPATIAL.lime} />
+                            <Ionicons name={intentIcon(showMatch.intent)} size={16} color={tone.lime} />
                           </View>
                           <View style={styles.propHeadText}>
                             <View style={styles.propBadge}>
                               <Ionicons
                                 name={showMatch.source === 'ai' ? 'sparkles' : 'flash-outline'}
                                 size={11}
-                                color={SPATIAL.lime}
+                                color={tone.lime}
                               />
                               <Text style={styles.propBadgeText}>
                                 {showMatch.source === 'ai' ? 'AI 제안' : '바로 실행'}
@@ -887,7 +1193,7 @@ export function HomeCommandSheet({
                             accessibilityRole="button"
                             accessibilityLabel={card.cta}>
                             <Text style={styles.propBtnText}>{card.cta}</Text>
-                            <Ionicons name="arrow-forward" size={16} color={SPATIAL.onLime} />
+                            <Ionicons name="arrow-forward" size={16} color={tone.onLime} />
                           </PressableScale>
                         ) : null}
 
@@ -912,7 +1218,7 @@ export function HomeCommandSheet({
                                   accessibilityRole="button"
                                   accessibilityLabel={`구인 ${j.title}`}>
                                   <View style={styles.resultIcon}>
-                                    <Ionicons name="briefcase-outline" size={16} color={SPATIAL.lime} />
+                                    <Ionicons name="briefcase-outline" size={16} color={tone.lime} />
                                   </View>
                                   <View style={styles.resultBody}>
                                     <Text style={styles.resultTitle} numberOfLines={1}>
@@ -923,7 +1229,7 @@ export function HomeCommandSheet({
                                       {formatPay(j.payType, j.payAmount)}
                                     </Text>
                                   </View>
-                                  <Ionicons name="chevron-forward" size={15} color={SPATIAL.text4} />
+                                  <Ionicons name="chevron-forward" size={15} color={tone.text4} />
                                 </PressableScale>
                               ))
                             )}
@@ -936,7 +1242,7 @@ export function HomeCommandSheet({
                   {/* AI 실패 → 기존 글자 검색 결과로 조용히 폴백 */}
                   {aiErrorText ? (
                     <View style={styles.errorRow}>
-                      <Ionicons name="alert-circle-outline" size={15} color={SPATIAL.danger} />
+                      <Ionicons name="alert-circle-outline" size={15} color={tone.danger} />
                       <Text style={styles.errorText}>
                         AI 해석은 지금 어려워요 — 아래 글자 검색 결과를 보여 드려요. ({aiErrorText})
                       </Text>
@@ -946,7 +1252,7 @@ export function HomeCommandSheet({
                   <Text style={styles.sectionLabel}>검색 결과</Text>
                   {!hasHits ? (
                     <View style={styles.emptyBox}>
-                      <Ionicons name="search-outline" size={22} color={SPATIAL.text4} />
+                      <Ionicons name="search-outline" size={22} color={tone.text4} />
                       <Text style={styles.emptyTitle}>'{searchText}' 에 맞는 글이 없어요</Text>
                       <Text style={styles.emptySub}>다른 검색어를 입력하거나 아래 빠른 실행을 눌러 보세요.</Text>
                     </View>
@@ -960,7 +1266,7 @@ export function HomeCommandSheet({
                       accessibilityRole="button"
                       accessibilityLabel={`구인 ${j.title}`}>
                       <View style={styles.resultIcon}>
-                        <Ionicons name="briefcase-outline" size={16} color={SPATIAL.lime} />
+                        <Ionicons name="briefcase-outline" size={16} color={tone.lime} />
                       </View>
                       <View style={styles.resultBody}>
                         <Text style={styles.resultTitle} numberOfLines={1}>
@@ -987,7 +1293,7 @@ export function HomeCommandSheet({
                       accessibilityRole="button"
                       accessibilityLabel={`구직 ${p.title}`}>
                       <View style={styles.resultIcon}>
-                        <Ionicons name="person-outline" size={16} color={SPATIAL.lime} />
+                        <Ionicons name="person-outline" size={16} color={tone.lime} />
                       </View>
                       <View style={styles.resultBody}>
                         <Text style={styles.resultTitle} numberOfLines={1}>
@@ -1014,7 +1320,7 @@ export function HomeCommandSheet({
                       accessibilityRole="button"
                       accessibilityLabel={`${COMMUNITY_LABEL[p.kind]} ${p.title}`}>
                       <View style={styles.resultIcon}>
-                        <Ionicons name="chatbubble-ellipses-outline" size={16} color={SPATIAL.lime} />
+                        <Ionicons name="chatbubble-ellipses-outline" size={16} color={tone.lime} />
                       </View>
                       <View style={styles.resultBody}>
                         <Text style={styles.resultTitle} numberOfLines={1}>
@@ -1043,7 +1349,7 @@ export function HomeCommandSheet({
                     accessibilityRole="button"
                     accessibilityLabel={a.label}>
                     <View style={styles.tileIcon}>
-                      <Ionicons name={a.icon} size={19} color={SPATIAL.lime} />
+                      <Ionicons name={a.icon} size={19} color={tone.lime} />
                     </View>
                     <Text style={styles.tileLabel} numberOfLines={1}>
                       {a.label}
@@ -1063,7 +1369,7 @@ export function HomeCommandSheet({
                       accessibilityRole="button"
                       accessibilityLabel={`구인 ${j.title}`}>
                       <View style={styles.resultIcon}>
-                        <Ionicons name="briefcase-outline" size={16} color={SPATIAL.lime} />
+                        <Ionicons name="briefcase-outline" size={16} color={tone.lime} />
                       </View>
                       <View style={styles.resultBody}>
                         <Text style={styles.resultTitle} numberOfLines={1}>
@@ -1086,537 +1392,542 @@ export function HomeCommandSheet({
   );
 }
 
-const styles = StyleSheet.create({
-  flex: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: SPATIAL.scrim,
-  },
-  sheetWrap: {
-    width: '100%',
-    alignSelf: 'center',
-  },
-  sheet: {
-    maxHeight: '86%',
-    backgroundColor: '#0A0F0C',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    borderWidth: 1,
-    borderBottomWidth: 0,
-    borderColor: 'rgba(200,255,62,0.16)',
-    paddingHorizontal: 18,
-    paddingTop: 8,
-  },
-  handle: {
-    alignSelf: 'center',
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    marginBottom: 12,
-  },
-  inputRow: {
-    height: 52,
-    borderRadius: 26,
-    paddingLeft: 14,
-    paddingRight: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.055)',
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.30)',
-  },
-  inputRowRec: {
-    borderColor: 'rgba(255,90,80,0.65)',
-    backgroundColor: 'rgba(255,90,80,0.08)',
-  },
-  input: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 16,
-    lineHeight: 21,
-    fontWeight: '600',
-    color: SPATIAL.text,
-    paddingVertical: 0,
-  },
-  inputBtn: {
-    width: 34,
-    height: 34,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  micWrap: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  micBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: SPATIAL.limeDim,
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.38)',
-  },
-  micBtnRec: {
-    backgroundColor: RED,
-    borderColor: '#FF9A90',
-  },
-  micHalo: {
-    position: 'absolute',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: 'rgba(255,90,80,0.75)',
-  },
-  hint: {
-    marginTop: 9,
-    marginHorizontal: 4,
-    fontSize: 12.5,
-    lineHeight: 17,
-    fontWeight: '600',
-    color: SPATIAL.text3,
-  },
-  recBar: {
-    marginTop: 8,
-    minHeight: 66,
-    borderRadius: 24,
-    paddingLeft: 8,
-    paddingRight: 14,
-    paddingVertical: 5,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(200,255,62,0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.26)',
-  },
-  recInfo: { flex: 1, minWidth: 0 },
-  recTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  recDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: RED,
-  },
-  recText: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '800',
-    color: SPATIAL.limeSoft,
-  },
-  recSub: {
-    marginTop: 3,
-    marginLeft: 15,
-    fontSize: 11.5,
-    lineHeight: 15,
-    fontWeight: '600',
-    color: SPATIAL.text3,
-  },
-  recTime: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: '900',
-    color: SPATIAL.lime,
-    fontVariant: ['tabular-nums'],
-  },
-  /* 목소리 반응 미니 유리 오브 */
-  orbStage: {
-    width: VOICE_ORB_SIZE + 8,
-    height: VOICE_ORB_SIZE + 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orbHaloWrap: {
-    position: 'absolute',
-    width: VOICE_ORB_HALO,
-    height: VOICE_ORB_HALO,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orbHalo: {
-    width: VOICE_ORB_HALO,
-    height: VOICE_ORB_HALO,
-  },
-  orbBody: {
-    width: VOICE_ORB_SIZE,
-    height: VOICE_ORB_SIZE,
-    borderRadius: VOICE_ORB_SIZE / 2,
-    overflow: 'hidden',
-    backgroundColor: '#0B140E',
-  },
-  orbFill: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    width: VOICE_ORB_SIZE,
-    height: VOICE_ORB_SIZE,
-  },
-  orbWave: {
-    position: 'absolute',
-    left: -(VOICE_ORB_SIZE * (VOICE_ORB_WAVE_SCALE - 1)) / 2,
-    top: -(VOICE_ORB_SIZE * (VOICE_ORB_WAVE_SCALE - 1)) / 2,
-    width: VOICE_ORB_SIZE * VOICE_ORB_WAVE_SCALE,
-    height: VOICE_ORB_SIZE * VOICE_ORB_WAVE_SCALE,
-  },
-  orbGlowWrap: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    width: VOICE_ORB_SIZE,
-    height: VOICE_ORB_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  orbGlowImg: {
-    width: VOICE_ORB_SIZE * 1.15,
-    height: VOICE_ORB_SIZE * 1.15,
-  },
-  orbRim: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    right: 0,
-    bottom: 0,
-    borderRadius: VOICE_ORB_SIZE / 2,
-    borderWidth: 1.5,
-    borderColor: 'rgba(200,255,62,0.85)',
-  },
-  voiceBar: {
-    marginTop: 8,
-    height: 36,
-    borderRadius: 18,
-    paddingHorizontal: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(200,255,62,0.08)',
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.24)',
-  },
-  voiceBarText: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: '700',
-    color: SPATIAL.limeSoft,
-  },
-  noticeRow: {
-    marginTop: 8,
-    minHeight: 36,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    backgroundColor: 'rgba(255,255,255,0.045)',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.14)',
-  },
-  noticeText: {
-    flex: 1,
-    fontSize: 12.5,
-    lineHeight: 17,
-    fontWeight: '600',
-    color: SPATIAL.text2,
-  },
-  scroll: { marginTop: 4 },
-  scrollBody: { paddingBottom: 10 },
-  sectionLabel: {
-    marginTop: 16,
-    marginBottom: 10,
-    fontSize: 12.5,
-    lineHeight: 16,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-    color: SPATIAL.limeSoft,
-  },
+const styles = themedStyles(() => {
+  const t = commandTone();
+  return StyleSheet.create({
+    flex: { flex: 1, justifyContent: 'flex-end' },
+    backdrop: {
+      position: 'absolute',
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: t.scrim,
+    },
+    sheetWrap: {
+      width: '100%',
+      alignSelf: 'center',
+    },
+    sheet: {
+      backgroundColor: t.sheetBg,
+      borderTopLeftRadius: 28,
+      borderTopRightRadius: 28,
+      borderWidth: 1,
+      borderBottomWidth: 0,
+      borderColor: t.sheetBorder,
+      paddingHorizontal: 18,
+      paddingTop: 8,
+    },
+    handle: {
+      alignSelf: 'center',
+      width: 38,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: t.handle,
+      marginBottom: 2,
+    },
+    /* 히어로 — 큰 유리 오브 (아래에서 올라와 자리 잡는 등장 모션은 VoiceReactiveOrb 안) */
+    heroStage: {
+      height: HERO_ORB_STAGE_H,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    orbStage: {
+      width: HERO_ORB_SIZE + 8,
+      height: HERO_ORB_SIZE + 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    orbHaloWrap: {
+      position: 'absolute',
+      width: HERO_ORB_HALO,
+      height: HERO_ORB_HALO,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    orbHalo: {
+      width: HERO_ORB_HALO,
+      height: HERO_ORB_HALO,
+    },
+    orbBody: {
+      width: HERO_ORB_SIZE,
+      height: HERO_ORB_SIZE,
+      borderRadius: HERO_ORB_SIZE / 2,
+      overflow: 'hidden',
+      backgroundColor: t.orbBody,
+    },
+    orbFill: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      width: HERO_ORB_SIZE,
+      height: HERO_ORB_SIZE,
+    },
+    orbWave: {
+      position: 'absolute',
+      left: -(HERO_ORB_SIZE * (HERO_ORB_WAVE_SCALE - 1)) / 2,
+      top: -(HERO_ORB_SIZE * (HERO_ORB_WAVE_SCALE - 1)) / 2,
+      width: HERO_ORB_SIZE * HERO_ORB_WAVE_SCALE,
+      height: HERO_ORB_SIZE * HERO_ORB_WAVE_SCALE,
+    },
+    orbGlowWrap: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      width: HERO_ORB_SIZE,
+      height: HERO_ORB_SIZE,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    orbGlowImg: {
+      width: HERO_ORB_SIZE * 1.15,
+      height: HERO_ORB_SIZE * 1.15,
+    },
+    orbRim: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      right: 0,
+      bottom: 0,
+      borderRadius: HERO_ORB_SIZE / 2,
+      borderWidth: 1.5,
+      borderColor: t.orbRim,
+    },
+    inputRow: {
+      height: 52,
+      borderRadius: 26,
+      paddingLeft: 14,
+      paddingRight: 6,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.inputBg,
+      borderWidth: 1,
+      borderColor: t.inputBorder,
+    },
+    inputRowRec: {
+      borderColor: t.inputRecBorder,
+      backgroundColor: t.inputRecBg,
+    },
+    input: {
+      flex: 1,
+      minWidth: 0,
+      fontSize: 16,
+      lineHeight: 21,
+      fontWeight: '600',
+      color: t.inputText,
+      paddingVertical: 0,
+    },
+    inputBtn: {
+      width: 34,
+      height: 34,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    micWrap: {
+      width: 38,
+      height: 38,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    micBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.limeDim,
+      borderWidth: 1,
+      borderColor: t.micBorder,
+    },
+    micBtnRec: {
+      backgroundColor: RED,
+      borderColor: '#FF9A90',
+    },
+    micHalo: {
+      position: 'absolute',
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      borderWidth: 2,
+      borderColor: 'rgba(255,90,80,0.75)',
+    },
+    hint: {
+      marginTop: 9,
+      marginHorizontal: 4,
+      fontSize: 12.5,
+      lineHeight: 17,
+      fontWeight: '600',
+      color: t.text3,
+    },
+    recBar: {
+      marginTop: 8,
+      minHeight: 40,
+      borderRadius: 16,
+      paddingLeft: 14,
+      paddingRight: 14,
+      paddingVertical: 8,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.softLimeBg,
+      borderWidth: 1,
+      borderColor: t.softLimeBorder,
+    },
+    recInfo: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
+    recTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+    },
+    recDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: RED,
+    },
+    recText: {
+      fontSize: 14,
+      lineHeight: 18,
+      fontWeight: '800',
+      color: t.limeSoft,
+    },
+    recSub: {
+      fontSize: 11.5,
+      lineHeight: 15,
+      fontWeight: '600',
+      color: t.text3,
+    },
+    recTime: {
+      fontSize: 14,
+      lineHeight: 18,
+      fontWeight: '900',
+      color: t.lime,
+      fontVariant: ['tabular-nums'],
+    },
+    voiceBar: {
+      marginTop: 8,
+      height: 36,
+      borderRadius: 18,
+      paddingHorizontal: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.softLimeBg,
+      borderWidth: 1,
+      borderColor: t.softLimeBorder,
+    },
+    voiceBarText: {
+      fontSize: 13,
+      lineHeight: 17,
+      fontWeight: '700',
+      color: t.limeSoft,
+    },
+    noticeRow: {
+      marginTop: 8,
+      minHeight: 36,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      backgroundColor: t.noticeBg,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.noticeBorder,
+    },
+    noticeText: {
+      flex: 1,
+      fontSize: 12.5,
+      lineHeight: 17,
+      fontWeight: '600',
+      color: t.text2,
+    },
+    scroll: { marginTop: 4 },
+    scrollBody: { paddingBottom: 10 },
+    sectionLabel: {
+      marginTop: 16,
+      marginBottom: 10,
+      fontSize: 12.5,
+      lineHeight: 16,
+      fontWeight: '800',
+      letterSpacing: 0.6,
+      color: t.limeSoft,
+    },
 
-  /* AI 상태 */
-  aiRow: {
-    marginTop: 12,
-    height: 44,
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    backgroundColor: 'rgba(200,255,62,0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.22)',
-  },
-  aiRowText: {
-    fontSize: 13.5,
-    lineHeight: 18,
-    fontWeight: '700',
-    color: SPATIAL.limeSoft,
-  },
-  errorRow: {
-    marginTop: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 14,
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 7,
-    backgroundColor: SPATIAL.dangerDim,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,138,122,0.4)',
-  },
-  errorText: {
-    flex: 1,
-    fontSize: 12.5,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: SPATIAL.text2,
-  },
+    /* AI 상태 */
+    aiRow: {
+      marginTop: 12,
+      height: 44,
+      borderRadius: 16,
+      paddingHorizontal: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 9,
+      backgroundColor: t.softLimeBg,
+      borderWidth: 1,
+      borderColor: t.softLimeBorder,
+    },
+    aiRowText: {
+      fontSize: 13.5,
+      lineHeight: 18,
+      fontWeight: '700',
+      color: t.limeSoft,
+    },
+    errorRow: {
+      marginTop: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 14,
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 7,
+      backgroundColor: t.dangerDim,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: t.errorBorder,
+    },
+    errorText: {
+      flex: 1,
+      fontSize: 12.5,
+      lineHeight: 18,
+      fontWeight: '600',
+      color: t.text2,
+    },
 
-  /* 실행 제안 카드 */
-  proposalCard: {
-    marginTop: 12,
-    borderRadius: 22,
-    padding: 14,
-    backgroundColor: 'rgba(200,255,62,0.075)',
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.32)',
-  },
-  answerCard: {
-    marginTop: 12,
-    borderRadius: 22,
-    padding: 14,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-  },
-  answerText: {
-    marginTop: 8,
-    fontSize: 15,
-    lineHeight: 21,
-    fontWeight: '600',
-    color: SPATIAL.text,
-  },
-  propHead: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 11,
-  },
-  propIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: SPATIAL.limeDim,
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.34)',
-  },
-  propHeadText: { flex: 1, minWidth: 0 },
-  propBadge: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-    backgroundColor: 'rgba(200,255,62,0.14)',
-  },
-  propBadgeText: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-    color: SPATIAL.lime,
-  },
-  propTitle: {
-    marginTop: 7,
-    fontSize: 18.5,
-    lineHeight: 24,
-    fontWeight: '900',
-    letterSpacing: -0.4,
-    color: SPATIAL.text,
-  },
-  propDetail: {
-    marginTop: 3,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: SPATIAL.text2,
-  },
-  propBtn: {
-    marginTop: 12,
-    height: 46,
-    borderRadius: 23,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: SPATIAL.lime,
-  },
-  propBtnText: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '900',
-    letterSpacing: -0.2,
-    color: SPATIAL.onLime,
-  },
-  matchBox: {
-    marginTop: 12,
-    paddingTop: 10,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(200,255,62,0.18)',
-  },
-  matchHead: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-    color: SPATIAL.limeSoft,
-    marginBottom: 2,
-  },
-  matchEmpty: {
-    marginTop: 6,
-    fontSize: 12.5,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: SPATIAL.text3,
-  },
-  matchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 9,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.07)',
-  },
+    /* 실행 제안 카드 */
+    proposalCard: {
+      marginTop: 12,
+      borderRadius: 22,
+      padding: 14,
+      backgroundColor: t.cardLimeBg,
+      borderWidth: 1,
+      borderColor: t.cardLimeBorder,
+    },
+    answerCard: {
+      marginTop: 12,
+      borderRadius: 22,
+      padding: 14,
+      backgroundColor: t.cardPlainBg,
+      borderWidth: 1,
+      borderColor: t.cardPlainBorder,
+    },
+    answerText: {
+      marginTop: 8,
+      fontSize: 15,
+      lineHeight: 21,
+      fontWeight: '600',
+      color: t.text,
+    },
+    propHead: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 11,
+    },
+    propIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.limeDim,
+      borderWidth: 1,
+      borderColor: t.propBorder,
+    },
+    propHeadText: { flex: 1, minWidth: 0 },
+    propBadge: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 10,
+      backgroundColor: t.propBadgeBg,
+    },
+    propBadgeText: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: '800',
+      letterSpacing: 0.3,
+      color: t.lime,
+    },
+    propTitle: {
+      marginTop: 7,
+      fontSize: 18.5,
+      lineHeight: 24,
+      fontWeight: '900',
+      letterSpacing: -0.4,
+      color: t.text,
+    },
+    propDetail: {
+      marginTop: 3,
+      fontSize: 13,
+      lineHeight: 18,
+      fontWeight: '600',
+      color: t.text2,
+    },
+    propBtn: {
+      marginTop: 12,
+      height: 46,
+      borderRadius: 23,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: t.limeFill,
+    },
+    propBtnText: {
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '900',
+      letterSpacing: -0.2,
+      color: t.onLime,
+    },
+    matchBox: {
+      marginTop: 12,
+      paddingTop: 10,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: t.matchBorder,
+    },
+    matchHead: {
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: '800',
+      letterSpacing: 0.2,
+      color: t.limeSoft,
+      marginBottom: 2,
+    },
+    matchEmpty: {
+      marginTop: 6,
+      fontSize: 12.5,
+      lineHeight: 18,
+      fontWeight: '600',
+      color: t.text3,
+    },
+    matchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 9,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: t.divider,
+    },
 
-  tileWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  tile: {
-    paddingVertical: 13,
-    paddingHorizontal: 6,
-    borderRadius: 18,
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.09)',
-  },
-  tileIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: SPATIAL.limeDim,
-    borderWidth: 1,
-    borderColor: SPATIAL.limeLine,
-  },
-  tileLabel: {
-    fontSize: 12.5,
-    lineHeight: 16,
-    fontWeight: '800',
-    color: SPATIAL.text,
-    letterSpacing: -0.1,
-  },
-  resultRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    paddingVertical: 11,
-    paddingHorizontal: 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.07)',
-  },
-  resultIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: SPATIAL.limeDim,
-    borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.22)',
-  },
-  resultBody: { flex: 1, minWidth: 0 },
-  resultTitle: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '800',
-    color: SPATIAL.text,
-    letterSpacing: -0.2,
-  },
-  resultMeta: {
-    marginTop: 2,
-    fontSize: 12.5,
-    lineHeight: 17,
-    fontWeight: '500',
-    color: SPATIAL.text3,
-  },
-  kindJob: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: SPATIAL.lime,
-  },
-  kindJobText: { fontSize: 11.5, lineHeight: 14, fontWeight: '900', color: SPATIAL.onLime },
-  kindSeeker: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,255,255,0.07)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-  },
-  kindSeekerText: { fontSize: 11.5, lineHeight: 14, fontWeight: '800', color: SPATIAL.text2 },
-  payText: {
-    fontSize: 15.5,
-    lineHeight: 20,
-    fontWeight: '900',
-    color: SPATIAL.lime,
-    letterSpacing: -0.2,
-  },
-  emptyBox: {
-    alignItems: 'center',
-    paddingVertical: 22,
-    paddingHorizontal: 16,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.035)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
-    borderStyle: 'dashed',
-    gap: 6,
-  },
-  emptyTitle: {
-    fontSize: 14.5,
-    lineHeight: 20,
-    fontWeight: '800',
-    color: SPATIAL.text2,
-    textAlign: 'center',
-  },
-  emptySub: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    fontWeight: '500',
-    color: SPATIAL.text3,
-    textAlign: 'center',
-  },
+    tileWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 10,
+    },
+    tile: {
+      paddingVertical: 13,
+      paddingHorizontal: 6,
+      borderRadius: 18,
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: t.tileBg,
+      borderWidth: 1,
+      borderColor: t.tileBorder,
+    },
+    tileIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.limeDim,
+      borderWidth: 1,
+      borderColor: t.limeLine,
+    },
+    tileLabel: {
+      fontSize: 12.5,
+      lineHeight: 16,
+      fontWeight: '800',
+      color: t.text,
+      letterSpacing: -0.1,
+    },
+    resultRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 11,
+      paddingVertical: 11,
+      paddingHorizontal: 4,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: t.divider,
+    },
+    resultIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: t.limeDim,
+      borderWidth: 1,
+      borderColor: t.resultBorder,
+    },
+    resultBody: { flex: 1, minWidth: 0 },
+    resultTitle: {
+      fontSize: 15,
+      lineHeight: 20,
+      fontWeight: '800',
+      color: t.text,
+      letterSpacing: -0.2,
+    },
+    resultMeta: {
+      marginTop: 2,
+      fontSize: 12.5,
+      lineHeight: 17,
+      fontWeight: '500',
+      color: t.text3,
+    },
+    kindJob: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+      backgroundColor: t.limeFill,
+    },
+    kindJobText: { fontSize: 11.5, lineHeight: 14, fontWeight: '900', color: t.onLime },
+    kindSeeker: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+      backgroundColor: t.chipBg,
+      borderWidth: 1,
+      borderColor: t.chipBorder,
+    },
+    kindSeekerText: { fontSize: 11.5, lineHeight: 14, fontWeight: '800', color: t.chipText },
+    payText: {
+      fontSize: 15.5,
+      lineHeight: 20,
+      fontWeight: '900',
+      color: t.lime,
+      letterSpacing: -0.2,
+    },
+    emptyBox: {
+      alignItems: 'center',
+      paddingVertical: 22,
+      paddingHorizontal: 16,
+      borderRadius: 18,
+      backgroundColor: t.boxBg,
+      borderWidth: 1,
+      borderColor: t.boxBorder,
+      borderStyle: 'dashed',
+      gap: 6,
+    },
+    emptyTitle: {
+      fontSize: 14.5,
+      lineHeight: 20,
+      fontWeight: '800',
+      color: t.text2,
+      textAlign: 'center',
+    },
+    emptySub: {
+      fontSize: 12.5,
+      lineHeight: 18,
+      fontWeight: '500',
+      color: t.text3,
+      textAlign: 'center',
+    },
+  });
 });
 
 export default HomeCommandSheet;

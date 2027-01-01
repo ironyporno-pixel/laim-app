@@ -263,6 +263,11 @@ export function useThemeVersion(): number {
   return useSyncExternalStore(subscribeTheme, getThemeVersion, getThemeVersion);
 }
 
+/* ───────────── 화면 테마 선택 (마이 탭 [다크 | 라이트] 스위치) ───────────── */
+// 순수 함수는 domain/themePref.ts 에 두고(단위 테스트 가능) 여기서는 그대로 다시 내보낸다.
+export { THEME_PREF_KEY, normalizeThemePref, resolveThemeSkin } from '../domain/themePref';
+export type { ThemePref } from '../domain/themePref';
+
 /* ───────────── 동적 팔레트 · 타이포 ───────────── */
 
 /** 현재 스킨의 색을 읽는 동적 프록시 — 렌더 중에 읽으면 항상 최신 스킨 값이다 */

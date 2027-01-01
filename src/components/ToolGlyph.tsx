@@ -36,7 +36,7 @@ function renderGlyph(id: ToolId): React.ReactNode {
     case 'ruler':
       return (
         <View style={glyphStyles.center}>
-          <MaterialCommunityIcons name="tape-measure" size={54} color={colors.lime} />
+          <MaterialCommunityIcons name="tape-measure" size={54} color={colors.limeInk} />
         </View>
       );
     case 'level':
@@ -74,7 +74,7 @@ function renderGlyph(id: ToolId): React.ReactNode {
     case 'stair':
       return (
         <View style={glyphStyles.center}>
-          <MaterialCommunityIcons name="stairs" size={52} color={colors.lime} />
+          <MaterialCommunityIcons name="stairs" size={52} color={colors.limeInk} />
         </View>
       );
     case 'tile':
@@ -91,7 +91,7 @@ function PipeMapGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="pipe" size={54} color={colors.lime} />
+        <MaterialCommunityIcons name="pipe" size={54} color={colors.limeInk} />
       </View>
       <View style={[glyphStyles.pipeDot, glyphStyles.pipeDotWater]} />
       <View style={[glyphStyles.pipeDot, glyphStyles.pipeDotElec]} />
@@ -104,7 +104,7 @@ function DefectGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="clipboard-check-outline" size={54} color={colors.lime} />
+        <MaterialCommunityIcons name="clipboard-check-outline" size={54} color={colors.limeInk} />
       </View>
       <View style={glyphStyles.noBadge}>
         <Text style={glyphStyles.noBadgeText}>1</Text>
@@ -118,7 +118,7 @@ function ReceiptGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="receipt-text-outline" size={54} color={colors.lime} />
+        <MaterialCommunityIcons name="receipt-text-outline" size={54} color={colors.limeInk} />
       </View>
       <Text style={glyphStyles.wonTag}>₩</Text>
     </>
@@ -130,7 +130,7 @@ function BoltGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="wrench-outline" size={52} color={colors.lime} />
+        <MaterialCommunityIcons name="wrench-outline" size={52} color={colors.limeInk} />
       </View>
       <Text style={glyphStyles.boltTag}>M4</Text>
     </>
@@ -142,7 +142,7 @@ function CounterGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="gesture-tap" size={48} color={colors.lime} />
+        <MaterialCommunityIcons name="gesture-tap" size={48} color={colors.limeInk} />
       </View>
       <View style={glyphStyles.countDots}>
         <View style={[glyphStyles.countDot, glyphStyles.countDotA]} />
@@ -169,7 +169,7 @@ function MagnetGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="magnet-on" size={54} color={colors.lime} />
+        <MaterialCommunityIcons name="magnet-on" size={54} color={colors.limeInk} />
       </View>
       <Text style={glyphStyles.magnetTag}>μT</Text>
     </>
@@ -181,7 +181,7 @@ function GeofenceGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="map-marker-radius" size={54} color={colors.lime} />
+        <MaterialCommunityIcons name="map-marker-radius" size={54} color={colors.limeInk} />
       </View>
       <View style={glyphStyles.geofenceBell}>
         <Ionicons name="notifications" size={14} color={colors.onLime} />
@@ -195,7 +195,7 @@ function New3DGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="rotate-3d" size={54} color={colors.lime} />
+        <MaterialCommunityIcons name="rotate-3d" size={54} color={colors.limeInk} />
       </View>
       <View style={glyphStyles.new3dBadge}>
         <Text style={glyphStyles.new3dBadgeText}>NEW</Text>
@@ -209,7 +209,7 @@ function Lidar3DGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="cube-scan" size={52} color={colors.lime} />
+        <MaterialCommunityIcons name="cube-scan" size={52} color={colors.limeInk} />
       </View>
       <Text style={glyphStyles.lidarTag}>LiDAR</Text>
     </>
@@ -221,7 +221,7 @@ function NoiseGlyph() {
   return (
     <>
       <View style={glyphStyles.noiseMic}>
-        <MaterialCommunityIcons name="microphone" size={38} color={colors.lime} />
+        <MaterialCommunityIcons name="microphone" size={38} color={colors.limeInk} />
       </View>
       <View style={glyphStyles.noiseBars}>
         <View style={[glyphStyles.noiseBar, { height: 9 }]} />
@@ -255,7 +255,7 @@ function SunGlyph() {
 function TourGlyph() {
   return (
     <View style={glyphStyles.center}>
-      <MaterialCommunityIcons name="panorama-wide-angle" size={58} color={colors.lime} />
+      <MaterialCommunityIcons name="panorama-wide-angle" size={58} color={colors.limeInk} />
       <View style={glyphStyles.tourArrow}>
         <Ionicons name="arrow-forward" size={13} color={colors.onLime} />
       </View>
@@ -268,7 +268,7 @@ function TourGlyph() {
 function PayGlyph() {
   return (
     <View style={glyphStyles.center}>
-      <MaterialCommunityIcons name="cash-multiple" size={52} color={colors.lime} />
+      <MaterialCommunityIcons name="cash-multiple" size={52} color={colors.limeInk} />
       <Text style={glyphStyles.won}>₩</Text>
     </View>
   );
@@ -284,7 +284,7 @@ function ScanGlyph() {
       <View style={[glyphStyles.corner, glyphStyles.cornerBR]} />
       <View style={glyphStyles.scanLine} />
       <View style={glyphStyles.scanCube}>
-        <Ionicons name="cube-outline" size={28} color={colors.lime} />
+        <Ionicons name="cube-outline" size={28} color={colors.limeInk} />
       </View>
     </View>
   );
@@ -326,7 +326,7 @@ function MappingGlyph() {
   return (
     <>
       <View style={glyphStyles.mapProjector}>
-        <MaterialCommunityIcons name="projector" size={54} color={colors.lime} />
+        <MaterialCommunityIcons name="projector" size={54} color={colors.limeInk} />
       </View>
       <View style={glyphStyles.mapStand} />
     </>
@@ -355,7 +355,7 @@ function UnitGlyph() {
   return (
     <>
       <View style={glyphStyles.center}>
-        <MaterialCommunityIcons name="ruler-square" size={52} color={colors.lime} />
+        <MaterialCommunityIcons name="ruler-square" size={52} color={colors.limeInk} />
       </View>
       <Text style={glyphStyles.areaMark}>㎡</Text>
     </>
@@ -442,7 +442,7 @@ const glyphStyles = themedStyles(() =>
 
     // 자재 카운터 — 점 3개
     countDots: { position: 'absolute', right: 5, bottom: 8, flexDirection: 'row', gap: 2 },
-    countDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: colors.lime },
+    countDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: colors.limeInk },
     countDotA: { opacity: 0.55 },
     countDotB: { opacity: 0.8 },
     countDotC: {},
@@ -456,11 +456,11 @@ const glyphStyles = themedStyles(() =>
       height: 50,
       borderRadius: 25,
       borderWidth: 2.5,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
       backgroundColor: colors.inset,
     },
-    bubbleCrossH: { position: 'absolute', left: 6, right: 6, top: 22.5, height: 1.5, backgroundColor: colors.lime, opacity: 0.45 },
-    bubbleCrossV: { position: 'absolute', top: 6, bottom: 6, left: 22.5, width: 1.5, backgroundColor: colors.lime, opacity: 0.45 },
+    bubbleCrossH: { position: 'absolute', left: 6, right: 6, top: 22.5, height: 1.5, backgroundColor: colors.limeInk, opacity: 0.45 },
+    bubbleCrossV: { position: 'absolute', top: 6, bottom: 6, left: 22.5, width: 1.5, backgroundColor: colors.limeInk, opacity: 0.45 },
     bubbleDot: {
       position: 'absolute',
       left: 17,
@@ -468,7 +468,7 @@ const glyphStyles = themedStyles(() =>
       width: 16,
       height: 16,
       borderRadius: 8,
-      backgroundColor: colors.lime,
+      backgroundColor: colors.limeInk,
       borderWidth: 2,
       borderColor: colors.bg,
     },
@@ -494,7 +494,7 @@ const glyphStyles = themedStyles(() =>
       alignItems: 'flex-end',
       gap: 4,
     },
-    noiseBar: { width: 5, borderRadius: 2.5, backgroundColor: colors.lime },
+    noiseBar: { width: 5, borderRadius: 2.5, backgroundColor: colors.limeInk },
     noiseDb: {
       position: 'absolute',
       right: 8,
@@ -503,7 +503,7 @@ const glyphStyles = themedStyles(() =>
       lineHeight: 15,
       fontWeight: '900',
       letterSpacing: 0.3,
-      color: colors.lime,
+      color: colors.limeInk,
     },
 
     // 채광·방위·높이 — 나침반 다이얼 + 햇빛 배지
@@ -605,7 +605,7 @@ const glyphStyles = themedStyles(() =>
       lineHeight: 16,
       fontWeight: '900',
       letterSpacing: 0.3,
-      color: colors.lime,
+      color: colors.limeInk,
     },
 
     // 일당·정산
@@ -616,12 +616,12 @@ const glyphStyles = themedStyles(() =>
       fontSize: 15,
       lineHeight: 18,
       fontWeight: '900',
-      color: colors.lime,
+      color: colors.limeInk,
     },
 
     // 3D 스캔 (52×52, 중앙)
     scanFrame: { position: 'absolute', left: 16, top: 16, width: 52, height: 52 },
-    corner: { position: 'absolute', width: 14, height: 14, borderColor: colors.lime },
+    corner: { position: 'absolute', width: 14, height: 14, borderColor: colors.limeInk },
     cornerTL: { left: 0, top: 0, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 5 },
     cornerTR: { right: 0, top: 0, borderTopWidth: 3, borderRightWidth: 3, borderTopRightRadius: 5 },
     cornerBL: { left: 0, bottom: 0, borderBottomWidth: 3, borderLeftWidth: 3, borderBottomLeftRadius: 5 },
@@ -633,7 +633,7 @@ const glyphStyles = themedStyles(() =>
       top: 25,
       height: 2,
       borderRadius: 1,
-      backgroundColor: colors.lime,
+      backgroundColor: colors.limeInk,
       opacity: 0.5,
     },
     scanCube: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
@@ -646,7 +646,7 @@ const glyphStyles = themedStyles(() =>
       top: 41,
       height: 2,
       borderRadius: 1,
-      backgroundColor: colors.lime,
+      backgroundColor: colors.limeInk,
       opacity: 0.35,
     },
     laserV: {
@@ -656,7 +656,7 @@ const glyphStyles = themedStyles(() =>
       left: 41,
       width: 2,
       borderRadius: 1,
-      backgroundColor: colors.lime,
+      backgroundColor: colors.limeInk,
       opacity: 0.35,
     },
     levelBody: {
@@ -667,7 +667,7 @@ const glyphStyles = themedStyles(() =>
       height: 24,
       borderRadius: 7,
       borderWidth: 2.5,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
       backgroundColor: colors.inset,
     },
     levelVialEnd: {
@@ -679,7 +679,7 @@ const glyphStyles = themedStyles(() =>
       borderRadius: 2.5,
       backgroundColor: colors.limeDim,
       borderWidth: 1,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
     },
     levelVialEndR: {
       position: 'absolute',
@@ -690,7 +690,7 @@ const glyphStyles = themedStyles(() =>
       borderRadius: 2.5,
       backgroundColor: colors.limeDim,
       borderWidth: 1,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
     },
     levelVial: {
       position: 'absolute',
@@ -700,12 +700,12 @@ const glyphStyles = themedStyles(() =>
       height: 10,
       borderRadius: 5,
       borderWidth: 1.5,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
       backgroundColor: colors.limeDim,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    levelBubble: { width: 9, height: 4, borderRadius: 2, backgroundColor: colors.lime },
+    levelBubble: { width: 9, height: 4, borderRadius: 2, backgroundColor: colors.limeInk },
 
     // 벽 속 각재 찾기 (50×44 벽 + 센서 점)
     studSensorDot: {
@@ -715,7 +715,7 @@ const glyphStyles = themedStyles(() =>
       width: 8,
       height: 8,
       borderRadius: 4,
-      backgroundColor: colors.lime,
+      backgroundColor: colors.limeInk,
     },
     studWall: {
       position: 'absolute',
@@ -737,7 +737,7 @@ const glyphStyles = themedStyles(() =>
       borderRadius: 2,
       backgroundColor: colors.limeDim,
       borderWidth: 1.5,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
     },
     studBeamRight: {
       position: 'absolute',
@@ -748,7 +748,7 @@ const glyphStyles = themedStyles(() =>
       borderRadius: 2,
       backgroundColor: colors.limeDim,
       borderWidth: 1.5,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
     },
     studScanLine: {
       position: 'absolute',
@@ -757,7 +757,7 @@ const glyphStyles = themedStyles(() =>
       top: 18,
       height: 2,
       borderRadius: 1,
-      backgroundColor: colors.lime,
+      backgroundColor: colors.limeInk,
     },
 
     // 프로젝터 매핑 (기준 크기)
@@ -769,7 +769,7 @@ const glyphStyles = themedStyles(() =>
       width: 32,
       height: 3.5,
       borderRadius: 2,
-      backgroundColor: colors.lime,
+      backgroundColor: colors.limeInk,
       opacity: 0.55,
     },
 
@@ -782,7 +782,7 @@ const glyphStyles = themedStyles(() =>
       height: 48,
       borderRadius: 6,
       borderWidth: 2.5,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
       backgroundColor: colors.inset,
     },
     docLine: {
@@ -790,7 +790,7 @@ const glyphStyles = themedStyles(() =>
       left: 7,
       height: 3,
       borderRadius: 1.5,
-      backgroundColor: colors.lime,
+      backgroundColor: colors.limeInk,
       opacity: 0.8,
     },
     docLineA: { top: 7, width: 22 },
@@ -803,7 +803,7 @@ const glyphStyles = themedStyles(() =>
       fontSize: 13,
       lineHeight: 16,
       fontWeight: '900',
-      color: colors.lime,
+      color: colors.limeInk,
     },
     docScanLine: {
       position: 'absolute',
@@ -812,10 +812,10 @@ const glyphStyles = themedStyles(() =>
       top: 27,
       height: 2,
       borderRadius: 1,
-      backgroundColor: colors.lime,
+      backgroundColor: colors.limeInk,
       opacity: 0.55,
     },
-    docCorner: { position: 'absolute', width: 12, height: 12, borderColor: colors.lime },
+    docCorner: { position: 'absolute', width: 12, height: 12, borderColor: colors.limeInk },
     lidarTag: {
       position: 'absolute',
       bottom: 4,
@@ -824,7 +824,7 @@ const glyphStyles = themedStyles(() =>
       lineHeight: 13,
       fontWeight: '900',
       letterSpacing: 0.4,
-      color: colors.lime,
+      color: colors.limeInk,
     },
     docCornerTL: { left: 16, top: 12, borderTopWidth: 3, borderLeftWidth: 3, borderTopLeftRadius: 4 },
     docCornerBR: { right: 16, bottom: 12, borderBottomWidth: 3, borderRightWidth: 3, borderBottomRightRadius: 4 },
@@ -850,7 +850,7 @@ const glyphStyles = themedStyles(() =>
       fontSize: 14,
       lineHeight: 17,
       fontWeight: '900',
-      color: colors.lime,
+      color: colors.limeInk,
     },
 
     // 타일 분할 (48×48, 중앙)
@@ -861,7 +861,7 @@ const glyphStyles = themedStyles(() =>
       height: 21,
       borderRadius: 3.5,
       borderWidth: 2,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
       backgroundColor: colors.limeDim,
     },
     tileA: { left: 0, top: 0 },
@@ -874,7 +874,7 @@ const glyphStyles = themedStyles(() =>
       height: 21,
       borderRadius: 2.5,
       borderWidth: 1.5,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
       backgroundColor: colors.inset,
       opacity: 0.85,
     },
@@ -889,7 +889,7 @@ const glyphStyles = themedStyles(() =>
       height: 54,
       borderRadius: 8,
       borderWidth: 2.5,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
       backgroundColor: colors.inset,
     },
     calcDisplay: {
@@ -901,9 +901,9 @@ const glyphStyles = themedStyles(() =>
       borderRadius: 2.5,
       backgroundColor: colors.limeDim,
       borderWidth: 1,
-      borderColor: colors.lime,
+      borderColor: colors.limeInk,
     },
     calcRow: { position: 'absolute', left: 5, flexDirection: 'row', gap: 4 },
-    calcDot: { width: 5, height: 5, borderRadius: 1.5, backgroundColor: colors.lime },
+    calcDot: { width: 5, height: 5, borderRadius: 1.5, backgroundColor: colors.limeInk },
   }),
 );
