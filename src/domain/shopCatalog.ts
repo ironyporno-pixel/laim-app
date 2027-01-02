@@ -32,6 +32,20 @@ export const SHOP_BANK_INFO = {
   accountHolder: '주식회사 아무것도두려워말라',
 } as const;
 
+/** 서버 GET /api/shop/config 의 bank → ShopBankInfo (망가진 값은 빈 계좌로) */
+export function parseShopBankInfo(raw: unknown): ShopBankInfo {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const str = (v: unknown, max: number) => String(v == null ? '' : v).trim().slice(0, max);
+  const bankName = str(o.bankName, 40);
+  const accountNumber = str(o.accountNumber, 40);
+  if (!bankName || !accountNumber) return { ...SHOP_BANK_INFO };
+  return {
+    bankName,
+    accountNumber,
+    accountHolder: str(o.accountHolder, 40) || SHOP_BANK_INFO.accountHolder,
+  };
+}
+
 /** 계좌가 아직 비어 있을 때의 안내 문구 */
 export const SHOP_BANK_EMPTY_TEXT = '주문 접수 후 입금 계좌를 안내해 드려요';
 /** 계좌이체 항목 아래 한 줄 — 계좌가 비어 있으면 이렇게 정직하게 표시한다 */

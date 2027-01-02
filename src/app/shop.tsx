@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { apiGetShopProducts } from '@/api/client';
+import { apiGetShopConfig, apiGetShopProducts } from '@/api/client';
 import { PressableScale } from '@/components/PressableScale';
 import { ShopCartSheet } from '@/components/ShopCartSheet';
 import { ShopDetailSheet } from '@/components/ShopDetailSheet';
@@ -22,12 +22,15 @@ import { SwipeBack } from '@/components/SwipeBack';
 import { cartCount, type ShopCartLine } from '@/domain/shopCart';
 import {
   SHOP_ALL_CATEGORY,
+  SHOP_BANK_INFO,
   SHOP_PAYMENT_NOTE,
   SHOP_PRICE_NOTICE,
   filterShopProducts,
+  parseShopBankInfo,
   parseShopCatalog,
   shopCategoryByKey,
   shopDefaultOptions,
+  type ShopBankInfo,
   type ShopCatalog,
   type ShopProduct,
 } from '@/domain/shopCatalog';
@@ -83,12 +86,18 @@ function ShopScreenBody() {
   const [cartOpen, setCartOpen] = useState(false);
   /** 바로구매 — 상세에서 누른 품목·수량 하나만 주문/견적 요청 폼으로 연다(기존 장바구니는 그대로) */
   const [directLine, setDirectLine] = useState<ShopCartLine | null>(null);
+  /** 입금 계좌 — 관리자 콘솔 설정(GET /api/shop/config). 비어 있으면 SHOP_BANK_INFO(빈 계좌) */
+  const [bankInfo, setBankInfo] = useState<ShopBankInfo>(SHOP_BANK_INFO);
 
   const loadCatalog = useCallback(async () => {
     setFailed(false);
     try {
       const res = await apiGetShopProducts();
       setCatalog(parseShopCatalog(res));
+      // 입금 계좌 설정은 실패해도 카탈로그를 막지 않는다
+      apiGetShopConfig()
+        .then((cfg) => setBankInfo(parseShopBankInfo(cfg?.bank)))
+        .catch(() => {});
     } catch {
       setFailed(true);
     } finally {
@@ -389,6 +398,7 @@ function ShopScreenBody() {
           directLine={directLine}
           bySku={bySku}
           paymentNote={catalog?.paymentNote || SHOP_PAYMENT_NOTE}
+          bankInfo={bankInfo}
           onBrowse={closeCart}
           onViewOrders={viewOrders}
           notify={notify}

@@ -405,6 +405,22 @@ export function apiGetShopProducts(): Promise<ShopProductsResponse> {
   return request<ShopProductsResponse>('/shop/products', { timeoutMs: 10000 });
 }
 
+/**
+ * GET /api/shop/config — 자재 편집샵 공개 설정 (입금 계좌 · 결제 상태, 2027-01-02)
+ *  · bank: 관리자 콘솔에서 저장한 입금 계좌 (비어 있으면 ready:false)
+ *  · payment: 계좌이체 항상 켜짐 · 카드(PG)는 토스 키가 있을 때만 켜짐(지금은 준비 중)
+ */
+export interface ShopConfigResponse {
+  ok: true;
+  bank?: { bankName?: string; accountNumber?: string; accountHolder?: string; ready?: boolean };
+  payment?: { bankTransfer?: boolean; card?: boolean; pgEnabled?: boolean; pgReason?: string };
+  updatedAt?: number;
+}
+
+export function apiGetShopConfig(): Promise<ShopConfigResponse> {
+  return request<ShopConfigResponse>('/shop/config', { timeoutMs: 8000 });
+}
+
 /** POST /api/shop/orders 본문 — 가격·합계는 보내지 않는다(서버가 카탈로그 단가로 다시 계산) */
 export interface ShopOrderSubmitBody {
   items: { sku: string; qty: number; options?: Record<string, string> }[];

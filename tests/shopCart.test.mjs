@@ -43,6 +43,7 @@ import {
   SHOP_WEB_BASE,
   filterShopProducts,
   parseShopCatalog,
+  parseShopBankInfo,
   shopBankInfoReady,
   shopBankInfoText,
   shopCategoryByKey,
@@ -810,4 +811,24 @@ test('내 주문 기록 — 항목에 옵션 글자(optionsText) 보존', () => 
   assert.equal(rec.items[0].optionsText, '마감: 무광 블랙 (+2,000원)');
   const noOpt = shopOrderFromApi({ orderNo: 'LM-20270102-ABCD', items: [{ brand: 'A', name: 'B', qty: 1 }] });
   assert.equal(noOpt.items[0].optionsText, undefined);
+});
+
+test('입금 계좌 설정(GET /api/shop/config) — parseShopBankInfo · 비면 빈 계좌(가짜 계좌 없음)', () => {
+  assert.deepEqual(parseShopBankInfo({ bankName: '', accountNumber: '', accountHolder: '주식회사 아무것도두려워말라' }), { ...SHOP_BANK_INFO });
+  assert.deepEqual(parseShopBankInfo(null), { ...SHOP_BANK_INFO });
+  assert.deepEqual(parseShopBankInfo({ bankName: '국민은행', accountNumber: '' }), { ...SHOP_BANK_INFO }, '한쪽만 있으면 빈 계좌');
+  const live = parseShopBankInfo({ bankName: ' 국민은행 ', accountNumber: ' 123-456 ', accountHolder: '' });
+  assert.equal(live.bankName, '국민은행');
+  assert.equal(live.accountNumber, '123-456');
+  assert.equal(live.accountHolder, '주식회사 아무것도두려워말라');
+  assert.equal(shopBankInfoReady(live), true);
+  assert.equal(shopBankInfoText(live), '국민은행 123-456 (주식회사 아무것도두려워말라)');
+  // 앱 소스 — 설정을 불러와 장바구니·주문 시트에 넘긴다
+  const shop = read('src/app/shop.tsx');
+  assert.ok(shop.includes('apiGetShopConfig'));
+  assert.ok(shop.includes('parseShopBankInfo'));
+  assert.ok(shop.includes('bankInfo={bankInfo}'));
+  const cart = read('src/components/ShopCartSheet.tsx');
+  assert.ok(cart.includes('bankInfo?: ShopBankInfo'));
+  assert.ok(cart.includes('const bank = bankInfo || SHOP_BANK_INFO;'));
 });

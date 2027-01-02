@@ -34,6 +34,7 @@ import {
   shopOptionText,
   shopUnitPrice,
   shopUnitShort,
+  type ShopBankInfo,
   type ShopProduct,
   type ShopCatalog,
 } from '@/domain/shopCatalog';
@@ -62,6 +63,8 @@ export interface ShopCartSheetProps {
   bySku: ShopCatalog['bySku'];
   /** 서버가 내려준 결제 안내 문구 (없으면 기본 문구) */
   paymentNote?: string;
+  /** 입금 계좌 — 관리자 설정(GET /api/shop/config). 없으면 SHOP_BANK_INFO(빈 계좌 → 접수 후 안내) */
+  bankInfo?: ShopBankInfo;
   /** 빈 장바구니 · 접수 완료에서 「계속 둘러보기」 — 시트만 닫는다 */
   onBrowse: () => void;
   /** 접수 완료에서 「내 주문 보기」 — 내 주문 시트를 연다 */
@@ -90,6 +93,7 @@ export function ShopCartSheet({
   directLine,
   bySku,
   paymentNote,
+  bankInfo,
   onBrowse,
   onViewOrders,
   notify,
@@ -134,8 +138,9 @@ export function ShopCartSheet({
   );
   // 지금은 계좌이체(무통장 입금)만 고를 수 있다 — 카드·간편결제는 PG 연동 후
   const payOn = payMethod === 'bank_transfer';
-  const bankReady = shopBankInfoReady(SHOP_BANK_INFO);
-  const bankText = shopBankInfoText(SHOP_BANK_INFO);
+  const bank = bankInfo || SHOP_BANK_INFO;
+  const bankReady = shopBankInfoReady(bank);
+  const bankText = shopBankInfoText(bank);
 
   const setField = (key: ShopOrderField, value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
