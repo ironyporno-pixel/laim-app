@@ -36,10 +36,19 @@ const DEMO_CODE = '123456';
 const MAX_DOC_CHARS = 3_000_000;
 const MAX_NOTE_CHARS = 500;
 
+// 인증 서류 종류 — 서버 VERIFY_KINDS(biz · license · safety)와 같은 목록 (2027-01-02 · 4차)
 const VERIFY_KINDS: { value: VerifyKind; label: string }[] = [
   { value: 'biz', label: '사업자등록증' },
   { value: 'license', label: '자격증' },
+  { value: 'safety', label: '건설기초안전교육 이수증' },
 ];
+
+/** 고른 서류에 맞는 한 줄 안내 — 사업자등록증은 사진 서류 심사 흐름 그대로 (국세청 간편 확인은 준비 중) */
+function verifyKindHint(kind: VerifyKind): string {
+  if (kind === 'biz') return '사업자등록증 사진으로 신청해요. 국세청 사업자 상태 간편 확인은 준비 중이에요.';
+  if (kind === 'safety') return '건설기초안전교육 이수증 사진을 올려 주세요. (과정명 · 수료일이 보이게)';
+  return '자격증 사진을 올려 주세요. (자격명 · 취득일이 보이게)';
+}
 
 function dateTime(ms: number): string {
   const d = new Date(ms);
@@ -474,7 +483,7 @@ export default function VerifyScreen() {
                     <StatusBanner item={latest} />
                   ) : !verifyLoadError ? (
                     <Text style={styles.note}>
-                      아직 인증 신청 내역이 없어요. 아래에서 사업자등록증이나 자격증 사진을 올려 신청해 보세요.
+                      아직 인증 신청 내역이 없어요. 아래에서 사업자등록증 · 자격증 · 건설기초안전교육 이수증 사진을 올려 신청해 보세요.
                     </Text>
                   ) : null}
 
@@ -544,6 +553,7 @@ export default function VerifyScreen() {
                           </PressableScale>
                         ))}
                       </View>
+                      <Text style={styles.demoHint}>{verifyKindHint(verifyKind)}</Text>
 
                       <Text style={styles.label}>서류 사진</Text>
                       {docDataUrl ? (

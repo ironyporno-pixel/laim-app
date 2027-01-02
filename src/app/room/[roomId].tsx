@@ -295,6 +295,10 @@ export default function RoomScreen(
         );
         return;
       }
+      if (res.error) {
+        showNotice('영상을 보낼 수 없어요', res.error);
+        return;
+      }
       if (!res.video) return;
       const problem = chatVideoProblem(res.video);
       if (problem) {
@@ -321,8 +325,8 @@ export default function RoomScreen(
       { text: '앨범에서 사진 고르기', onPress: () => void addPhotos('library') },
     ];
     if (chatVideoEnabled) {
-      buttons.push({ text: '영상 찍기 (최대 60초)', onPress: () => void addVideo('camera') });
-      buttons.push({ text: '앨범에서 영상 고르기 (최대 60초)', onPress: () => void addVideo('library') });
+      buttons.push({ text: '영상 찍기 (최대 60초 · 720p 압축)', onPress: () => void addVideo('camera') });
+      buttons.push({ text: '앨범에서 영상 고르기 (최대 60초 · 720p 압축)', onPress: () => void addVideo('library') });
     }
     buttons.push({ text: '취소', style: 'cancel' });
     Alert.alert('사진 보내기', '사진은 최대 3장까지 보낼 수 있어요.', buttons, { cancelable: true });

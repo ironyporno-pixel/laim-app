@@ -259,7 +259,7 @@ export interface InquiryListResponse {
 }
 
 /** 인증 서류 종류 — 사업자등록증(biz) · 자격증(license) */
-export type VerifyKind = 'biz' | 'license';
+export type VerifyKind = 'biz' | 'license' | 'safety';
 
 /** 인증 신청 심사 상태 — 대기 · 승인 · 반려 */
 export type VerifyStatus = '대기' | '승인' | '반려';
@@ -499,6 +499,105 @@ export function apiCreateShopClaim(
     body: input,
     timeoutMs: 12000,
   });
+}
+
+/* ───────────── 자재 편집샵 상품 Q&A · 시공 사진 리뷰 (2027-01-02 · 5차 · 6차) ───────────── */
+
+export interface ShopQnaAnswer {
+  id: number;
+  author: 'admin' | 'user';
+  authorName: string;
+  body: string;
+  createdAt: number;
+}
+
+export interface ShopQnaQuestion {
+  id: number;
+  productId: string;
+  authorName: string;
+  body: string;
+  isSecret: boolean;
+  secretHidden: boolean;
+  status: 'open' | 'answered';
+  answerCount: number;
+  createdAt: number;
+  answers: ShopQnaAnswer[];
+}
+
+export interface ShopQnaListResponse {
+  ok: true;
+  productId: string;
+  questions: ShopQnaQuestion[];
+  total: number;
+  answeredCount: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+}
+
+/** GET /api/shop/products/:sku/qna — 공개 질문·답변 목록 (최신순 · 비밀글 제외) */
+export function apiGetShopQna(sku: string, page = 1, limit = 10): Promise<ShopQnaListResponse> {
+  return request<ShopQnaListResponse>(
+    `/shop/products/${encodeURIComponent(sku)}/qna?page=${page}&limit=${limit}`,
+    { timeoutMs: 8000 },
+  );
+}
+
+/** POST /api/shop/products/:sku/qna — 질문 등록 (로그인 필요 · 2~500자) */
+export function apiPostShopQna(
+  token: string,
+  sku: string,
+  payload: { body: string; isSecret?: boolean },
+): Promise<{ ok: true; question: ShopQnaQuestion; message?: string }> {
+  return request(`/shop/products/${encodeURIComponent(sku)}/qna`, {
+    method: 'POST',
+    token,
+    body: payload,
+    timeoutMs: 12000,
+  });
+}
+
+export interface ShopReviewSummary {
+  average: number;
+  count: number;
+}
+
+export interface ShopReviewItem {
+  id: number;
+  productId: string;
+  authorName: string;
+  rating: number;
+  body: string;
+  photoUrl: string;
+  verifiedPurchase: boolean;
+  createdAt: number;
+}
+
+export interface ShopReviewsResponse {
+  ok: true;
+  productId: string;
+  summary: ShopReviewSummary;
+  reviews: ShopReviewItem[];
+  total: number;
+  page: number;
+  limit: number;
+  hasMore: boolean;
+}
+
+/** GET /api/shop/products/:sku/reviews — 공개 리뷰 목록 · 평균 별점 (승인된 글만) */
+export function apiGetShopReviews(sku: string, page = 1, limit = 10): Promise<ShopReviewsResponse> {
+  return request<ShopReviewsResponse>(
+    `/shop/products/${encodeURIComponent(sku)}/reviews?page=${page}&limit=${limit}`,
+    { timeoutMs: 8000 },
+  );
+}
+
+/** POST /api/shop/reviews — 시공 사진 리뷰 쓰기 (로그인 · 배송 완료 주문의 주문자만 · 승인 후 게시) */
+export function apiCreateShopReview(
+  token: string,
+  payload: { orderNo: string; sku: string; rating: number; body: string; photoUrl?: string },
+): Promise<{ ok: true; review: { id: number; status: string; rating: number }; message?: string }> {
+  return request('/shop/reviews', { method: 'POST', token, body: payload, timeoutMs: 30000 });
 }
 
 export function apiRegister(input: { phone: string; name: string; pin: string }): Promise<{ token: string; profile: Profile }> {

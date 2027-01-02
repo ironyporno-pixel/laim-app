@@ -31,6 +31,8 @@ export interface ShopOrderItem {
   brand: string;
   name: string;
   qty: number;
+  /** 상품 코드(sku) — 리뷰 쓰기 자격 확인에 쓴다 (2027-01-02 · 6차 · 서버 요약 items 에만 있음) */
+  sku?: string;
   /** 고른 옵션 글자 (예: '마감: 무광 블랙 (+2,000원) · 규격: 192mm') — 옵션 없으면 '' */
   optionsText?: string;
 }
@@ -94,9 +96,11 @@ export function shopOrderFromApi(raw: unknown): ShopOrderRecord | null {
   const items: ShopOrderItem[] = rawItems.slice(0, 40).map((it) => {
     const i = it && typeof it === 'object' ? (it as Record<string, unknown>) : {};
     const optionsText = str(i.optionsText, 200);
-    return optionsText
-      ? { brand: str(i.brand, 40), name: str(i.name, 120), qty: int(i.qty), optionsText }
-      : { brand: str(i.brand, 40), name: str(i.name, 120), qty: int(i.qty) };
+    const sku = str(i.sku, 40).toUpperCase();
+    const base: ShopOrderItem = { brand: str(i.brand, 40), name: str(i.name, 120), qty: int(i.qty) };
+    if (sku) base.sku = sku;
+    if (optionsText) base.optionsText = optionsText;
+    return base;
   }).filter((i) => i.name.length > 0 && i.qty > 0);
   const itemCount = int(o.itemCount) || items.reduce((s, i) => s + i.qty, 0);
   const subtotalKrw = int(o.subtotalKrw);

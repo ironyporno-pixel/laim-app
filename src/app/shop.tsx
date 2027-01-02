@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Platform,
@@ -18,6 +18,7 @@ import { apiGetShopConfig, apiGetShopProducts } from '@/api/client';
 import { PressableScale } from '@/components/PressableScale';
 import { ShopCartSheet } from '@/components/ShopCartSheet';
 import { ShopDetailSheet } from '@/components/ShopDetailSheet';
+import { ShopScrapSheet } from '@/components/ShopScrapSheet';
 import { ShopPhoto } from '@/components/ShopPhoto';
 import { SwipeBack } from '@/components/SwipeBack';
 import { cartCount, type ShopCartLine } from '@/domain/shopCart';
@@ -38,6 +39,15 @@ import {
   type ShopProduct,
   type ShopShippingInfo,
 } from '@/domain/shopCatalog';
+import {
+  isItemScrapped,
+  scrapCount,
+  type ShopScrapbook,
+} from '@/domain/shopScrapbook';
+import { loadShopOrders, loadShopScrapbooks } from '@/utils/shop';
+import { reviewEligibleOrderNo } from '@/domain/shopCommunity';
+import { clearShopReviewIntent, peekShopReviewIntent } from '@/store/ShopReviewIntent';
+import type { ShopOrderRecord } from '@/domain/shopOrders';
 import { wonText } from '@/domain/shopOrders';
 import { requestShopOrdersOpen } from '@/store/ShopOrdersStore';
 import { addShopCartItem, hydrateShopCart, useShopCartLines } from '@/store/ShopCartStore';
@@ -94,6 +104,15 @@ function ShopScreenBody() {
   const [query, setQuery] = useState('');
   const [detail, setDetail] = useState<ShopProduct | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  /** 현장별 스크랩북 — 이 화면에서 담고, 상세 시트의 북마크 채움 표시에 쓴다 (2027-01-02 · 3차) */
+  const [scrapbooks, setScrapbooks] = useState<ShopScrapbook[]>([]);
+  const [scrapOpen, setScrapOpen] = useState(false);
+  /** 스크랩 시트에 '어느 폴더에 담을지' 고르러 들어온 자재 — null 이면 내 스크랩 목록 */
+  const [scrapPick, setScrapPick] = useState<ShopCartLine | null>(null);
+  /** 기기에 저장된 내 주문 — 배송 완료 주문에 이 상품이 있으면 「리뷰 쓰기」 (2027-01-02 · 6차) */
+  const [myOrders, setMyOrders] = useState<ShopOrderRecord[]>([]);
+  /** 「내 주문」 완료 주문의 리뷰 쓰기로 들어왔는지 — 상세가 열리자마자 리뷰 쓰기 화면으로 */
+  const [detailAutoReview, setDetailAutoReview] = useState(false);
   /** 바로구매 — 상세에서 누른 품목·수량 하나만 주문/견적 요청 폼으로 연다(기존 장바구니는 그대로) */
   const [directLine, setDirectLine] = useState<ShopCartLine | null>(null);
   /** 입금 계좌 — 관리자 콘솔 설정(GET /api/shop/config). 비어 있으면 SHOP_BANK_INFO(빈 계좌) */
@@ -107,14 +126,30 @@ function ShopScreenBody() {
    */
   const pendingBuyRef = useRef<ShopCartLine | null>(null);
   const pendingBuyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 상세 시트가 내려간 뒤 스크랩 폴더 고르기를 열기 위한 대기 자재 (3차) */
+  const pendingScrapRef = useRef<ShopCartLine | null>(null);
   const pendingOrdersRef = useRef(false);
   const pendingOrdersTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** 「내 주문」 완료 주문의 리뷰 쓰기 의도를 꺼내 그 상품 상세를 연다 (카탈로그에 상품이 있을 때만) */
+  const consumeReviewIntent = useCallback((cat: ShopCatalog | null) => {
+    const it = peekShopReviewIntent();
+    if (!it) return;
+    const prod = cat?.bySku[it.sku];
+    if (!prod) return;
+    clearShopReviewIntent();
+    setDetailAutoReview(true);
+    setDetail(prod);
+  }, []);
 
   const loadCatalog = useCallback(async () => {
     setFailed(false);
     try {
       const res = await apiGetShopProducts();
-      setCatalog(parseShopCatalog(res));
+      const parsedCat = parseShopCatalog(res);
+      setCatalog(parsedCat);
+      // 「내 주문」의 리뷰 쓰기에서 넘어왔으면 그 상품 상세(리뷰 쓰기 화면)를 바로 연다
+      consumeReviewIntent(parsedCat);
       // 입금 계좌 설정은 실패해도 카탈로그를 막지 않는다
       apiGetShopConfig()
         .then((cfg) => {
@@ -132,7 +167,23 @@ function ShopScreenBody() {
   useEffect(() => {
     void hydrateShopCart();
     void loadCatalog();
+    loadShopScrapbooks()
+      .then(setScrapbooks)
+      .catch(() => {});
+    loadShopOrders()
+      .then(setMyOrders)
+      .catch(() => {});
   }, [loadCatalog]);
+
+  // 화면으로 돌아올 때마다 내 주문(리뷰 자격)을 새로 읽고, 리뷰 쓰기 의도가 남아 있으면 연다
+  useFocusEffect(
+    useCallback(() => {
+      loadShopOrders()
+        .then(setMyOrders)
+        .catch(() => {});
+      consumeReviewIntent(catalog);
+    }, [catalog, consumeReviewIntent]),
+  );
 
   // 화면을 떠나면 남은 타이머를 지운다 — 다른 화면으로 돌아간 뒤에 시트가 뒤늦게 열리지 않게
   useEffect(
@@ -142,6 +193,7 @@ function ShopScreenBody() {
       pendingBuyTimerRef.current = null;
       pendingOrdersTimerRef.current = null;
       pendingBuyRef.current = null;
+      pendingScrapRef.current = null;
       pendingOrdersRef.current = false;
     },
     [],
@@ -175,6 +227,7 @@ function ShopScreenBody() {
   const shown = useMemo(() => filterShopProducts(items, activeCat, query), [items, activeCat, query]);
 
   const count = cartCount(cartLines);
+  const scrapTotal = scrapCount(scrapbooks);
   const cols = winW >= 600 ? 3 : 2;
   const contentW = Math.min(winW, CONTENT_MAX) - 32;
   const cardW = Math.floor((contentW - GRID_GAP * (cols - 1)) / cols);
@@ -186,6 +239,7 @@ function ShopScreenBody() {
       pendingBuyTimerRef.current = null;
     }
     pendingBuyRef.current = null;
+    pendingScrapRef.current = null;
   }, []);
 
   /**
@@ -199,10 +253,22 @@ function ShopScreenBody() {
       pendingBuyTimerRef.current = null;
     }
     const line = pendingBuyRef.current;
-    if (!line) return;
-    pendingBuyRef.current = null;
-    setDirectLine(line);
-    setCartOpen(true);
+    if (line) {
+      pendingBuyRef.current = null;
+      setDirectLine(line);
+      setCartOpen(true);
+      return;
+    }
+    // 스크랩 — 상세 시트가 완전히 내려간 뒤 폴더 고르기 시트를 연다 (iOS 모달 겹침 없음 · 3차)
+    const sc = pendingScrapRef.current;
+    if (sc) {
+      pendingScrapRef.current = null;
+      setScrapPick(sc);
+      setScrapOpen(true);
+      loadShopScrapbooks()
+        .then(setScrapbooks)
+        .catch(() => {});
+    }
   }, []);
 
   /**
@@ -233,6 +299,7 @@ function ShopScreenBody() {
 
   const openDetail = (p: ShopProduct) => {
     clearPendingBuy();
+    setDetailAutoReview(false);
     setDetail(p);
   };
 
@@ -281,6 +348,45 @@ function ShopScreenBody() {
       pendingBuyTimerRef.current = null;
       flushPendingBuy();
     }, SHEET_HANDOFF_FALLBACK_MS);
+  };
+
+  /** 상품 상세의 북마크 — 상세를 먼저 닫고, 그 Modal 이 완전히 내려간 뒤(onDismiss · 폴백) 폴더 고르기를 연다 */
+  const scrapFromDetail = (sku: string, qty: number, options?: Record<string, string>) => {
+    if (pendingBuyRef.current || pendingScrapRef.current) return;
+    pendingScrapRef.current = options ? { sku, qty, options } : { sku, qty };
+    setDetail(null);
+    if (pendingBuyTimerRef.current) clearTimeout(pendingBuyTimerRef.current);
+    pendingBuyTimerRef.current = setTimeout(() => {
+      pendingBuyTimerRef.current = null;
+      flushPendingBuy();
+    }, SHEET_HANDOFF_FALLBACK_MS);
+  };
+
+  /** 상품 카드의 북마크 — 모달이 없으니 폴더 고르기를 바로 연다 (기본 옵션 · 수량 1) */
+  const scrapFromCard = (p: ShopProduct) => {
+    clearPendingBuy();
+    setDetail(null);
+    const item: ShopCartLine = p.options.length > 0 ? { sku: p.sku, qty: 1, options: shopDefaultOptions(p) } : { sku: p.sku, qty: 1 };
+    loadShopScrapbooks()
+      .then(setScrapbooks)
+      .catch(() => {});
+    setScrapPick(item);
+    setScrapOpen(true);
+  };
+
+  /** 헤더 스크랩 알약 — 내 스크랩 목록(폴더별)을 연다 */
+  const openScrapList = () => {
+    clearPendingBuy();
+    loadShopScrapbooks()
+      .then(setScrapbooks)
+      .catch(() => {});
+    setScrapPick(null);
+    setScrapOpen(true);
+  };
+
+  const closeScrap = () => {
+    setScrapOpen(false);
+    setScrapPick(null);
   };
 
   /** 장바구니 알약 — 바로구매로 열었던 단건 상태를 지우고 평소 장바구니 시트를 연다 */
@@ -342,6 +448,21 @@ function ShopScreenBody() {
                   자재를 고르고 견적을 요청하세요
                 </Text>
               </View>
+              <PressableScale
+                onPress={openScrapList}
+                haptic="medium"
+                pressedScale={0.96}
+                style={styles.scrapPill}
+                testID="shop-scrap-pill"
+                accessibilityRole="button"
+                accessibilityLabel={`스크랩 ${scrapTotal}개, 열기`}>
+                <Ionicons name="bookmark-outline" size={18} color={colors.limeInk} />
+                {scrapTotal > 0 ? (
+                  <View style={styles.scrapBadge}>
+                    <Text style={styles.scrapBadgeText}>{scrapTotal > 99 ? '99+' : scrapTotal}</Text>
+                  </View>
+                ) : null}
+              </PressableScale>
               <PressableScale
                 onPress={openCart}
                 haptic="medium"
@@ -494,6 +615,11 @@ function ShopScreenBody() {
                         width={cardW}
                         onOpen={() => openDetail(p)}
                         onAdd={() => addFromCard(p)}
+                        onScrap={() => scrapFromCard(p)}
+                        scrapped={isItemScrapped(scrapbooks, {
+                          sku: p.sku,
+                          options: p.options.length > 0 ? shopDefaultOptions(p) : undefined,
+                        })}
                       />
                     ))}
                   </View>
@@ -510,10 +636,28 @@ function ShopScreenBody() {
         {/* 상품 상세 바텀 시트 — 완전히 내려간 순간(onDismiss)에 바로구매가 이어서 장바구니 시트를 연다 */}
         <ShopDetailSheet
           product={detail}
-          onClose={() => setDetail(null)}
+          onClose={() => {
+            setDetail(null);
+            setDetailAutoReview(false);
+          }}
           onAdd={addFromDetail}
           onBuyNow={buyNowFromDetail}
+          onScrap={scrapFromDetail}
+          isScrapped={(sku, options) => isItemScrapped(scrapbooks, { sku, options })}
+          notify={notify}
+          eligibleOrderNo={reviewEligibleOrderNo(myOrders, detail?.sku)}
+          autoReview={detailAutoReview}
           onDismiss={flushPendingBuy}
+        />
+
+        {/* 현장별 스크랩북 시트 — 폴더 고르기(pickItem) · 내 스크랩 목록. 상세 시트 뒤에 겹치지 않게 onDismiss 후에만 연다 */}
+        <ShopScrapSheet
+          visible={scrapOpen}
+          onClose={closeScrap}
+          bySku={bySku}
+          pickItem={scrapPick}
+          onScrapbooksChange={setScrapbooks}
+          notify={notify}
         />
 
         {/* 장바구니 · 주문/견적 요청 · 접수 완료 바텀 시트 (directLine 이 있으면 바로구매 단건 폼).
@@ -543,11 +687,15 @@ function ProductCard({
   width,
   onOpen,
   onAdd,
+  onScrap,
+  scrapped,
 }: {
   product: ShopProduct;
   width: number;
   onOpen: () => void;
   onAdd: () => void;
+  onScrap: () => void;
+  scrapped: boolean;
 }) {
   const styles = useThemedStyles(makeStyles);
   return (
@@ -590,6 +738,17 @@ function ProductCard({
             {wonText(product.refPriceKrw)}
           </Text>
         </View>
+        <PressableScale
+          onPress={onScrap}
+          haptic="medium"
+          pressedScale={0.92}
+          style={[styles.cardScrapBtn, scrapped && styles.cardScrapBtnOn]}
+          accessibilityRole="button"
+          accessibilityState={{ selected: scrapped }}
+          accessibilityLabel={scrapped ? `${product.name} 스크랩됨` : `${product.name} 스크랩에 저장`}
+          testID={`shop-scrap-add-${product.sku}`}>
+          <Ionicons name={scrapped ? 'bookmark' : 'bookmark-outline'} size={15} color={scrapped ? colors.onLime : colors.limeInk} />
+        </PressableScale>
         <PressableScale
           onPress={onAdd}
           disabled={product.isSoldOut}
@@ -660,6 +819,29 @@ const makeStyles = () =>
       borderColor: colors.cardBorder,
     },
     cartPillText: { fontSize: 13.5, lineHeight: 18, fontWeight: '800', color: colors.ink },
+    scrapPill: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    scrapBadge: {
+      position: 'absolute',
+      top: -3,
+      right: -3,
+      minWidth: 18,
+      height: 18,
+      paddingHorizontal: 4,
+      borderRadius: 9,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.lime,
+    },
+    scrapBadgeText: { fontSize: 10.5, lineHeight: 14, fontWeight: '800', color: colors.onLime },
     cartBadge: {
       minWidth: 24,
       height: 24,
@@ -822,6 +1004,17 @@ const makeStyles = () =>
       borderColor: colors.limeLine,
     },
     addBtnText: { fontSize: 12.5, lineHeight: 16, fontWeight: '800', color: colors.limeInk },
+    cardScrapBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    cardScrapBtnOn: { backgroundColor: colors.lime, borderColor: colors.lime },
 
     stateBox: { alignItems: 'center', paddingVertical: 48, gap: 8 },
     stateTitle: { ...type.sub, fontSize: 14, color: colors.ink2, textAlign: 'center', fontWeight: '700' },

@@ -214,9 +214,11 @@ function int(v: unknown): number {
 
 /** `/shop/img/p-hw-01.webp` → `https://laim.co.kr/shop/img/p-hw-01.webp` (이미 절대 주소면 그대로) */
 export function shopImageUrl(path: unknown): string {
-  const s = text(path, 500);
+  const s = text(path, 700000);
   if (!s) return '';
   if (/^https?:\/\//i.test(s)) return s;
+  // 리뷰 사진 — 기기에서 고른 data:image(작게 줄인 사진) · 미리보기 blob: 은 그대로 쓴다 (2027-01-02 · 6차)
+  if (/^(data:image\/|blob:)/i.test(s)) return s;
   return `${SHOP_WEB_BASE}${s.startsWith('/') ? '' : '/'}${s}`;
 }
 

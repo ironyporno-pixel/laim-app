@@ -524,8 +524,8 @@ test('상세 시트 · 장바구니/주문 시트 — 요구한 구성이 모두
   // 하단 버튼 두 개 나란히 — 장바구니 담기(보조 유리 GhostButton) + 바로구매(라임 PrimaryButton)
   assert.ok(detail.includes('<GhostButton'));
   assert.ok(detail.includes('label="바로구매"'));
-  assert.ok(detail.includes('onPress={() => onBuyNow(p.sku, qty, optionDelta > 0 || optionGroups.length > 0 ? selected : undefined)}'));
-  assert.ok(detail.includes('onPress={() => onAdd(p.sku, qty, optionDelta > 0 || optionGroups.length > 0 ? selected : undefined)}'));
+  assert.ok(detail.includes('onPress={() => onBuyNow(p.sku, qty, optsForSave)}'));
+  assert.ok(detail.includes('onPress={() => onAdd(p.sku, qty, optsForSave)}'));
   // 참고가(예시) 단서 문구는 화면에서 뺐다 · 금액은 '원' 표기
   assert.ok(!detail.includes('참고가(예시)'));
   assert.ok(detail.includes('✓ '));

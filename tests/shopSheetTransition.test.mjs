@@ -67,12 +67,13 @@ test('BottomSheet — 선택적 onDismiss 를 RN Modal prop 으로 그대로 넘
 test('ShopDetailSheet · ShopCartSheet — onDismiss 소품을 BottomSheet 로 넘긴다', () => {
   const detail = read('src/components/ShopDetailSheet.tsx');
   assert.ok(detail.includes('onDismiss?: () => void;'));
-  assert.ok(detail.includes('export function ShopDetailSheet({ product, onClose, onAdd, onBuyNow, onDismiss }: ShopDetailSheetProps) {'));
+  assert.ok(detail.includes('}: ShopDetailSheetProps) {'));
+  assert.match(detail, /\n  onDismiss,\n\}: ShopDetailSheetProps\) \{/);
   const dBottom = detail.slice(detail.indexOf('<BottomSheet'), detail.indexOf('>', detail.indexOf('<BottomSheet')) + 1);
   assert.ok(dBottom.includes('onDismiss={onDismiss}'), 'ShopDetailSheet → BottomSheet onDismiss');
   // 바로구매 버튼은 그대로 onBuyNow 를 부른다 (버튼이 막히거나 바뀌지 않았다)
   assert.ok(detail.includes('label="바로구매"'));
-  assert.ok(detail.includes('onPress={() => onBuyNow(p.sku, qty, optionDelta > 0 || optionGroups.length > 0 ? selected : undefined)}'));
+  assert.ok(detail.includes('onPress={() => onBuyNow(p.sku, qty, optsForSave)}'));
 
   const cart = read('src/components/ShopCartSheet.tsx');
   assert.ok(cart.includes('onDismiss?: () => void;'));
@@ -102,7 +103,7 @@ test('shop.tsx — 바로구매는 상세 시트가 완전히 내려간 뒤에�
   const flush = block(shop, 'const flushPendingBuy = useCallback(() => {');
   assert.ok(flush.includes('clearTimeout(pendingBuyTimerRef.current)'));
   assert.ok(flush.includes('const line = pendingBuyRef.current;'));
-  assert.ok(flush.includes('if (!line) return;'), '대기 중인 바로구매가 없으면 아무 일도 하지 않는다');
+  assert.ok(flush.includes('if (line) {'), '대기 중인 바로구매가 있을 때만 연다');
   assert.ok(flush.indexOf('pendingBuyRef.current = null;') < flush.indexOf('setDirectLine(line);'));
   assert.ok(flush.indexOf('setDirectLine(line);') < flush.indexOf('setCartOpen(true);'));
   // onDismiss 로 오는 일반 닫힘에도 안전 — flushPendingBuy 는 바로구매 대기일 때만 연다 (if (!line) return)

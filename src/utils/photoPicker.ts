@@ -11,6 +11,7 @@ import {
   type UploadPresetName,
 } from '@/domain/imageUpload';
 import type { PendingChatVideo } from '@/domain/types';
+import { pickCompressedVideo } from '@/utils/videoPicker';
 
 /** 업로드 종류별 프리셋 — 프로필(avatar 400px) · 구인·커뮤니티(post 1080px) · 인증 서류(doc 1280px) */
 
@@ -295,85 +296,15 @@ export async function pickChatPhotos(source: 'camera' | 'library', max: number):
   });
 }
 
-export type ChatVideoPickResult = { video: PendingChatVideo | null; denied?: boolean };
+export type ChatVideoPickResult = { video: PendingChatVideo | null; denied?: boolean; error?: string };
 
 /**
- * 채팅 영상 고르기 — 60초로 자르고 540p(H.264) 로 다시 압축한다 (iOS ImagePicker 내장 트리밍 · 익스포트).
- *  · 네이티브: 앨범은 allowsEditing(자르기) + videoExportPreset H264_960x540, 카메라는 60초 제한 + Medium 품질
- *  · 웹: <input type=file accept="video/*"> — 브라우저에서는 압축 없이 고른 파일 그대로 (용량 검사는 화면이 한다)
+ * 채팅 영상 고르기 — 공통 영상 헬퍼(src/utils/videoPicker.ts)에 맡긴다 (2027-01-02 · 영상 자동 압축).
+ *  · iOS: 앨범은 자르기 + 720p(H.264) 내장 익스포트 · 카메라는 60초 제한 + Medium 화질
+ *  · 고른 뒤 60초 · 30MB 한도 검사를 한 번 더 한다 — 넘으면 { video:null, error:안내문 }
+ *  · 웹: <input type=file accept="video/*"> — 압축 없이 고른 파일 그대로 (같은 한도 검사)
  *  · 서버 R2(CHAT_MEDIA)가 켜졌을 때만 화면에서 이 함수를 부른다
  */
 export async function pickChatVideo(source: 'camera' | 'library'): Promise<ChatVideoPickResult> {
-  if (Platform.OS !== 'web') {
-    const perm =
-      source === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) return { video: null, denied: true };
-    const maxSeconds = Math.round(CHAT_VIDEO_MAX_MS / 1000);
-    const res =
-      source === 'camera'
-        ? await ImagePicker.launchCameraAsync({
-            mediaTypes: ['videos'],
-            videoMaxDuration: maxSeconds,
-            videoQuality: ImagePicker.UIImagePickerControllerQualityType.Medium,
-            quality: 1,
-          })
-        : await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['videos'],
-            allowsEditing: true,
-            videoMaxDuration: maxSeconds,
-            videoExportPreset: ImagePicker.VideoExportPreset.H264_960x540,
-            quality: 1,
-          });
-    if (res.canceled || !res.assets?.length) return { video: null };
-    const a = res.assets[0];
-    const mime = a.mimeType === 'video/quicktime' || a.uri.toLowerCase().endsWith('.mov') ? 'video/quicktime' : 'video/mp4';
-    return {
-      video: {
-        uri: a.uri,
-        mime,
-        durationMs: Math.round(a.duration ?? 0),
-        width: a.width ?? 0,
-        height: a.height ?? 0,
-        fileSize: a.fileSize,
-      },
-    };
-  }
-
-  if (typeof document === 'undefined') return { video: null };
-  return new Promise((resolve) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'video/*';
-    if (source === 'camera') input.setAttribute('capture', 'environment');
-    input.style.display = 'none';
-    const cleanup = () => {
-      if (input.parentNode) input.parentNode.removeChild(input);
-    };
-    input.onchange = () => {
-      const file = input.files?.[0];
-      cleanup();
-      if (!file) {
-        resolve({ video: null });
-        return;
-      }
-      const uri = URL.createObjectURL(file);
-      const mime = file.type || 'video/mp4';
-      const probe = document.createElement('video');
-      probe.preload = 'metadata';
-      const done = (durationMs: number, width: number, height: number) =>
-        resolve({ video: { uri, mime, durationMs, width, height, fileSize: file.size } });
-      probe.onloadedmetadata = () =>
-        done(Math.round((probe.duration || 0) * 1000), probe.videoWidth || 0, probe.videoHeight || 0);
-      probe.onerror = () => done(0, 0, 0);
-      probe.src = uri;
-    };
-    input.oncancel = () => {
-      cleanup();
-      resolve({ video: null });
-    };
-    document.body.appendChild(input);
-    input.click();
-  });
+  return pickCompressedVideo(source);
 }

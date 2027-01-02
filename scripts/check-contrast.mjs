@@ -348,6 +348,7 @@ const DEFAULT_FILES = [
   'src/components/ShopDetailSheet.tsx',
   'src/components/ShopCartSheet.tsx',
   'src/components/ShopOrdersSheet.tsx',
+  'src/components/ShopScrapSheet.tsx',
   'src/components/ShopPhoto.tsx',
 ];
 

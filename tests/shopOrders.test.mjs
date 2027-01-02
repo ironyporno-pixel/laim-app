@@ -57,7 +57,7 @@ test('shopOrderFromApi — API 요약을 앱 기록으로 (연락처 없음)', (
   assert.equal(rec.lineCount, 2);
   assert.equal(rec.subtotalKrw, 69000);
   assert.equal(rec.items.length, 2);
-  assert.deepEqual(rec.items[0], { brand: 'Häfele', name: '가구 손잡이 — 아키텍처 바 풀 192', qty: 2 });
+  assert.deepEqual(rec.items[0], { brand: 'Häfele', name: '가구 손잡이 — 아키텍처 바 풀 192', qty: 2, sku: 'LM-HW-01' }); // 6차 — 리뷰 자격용 sku 포함
   assert.equal('phone' in rec, false);
   assert.equal('siteAddress' in rec, false);
   assert.equal(shopOrderFromApi(null), null);

@@ -43,6 +43,7 @@ import {
   type ShopOrderRecord,
 } from '@/domain/shopOrders';
 import { setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
+import { setShopReviewIntent } from '@/store/ShopReviewIntent';
 import { colors, radius, type, useThemedStyles } from '@/theme/tokens';
 import { loadShopAddresses, loadShopOrders, lookupShopOrder, refreshShopOrder, saveShopOrder } from '@/utils/shop';
 
@@ -154,6 +155,12 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
     () => (activeNo ? orders.find((o) => o.orderNo === activeNo) ?? null : null),
     [activeNo, orders],
   );
+
+  /** 완료 주문의 상품 「리뷰 쓰기」 — 의도를 남기고 자재 편집샵을 연다(그 상품 상세의 리뷰 쓰기 화면이 곧장 열린다) */
+  const writeReview = (orderNo: string, sku: string) => {
+    setShopReviewIntent({ sku, orderNo });
+    openShop();
+  };
 
   /** 시트를 먼저 내리고 모션이 끝난 뒤 자재 편집샵을 연다 — iOS 에서 모달이 겹치지 않게 */
   const openShop = () => {
@@ -484,10 +491,26 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
                     {open ? (
                       <View style={styles.cardBody}>
                         {o.items.slice(0, 4).map((it, i) => (
-                          <Text key={`${it.name}-${i}`} style={styles.bodyItem} numberOfLines={2}>
-                            {it.name} × {it.qty}
-                            {it.optionsText ? `\n${it.optionsText}` : ''}
-                          </Text>
+                          <View key={`${it.name}-${i}`} style={styles.bodyItemRow}>
+                            <Text style={styles.bodyItem} numberOfLines={2}>
+                              {it.name} × {it.qty}
+                              {it.optionsText ? `\n${it.optionsText}` : ''}
+                            </Text>
+                            {/* 배송 완료 주문 — 그 상품의 리뷰 쓰기로 (2027-01-02 · 6차) */}
+                            {o.status === 'completed' && it.sku ? (
+                              <PressableScale
+                                onPress={() => writeReview(o.orderNo, it.sku as string)}
+                                haptic="light"
+                                hitSlop={6}
+                                pressedScale={0.95}
+                                style={styles.reviewBtn}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${it.name} 리뷰 쓰기`}
+                                testID={`shop-order-review-${it.sku}`}>
+                                <Text style={styles.reviewBtnText}>리뷰 쓰기</Text>
+                              </PressableScale>
+                            ) : null}
+                          </View>
                         ))}
                         {o.items.length > 4 ? <Text style={styles.bodyItem}>외 {o.items.length - 4}종</Text> : null}
 
@@ -1015,6 +1038,17 @@ const makeStyles = () =>
       lineHeight: 17,
       color: colors.ink2,
     },
+    bodyItemRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    reviewBtn: {
+      paddingHorizontal: 10,
+      minHeight: 30,
+      justifyContent: 'center',
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    reviewBtnText: { fontSize: 12.5, lineHeight: 16, fontWeight: '800', color: colors.limeInk },
     claimBox: {
       marginTop: 4,
       borderRadius: radius.md,

@@ -14,6 +14,19 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ApiClientError, apiGetShopOrder } from '@/api/client';
 import { shopPhoneDigits } from '@/domain/shopCart';
 import {
+  SHOP_SCRAPBOOKS_KEY,
+  addScrapItem,
+  createScrapbook,
+  defaultScrapbook,
+  deleteScrapbook,
+  parseShopScrapbooks,
+  removeScrapItem,
+  renameScrapbook,
+  serializeShopScrapbooks,
+  type ShopScrapbook,
+} from '@/domain/shopScrapbook';
+import type { ShopCartLine } from '@/domain/shopCart';
+import {
   SHOP_ADDRESSES_KEY,
   parseShopAddresses,
   serializeShopAddresses,
@@ -152,5 +165,63 @@ export async function deleteShopAddress(id: string): Promise<ShopAddress[]> {
 export async function makeDefaultShopAddress(id: string): Promise<ShopAddress[]> {
   const next = setDefaultShopAddress(await loadShopAddresses(), id);
   await saveShopAddresses(next);
+  return next;
+}
+
+/* ───────────── 현장별 스크랩북 (laim:shop:scrapbooks:v1) — 2027-01-02 · 3차 ───────────── */
+
+/** 기기에 저장된 스크랩 폴더 목록 — 처음이면 기본 폴더('기본 찜')를 만들어 저장한다 */
+export async function loadShopScrapbooks(): Promise<ShopScrapbook[]> {
+  try {
+    const raw = await AsyncStorage.getItem(SHOP_SCRAPBOOKS_KEY);
+    const list = parseShopScrapbooks(raw);
+    if (!raw) await AsyncStorage.setItem(SHOP_SCRAPBOOKS_KEY, serializeShopScrapbooks(list));
+    return list;
+  } catch {
+    return [defaultScrapbook()];
+  }
+}
+
+async function saveShopScrapbooks(list: ShopScrapbook[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(SHOP_SCRAPBOOKS_KEY, serializeShopScrapbooks(list));
+  } catch {
+    /* 저장 공간이 없으면 이번 실행 동안만 기억한다 */
+  }
+}
+
+/** 새 폴더 — 이름이 틀리면 error 를 돌려주고 저장하지 않는다 */
+export async function createShopScrapbook(name: string): Promise<{ list: ShopScrapbook[]; folder: ShopScrapbook | null; error: string }> {
+  const res = createScrapbook(await loadShopScrapbooks(), name);
+  if (res.folder) await saveShopScrapbooks(res.list);
+  return res;
+}
+
+export async function renameShopScrapbook(id: string, name: string): Promise<{ list: ShopScrapbook[]; error: string }> {
+  const res = renameScrapbook(await loadShopScrapbooks(), id, name);
+  if (!res.error) await saveShopScrapbooks(res.list);
+  return res;
+}
+
+export async function deleteShopScrapbook(id: string): Promise<{ list: ShopScrapbook[]; error: string }> {
+  const res = deleteScrapbook(await loadShopScrapbooks(), id);
+  if (!res.error) await saveShopScrapbooks(res.list);
+  return res;
+}
+
+/** 폴더에 자재 담기(고른 옵션·수량까지) — 같은 자재·옵션이 이미 있으면 added:false */
+export async function addShopScrapItem(
+  folderId: string,
+  item: ShopCartLine,
+): Promise<{ list: ShopScrapbook[]; added: boolean; error: string }> {
+  const res = addScrapItem(await loadShopScrapbooks(), folderId, item);
+  if (!res.error && res.added) await saveShopScrapbooks(res.list);
+  return res;
+}
+
+/** 폴더에서 자재 빼기 (key = scrapItemKey) */
+export async function removeShopScrapItem(folderId: string, key: string): Promise<ShopScrapbook[]> {
+  const next = removeScrapItem(await loadShopScrapbooks(), folderId, key);
+  await saveShopScrapbooks(next);
   return next;
 }
