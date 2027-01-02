@@ -67,8 +67,8 @@ test('배지 B안 — 세일 N%(라임) · 적립 N% · 픽업 가능, 두 개�
   assert.deepEqual(shopProductBadges(all, true).map((b) => b.kind), ['sale', 'point']);
   // 배지 없는 상품은 클린 (픽업 창고가 없으면 빈 배열)
   assert.deepEqual(shopProductBadges(product(), false), []);
-  // 품절 상품에는 픽업 가능을 붙이지 않는다
-  assert.deepEqual(shopProductBadges(product({ isSoldOut: true }), true), []);
+  // 품절 상품은 사진 위 「품절」만 — 혜택 배지를 하나도 붙이지 않는다
+  assert.deepEqual(shopProductBadges(product({ isSoldOut: true, isOnSale: true, discountPercent: 20, pointRate: 3 }), true), []);
   assert.deepEqual(shopProductBadges(null, true), []);
 });
 

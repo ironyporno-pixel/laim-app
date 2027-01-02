@@ -126,10 +126,12 @@ export function shopProductBadges(
   pickupReady: boolean = false,
 ): ShopBadge[] {
   if (!p) return [];
+  // 품절 상품 카드는 사진 위 「품절」 알약만 — 혜택 배지는 붙이지 않는다 (최종안 B · 2027-01-02)
+  if (p.isSoldOut) return [];
   const out: ShopBadge[] = [];
   if (p.isOnSale && p.discountPercent > 0) out.push({ kind: 'sale', label: `세일 ${p.discountPercent}%` });
   if (p.pointRate > 0) out.push({ kind: 'point', label: `적립 ${p.pointRate}%` });
-  if (pickupReady && !p.isSoldOut) out.push({ kind: 'pickup', label: '픽업 가능' });
+  if (pickupReady) out.push({ kind: 'pickup', label: '픽업 가능' });
   return out.slice(0, SHOP_CARD_BADGE_MAX);
 }
 
