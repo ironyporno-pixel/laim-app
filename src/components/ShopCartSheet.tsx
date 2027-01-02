@@ -228,7 +228,7 @@ export function ShopCartSheet({
 
   const footer =
     view === 'cart' && lineCount > 0 ? (
-      <PrimaryButton label="주문/견적 요청하기" icon="document-text-outline" onPress={goForm} />
+      <PrimaryButton label="주문/견적 요청하기" onPress={goForm} />
     ) : view === 'form' ? (
       <PrimaryButton
         label={submitting ? '보내는 중…' : '주문·견적 요청 접수'}
@@ -254,12 +254,7 @@ export function ShopCartSheet({
             <Text style={styles.emptySub}>
               마음에 드는 자재를 담아 보세요.{'\n'}요청을 남기면 내 주문에 차곡차곡 쌓여요.
             </Text>
-            <PrimaryButton
-              label="자재 둘러보기"
-              icon="storefront-outline"
-              onPress={onBrowse}
-              style={styles.emptyBtn}
-            />
+            <PrimaryButton label="자재 둘러보기" onPress={onBrowse} style={styles.emptyBtn} />
           </View>
         ) : (
           <>
