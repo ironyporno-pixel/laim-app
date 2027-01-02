@@ -19,7 +19,6 @@ import { HomeCommandSheet } from './HomeCommandSheet';
 import { LoginSheet } from './LoginSheet';
 import { OrbDockButton } from './OrbDockButton';
 import { OrbQuickMenu } from './OrbQuickMenu';
-import { playOrbAiOpen } from '@/utils/orbAiSound';
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
 import { WriteFab } from './WriteFab';
@@ -152,18 +151,13 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const [menuOpen, setMenuOpen] = useState(false);
   /** 오브 메뉴 맨 위 AI 검색 → 기존 HomeCommandSheet(규칙 파서 + AI 해석 + 음성 마이크) */
   const [commandOpen, setCommandOpen] = useState(false);
-  /** 오브 탭 → 퀵 메뉴(AI) 가 커지며 열리는 순간 "트링~" 올라오는 효과음 (연타하면 끊고 다시) */
+  /**
+   * 오브 탭 → 퀵 액션 메뉴 열기/닫기.
+   * (2027-01-02 재확인) 대표님: "오브를 눌렀을 때가 아니라 AI 버튼을 눌렀을 때 오브가 커지잖아. 그때"
+   *  → 효과음은 여기가 아니라 AI 검색 시트(HomeCommandSheet)가 열리며 186pt 히어로 오브가 커지는 순간에 낸다.
+   */
   const toggleOrbMenu = useCallback(() => {
-    setMenuOpen((v) => {
-      if (!v) {
-        try {
-          playOrbAiOpen();
-        } catch {
-          /* 효과음 실패는 무시 */
-        }
-      }
-      return !v;
-    });
+    setMenuOpen((v) => !v);
   }, []);
   const commandFlow = useHomeCommandFlow();
   const [tabLayouts, setTabLayouts] = useState<Partial<Record<DockTabName, { x: number; w: number }>>>({});

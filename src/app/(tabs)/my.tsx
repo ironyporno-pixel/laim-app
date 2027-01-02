@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AuroraBackground } from '@/components/AuroraBackground';
 import { LoginSheet } from '@/components/LoginSheet';
 import { MyPanel } from '@/components/MyPanel';
 import { TabTopHeader } from '@/components/TabTopHeader';
@@ -27,6 +28,7 @@ export default function MyScreen() {
 
   return (
     <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
+      <AuroraBackground />
       <SafeAreaView edges={['top']} style={styles.safe}>
         <MyPanel
           variant="screen"
@@ -53,6 +55,6 @@ export default function MyScreen() {
 }
 
 const styles = themedStyles(() => StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.screen },
   safe: { flex: 1 },
 }));

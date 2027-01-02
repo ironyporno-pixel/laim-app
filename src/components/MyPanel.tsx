@@ -192,49 +192,49 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
           <PressableScale
             onPress={() => navigate(() => router.push('/site' as never))}
             haptic="light"
-            style={styles.quickTileCol}
+            style={[styles.quickTileCol, styles.quickTileCard]}
             accessibilityRole="button"
             accessibilityLabel="내 현장, 현장 노트 열기">
             <View style={styles.quickIconBox}>
               <Ionicons name="business-outline" size={21} color={colors.limeInk} />
             </View>
-            <Text style={styles.quickTitle} numberOfLines={1}>내 현장</Text>
+            <Text style={styles.quickTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>내 현장</Text>
             <Text style={styles.quickSub} numberOfLines={2}>현장 노트 · 3D</Text>
           </PressableScale>
           <PressableScale
             onPress={() => navigate(() => router.push('/site/calendar' as never))}
             haptic="light"
-            style={styles.quickTileCol}
+            style={[styles.quickTileCol, styles.quickTileCard]}
             accessibilityRole="button"
             accessibilityLabel="내 달력, 내 현장 일정 모아보기">
             <View style={styles.quickIconBox}>
               <Ionicons name="calendar-outline" size={21} color={colors.limeInk} />
             </View>
-            <Text style={styles.quickTitle} numberOfLines={1}>내 달력</Text>
-            <Text style={styles.quickSub} numberOfLines={2}>현장 일정 모아보기</Text>
+            <Text style={styles.quickTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>내 달력</Text>
+            <Text style={styles.quickSub} numberOfLines={2}>일정 모아보기</Text>
           </PressableScale>
           <PressableScale
             onPress={() => navigate(() => router.push('/wallet' as never))}
             haptic="light"
-            style={styles.quickTileCol}
+            style={[styles.quickTileCol, styles.quickTileCard]}
             accessibilityRole="button"
             accessibilityLabel="내 지갑, 받을 돈과 나갈 돈·내 일당">
             <View style={styles.quickIconBox}>
               <Ionicons name="wallet-outline" size={21} color={colors.limeInk} />
             </View>
-            <Text style={styles.quickTitle} numberOfLines={1}>내 지갑</Text>
+            <Text style={styles.quickTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>내 지갑</Text>
             <Text style={styles.quickSub} numberOfLines={2}>받을 돈 · 나갈 돈</Text>
           </PressableScale>
           <PressableScale
             onPress={() => onOpenOrders?.()}
             haptic="light"
-            style={styles.quickTileCol}
+            style={[styles.quickTileCol, styles.quickTileCard]}
             accessibilityRole="button"
             accessibilityLabel="내 주문, 자재 편집샵 주문과 견적 요청 내역">
             <View style={styles.quickIconBox}>
               <Ionicons name="receipt-outline" size={21} color={colors.limeInk} />
             </View>
-            <Text style={styles.quickTitle} numberOfLines={1}>내 주문</Text>
+            <Text style={styles.quickTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>내 주문</Text>
             <Text style={styles.quickSub} numberOfLines={2}>{shopOrderTileSub(shopOrderCount)}</Text>
           </PressableScale>
         </View>
@@ -262,11 +262,11 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
           style={styles.profileCard}
           accessibilityRole="button"
           accessibilityLabel="프로필과 설정 열기">
-          {/* 2027-01-02 라이트 테마 — 프로필 카드 아래쪽으로 옅은 라임 미스트(#FFFFFF → #EDFBE0 → #D4F6A0) */}
+          {/* 2027-01-02 재설계 라이트 테마 — 프로필 카드 아래쪽에 아주 옅은 쿨 화이트 미스트만 (라임 제거) */}
           {currentPref === 'light' ? (
             <LinearGradient
               pointerEvents="none"
-              colors={['rgba(255,255,255,0)', 'rgba(237,251,224,0.85)', 'rgba(212,246,160,0.72)']}
+              colors={['rgba(255,255,255,0)', 'rgba(240,243,246,0.60)', 'rgba(226,232,238,0.85)']}
               locations={[0.3, 0.78, 1]}
               style={StyleSheet.absoluteFill}
             />
@@ -546,13 +546,23 @@ const makeStyles = () =>
   },
   quickTiles: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 7,
     marginBottom: 12,
   },
   /** 네 칸이 화면 너비를 똑같이 나눠 쓴다 — 부제는 두 줄까지 접힌다 (2027-01-02 「내 주문」 네 번째 칸) */
   quickTileCol: {
     flex: 1,
     minWidth: 0,
+    alignItems: 'center',
+  },
+  /** 라이트 미니멀 — 유리 카드 한 칸(아이콘·제목·부제 가운데 정렬, 글씨가 한 글자씩 떨어지지 않는 크기) */
+  quickTileCard: {
+    paddingVertical: 11,
+    paddingHorizontal: 4,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
   },
   quickTile: {
     flex: 1,
@@ -564,26 +574,30 @@ const makeStyles = () =>
     gap: 4,
   },
   quickIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.limeDim,
-    marginBottom: 4,
+    marginBottom: 3,
   },
   quickTitle: {
-    fontSize: 16.5,
-    lineHeight: 22,
+    fontSize: 14.5,
+    lineHeight: 19,
     fontWeight: '800',
     letterSpacing: -0.2,
     color: colors.ink,
+    textAlign: 'center',
   },
   quickSub: {
-    fontSize: 12.5,
-    lineHeight: 17,
-    fontWeight: '700',
-    color: colors.ink4,
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: -0.2,
+    color: colors.ink3,
+    textAlign: 'center',
+    marginTop: 1,
   },
   loginCard: {
     flexDirection: 'row',
@@ -844,10 +858,10 @@ const makeStyles = () =>
     color: colors.ink4,
     marginTop: 1,
   },
-  /** 라이트 테마 — 화면 테마 카드는 옅은 라임 틴트 유리 */
+  /** 라이트 테마 — 화면 테마 카드는 중성 화이트 유리 (라임 틴트 제거) */
   themeCardLight: {
-    backgroundColor: 'rgba(226,245,186,0.55)',
-    borderColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: 'rgba(255,255,255,0.86)',
+    borderColor: 'rgba(255,255,255,0.96)',
   },
   themeSeg: {
     flexDirection: 'row',

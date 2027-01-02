@@ -17,6 +17,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { apiGetShopConfig, apiGetShopProducts } from '@/api/client';
+import { AuroraBackground } from '@/components/AuroraBackground';
 import { PressableScale } from '@/components/PressableScale';
 import { ShopCartSheet } from '@/components/ShopCartSheet';
 import { ShopDetailSheet } from '@/components/ShopDetailSheet';
@@ -544,6 +545,7 @@ function ShopScreenBody() {
   return (
     <SwipeBack>
       <View style={styles.root}>
+        <AuroraBackground />
         <SafeAreaView edges={['top']} style={styles.safe}>
           {/* 상단 헤더 — 뒤로가기 · 제목/부제 · 장바구니 유리 알약(실시간 개수 배지) */}
           <View style={styles.headWrap}>
@@ -1123,7 +1125,7 @@ function ProductCard({
 
 const makeStyles = () =>
   StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bg },
+    root: { flex: 1, backgroundColor: colors.screen },
     safe: { flex: 1 },
 
     headWrap: {

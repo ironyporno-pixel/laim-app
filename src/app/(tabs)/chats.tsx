@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import RoomScreen from '@/app/room/[roomId]';
+import { AuroraBackground } from '@/components/AuroraBackground';
 import { Avatar } from '@/components/Avatar';
 import { BrandFoot } from '@/components/BrandFoot';
 import { PressableScale } from '@/components/PressableScale';
@@ -70,6 +71,7 @@ export default function ChatsScreen() {
         layout.navWidth > 0 && { paddingLeft: layout.navWidth },
         twoPane && styles.rootRow,
       ]}>
+      <AuroraBackground />
       <View style={twoPane ? styles.listPane : styles.paneFlex}>
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
@@ -157,7 +159,7 @@ export default function ChatsScreen() {
 }
 
 const styles = themedStyles(() => StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.screen },
   rootRow: { flexDirection: 'row' },
   paneFlex: { flex: 1 },
   /** 태블릿 2단 — 왼쪽 대화 목록 판 */

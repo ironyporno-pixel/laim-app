@@ -67,12 +67,13 @@ function toneFor(skin: string, _themeVersion: number): Tone {
   void _themeVersion;
   if (skin === 'white-lime') {
     return {
-      backdrop: '#EAF0F3',
-      shadow: 'rgba(52,84,0,0.45)',
-      x: '#3E6800',
-      xGlow: 'rgba(120,170,0,0.55)',
-      xDisc: 'rgba(255,255,255,0.86)',
-      xDiscBorder: 'rgba(47,92,0,0.35)',
+      backdrop: '#EDF1F4',
+      shadow: 'rgba(46,56,65,0.32)',
+      // 2027-01-02 재설계 — 라이트에서 라임은 오브 액체에만. × 표식은 중성 잉크
+      x: '#2E3841',
+      xGlow: 'rgba(46,56,65,0.22)',
+      xDisc: 'rgba(255,255,255,0.90)',
+      xDiscBorder: 'rgba(46,56,65,0.20)',
     };
   }
   if (skin === 'laser') {

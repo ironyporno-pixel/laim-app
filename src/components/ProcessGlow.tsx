@@ -1,7 +1,7 @@
 import React from 'react';
 import { View } from 'react-native';
 
-import { getThemeSkin } from '@/theme/tokens';
+import { isLightSkin, useThemeVersion } from '@/theme/tokens';
 
 /**
  * 공정 선택 표시 — 테두리 상자 없이 고른 칸 뒤에서 퍼지는 **동그란 라임 빛**.
@@ -25,18 +25,20 @@ const RINGS_DARK: [number, number][] = [
   [0.3, 0.1],
 ];
 const RINGS_LIGHT: [number, number][] = [
-  [1, 0.09],
-  [0.82, 0.11],
-  [0.64, 0.13],
-  [0.46, 0.15],
-  [0.28, 0.17],
+  [1, 0.05],
+  [0.82, 0.06],
+  [0.64, 0.07],
+  [0.46, 0.08],
+  [0.28, 0.09],
 ];
 
 export function ProcessGlow({ size = PROCESS_GLOW }: { size?: number }) {
-  const light = getThemeSkin() === 'white-lime';
+  const themeVersion = useThemeVersion();
+  const light = isLightSkin(themeVersion);
   const rings = light ? RINGS_LIGHT : RINGS_DARK;
   /** 짙고 또렷한 라임 — 어두운 스킨은 형광 초록빛 라임, 화이트 스킨은 밝은 바탕 위라 한 톤 깊은 라임 */
-  const rgb = light ? '120,205,0' : '160,255,0';
+  // 2027-01-02 재설계 — 라이트는 라임 대신 중성 잉크빛(차콜) 아주 옅은 빛. 라임은 배경 오로라에만
+  const rgb = light ? '46,56,65' : '160,255,0';
   return (
     <View pointerEvents="none" style={{ width: size, height: size }}>
       {rings.map(([k, a], i) => {

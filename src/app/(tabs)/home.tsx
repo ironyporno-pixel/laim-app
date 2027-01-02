@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AuroraBackground } from '@/components/AuroraBackground';
 import { ago } from '@/components/CommunityCard';
 import { BrandFoot } from '@/components/BrandFoot';
 import { GlassCard } from '@/components/GlassCard';
@@ -43,7 +44,7 @@ import { filteredJobItems, getDong, sortedSeekerPosts, useApp } from '@/store/Ap
 import { isHiringClosed } from '@/domain/jobSort';
 import { useWalkSplat } from '@/store/WalkSplatStore';
 import { SPATIAL, payManShort } from '@/theme/spatial';
-import { getThemeSkin, themedStyles, useThemeVersion } from '@/theme/tokens';
+import { colors, getThemeSkin, themedStyles, useThemeVersion } from '@/theme/tokens';
 import { useHomeConfig } from '@/utils/useHomeConfig';
 import { useInfoFeed } from '@/utils/useInfoFeed';
 /**
@@ -54,26 +55,26 @@ import { useInfoFeed } from '@/utils/useInfoFeed';
 type HomePalette = Record<keyof typeof SPATIAL, string>;
 const HOME_LIGHT: HomePalette = {
   ...SPATIAL,
-  bg: '#E9EDF0',
-  panel: 'rgba(255,255,255,0.78)',
+  bg: '#F1F3F5',
+  panel: 'rgba(255,255,255,0.72)',
   panelSolid: '#FFFFFF',
-  panelSoft: 'rgba(255,255,255,0.62)',
-  border: 'rgba(255,255,255,0.92)',
-  borderSoft: 'rgba(23,33,45,0.10)',
-  borderLime: 'rgba(47,92,0,0.42)',
-  lime: '#3E6800',
-  limeSoft: '#3E6800',
-  limeDim: 'rgba(185,240,58,0.30)',
-  limeLine: 'rgba(47,92,0,0.42)',
-  onLime: '#16210B',
+  panelSoft: 'rgba(255,255,255,0.56)',
+  border: 'rgba(255,255,255,0.90)',
+  borderSoft: 'rgba(46,56,65,0.10)',
+  borderLime: 'rgba(46,56,65,0.30)',
+  lime: '#2E3841',
+  limeSoft: '#2E3841',
+  limeDim: 'rgba(46,56,65,0.055)',
+  limeLine: 'rgba(46,56,65,0.34)',
+  onLime: '#FFFFFF',
   emerald: '#1F7A4D',
-  text: '#17212D',
-  text2: '#333F4C',
-  text3: '#46525F',
-  text4: '#55616E',
+  text: '#2E3841',
+  text2: '#56616B',
+  text3: '#59646F',
+  text4: '#606B75',
   danger: '#B3261E',
   dangerDim: 'rgba(179,38,30,0.10)',
-  scrim: 'rgba(23,33,45,0.30)',
+  scrim: 'rgba(46,56,65,0.22)',
 };
 const HS: HomePalette = new Proxy({} as HomePalette, {
   get(_t, prop: PropertyKey) {
@@ -83,8 +84,8 @@ const HS: HomePalette = new Proxy({} as HomePalette, {
 });
 /** 라이트(white-lime)면 light, 아니면 dark — 홈 스타일시트의 색 상수를 스킨에 맞춘다 */
 const lt = (light: string, dark: string): string => (getThemeSkin() === 'white-lime' ? light : dark);
-/** 라임 채움(버튼·점) — 라이트는 라임 젤리(#B9F03A), 다크는 #C8FF3E. 글씨·아이콘은 HS.lime(라이트 올리브) */
-const limeFill = (): string => (getThemeSkin() === 'white-lime' ? '#B9F03A' : SPATIAL.lime);
+/** 강조 채움(버튼·점) — 라이트는 중성 잉크(차콜), 다크는 애시드 라임. 라이트에서 라임은 배경 오로라·오브 액체에만 남긴다 */
+const limeFill = (): string => (getThemeSkin() === 'white-lime' ? '#2E3841' : SPATIAL.lime);
 
 
 /** 구인구직 한눈에 — 최근 올라온 구인 · 구직을 섞어서 보여 줄 줄 */
@@ -293,9 +294,15 @@ export default function HomeScreen() {
   const headerH = insets.top + 54;
   // 히어로 카피 영역 높이 — 화면 높이의 70% (작은 기기 500, 큰 기기 660 상한)
   // 태블릿은 히어로 문구가 커진 만큼 히어로를 조금 더 길게 (덱과 겹치지 않게)
-  const heroH = layout.tablet
-    ? Math.round(Math.min(Math.max(winH * 0.62, 560), 760))
-    : Math.round(Math.min(Math.max(winH * 0.7, 500), 660));
+  const heroH = isLight
+    ? layout.tablet
+      ? Math.round(Math.min(Math.max(winH * 0.5, 460), 620))
+      : Math.round(Math.min(Math.max(winH * 0.5, 380), 480))
+    : layout.tablet
+      ? Math.round(Math.min(Math.max(winH * 0.62, 560), 760))
+      : Math.round(Math.min(Math.max(winH * 0.7, 500), 660));
+  /** 라이트 — 방 사진 띠는 히어로 아래로 40pt 더 흘러 아래 덱 카드 뒤에서 오로라로 자연스럽게 이어진다 */
+  const heroBandH = heroH + 40;
 
   // 스크롤 값 추적 — 네이티브 드라이버로 scrollY(Animated.Value)를 갱신하고,
   // 리스너에서는 헤더 상태(scrolled)만 가볍게 바꾼다.
@@ -393,19 +400,24 @@ export default function HomeScreen() {
       {/* 배경 — 화면 전체에 고정된 브랜드 3D 루프 필름 (스크롤과 무관하게 제자리에서 재생, 스크롤하면 딤이 차오른다) */}
       <View style={[StyleSheet.absoluteFill, layout.navWidth > 0 && { left: layout.navWidth }]} pointerEvents="none">
         {isLight ? (
-          // 라이트 테마 — 밝은 건축 공간 이미지(hero-A) 위에 흰 유리가 떠 있는 스튜디오. 아래로 갈수록 스튜디오 바탕과 이어진다
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: HOME_LIGHT.bg }]}>
-            <Image
-              source={require('../../../assets/home-light-hero.jpg')}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-              transition={motion ? 250 : 0}
-            />
-            <LinearGradient
-              colors={['rgba(233,237,240,0)', 'rgba(233,237,240,0.55)', 'rgba(233,237,240,1)']}
-              locations={[0.42, 0.74, 1]}
-              style={StyleSheet.absoluteFill}
-            />
+          // 라이트 테마 — 화면 뒤 은은히 흐르는 파스텔 오로라 + 위쪽 밝은 방 사진 띠(의자가 덱 카드에 가리지 않게 아래 기준으로 잘라 올린다)
+          <View style={StyleSheet.absoluteFill}>
+            <AuroraBackground />
+            <View style={[styles.heroPhotoBand, { height: heroBandH }]}>
+              <Image
+                source={require('../../../assets/home-light-hero.jpg')}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                contentPosition="bottom"
+                transition={motion ? 250 : 0}
+              />
+              {/* 사진 아래 끝은 오로라 바탕으로 자연스럽게 사라진다 (의자 아래 바닥만 페이드) */}
+              <LinearGradient
+                colors={['rgba(241,243,245,0)', 'rgba(241,243,245,0.62)', 'rgba(241,243,245,1)']}
+                locations={[0.8, 0.93, 1]}
+                style={StyleSheet.absoluteFill}
+              />
+            </View>
           </View>
         ) : (
           <SpatialHero motion={motion} scrollY={scrollY} />
@@ -432,8 +444,8 @@ export default function HomeScreen() {
           />
         }>
         {/* ── 첫 화면: Spatial Canvas ── */}
-        <View style={[styles.hero, { height: heroH }]}>
-          <View style={styles.heroCopy} pointerEvents="none">
+        <View style={[styles.hero, { height: heroH }, isLight && styles.heroLight]}>
+          <View style={[styles.heroCopy, isLight && { paddingTop: headerH + 6, paddingBottom: 0 }]} pointerEvents="none">
             {greetLoggedIn ? (
               <>
                 {greet.line1 ? (
@@ -515,7 +527,7 @@ export default function HomeScreen() {
         style={[styles.headerScrim, layout.navWidth > 0 && { left: layout.navWidth }, { height: headerH + 28, opacity: headerScrimOpacity }]}
         pointerEvents="none">
         <LinearGradient
-          colors={isLight ? ['rgba(233,237,240,0.97)', 'rgba(233,237,240,0.86)', 'rgba(233,237,240,0)'] : ['rgba(5,6,8,0.96)', 'rgba(5,6,8,0.82)', 'rgba(5,6,8,0)']}
+          colors={isLight ? ['rgba(241,243,245,0.96)', 'rgba(241,243,245,0.80)', 'rgba(241,243,245,0)'] : ['rgba(5,6,8,0.96)', 'rgba(5,6,8,0.82)', 'rgba(5,6,8,0)']}
           locations={[0, 0.6, 1]}
           style={StyleSheet.absoluteFill}
         />
@@ -543,11 +555,11 @@ export default function HomeScreen() {
           accessibilityLabel={`${dong.name}, 위치 변경`}>
           <Ionicons name="location-sharp" size={12} color={HS.lime} />
           <Text style={styles.locName}>{dong.name}</Text>
-          <Ionicons name="chevron-down" size={13} color="rgba(255,255,255,0.62)" />
+          <Ionicons name="chevron-down" size={13} color={isLight ? colors.ink3 : 'rgba(255,255,255,0.62)'} />
         </PressableScale>
         <View style={{ flex: 1 }} />
         {/* 알림 종이 왼쪽 · 마이(프로필)가 맨 오른쪽 끝 — 공용 버튼 (누르면 그 자리에서 X 가 되고 알림/마이 오버레이 시트가 올린다) */}
-        <HeaderRightActions />
+        <HeaderRightActions color={isLight ? colors.ink : SPATIAL.text} />
       </View>
 
       <LocationSheet visible={locOpen} onClose={() => setLocOpen(false)} />
@@ -1067,7 +1079,7 @@ const styles = themedStyles(() => StyleSheet.create({
     gap: 10,
   },
   headerSolid: {
-    backgroundColor: lt('rgba(233,237,240,0.92)', 'rgba(5,6,8,0.72)'),
+    backgroundColor: lt('rgba(241,243,245,0.86)', 'rgba(5,6,8,0.72)'),
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: lt('rgba(23,33,45,0.08)', 'rgba(255,255,255,0.08)'),
   },
@@ -1088,7 +1100,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 30,
     fontWeight: '900',
     letterSpacing: -0.6,
-    color: lt('#17212D', '#FFFFFF'),
+    color: lt('#2E3841', '#FFFFFF'),
   },
   brandDot: {
     width: 7,
@@ -1142,13 +1154,24 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 26,
   },
+  /** 라이트 — 인사 글씨는 위(헤더 아래)에 두고, 사진 속 라임 의자는 글씨 아래·카드 위에 보이게 한다 */
+  heroLight: {
+    justifyContent: 'flex-start',
+  },
+  heroPhotoBand: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    overflow: 'hidden',
+  },
   headline: {
     marginTop: 4,
     fontSize: 31,
     lineHeight: 40,
     fontWeight: '900',
     letterSpacing: -1.0,
-    color: lt('#17212D', '#FFFFFF'),
+    color: lt('#2E3841', '#FFFFFF'),
     textAlign: 'center',
     textShadowColor: 'rgba(0,0,0,0.55)',
     textShadowRadius: 14,
@@ -1170,16 +1193,16 @@ const styles = themedStyles(() => StyleSheet.create({
 
   /** 2027-01-02 — 라이트 테마(밝은 건축 이미지 위) 히어로 글씨: 쿨 잉크 + 은은한 흰 글로우 */
   headlineLight: {
-    color: '#17212D',
+    color: '#2E3841',
     textShadowColor: 'rgba(255,255,255,0.85)',
     textShadowRadius: 10,
     textShadowOffset: { width: 0, height: 1 },
   },
   headlineLightWide: {
-    color: '#17212D',
+    color: '#2E3841',
   },
   sublineLight: {
-    color: '#333F4C',
+    color: '#56616B',
     textShadowColor: 'rgba(255,255,255,0.8)',
     textShadowRadius: 8,
     textShadowOffset: { width: 0, height: 1 },
@@ -1236,7 +1259,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 26,
     fontWeight: '900',
     letterSpacing: -0.4,
-    color: lt('#17212D', '#FFFFFF'),
+    color: lt('#2E3841', '#FFFFFF'),
     textShadowColor: 'rgba(0,0,0,0.6)',
     textShadowRadius: 10,
     textShadowOffset: { width: 0, height: 1 },
@@ -1281,7 +1304,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 14,
     backgroundColor: HS.limeDim,
     borderWidth: 1,
-    borderColor: lt('rgba(47,92,0,0.30)', 'rgba(200,255,62,0.26)'),
+    borderColor: lt('rgba(46,56,65,0.18)', 'rgba(200,255,62,0.26)'),
   },
   jobsChipDot: {
     width: 6,
@@ -1300,7 +1323,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 25,
     fontWeight: '900',
     letterSpacing: -0.4,
-    color: lt('#17212D', '#FFFFFF'),
+    color: lt('#2E3841', '#FFFFFF'),
   },
   jobsHeadRight: {
     flexDirection: 'row',
@@ -1333,9 +1356,9 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   kindPillUrgent: { backgroundColor: limeFill() },
   kindPillJob: {
-    backgroundColor: lt('rgba(185,240,58,0.30)', 'rgba(200,255,62,0.12)'),
+    backgroundColor: lt('rgba(46,56,65,0.06)', 'rgba(200,255,62,0.12)'),
     borderWidth: 1,
-    borderColor: lt('rgba(47,92,0,0.35)', 'rgba(200,255,62,0.30)'),
+    borderColor: lt('rgba(46,56,65,0.18)', 'rgba(200,255,62,0.30)'),
   },
   kindPillSeeker: {
     backgroundColor: lt('rgba(255,255,255,0.70)', 'rgba(255,255,255,0.07)'),
@@ -1362,7 +1385,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 22,
     fontWeight: '800',
     letterSpacing: -0.3,
-    color: lt('#17212D', '#FFFFFF'),
+    color: lt('#2E3841', '#FFFFFF'),
   },
   hireMeta: {
     marginTop: 3,
@@ -1431,7 +1454,7 @@ const styles = themedStyles(() => StyleSheet.create({
   /* 내 최근 3D 스캔 */
   scanList: { gap: 10 },
   scanCardActive: {
-    borderColor: lt('rgba(47,92,0,0.32)', 'rgba(200,255,62,0.34)'),
+    borderColor: lt('rgba(46,56,65,0.20)', 'rgba(200,255,62,0.34)'),
   },
   scanCardErr: {
     borderColor: 'rgba(255,138,122,0.45)',
@@ -1452,7 +1475,7 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: lt('#FFFFFF', '#09110C'),
     borderWidth: 1,
-    borderColor: lt('rgba(47,92,0,0.26)', 'rgba(200,255,62,0.24)'),
+    borderColor: lt('rgba(46,56,65,0.12)', 'rgba(200,255,62,0.24)'),
     overflow: 'hidden',
   },
   scanThumbImg: { width: 46, height: 40 },
@@ -1462,7 +1485,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 22,
     fontWeight: '800',
     letterSpacing: -0.3,
-    color: lt('#17212D', '#FFFFFF'),
+    color: lt('#2E3841', '#FFFFFF'),
   },
   scanStatusRow: {
     marginTop: 4,
@@ -1501,7 +1524,7 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 15.5,
     lineHeight: 21,
     fontWeight: '800',
-    color: lt('#17212D', '#FFFFFF'),
+    color: lt('#2E3841', '#FFFFFF'),
   },
   scanEmptySub: {
     fontSize: 12.5,
@@ -1547,7 +1570,7 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: HS.limeDim,
     borderWidth: 1,
-    borderColor: lt('rgba(47,92,0,0.32)', 'rgba(200,255,62,0.34)'),
+    borderColor: lt('rgba(46,56,65,0.16)', 'rgba(200,255,62,0.34)'),
     marginBottom: 9,
   },
   toolLabel: {
@@ -1609,7 +1632,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 7,
     backgroundColor: HS.limeDim,
     borderWidth: 1,
-    borderColor: lt('rgba(47,92,0,0.26)', 'rgba(200,255,62,0.24)'),
+    borderColor: lt('rgba(46,56,65,0.14)', 'rgba(200,255,62,0.24)'),
   },
   commChipText: {
     fontSize: 11,
@@ -1636,7 +1659,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 21,
     fontWeight: '800',
     letterSpacing: -0.2,
-    color: lt('#17212D', '#FFFFFF'),
+    color: lt('#2E3841', '#FFFFFF'),
   },
 
   /* 브랜드 푸터 */

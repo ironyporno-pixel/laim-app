@@ -228,7 +228,7 @@ test('대화(채팅) 영역 — 말풍선 · 제출한 검색 결과 스냅샷 �
 test('스킨 3종 · 동작 줄이기 존중 — 흰 라임/어두운 유리 색 유지 · reduceMotion 분기', () => {
   const sheet = read('src/components/HomeCommandSheet.tsx');
   assert.ok(sheet.includes("if (getThemeSkin() === 'white-lime')"));
-  assert.ok(sheet.includes("sheetBg: '#FDFAF4'"));
+  assert.ok(sheet.includes("sheetBg: '#F5F7F9'"));
   assert.ok(sheet.includes("sheetBg: '#0A0F0C'"));
   assert.ok(sheet.includes('const tone = commandTone();'));
   // 새 요소도 모두 tone.* 토큰만 쓴다 (JSX 에 SPATIAL 고정 다크 색 없음)
@@ -360,7 +360,7 @@ test('새 통화 UI 색 대비 — 빨간 통화 버튼 위 흰 아이콘 · 상
   const tokens = read('src/theme/tokens.ts');
   const spatial = read('src/theme/spatial.ts');
   // 토큰 값이 실제 팔레트에 있는지 (값이 바뀌면 이 테스트가 먼저 알려 준다)
-  for (const v of ["limeInk: '#3E6800'", "limeDim: 'rgba(185,240,58,0.30)'", "ink: '#17212D'", "ink2: '#333F4C'", "lime: '#B9F03A'", "onLime: '#16210B'"]) {
+  for (const v of ["limeInk: '#2E3841'", "limeDim: 'rgba(46,56,65,0.055)'", "ink: '#2E3841'", "ink2: '#56616B'", "lime: '#2E3841'", "onLime: '#FFFFFF'"]) {
     assert.ok(tokens.includes(v), 'tokens.ts: ' + v);
   }
   assert.ok(spatial.includes("limeSoft: '#D8FF7E'"));

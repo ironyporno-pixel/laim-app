@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AuroraBackground } from '@/components/AuroraBackground';
 import { BrandFoot } from '@/components/BrandFoot';
 import { PressableScale } from '@/components/PressableScale';
 import { TabTopHeader, TAB_HEADER_BAR } from '@/components/TabTopHeader';
@@ -30,7 +31,7 @@ import {
   toolRoutePath,
   type ToolId,
 } from '@/domain/toolsCatalog';
-import { colors, radius, sp, themedStyles, useThemeVersion } from '@/theme/tokens';
+import { colors, isLightSkin, radius, sp, themedStyles, useThemeVersion } from '@/theme/tokens';
 
 /**
  * 현장 도구 메뉴 (/tools) — 공구 가방을 여는 화면
@@ -58,6 +59,8 @@ function ToolBox({
   onPress: () => void;
 }) {
   const item = getTool(id);
+  const boxThemeVersion = useThemeVersion();
+  const lightBox = isLightSkin(boxThemeVersion);
   const motion = toolMotion(reduceMotion);
   /** 0 = 꺼짐, 1 = 라임 글로우 켜짐 */
   const glow = useRef(new Animated.Value(0)).current;
@@ -99,7 +102,7 @@ function ToolBox({
       accessibilityLabel={item.title}
     >
       <LinearGradient
-        colors={['rgba(200,255,62,0)', 'rgba(200,255,62,0.42)', 'rgba(200,255,62,0)']}
+        colors={lightBox ? ['rgba(255,255,255,0)', 'rgba(255,255,255,0.95)', 'rgba(255,255,255,0)'] : ['rgba(200,255,62,0)', 'rgba(200,255,62,0.42)', 'rgba(200,255,62,0)']}
         locations={[0, 0.5, 1]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
@@ -170,6 +173,7 @@ export default function ToolsScreen() {
 
   return (
     <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
+      <AuroraBackground />
       <SafeAreaView style={styles.safe} edges={['top']}>
         {/* 제목은 그대로 — 고정 LAIM 헤더 아래로 내려 준다 */}
         <View style={[styles.header, { paddingTop: TAB_HEADER_BAR + 4, paddingHorizontal: layout.gutter }]}>
@@ -247,7 +251,7 @@ export default function ToolsScreen() {
 
 const styles = themedStyles(() =>
   StyleSheet.create({
-    root: { flex: 1, backgroundColor: colors.bg },
+    root: { flex: 1, backgroundColor: colors.screen },
     safe: { flex: 1 },
     header: { paddingHorizontal: sp.lg, paddingTop: sp.sm, paddingBottom: sp.sm },
     title: { fontSize: 26, lineHeight: 35, fontWeight: '800', letterSpacing: -0.6, color: colors.ink },

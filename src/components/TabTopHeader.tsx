@@ -25,7 +25,7 @@ function topHeaderTone() {
       pillBg: 'rgba(255,255,255,0.72)',
       pillBorder: colors.line2,
       bell: colors.ink,
-      dotShadow: 'rgba(54,92,0,0.45)',
+      dotShadow: 'rgba(46,56,65,0.25)',
     };
   }
   return {

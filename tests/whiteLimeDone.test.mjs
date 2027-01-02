@@ -23,10 +23,10 @@ test('H-1 상단 헤더 — white-lime 에서 워드마크·위치 칩·핀·화
   // 다크 스킨은 기존 그대로
   assert.ok(head.includes("ink: '#FFFFFF'"));
   assert.ok(head.includes('accent: SPATIAL.lime'));
-  // 홈(다크 캔버스)의 알림 종 기본값은 SPATIAL.text 유지
+  // 홈의 알림 종 기본값은 SPATIAL.text 유지 — 2027-01-02 재설계: 라이트 홈은 밝은 배경 위라 잉크색을 넘긴다
   const right = read('src/components/HeaderRightActions.tsx');
   assert.ok(right.includes('color = SPATIAL.text'));
-  assert.ok(read('src/app/(tabs)/home.tsx').includes('<HeaderRightActions />'));
+  assert.ok(read('src/app/(tabs)/home.tsx').includes('<HeaderRightActions color={isLight ? colors.ink : SPATIAL.text} />'));
 });
 
 test('H-2 BottomSheet floating — white-lime 은 밝은 미색 유리 판·밝은 손잡이/닫기/림, 다크는 기존 그대로', () => {
@@ -75,7 +75,7 @@ test('H-5 MyPanel — 타일 아이콘을 limeInk 로', () => {
 
 test('H-6 AI 검색 시트 — white-lime 은 밝은 유리 시트(commandTone), 다크는 기존 어두운 유리 그대로', () => {
   const sheet = read('src/components/HomeCommandSheet.tsx');
-  assert.ok(sheet.includes("sheetBg: '#FDFAF4'"), 'white-lime 시트 바탕 — 186pt 오브 개편 후 불투명(홈 글씨 비침 제거)');
+  assert.ok(sheet.includes("sheetBg: '#F5F7F9'"), 'white-lime 시트 바탕 — 2027-01-02 재설계 쿨 화이트 불투명(홈 글씨 비침 제거)');
   assert.ok(sheet.includes("sheetBg: '#0A0F0C'"));
   assert.ok(sheet.includes('const tone = commandTone();'));
   // JSX 에 고정 다크 SPATIAL 색이 남아 있지 않다 (tone 을 거친다)

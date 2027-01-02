@@ -4,7 +4,7 @@ import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 import { PressableScale } from './PressableScale';
 import { ProcessGlow } from './ProcessGlow';
-import { colors, getThemeSkin, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, getThemeSkin, isLightSkin, radius, type, themedStyles, useThemeVersion } from '@/theme/tokens';
 
 export type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -136,6 +136,8 @@ export function CircleIconButton({
   size?: number;
   iconColor?: string;
 }) {
+  const themeVersion = useThemeVersion();
+  const light = isLightSkin(themeVersion);
   return (
     <PressableScale
       accessibilityRole="button"
@@ -146,7 +148,8 @@ export function CircleIconButton({
         styles.circle,
         { width: size, height: size, borderRadius: size / 2 },
         variant === 'surface' && { backgroundColor: colors.surface2, borderWidth: 1, borderColor: colors.cardBorder2 },
-        variant === 'overlay' && { backgroundColor: 'rgba(14,15,16,0.72)' },
+        // 2027-01-02 재설계 — 라이트 스킨은 사진 위에서도 어두운 원에 묻히지 않게 유리 화이트 원 + 잉크 아이콘
+        variant === 'overlay' && (light ? styles.circleOverlayLight : { backgroundColor: 'rgba(14,15,16,0.72)' }),
       ]}>
       <Ionicons name={icon} size={Math.round(size * 0.52)} color={iconColor ?? colors.ink} />
     </PressableScale>
@@ -221,13 +224,13 @@ const styles = themedStyles(() => {
     paddingHorizontal: 10,
     gap: 4,
     backgroundColor: light ? 'rgba(255,255,255,0.90)' : 'rgba(9,15,12,0.72)',
-    borderColor: light ? 'rgba(60,48,28,0.12)' : 'rgba(200,255,62,0.18)',
+    borderColor: light ? 'rgba(46,56,65,0.10)' : 'rgba(200,255,62,0.18)',
     overflow: 'hidden',
   },
   /** 고른 칩 — 라임 림 + 은은한 라임 바탕 + 라임 글씨·점 (비선택은 톤다운 회색) */
   chipGlassOn: {
     borderColor: colors.limeLine,
-    backgroundColor: light ? 'rgba(170,215,30,0.22)' : 'rgba(200,255,62,0.14)',
+    backgroundColor: light ? 'rgba(46,56,65,0.08)' : 'rgba(200,255,62,0.14)',
   },
   /** 고른 유리 칩 앞의 작은 라임 점 */
   chipDot: {
@@ -249,6 +252,17 @@ const styles = themedStyles(() => {
   circle: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  /** 라이트 — 유리 화이트 원 + 잉크 아이콘(그림자로 사진 위에서도 떠 보이게) */
+  circleOverlayLight: {
+    backgroundColor: 'rgba(255,255,255,0.86)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.96)',
+    shadowColor: '#2E3841',
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
   },
   divider: {
     height: StyleSheet.hairlineWidth,

@@ -340,7 +340,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
 /** 스킨별 배경색 — themeVersion 을 인자로 받아 React Compiler 가 캐시해도 스킨이 바뀌면 다시 계산된다 */
 function bgForSkin(skin: string, _themeVersion: number): string {
   void _themeVersion;
-  return skin === 'white-lime' ? '#E9EDF0' : '#050608';
+  return skin === 'white-lime' ? '#F1F3F5' : '#050608';
 }
 
 /** 캡슐 오른쪽 끝 페이드 — 스킨이 바뀌어도 최신 배경색으로 다시 그린다 (오른쪽으로 갈수록 배경색) */
@@ -375,7 +375,7 @@ const makeStyles = () => {
   const glass = light
     ? {
         capsuleBg: 'rgba(255,255,255,0.90)',
-        capsuleBorder: 'rgba(60,48,28,0.12)',
+        capsuleBorder: 'rgba(46,56,65,0.10)',
       }
     : {
         capsuleBg: 'rgba(9,15,12,0.80)',

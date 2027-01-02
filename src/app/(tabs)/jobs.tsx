@@ -5,6 +5,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, Vie
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 
+import { AuroraBackground } from '@/components/AuroraBackground';
 import { BrandFoot } from '@/components/BrandFoot';
 import { PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
@@ -296,6 +297,7 @@ export default function JobsScreen() {
 
   return (
     <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
+      <AuroraBackground />
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
           ref={scrollRef}
@@ -628,7 +630,7 @@ const styles = themedStyles(() => {
     ? { bg: 'rgba(255,255,255,0.90)', border: 'rgba(60,48,28,0.12)' }
     : { bg: 'rgba(9,15,12,0.80)', border: 'rgba(200,255,62,0.20)' };
   return StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.screen },
   safe: { flex: 1 },
   content: {
     paddingHorizontal: 16,

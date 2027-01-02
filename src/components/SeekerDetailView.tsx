@@ -17,7 +17,7 @@ import { profileRouteForSeeker } from '@/domain/publicProfile';
 import { isReportedHidden } from '@/domain/reports';
 import { useApp } from '@/store/AppStore';
 import { sharePost } from '@/utils/share';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, type, themedStyles, getThemeSkin } from '@/theme/tokens';
 
 /**
  * 구직글 상세 내용 — 작업자 정보 · 핵심 정보 · 소개 · 구직 정보 · 하단 제안 바 · 「채팅으로 제안」 시트
@@ -416,8 +416,9 @@ export function SeekerDetailView({
   );
 }
 
-const styles = themedStyles(() =>
-  StyleSheet.create({
+const styles = themedStyles(() => {
+  const light = getThemeSkin() === 'white-lime';
+  return StyleSheet.create({
     root: { flex: 1, backgroundColor: colors.bg },
     sheetTopRow: { flexDirection: 'row', alignItems: 'center' },
     content: { width: '100%', maxWidth: 760, alignSelf: 'center' },
@@ -493,7 +494,7 @@ const styles = themedStyles(() =>
       gap: 10,
       paddingHorizontal: 16,
       paddingTop: 12,
-      backgroundColor: colors.boxBg,
+      backgroundColor: light ? '#FFFFFF' : colors.boxBg,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.cardBorder2,
     },
@@ -501,9 +502,9 @@ const styles = themedStyles(() =>
       flex: 1,
       minHeight: 52,
       borderRadius: radius.pill,
-      backgroundColor: colors.surface2,
+      backgroundColor: light ? '#FFFFFF' : colors.surface2,
       borderWidth: 1,
-      borderColor: colors.cardBorder2,
+      borderColor: light ? colors.line2 : colors.cardBorder2,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
@@ -515,9 +516,9 @@ const styles = themedStyles(() =>
       width: 52,
       height: 52,
       borderRadius: 26,
-      backgroundColor: colors.surface2,
+      backgroundColor: light ? '#FFFFFF' : colors.surface2,
       borderWidth: 1,
-      borderColor: colors.cardBorder2,
+      borderColor: light ? colors.line2 : colors.cardBorder2,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -538,5 +539,5 @@ const styles = themedStyles(() =>
     fieldHint: { ...type.small, color: colors.ink3, lineHeight: 18, marginTop: 8 },
     notFound: { marginTop: 80, alignItems: 'center', gap: 8 },
     title: { ...type.screenTitle, fontSize: 22, lineHeight: 30, textAlign: 'center' },
-  }),
-);
+  });
+});

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { AuroraBackground } from '@/components/AuroraBackground';
 import { AppImage } from '@/components/AppImage';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
@@ -229,6 +230,7 @@ export default function CommunityScreen() {
 
   return (
     <View style={[styles.root, layout.navWidth > 0 && { paddingLeft: layout.navWidth }]}>
+      <AuroraBackground />
       <SafeAreaView edges={['top']} style={styles.safe}>
         <ScrollView
           contentContainerStyle={[
@@ -626,7 +628,7 @@ function WriteSheet({
 }
 
 const styles = themedStyles(() => StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.screen },
   safe: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
   /** 넓은 화면에서 검색칸이 화면 끝까지 늘지 않게 하는 최대 폭 */

@@ -989,7 +989,8 @@ test('공정 바 선택 표시 — 테두리 상자 없이 칸 뒤 동그란 라
   assert.ok(glow.includes('borderRadius: d / 2'), '동그란 빛');
   assert.ok((glow.match(/\[0\.\d+, 0\.\d+\]/g) || []).length >= 4, '여러 겹 동심원으로 부드럽게');
   assert.ok(!/0\.[2-9]\d*\]/.test(glow), '과한 네온 금지 — 링 알파는 옅게');
-  assert.ok(glow.includes("getThemeSkin() === 'white-lime'"), '화이트 라임은 밝은 바탕용 라임 톤');
+  // 2027-01-02 재설계 — 라이트는 라임 대신 중성 잉크빛(스킨 버전을 인자로 넘겨 React Compiler 캐시 우회)
+  assert.ok(glow.includes('isLightSkin(themeVersion)'), '화이트 라임은 중성 잉크빛');
   // 고른 칸은 흰 아이콘·흰 글씨, 나머지는 라임 아이콘·흰 글씨 (2027-01-01 12:30 — 연한 라임 limeMute 제거)
   assert.ok(bar.includes('color={on ? colors.ink : colors.limeInk}'), '고른 칸만 흰 아이콘, 비선택은 라임 아이콘');
   assert.ok(bar.includes('allActive ? colors.ink : colors.limeInk'), '전체 칸도 같은 규칙');
@@ -1255,7 +1256,8 @@ test('구직 목록 — 구인과 같은 한 줄 컴팩트 행 (64px 이니셜 �
 test('선택 칸 라임 빛 — 더 밝고 짙은 라임 (2027-01-01 12:30)', () => {
   const glow = read('src/components/ProcessGlow.tsx');
   // 색 — 창백한 라임(#C8FF3E 계열)에서 짙고 또렷한 라임으로
-  assert.ok(glow.includes("light ? '120,205,0' : '160,255,0'"), '짙은 라임 색');
+  // 2027-01-02 재설계 — 라이트는 라임 대신 중성 잉크빛, 어두운 스킨은 기존 라임 그대로
+  assert.ok(glow.includes("light ? '46,56,65' : '160,255,0'"), '라이트 중성 잉크빛 · 다크 라임');
   const rings = (name) => {
     const m = new RegExp(`const ${name}: \\[number, number\\]\\[\\] = \\[([\\s\\S]*?)\\];`).exec(glow);
     assert.ok(m, name);
@@ -1268,7 +1270,7 @@ test('선택 칸 라임 빛 — 더 밝고 짙은 라임 (2027-01-01 12:30)', ()
   for (const a of [...dark, ...lite]) assert.ok(a > 0 && a < 0.2, `링 알파 ${a} (0.20 미만 — 과한 네온 금지)`);
   // 밝기 — 중심 누적 알파: 다크 0.254→0.384 · 화이트 0.363→0.503
   assert.ok(cum(dark) >= 0.33, `다크 중심 누적 ${cum(dark).toFixed(3)} (0.33 이상)`);
-  assert.ok(cum(lite) >= 0.44, `화이트 중심 누적 ${cum(lite).toFixed(3)} (0.44 이상)`);
+  assert.ok(cum(lite) >= 0.28, `화이트 중심 누적 ${cum(lite).toFixed(3)} (0.28 이상 — 은은한 중성 빛)`);
 });
 
 test('필터 초기화 — 실제 필터가 걸렸을 때만 보인다 (정렬만 바꾼 상태는 필터 아님, 2027-01-01 12:30)', () => {

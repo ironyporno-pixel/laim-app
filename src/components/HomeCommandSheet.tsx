@@ -38,6 +38,7 @@ import Reanimated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { playOrbAiOpen } from '@/utils/orbAiSound';
 import { ago } from './CommunityCard';
 import { LiveMicStreamer } from './LiveMicStreamer';
 import { PressableScale } from './PressableScale';
@@ -592,11 +593,12 @@ function commandTone(): CommandTone {
     return {
       scrim: colors.scrim,
       // 2027-01-01 — 186pt 오브·채팅 전용 개편: 0.97 반투명은 어두운 홈 글씨가 시트 안(오브 주변)으로 비쳐 보여 지저분했다 → 어두운 유리(#0A0F0C)처럼 불투명하게
-      sheetBg: '#FDFAF4',
+      // 2027-01-02 재설계 — 크림 대신 쿨 화이트 불투명 판(뒤 홈 글씨 비침 제거)
+      sheetBg: '#F5F7F9',
       sheetBorder: colors.line2,
-      handle: 'rgba(60,48,28,0.20)',
+      handle: 'rgba(46,56,65,0.20)',
       inputBg: colors.surface2,
-      inputBorder: 'rgba(54,92,0,0.30)',
+      inputBorder: colors.line2,
       inputText: colors.ink,
       placeholder: colors.ink4,
       inputRecBorder: 'rgba(179,38,30,0.55)',
@@ -611,7 +613,7 @@ function commandTone(): CommandTone {
       text2: colors.ink2,
       text3: colors.ink3,
       text4: colors.ink4,
-      divider: 'rgba(60,48,28,0.10)',
+      divider: 'rgba(46,56,65,0.08)',
       tileBg: colors.surface2,
       tileBorder: colors.line2,
       chipBg: colors.surface3,
@@ -625,30 +627,30 @@ function commandTone(): CommandTone {
       cardPlainBorder: colors.line2,
       noticeBg: colors.surface2,
       noticeBorder: colors.line2,
-      softLimeBg: 'rgba(170,215,30,0.16)',
+      softLimeBg: 'rgba(46,56,65,0.06)',
       softLimeBorder: colors.limeLine,
       propBadgeBg: colors.limeDim,
       propBorder: colors.limeLine,
-      resultBorder: 'rgba(54,92,0,0.24)',
+      resultBorder: colors.line2,
       matchBorder: colors.line2,
-      micBorder: 'rgba(54,92,0,0.34)',
+      micBorder: colors.line2,
       errorBorder: 'rgba(179,38,30,0.32)',
       danger: colors.danger,
       dangerDim: colors.dangerDim,
-      orbBody: '#F3EEE1',
-      orbRim: 'rgba(54,92,0,0.55)',
-      voicePillBg: 'rgba(60,48,28,0.06)',
-      voicePillBorder: 'rgba(60,48,28,0.16)',
+      orbBody: '#F3F5F7',
+      orbRim: 'rgba(46,56,65,0.30)',
+      voicePillBg: 'rgba(46,56,65,0.05)',
+      voicePillBorder: 'rgba(46,56,65,0.14)',
       voicePillText: colors.ink2,
       voicePanelBg: '#FFFFFF',
       voicePanelBorder: colors.line2,
-      voiceRowBg: 'rgba(60,48,28,0.035)',
-      voiceRowBorder: 'rgba(60,48,28,0.08)',
+      voiceRowBg: 'rgba(46,56,65,0.03)',
+      voiceRowBorder: 'rgba(46,56,65,0.07)',
       voiceRowActiveBg: colors.limeDim,
       voiceRowActiveBorder: colors.limeLine,
-      voiceNumBg: 'rgba(60,48,28,0.08)',
+      voiceNumBg: 'rgba(46,56,65,0.07)',
       voiceNumText: colors.ink3,
-      voiceTagBg: 'rgba(170,215,30,0.20)',
+      voiceTagBg: 'rgba(46,56,65,0.06)',
       voiceTagText: colors.limeInk,
       voiceDesc: colors.ink3,
     };
@@ -784,6 +786,17 @@ function CommandSheetInner({
   initialQuery,
   autoRecord = false,
 }: HomeCommandSheetProps & { closing?: boolean }) {
+  // 2027-01-02 대표님 — "AI 버튼을 눌렀을 때 오브가 커지잖아. 그때"
+  // 이 시트가 열리며 186pt 히어로 오브가 아래에서 올라와 커지는 모션(enter spring)이 시작되는 순간,
+  // '폭신한 띠리링' 4음(assets/audio/orb-ai-open.wav · 0.95초)을 낸다. 실패는 조용히 무시.
+  useEffect(() => {
+    try {
+      playOrbAiOpen();
+    } catch {
+      /* 효과음 실패는 무시 */
+    }
+  }, []);
+
   const insets = useSafeAreaInsets();
   const { width: winW, height: winH } = useWindowDimensions();
   /** iOS 키보드 높이 — 키보드가 뜨면 시트 높이를 "화면 − 키보드 − 세이프 에어리어" 안으로 제한한다 */

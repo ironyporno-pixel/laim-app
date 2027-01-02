@@ -37,7 +37,7 @@ import { getDong, getJob, myApplicationForJob, useApp } from '@/store/AppStore';
 import { sharePost } from '@/utils/share';
 import { sideInsetFor } from '@/domain/layout';
 import { useLayout } from '@/hooks/useLayout';
-import { colors, radius, sp, type, themedStyles } from '@/theme/tokens';
+import { colors, radius, sp, type, themedStyles, getThemeSkin } from '@/theme/tokens';
 
 const MESSAGE_EXAMPLES = ['내일 오전부터 바로 가능합니다', '팀 2인으로 출근 가능해요', '비슷한 현장 경험 많습니다'];
 
@@ -566,7 +566,10 @@ function ApplySheet({
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const styles = themedStyles(() => {
+  /** 2027-01-02 재설계 — 라이트 스킨은 반투명 대신 불투명 흰 판(뒤 글씨 비침 방지) */
+  const light = getThemeSkin() === 'white-lime';
+  return StyleSheet.create({
   heroEmpty: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -712,7 +715,7 @@ const styles = themedStyles(() => StyleSheet.create({
     gap: 10,
     paddingHorizontal: 16,
     paddingTop: 12,
-    backgroundColor: colors.boxBg,
+    backgroundColor: light ? '#FFFFFF' : colors.boxBg,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.cardBorder2,
   },
@@ -720,9 +723,9 @@ const styles = themedStyles(() => StyleSheet.create({
     width: 52,
     height: 52,
     borderRadius: 16,
-    backgroundColor: colors.surface2,
+    backgroundColor: light ? '#FFFFFF' : colors.surface2,
     borderWidth: 1,
-    borderColor: colors.cardBorder2,
+    borderColor: light ? colors.line2 : colors.cardBorder2,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -730,9 +733,9 @@ const styles = themedStyles(() => StyleSheet.create({
     flex: 1,
     minHeight: 52,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface2,
+    backgroundColor: light ? '#FFFFFF' : colors.surface2,
     borderWidth: 1,
-    borderColor: colors.cardAccent,
+    borderColor: light ? colors.line2 : colors.cardAccent,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -878,4 +881,5 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: sp.xl,
     paddingRight: 28,
   },
-}));
+  });
+});

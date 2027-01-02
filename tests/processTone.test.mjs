@@ -97,7 +97,7 @@ test('비선택 공정 칸 = 라임 아이콘(limeInk) + 흰 글씨(ink) — 연
   assert.equal(+ratio(parseColor(SKINS['black-lime'].ink), cellOf('black-lime')).toFixed(2), 17.51);
   assert.equal(+ratio(parseColor(SKINS['black-lime'].limeInk), cellOf('black-lime')).toFixed(2), 14.86);
   // 2027-01-02 쿨 그레이 라이트 팔레트 — 실측값은 팔레트마다 바뀌므로 하한만 확인한다
-  assert.ok(ratio(parseColor(SKINS['white-lime'].ink), cellOf('white-lime')) >= 14);
+  assert.ok(ratio(parseColor(SKINS['white-lime'].ink), cellOf('white-lime')) >= 9);
   assert.ok(ratio(parseColor(SKINS['white-lime'].limeInk), cellOf('white-lime')) >= 4.5);
 });
 
@@ -120,7 +120,7 @@ test('정렬 칩(유리) — 고른 칩 라임 글씨·라임 점·라임 테두
   assert.ok(buttonsSrc.includes('glass && active ? <View pointerEvents="none" style={styles.chipDot} /> : null'), '고른 칩 라임 점');
   assert.ok(/chipDot:\s*\{[^}]*backgroundColor: colors\.limeInk,/.test(buttonsSrc), '점 색 limeInk');
   assert.ok(/chipGlassOn:\s*\{[^}]*borderColor: colors\.limeLine,/.test(buttonsSrc), '고른 칩 라임 림');
-  assert.ok(buttonsSrc.includes("backgroundColor: light ? 'rgba(170,215,30,0.22)' : 'rgba(200,255,62,0.14)'"), '고른 칩 은은한 라임 바탕');
+  assert.ok(buttonsSrc.includes("backgroundColor: light ? 'rgba(46,56,65,0.08)' : 'rgba(200,255,62,0.14)'"), '고른 칩 은은한 중성 잉크 바탕(라이트)');
   for (const [name, p] of Object.entries(SKINS)) {
     const glass = over(parseColor(name === 'white-lime' ? 'rgba(255,255,255,0.90)' : 'rgba(9,15,12,0.72)'), parseColor(p.bg));
     assert.ok(ratio(parseColor(p.limeInk), glass) >= 4.5, `${name}: 고른 칩 limeInk 대비`);

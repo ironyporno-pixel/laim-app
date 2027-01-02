@@ -59,12 +59,18 @@ test('playOrbAiOpen — expo-audio createAudioPlayer 로 재생 · 연타하면 
   assert.ok((src.match(/catch \{/g) || []).length >= 5, '곳곳에서 실패를 조용히 무시');
 });
 
-test('TabBar — 오브를 눌러 메뉴가 열리는 순간에만 효과음 재생 (닫을 때는 울리지 않는다)', () => {
+test('AI 검색 시트(HomeCommandSheet) — AI 버튼으로 시트가 열려 히어로 오브가 커지는 순간 효과음 재생 (오브를 눌러 메뉴만 열 때는 울리지 않는다)', () => {
+  // 2027-01-02 대표님: "오브를 눌렀을 때가 아니라 AI 버튼을 눌렀을 때 오브가 커지잖아. 그때"
+  const sheet = read('src/components/HomeCommandSheet.tsx');
+  assert.ok(sheet.includes("import { playOrbAiOpen } from '@/utils/orbAiSound';"));
+  assert.ok(sheet.includes('playOrbAiOpen();'));
+  // 시트 안(CommandSheetInner)에서 마운트되자마자 = 186pt 히어로 오브 enter 스프링이 시작되는 순간
+  const inner = sheet.indexOf('function CommandSheetInner({');
+  const play = sheet.indexOf('playOrbAiOpen();');
+  const bodyEnd = sheet.indexOf('\nfunction ', inner + 10);
+  assert.ok(inner > 0 && play > inner && (bodyEnd < 0 || play < bodyEnd), '시트 본문(CommandSheetInner) 안에서 재생');
+  assert.ok(sheet.includes('withSpring(1, HERO_ORB_SPRING)'), '오브가 커지는 enter 스프링이 있는 같은 시트');
   const bar = read('src/components/TabBar.tsx');
-  assert.ok(bar.includes("import { playOrbAiOpen } from '@/utils/orbAiSound';"));
-  assert.ok(bar.includes('if (!v) {'));
-  assert.ok(bar.indexOf('playOrbAiOpen()') < bar.indexOf('onPress={toggleOrbMenu}'));
-  // 두 레이아웃 모두 같은 핸들러를 쓴다 — 원래의 인라인 토글은 남아 있지 않는다
-  assert.ok(!bar.includes('onPress={() => setMenuOpen((v) => !v)}'));
+  assert.ok(!bar.includes('playOrbAiOpen'), '오브를 눌러 퀵 메뉴만 열 때는 효과음을 내지 않는다');
   assert.equal((bar.match(/onPress=\{toggleOrbMenu\}/g) || []).length, 2);
 });

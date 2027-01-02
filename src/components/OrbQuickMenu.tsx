@@ -11,6 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { AuroraBackground } from './AuroraBackground';
 import { OrbDockButton } from './OrbDockButton';
 import { PressableScale } from './PressableScale';
 import {
@@ -23,7 +24,7 @@ import {
   orbRowDelayMs,
   type OrbQuickKey,
 } from '@/domain/orbDock';
-import { colors, useThemedStyles, getThemeSkin } from '@/theme/tokens';
+import { colors, isLightSkin, useThemedStyles, useThemeVersion } from '@/theme/tokens';
 
 /**
  * 중앙 오브 퀵 액션 메뉴 (2027-01-01 대표님 확정 — 5번 에디토리얼 레이아웃 + 검색창 맨 위)
@@ -171,10 +172,12 @@ export function OrbQuickMenu({
   onSearch: () => void;
 }) {
   const styles = useThemedStyles(makeStyles);
+  const themeVersion = useThemeVersion();
   const { width: winW } = useWindowDimensions();
   const wide = winW >= 600;
-  /** 윗선 림 하이라이트 색 — 밝은 스킨은 흰빛, 어두운 스킨은 옅은 흰빛 */
-  const rimHi = getThemeSkin() === 'white-lime' ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.10)';
+  /** 윗선 림 하이라이트 색 — 밝은 스킨은 흰빛, 어두운 스킨은 옅은 흰빛 (스킨 버전을 인자로 넘겨 캐시를 우회) */
+  const light = isLightSkin(themeVersion);
+  const rimHi = light ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.10)';
 
   const scrim = useSharedValue(0);
   const panel = useSharedValue(0);
@@ -239,6 +242,8 @@ export function OrbQuickMenu({
   return (
     <Modal visible={mounted} transparent animationType="none" statusBarTranslucent onRequestClose={onClose} onDismiss={onDismiss}>
       <View style={styles.root}>
+        {/* 라이트 — 메뉴 뒤에도 같은 은은한 오로라 배경이 흐른다 (다크 스킨은 기존처럼 화면이 어둡게만 깔린다) */}
+        {light ? <AuroraBackground /> : null}
         {/* 어둡게 깔리는 스크림 — 누르면 닫힌다 */}
         <AnimatedPressable
           style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}
@@ -250,7 +255,11 @@ export function OrbQuickMenu({
         {/* 오브에서 퍼지는 라임 빛 — 좌우 꽉 찬 래퍼에서 가운데 정렬(도크 정중앙과 같은 선) */}
         <Animated.View pointerEvents="none" style={[styles.glowWrap, { bottom: bottomSpace + 20 }, glowStyle]}>
           <LinearGradient
-            colors={['rgba(200,255,62,0)', 'rgba(200,255,62,0.045)', 'rgba(200,255,62,0.11)']}
+            colors={
+              light
+                ? ['rgba(255,255,255,0)', 'rgba(255,255,255,0.22)', 'rgba(255,255,255,0.52)']
+                : ['rgba(200,255,62,0)', 'rgba(200,255,62,0.045)', 'rgba(200,255,62,0.11)']
+            }
             locations={[0, 0.55, 1]}
             start={{ x: 0.5, y: 0 }}
             end={{ x: 0.5, y: 1 }}
@@ -263,7 +272,7 @@ export function OrbQuickMenu({
           testID="orb-quick-menu"
           style={[
             styles.panel,
-            styles.panelShadow,
+            light ? styles.panelShadowLight : styles.panelShadow,
             { bottom: orbMenuBottom(bottomSpace) },
             wide && { left: Math.max(16, Math.round((winW - 420) / 2)), right: Math.max(16, Math.round((winW - 420) / 2)) },
             panelStyle,
@@ -336,6 +345,14 @@ const makeStyles = () => {
       shadowRadius: 22,
       shadowOffset: { width: 0, height: 14 },
       elevation: 18,
+    },
+    /** 라이트 — 유리 판이 오로라 위에 부드럽게 떠 보이는 얕은 쿨 그림자 */
+    panelShadowLight: {
+      shadowColor: '#5B6B7C',
+      shadowOpacity: 0.20,
+      shadowRadius: 26,
+      shadowOffset: { width: 0, height: 14 },
+      elevation: 14,
     },
     panelRim: {
       position: 'absolute',

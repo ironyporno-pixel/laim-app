@@ -4,7 +4,7 @@
  * 스킨 3종을 지원한다 — 관리자 콘솔(/ops-k9m2)의 스킨 스위치가 /api/config 로 내려 주는
  * themeSkin 값에 따라 앱 전체가 실시간으로 바뀐다.
  *  · black-lime : 딥 차콜(#0E0F10) + 애시드 라임(#C8FF3E) — 기본 스킨
- *  · white-lime : 라이트 리퀴드 글래스(2027-01-02) — 쿨 라이트 그레이 스튜디오(#E9EDF0) + 화이트 반투명 유리 카드(rgba(255,255,255,0.80)) + 흰 림 + 쿨 잉크 글씨(#17212D) + 라임 젤리(#B9F03A · 글씨는 올리브 #3E6800)
+ *  · white-lime : 미니멀 라이트 오로라(2027-01-02 재설계) — 은은히 움직이는 파스텔 오로라 배경(AuroraBackground) 위 화이트 반투명 유리 카드 + 얇은 흰 림 + 차분한 차콜 글씨(#2E3841/#56616B/#5E6974) · 라임 액센트는 배경 오로라와 오브 액체에만 남기고 UI 강조는 잉크·그레이·화이트(중성)로
  *  · laser      : 매트 옵시디언 블랙(#090A0B) + 그린 레이저 레벨 빔(#B9FF1E / #C8FF3E) — 정밀 장비 감성
  *
  * `colors` 와 `type` 은 현재 스킨을 읽는 동적 프록시다.
@@ -19,6 +19,8 @@ export type ThemeSkin = 'black-lime' | 'white-lime' | 'laser';
 export interface Palette {
   bg: string;
   bg2: string;
+  /** 화면 루트 바탕 — 다크 스킨은 bg 그대로, white-lime 은 transparent(뒤에 깔린 오로라 배경이 비친다) */
+  screen: string;
   surface: string;
   surface2: string;
   surface3: string;
@@ -74,6 +76,7 @@ const BLACK_LIME: Palette = {
   // 2026-12-28 6탭 디자인 패키지 — 깊은 옵시디언 배경 + 다크 에메랄드 반투명 유리 + 1px 라임 림 헤어라인
   bg: '#050608',
   bg2: '#070B09',
+  screen: '#050608',
   surface: 'rgba(10,18,13,0.60)',
   surface2: 'rgba(12,22,16,0.68)',
   surface3: 'rgba(255,255,255,0.07)',
@@ -115,51 +118,54 @@ const BLACK_LIME: Palette = {
 };
 
 const WHITE_LIME: Palette = {
-  // 라이트 리퀴드 글래스 (2027-01-02 대표님 확정 시안 — 쿨 라이트 그레이 스튜디오 + 화이트 반투명 유리)
-  //  · 누런 미색(아이보리) 을 없애고 쿨 그레이(#E9EDF0 계열) 위에 흰 반투명 유리 카드 + 흰 림(border) + 부드러운 그림자
-  //  · 글씨는 쿨 잉크(#17212D) · 보조 #333F4C/#46525F — 밝은 바탕 위 라임 글씨는 진한 올리브-라임(#3E6800)
-  //  · 라임 젤리(#B9F03A)는 활성 스위치·세그먼트·CTA·배지·오브에만
-  bg: '#E9EDF0',
-  bg2: '#DFE4E9',
-  surface: 'rgba(255,255,255,0.80)',
-  surface2: 'rgba(255,255,255,0.62)',
-  surface3: '#D9E0E6',
-  // 유리 림 — 흰 테두리(스페큘러)로 유리 벽을 만든다
+  // 미니멀 라이트 오로라 (2027-01-02 대표님 확정 재설계)
+  //  · 바탕은 쿨 화이트(#F1F3F5) + 화면 뒤 은은한 파스텔 오로라(AuroraBackground — 라임·민트·아이보리·하늘)
+  //  · 카드는 화이트 반투명 유리 + 얇은 흰 림 + 부드러운 그림자, 글씨는 순검정 대신 차분한 차콜
+  //    제목 #2E3841 · 본문 #56616B · 보조 #5E6974 · 흐린 보조 #616C76 (모두 바탕 대비 4.5:1 이상)
+  //  · 라임 액센트 최소화 — lime/limeInk/onLime 계열 토큰을 중성 잉크·화이트로 내렸다.
+  //    라임은 배경 오로라와 오브 액체(orb-*-light.png)에만 남는다.
+  bg: '#F1F3F5',
+  bg2: '#E9EDF0',
+  screen: 'transparent',
+  surface: 'rgba(255,255,255,0.72)',
+  surface2: 'rgba(255,255,255,0.56)',
+  surface3: '#E2E7EB',
+  // 유리 림 — 얇은 흰 테두리(스페큘러)로 유리 벽을 만든다
   cardBorder: 'rgba(255,255,255,0.90)',
-  cardBorder2: 'rgba(255,255,255,0.70)',
-  cardAccent: 'rgba(185,240,58,0.72)',
-  boxBg: 'rgba(255,255,255,0.70)',
-  inset: 'rgba(223,229,235,0.92)',
-  line: 'rgba(23,33,45,0.08)',
-  line2: 'rgba(23,33,45,0.16)',
-  ink: '#17212D',
-  ink2: '#333F4C',
-  ink3: '#46525F',
-  ink4: '#55616E',
-  lime: '#B9F03A',
-  lime2: '#A9E62C',
-  limeInk: '#3E6800',
-  limeMute: '#48661B',
-  limeDim: 'rgba(185,240,58,0.30)',
-  limeLine: 'rgba(47,92,0,0.42)',
-  onLime: '#16210B',
+  cardBorder2: 'rgba(255,255,255,0.64)',
+  cardAccent: 'rgba(46,56,65,0.16)',
+  boxBg: 'rgba(255,255,255,0.62)',
+  inset: 'rgba(231,235,239,0.92)',
+  line: 'rgba(46,56,65,0.07)',
+  line2: 'rgba(46,56,65,0.13)',
+  ink: '#2E3841',
+  ink2: '#56616B',
+  ink3: '#59646F',
+  ink4: '#606B75',
+  lime: '#2E3841',
+  lime2: '#3A4650',
+  limeInk: '#2E3841',
+  limeMute: '#5E6974',
+  limeDim: 'rgba(46,56,65,0.055)',
+  limeLine: 'rgba(46,56,65,0.34)',
+  onLime: '#FFFFFF',
   danger: '#B3261E',
   dangerDim: 'rgba(179,38,30,0.10)',
   gold: '#7A5A00',
   goldInk: '#FFFFFF',
-  scrim: 'rgba(23,33,45,0.45)',
+  scrim: 'rgba(46,56,65,0.14)',
   kakao: '#FEE500',
   kakaoInk: '#191600',
   naver: '#03C75A',
   naverInk: '#FFFFFF',
   appleBg: '#FFFFFF',
-  appleInk: '#17212D',
+  appleInk: '#2E3841',
   dockBg: 'rgba(255,255,255,0.84)',
-  dockBorder: 'rgba(255,255,255,0.92)',
-  dockRim: 'rgba(255,255,255,0.98)',
-  dockPanel: 'rgba(250,252,253,0.94)',
-  dockPanelBorder: 'rgba(23,33,45,0.10)',
-  dockScrim: '#E9EDF0',
+  dockBorder: 'rgba(255,255,255,0.94)',
+  dockRim: 'rgba(255,255,255,0.99)',
+  dockPanel: 'rgba(252,253,254,0.92)',
+  dockPanelBorder: 'rgba(46,56,65,0.10)',
+  dockScrim: '#F1F3F5',
 };
 
 const LASER: Palette = {
@@ -167,6 +173,7 @@ const LASER: Palette = {
   // 2026-12-28 6탭 디자인 패키지 — 깊은 옵시디언 #050608 + 다크 에메랄드 반투명 유리 + 1px 라임 림 헤어라인
   bg: '#050608',
   bg2: '#070B09',
+  screen: '#050608',
   surface: 'rgba(10,18,13,0.60)',
   surface2: 'rgba(12,22,16,0.68)',
   surface3: 'rgba(255,255,255,0.07)',
@@ -220,6 +227,16 @@ export function getThemeSkin(): ThemeSkin {
 
 export function getActivePalette(): Palette {
   return activePalette;
+}
+
+/**
+ * '지금 라이트(white-lime) 스킨인가' — 스킨 버전을 인자로 받아 계산한다.
+ * React Compiler 는 인자 없는 getThemeSkin() 호출을 마운트 때 한 번 계산해 캐시하므로,
+ * 스킨이 바뀌면 즉시 따라가야 하는 컴포넌트는 useThemeVersion() 값을 넘겨 이 함수를 쓴다.
+ */
+export function isLightSkin(_themeVersion: number): boolean {
+  void _themeVersion;
+  return activeSkin === 'white-lime';
 }
 
 export function getThemeVersion(): number {

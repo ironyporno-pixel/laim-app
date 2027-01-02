@@ -88,7 +88,7 @@ const styles = StyleSheet.create({
   },
   /* 라이트 리퀴드 글래스 — 흰 반투명 유리 · 흰 림 · 부드러운 쿨 그림자 */
   cardLight: {
-    backgroundColor: 'rgba(255,255,255,0.78)',
+    backgroundColor: 'rgba(255,255,255,0.74)',
     borderColor: 'rgba(255,255,255,0.95)',
     shadowColor: '#5B6B7C',
     shadowOpacity: 0.16,
@@ -97,10 +97,10 @@ const styles = StyleSheet.create({
     elevation: 4,
   },
   glowLight: {
-    backgroundColor: 'rgba(255,255,255,0.88)',
-    borderColor: 'rgba(47,92,0,0.24)',
-    shadowColor: '#9CCB3A',
-    shadowOpacity: 0.28,
+    backgroundColor: 'rgba(255,255,255,0.86)',
+    borderColor: 'rgba(255,255,255,0.98)',
+    shadowColor: '#5B6B7C',
+    shadowOpacity: 0.20,
     shadowRadius: 22,
     shadowOffset: { width: 0, height: 8 },
     elevation: 7,

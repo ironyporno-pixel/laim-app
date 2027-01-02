@@ -172,10 +172,10 @@ test('페이드 곡선 — 위는 옅고 도크에 가까워질수록 빠르게 
 
 /* ───────────────────────── 3) 스킨별 스크림 색 ───────────────────────── */
 
-test('스킨별 스크림 색 — 각 스킨의 배경색 계열(black-lime·laser 검정, white-lime 쿨 그레이)', () => {
+test('스킨별 스크림 색 — 각 스킨의 배경색 계열(black-lime·laser 검정, white-lime 쿨 화이트)', () => {
   assert.equal(SKINS['black-lime'].dockScrim, '#050608');
   assert.equal(SKINS['black-lime'].dockScrim, SKINS['black-lime'].bg);
-  assert.equal(SKINS['white-lime'].dockScrim, '#E9EDF0');
+  assert.equal(SKINS['white-lime'].dockScrim, '#F1F3F5');
   assert.equal(SKINS['white-lime'].dockScrim, SKINS['white-lime'].bg);
   assert.equal(SKINS.laser.dockScrim, '#050608');
   assert.equal(SKINS.laser.dockScrim, SKINS.laser.bg);
@@ -187,12 +187,12 @@ test('스킨별 스크림 색 — 각 스킨의 배경색 계열(black-lime·las
   // 실제 그라데이션 색도 스킨 색을 따른다
   assert.equal(buildDockScrim(34, SKINS['black-lime'].dockScrim).colors[0], 'rgba(5,6,8,0)');
   const white = buildDockScrim(34, SKINS['white-lime'].dockScrim);
-  assert.equal(white.colors[0], 'rgba(233,237,240,0)');
-  assert.equal(white.colors[white.colors.length - 1], scrimRgba('#E9EDF0', 1));
+  assert.equal(white.colors[0], 'rgba(241,243,245,0)');
+  assert.equal(white.colors[white.colors.length - 1], scrimRgba('#F1F3F5', 1));
   assert.equal(scrimRgba('#050608', 0.55), 'rgba(5,6,8,0.55)');
   assert.equal(scrimRgba('#050608', 1), 'rgba(5,6,8,1)');
-  assert.equal(scrimRgba('#E9EDF0', 1), 'rgba(233,237,240,1)');
-  assert.deepEqual(hexRgb('#E9EDF0'), { r: 233, g: 237, b: 240 });
+  assert.equal(scrimRgba('#F1F3F5', 1), 'rgba(241,243,245,1)');
+  assert.deepEqual(hexRgb('#F1F3F5'), { r: 241, g: 243, b: 245 });
   assert.deepEqual(hexRgb('이상한값'), { r: 5, g: 6, b: 8 }, '잘못된 색은 기본 스크린 배경으로');
 });
 
