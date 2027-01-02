@@ -373,7 +373,7 @@ test('새 통화 UI 색 대비 — 빨간 통화 버튼 위 흰 아이콘 · 상
   const tokens = read('src/theme/tokens.ts');
   const spatial = read('src/theme/spatial.ts');
   // 토큰 값이 실제 팔레트에 있는지 (값이 바뀌면 이 테스트가 먼저 알려 준다)
-  for (const v of ["limeInk: '#365C00'", "limeDim: 'rgba(170,215,30,0.26)'", "ink: '#1C1810'", "ink2: '#352E21'", "lime: '#B6EE14'", "onLime: '#17140A'"]) {
+  for (const v of ["limeInk: '#3E6800'", "limeDim: 'rgba(185,240,58,0.30)'", "ink: '#17212D'", "ink2: '#333F4C'", "lime: '#B9F03A'", "onLime: '#16210B'"]) {
     assert.ok(tokens.includes(v), 'tokens.ts: ' + v);
   }
   assert.ok(spatial.includes("limeSoft: '#D8FF7E'"));
@@ -394,10 +394,10 @@ test('새 통화 UI 색 대비 — 빨간 통화 버튼 위 흰 아이콘 · 상
     ['dark 내 말풍선(text on limeDim)', parseColor('#FFFFFF'), dark('rgba(200,255,62,0.13)'), 4.5],
     ['dark 통화줄 안내(text2 on inputBg)', parseColor('rgba(255,255,255,0.80)'), dark('rgba(255,255,255,0.055)'), 4.5],
     ['dark 빈 대화 안내(text3 on sheetBg)', parseColor('rgba(255,255,255,0.58)'), darkSheet, 4.5],
-    ['white-lime 상태 알약(limeInk on softLimeBg)', parseColor('#365C00'), light('rgba(170,215,30,0.16)'), 4.5],
-    ['white-lime 내 말풍선(ink on limeDim)', parseColor('#1C1810'), light('rgba(170,215,30,0.26)'), 4.5],
-    ['white-lime 통화줄 안내(ink2 on surface2)', parseColor('#352E21'), light('#FFFFFF'), 4.5],
-    ['white-lime 빈 대화 안내(ink3 on sheetBg)', parseColor('#4E4535'), lightSheet, 4.5],
+    ['white-lime 상태 알약(limeInk on softLimeBg)', parseColor('#3E6800'), light('rgba(170,215,30,0.16)'), 4.5],
+    ['white-lime 내 말풍선(ink on limeDim)', parseColor('#17212D'), light('rgba(170,215,30,0.26)'), 4.5],
+    ['white-lime 통화줄 안내(ink2 on surface2)', parseColor('#333F4C'), light('#FFFFFF'), 4.5],
+    ['white-lime 빈 대화 안내(ink3 on sheetBg)', parseColor('#46525F'), lightSheet, 4.5],
   ];
   for (const [name, fg, bg, min] of pairs) {
     const r = ratio(fg, bg);
@@ -428,10 +428,10 @@ test('목소리 알약 · 고르기 패널 색 대부 — white-lime · 어두�
   const lightNum = l('rgba(60,48,28,0.08)');
   const lightTag = l('rgba(170,215,30,0.20)');
   const lightPill = l('rgba(60,48,28,0.06)', lightSheet);
-  const ink = parseColor('#1C1810');
-  const ink2 = parseColor('#352E21');
-  const ink3 = parseColor('#4E4535');
-  const limeInk = parseColor('#365C00');
+  const ink = parseColor('#17212D');
+  const ink2 = parseColor('#333F4C');
+  const ink3 = parseColor('#46525F');
+  const limeInk = parseColor('#3E6800');
 
   const pairs = [
     ['white-lime 알약 이름(ink2 on 알약 바탕)', ink2, lightPill, 4.5],
@@ -442,7 +442,7 @@ test('목소리 알약 · 고르기 패널 색 대부 — white-lime · 어두�
     ['white-lime 비활성 행 설명(ink3 on rowBg)', ink3, lightRow, 4.5],
     ['white-lime 활성 행 이름(ink on limeDim)', ink, lightActive, 4.5],
     ['white-lime 활성 행 설명(ink3 on limeDim)', ink3, lightActive, 4.5],
-    ['white-lime 활성 번호(onLime on lime)', parseColor('#17140A'), parseColor('#B6EE14'), 4.5],
+    ['white-lime 활성 번호(onLime on lime)', parseColor('#16210B'), parseColor('#B9F03A'), 4.5],
     ['white-lime 비활성 번호(ink3 on numBg)', ink3, lightNum, 4.5],
     ['white-lime 기본 태그(limeInk on tagBg)', limeInk, lightTag, 4.5],
     ['dark 알약 이름(white on 알약 바탕)', parseColor('#FFFFFF'), darkPill, 4.5],

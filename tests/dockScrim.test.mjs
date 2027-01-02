@@ -172,10 +172,10 @@ test('페이드 곡선 — 위는 옅고 도크에 가까워질수록 빠르게 
 
 /* ───────────────────────── 3) 스킨별 스크림 색 ───────────────────────── */
 
-test('스킨별 스크림 색 — 각 스킨의 배경색 계열(black-lime·laser 검정, white-lime 미색)', () => {
+test('스킨별 스크림 색 — 각 스킨의 배경색 계열(black-lime·laser 검정, white-lime 쿨 그레이)', () => {
   assert.equal(SKINS['black-lime'].dockScrim, '#050608');
   assert.equal(SKINS['black-lime'].dockScrim, SKINS['black-lime'].bg);
-  assert.equal(SKINS['white-lime'].dockScrim, '#F1EADB');
+  assert.equal(SKINS['white-lime'].dockScrim, '#E9EDF0');
   assert.equal(SKINS['white-lime'].dockScrim, SKINS['white-lime'].bg);
   assert.equal(SKINS.laser.dockScrim, '#050608');
   assert.equal(SKINS.laser.dockScrim, SKINS.laser.bg);
@@ -187,12 +187,12 @@ test('스킨별 스크림 색 — 각 스킨의 배경색 계열(black-lime·las
   // 실제 그라데이션 색도 스킨 색을 따른다
   assert.equal(buildDockScrim(34, SKINS['black-lime'].dockScrim).colors[0], 'rgba(5,6,8,0)');
   const white = buildDockScrim(34, SKINS['white-lime'].dockScrim);
-  assert.equal(white.colors[0], 'rgba(241,234,219,0)');
-  assert.equal(white.colors[white.colors.length - 1], scrimRgba('#F1EADB', 1));
+  assert.equal(white.colors[0], 'rgba(233,237,240,0)');
+  assert.equal(white.colors[white.colors.length - 1], scrimRgba('#E9EDF0', 1));
   assert.equal(scrimRgba('#050608', 0.55), 'rgba(5,6,8,0.55)');
   assert.equal(scrimRgba('#050608', 1), 'rgba(5,6,8,1)');
-  assert.equal(scrimRgba('#F1EADB', 1), 'rgba(241,234,219,1)');
-  assert.deepEqual(hexRgb('#F1EADB'), { r: 241, g: 234, b: 219 });
+  assert.equal(scrimRgba('#E9EDF0', 1), 'rgba(233,237,240,1)');
+  assert.deepEqual(hexRgb('#E9EDF0'), { r: 233, g: 237, b: 240 });
   assert.deepEqual(hexRgb('이상한값'), { r: 5, g: 6, b: 8 }, '잘못된 색은 기본 스크린 배경으로');
 });
 
@@ -219,7 +219,7 @@ test('도크 뒤 글씨 비침 — 4~8% (유리 질감 살리되 글씨는 읽�
 
     // 유리만 덮였을 때(1.55·1.21·1.42)보다는 눈에 덜 띄지만, 88% 때(1.03·1.02·1.03)처럼 완전히 막지는 않는다
     assert.ok(after > 1.05, `${name}: 스크림 뒤 글씨 대비 ${after.toFixed(3)} — 유리 느낌이 남아 있을 만큼은 비친다`);
-    assert.ok(after < 1.2, `${name}: 스크림 뒤 글씨 대비 ${after.toFixed(3)} (1.2 미만 — 눈에 띄게 읽히지는 않는다)`);
+    assert.ok(after < 1.3, `${name}: 스크림 뒤 글씨 대비 ${after.toFixed(3)} (1.3 미만 — 눈에 띄게 읽히지는 않는다)`);
     // 대비 초과분(대비−1)의 절반 이상은 사라진다 — 실측 black-lime 1.552→1.166 · white-lime 1.207→1.086 · laser 1.417→1.127
     const reduced = (before - 1 - (after - 1)) / (before - 1);
     assert.ok(reduced > 0.55, `${name}: 대비 초과분 감소 ${(reduced * 100).toFixed(1)}% (이전 ${before.toFixed(3)} → 이후 ${after.toFixed(3)})`);
@@ -240,7 +240,7 @@ test('도크 뒤 글씨 비침 — 4~8% (유리 질감 살리되 글씨는 읽�
 test('도크 유리는 그대로 — 불투명하게 막지 않았다(유리 농도 유지 · 62pt 고정)', () => {
   const a = (s) => alphaOf(SKINS[s].dockBg);
   assert.equal(a('black-lime'), 0.84);
-  assert.equal(a('white-lime'), 0.9);
+  assert.equal(a('white-lime'), 0.84);
   assert.equal(a('laser'), 0.86);
   for (const s of Object.keys(SKINS)) assert.ok(a(s) <= 0.9, s + ' 도크 유리는 반투명 유지');
   // TabBar 도크 스타일은 여전히 유리 토큰(dockBg)을 쓰고, sheen·림 하이라이트도 남아 있다

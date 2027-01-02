@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
@@ -261,6 +262,15 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
           style={styles.profileCard}
           accessibilityRole="button"
           accessibilityLabel="프로필과 설정 열기">
+          {/* 2027-01-02 라이트 테마 — 프로필 카드 아래쪽으로 옅은 라임 미스트(#FFFFFF → #EDFBE0 → #D4F6A0) */}
+          {currentPref === 'light' ? (
+            <LinearGradient
+              pointerEvents="none"
+              colors={['rgba(255,255,255,0)', 'rgba(237,251,224,0.85)', 'rgba(212,246,160,0.72)']}
+              locations={[0.3, 0.78, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+          ) : null}
           <View>
             <Avatar initial={me.initial} size={58} highlight uri={me.photoUri} />
             <View style={styles.avatarCam}>
@@ -341,7 +351,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
         </View>
 
         {/* 화면 테마 — [다크 | 라이트] (2027-01-01 대표님 지시) · 누르면 바로 저장되고 앱 전체가 즉시 바뀐다 */}
-        <View style={styles.themeCard}>
+        <View style={[styles.themeCard, currentPref === 'light' && styles.themeCardLight]}>
           <View style={styles.themeLabelWrap}>
             <View style={styles.themeIconBox}>
               <Ionicons
@@ -608,6 +618,7 @@ const makeStyles = () =>
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.cardBorder,
+    overflow: 'hidden',
   },
   avatarCam: {
     position: 'absolute',
@@ -832,6 +843,11 @@ const makeStyles = () =>
     fontWeight: '600',
     color: colors.ink4,
     marginTop: 1,
+  },
+  /** 라이트 테마 — 화면 테마 카드는 옅은 라임 틴트 유리 */
+  themeCardLight: {
+    backgroundColor: 'rgba(226,245,186,0.55)',
+    borderColor: 'rgba(255,255,255,0.92)',
   },
   themeSeg: {
     flexDirection: 'row',

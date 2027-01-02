@@ -30,7 +30,7 @@ import { isBlockedAuthor } from '@/domain/blocking';
 import { timeAgo } from '@/domain/format';
 import { useLayout } from '@/hooks/useLayout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
-import { greetingName, homeHeadline, localHourOf } from '@/domain/homeGreeting';
+import { greetingFontScale, greetingLines, greetingName, homeHeadline, localHourOf } from '@/domain/homeGreeting';
 import { reportDockScroll } from '@/store/DockScrollStore';
 import {
   walkSplatCardLines,
@@ -43,8 +43,45 @@ import { filteredJobItems, getDong, sortedSeekerPosts, useApp } from '@/store/Ap
 import { isHiringClosed } from '@/domain/jobSort';
 import { useWalkSplat } from '@/store/WalkSplatStore';
 import { SPATIAL, payManShort } from '@/theme/spatial';
+import { getThemeSkin, themedStyles, useThemeVersion } from '@/theme/tokens';
 import { useHomeConfig } from '@/utils/useHomeConfig';
 import { useInfoFeed } from '@/utils/useInfoFeed';
+/**
+ * 2027-01-02 — 라이트 테마(white-lime) 홈: 쿨 라이트 그레이 스튜디오 + 화이트 유리.
+ * 다크 스킨(black-lime · laser)은 기존 SPATIAL(옵시디언 + 라임) 그대로 보존한다.
+ * `HS` 는 지금 스킨의 팔레트를 읽는 동적 프록시 — 스타일시트는 themedStyles 로 스킨이 바뀌면 다시 만들어진다.
+ */
+type HomePalette = Record<keyof typeof SPATIAL, string>;
+const HOME_LIGHT: HomePalette = {
+  ...SPATIAL,
+  bg: '#E9EDF0',
+  panel: 'rgba(255,255,255,0.78)',
+  panelSolid: '#FFFFFF',
+  panelSoft: 'rgba(255,255,255,0.62)',
+  border: 'rgba(255,255,255,0.92)',
+  borderSoft: 'rgba(23,33,45,0.10)',
+  borderLime: 'rgba(47,92,0,0.42)',
+  lime: '#3E6800',
+  limeSoft: '#3E6800',
+  limeDim: 'rgba(185,240,58,0.30)',
+  limeLine: 'rgba(47,92,0,0.42)',
+  onLime: '#16210B',
+  emerald: '#1F7A4D',
+  text: '#17212D',
+  text2: '#333F4C',
+  text3: '#46525F',
+  text4: '#55616E',
+  danger: '#B3261E',
+  dangerDim: 'rgba(179,38,30,0.10)',
+  scrim: 'rgba(23,33,45,0.30)',
+};
+const HS: HomePalette = new Proxy({} as HomePalette, {
+  get(_t, prop: PropertyKey) {
+    const pal: HomePalette = getThemeSkin() === 'white-lime' ? HOME_LIGHT : (SPATIAL as unknown as HomePalette);
+    return pal[prop as keyof typeof SPATIAL];
+  },
+});
+
 
 /** 구인구직 한눈에 — 최근 올라온 구인 · 구직을 섞어서 보여 줄 줄 */
 type HireRow =
@@ -95,6 +132,8 @@ export default function HomeScreen() {
     refresh,
   } = useApp();
 
+  useThemeVersion(); // 스킨이 바뀌면 홈(라이트/다크)을 다시 그린다
+  const isLight = getThemeSkin() === 'white-lime';
   const [locOpen, setLocOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -104,6 +143,11 @@ export default function HomeScreen() {
     const t = setInterval(() => setGreetHour(localHourOf()), 60_000);
     return () => clearInterval(t);
   }, []);
+  // 2027-01-02 — 인사는 2줄: 1줄 「{이름} 님,」 · 2줄 시간대 문구. 줄마다 글자 수에 맞춰 글씨 크기를 줄이고(아래) 한 줄 안에 넣는다
+  const greetLoggedIn = mode === 'live';
+  const greet = greetingLines(greetHour, greetingName(state.me));
+  const headlineBase = layout.tablet ? 36 : 31;
+  const headlineLineH = layout.tablet ? 46 : 38;
   // 스크롤 값(px) — 고정 배경 필름의 딤·상단 헤더 스크롬이 이 값을 따라 움직인다
   const scrollY = useRef(new Animated.Value(0)).current;
 
@@ -344,7 +388,24 @@ export default function HomeScreen() {
     <View style={styles.root}>
       {/* 배경 — 화면 전체에 고정된 브랜드 3D 루프 필름 (스크롤과 무관하게 제자리에서 재생, 스크롤하면 딤이 차오른다) */}
       <View style={[StyleSheet.absoluteFill, layout.navWidth > 0 && { left: layout.navWidth }]} pointerEvents="none">
-        <SpatialHero motion={motion} scrollY={scrollY} />
+        {isLight ? (
+          // 라이트 테마 — 밝은 건축 공간 이미지(hero-A) 위에 흰 유리가 떠 있는 스튜디오. 아래로 갈수록 스튜디오 바탕과 이어진다
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: HOME_LIGHT.bg }]}>
+            <Image
+              source={require('../../../assets/home-light-hero.jpg')}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              transition={motion ? 250 : 0}
+            />
+            <LinearGradient
+              colors={['rgba(233,237,240,0)', 'rgba(233,237,240,0.55)', 'rgba(233,237,240,1)']}
+              locations={[0.42, 0.74, 1]}
+              style={StyleSheet.absoluteFill}
+            />
+          </View>
+        ) : (
+          <SpatialHero motion={motion} scrollY={scrollY} />
+        )}
       </View>
 
       <Animated.ScrollView
@@ -361,20 +422,56 @@ export default function HomeScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onPullRefresh}
-            tintColor={SPATIAL.lime}
-            colors={[SPATIAL.lime]}
-            progressBackgroundColor="#121815"
+            tintColor={HS.lime}
+            colors={[HS.lime]}
+            progressBackgroundColor={isLight ? '#FFFFFF' : '#121815'}
           />
         }>
         {/* ── 첫 화면: Spatial Canvas ── */}
         <View style={[styles.hero, { height: heroH }]}>
           <View style={styles.heroCopy} pointerEvents="none">
-            <Text
-              style={[styles.headline, layout.tablet && styles.headlineWide]}
-              testID="home-headline">
-              {homeHeadline({ loggedIn: mode === 'live', hour: greetHour, name: greetingName(state.me) })}
-            </Text>
-            <Text style={[styles.subline, layout.tablet && styles.sublineWide]} numberOfLines={1}>
+            {greetLoggedIn ? (
+              <>
+                {greet.line1 ? (
+                  <Text
+                    style={[
+                      styles.headline,
+                      isLight && styles.headlineLight,
+                      layout.tablet && styles.headlineWide,
+                      layout.tablet && isLight && styles.headlineLightWide,
+                      { fontSize: headlineBase * greetingFontScale(greet.line1), lineHeight: headlineLineH * greetingFontScale(greet.line1) },
+                    ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.7}
+                    testID="home-headline">
+                    {greet.line1}
+                  </Text>
+                ) : null}
+                <Text
+                  style={[
+                    styles.headline,
+                    styles.headlineSecond,
+                    isLight && styles.headlineLight,
+                    layout.tablet && styles.headlineWide,
+                    layout.tablet && isLight && styles.headlineLightWide,
+                    { fontSize: headlineBase * greetingFontScale(greet.line2), lineHeight: headlineLineH * greetingFontScale(greet.line2) },
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
+                  testID="home-headline-line2">
+                  {greet.line2}
+                </Text>
+              </>
+            ) : (
+              <Text
+                style={[styles.headline, isLight && styles.headlineLight, layout.tablet && styles.headlineWide, layout.tablet && isLight && styles.headlineLightWide]}
+                testID="home-headline">
+                {homeHeadline({ loggedIn: false, hour: greetHour })}
+              </Text>
+            )}
+            <Text style={[styles.subline, isLight && styles.sublineLight, layout.tablet && styles.sublineWide]} numberOfLines={1}>
               {subline}
             </Text>
           </View>
@@ -405,7 +502,7 @@ export default function HomeScreen() {
             </>
           )}
 
-          <BrandFoot tone="dark" />
+          <BrandFoot tone={isLight ? 'theme' : 'dark'} />
         </View>
       </Animated.ScrollView>
 
@@ -414,7 +511,7 @@ export default function HomeScreen() {
         style={[styles.headerScrim, layout.navWidth > 0 && { left: layout.navWidth }, { height: headerH + 28, opacity: headerScrimOpacity }]}
         pointerEvents="none">
         <LinearGradient
-          colors={['rgba(5,6,8,0.96)', 'rgba(5,6,8,0.82)', 'rgba(5,6,8,0)']}
+          colors={isLight ? ['rgba(233,237,240,0.97)', 'rgba(233,237,240,0.86)', 'rgba(233,237,240,0)'] : ['rgba(5,6,8,0.96)', 'rgba(5,6,8,0.82)', 'rgba(5,6,8,0)']}
           locations={[0, 0.6, 1]}
           style={StyleSheet.absoluteFill}
         />
@@ -440,7 +537,7 @@ export default function HomeScreen() {
           style={styles.locPill}
           accessibilityRole="button"
           accessibilityLabel={`${dong.name}, 위치 변경`}>
-          <Ionicons name="location-sharp" size={12} color={SPATIAL.lime} />
+          <Ionicons name="location-sharp" size={12} color={HS.lime} />
           <Text style={styles.locName}>{dong.name}</Text>
           <Ionicons name="chevron-down" size={13} color="rgba(255,255,255,0.62)" />
         </PressableScale>
@@ -488,7 +585,7 @@ function JobsDeck({
           accessibilityRole="button"
           accessibilityLabel="최고 일당 공고 보기">
           {maxDailyPay ? <Text style={styles.jobsMaxPay}>최고 일당 {payManShort(maxDailyPay)}</Text> : null}
-          <Ionicons name="chevron-forward" size={15} color={SPATIAL.lime} />
+          <Ionicons name="chevron-forward" size={15} color={HS.lime} />
         </PressableScale>
       </View>
       <View style={styles.rowDivider} />
@@ -574,7 +671,7 @@ function JobsDeck({
         accessibilityRole="button"
         accessibilityLabel="구인구직 전체 보기">
         <Text style={styles.deckFooterText}>전체 보기</Text>
-        <Ionicons name="chevron-forward" size={13} color={SPATIAL.lime} />
+        <Ionicons name="chevron-forward" size={13} color={HS.lime} />
       </PressableScale>
     </GlassCard>
   );
@@ -619,7 +716,7 @@ function ScanDeck({
           accessibilityRole="button"
           accessibilityLabel="3D 스캔 전체 보기">
           <Text style={styles.secMore}>전체</Text>
-          <Ionicons name="chevron-forward" size={13} color={SPATIAL.text3} />
+          <Ionicons name="chevron-forward" size={13} color={HS.text3} />
         </PressableScale>
       </View>
 
@@ -643,7 +740,7 @@ function ScanDeck({
                   {active ? (
                     <View style={styles.scanDot} />
                   ) : (
-                    <Ionicons name="alert-circle-outline" size={13} color={SPATIAL.danger} />
+                    <Ionicons name="alert-circle-outline" size={13} color={HS.danger} />
                   )}
                   <Text
                     style={[styles.scanStatus, active ? styles.scanStatusActive : styles.scanStatusErr]}
@@ -652,8 +749,8 @@ function ScanDeck({
                   </Text>
                 </View>
               </View>
-              {active ? <ActivityIndicator size="small" color={SPATIAL.lime} /> : null}
-              <Ionicons name="chevron-forward" size={16} color={SPATIAL.text4} />
+              {active ? <ActivityIndicator size="small" color={HS.lime} /> : null}
+              <Ionicons name="chevron-forward" size={16} color={HS.text4} />
             </PressableScale>
           </GlassCard>
         ) : null}
@@ -678,13 +775,13 @@ function ScanDeck({
                     {r.title}
                   </Text>
                   <View style={styles.scanStatusRow}>
-                    <Ionicons name="checkmark-circle" size={13} color={SPATIAL.lime} />
+                    <Ionicons name="checkmark-circle" size={13} color={HS.lime} />
                     <Text style={styles.scanStatusDone} numberOfLines={1}>
                       {status}
                     </Text>
                   </View>
                 </View>
-                <Ionicons name="chevron-forward" size={16} color={SPATIAL.text4} />
+                <Ionicons name="chevron-forward" size={16} color={HS.text4} />
               </PressableScale>
             </GlassCard>
           );
@@ -702,7 +799,7 @@ function ScanDeck({
                 style={styles.scanStartBtn}
                 accessibilityRole="button"
                 accessibilityLabel="첫 3D 스캔 시작하기">
-                <Ionicons name="scan-outline" size={16} color={SPATIAL.onLime} />
+                <Ionicons name="scan-outline" size={16} color={HS.onLime} />
                 <Text style={styles.scanStartText}>첫 3D 스캔 시작하기</Text>
               </PressableScale>
             </View>
@@ -727,7 +824,7 @@ function ToolsQuick({ onOpen, onMore }: { onOpen: (tool: QuickToolId) => void; o
           accessibilityRole="button"
           accessibilityLabel="도구 전체 보기">
           <Text style={styles.secMore}>도구 전체</Text>
-          <Ionicons name="chevron-forward" size={13} color={SPATIAL.text3} />
+          <Ionicons name="chevron-forward" size={13} color={HS.text3} />
         </PressableScale>
       </View>
       <View style={styles.toolGrid}>
@@ -740,7 +837,7 @@ function ToolsQuick({ onOpen, onMore }: { onOpen: (tool: QuickToolId) => void; o
               accessibilityRole="button"
               accessibilityLabel={t.label}>
               <View style={styles.toolIcon}>
-                <Ionicons name={t.icon} size={22} color={SPATIAL.lime} />
+                <Ionicons name={t.icon} size={22} color={HS.lime} />
               </View>
               <Text style={styles.toolLabel} numberOfLines={1}>
                 {t.label}
@@ -767,13 +864,13 @@ function NewsThin({ title, onPress }: { title: string; onPress: () => void }) {
         style={styles.newsRow}
         accessibilityRole="button"
         accessibilityLabel={`현장 소식 ${title}`}>
-        <Ionicons name="newspaper-outline" size={15} color={SPATIAL.lime} />
+        <Ionicons name="newspaper-outline" size={15} color={HS.lime} />
         <Text style={styles.newsLabel}>현장 소식</Text>
         <View style={styles.newsSep} />
         <Text style={styles.newsTitle} numberOfLines={1}>
           {title}
         </Text>
-        <Ionicons name="chevron-forward" size={14} color={SPATIAL.text4} />
+        <Ionicons name="chevron-forward" size={14} color={HS.text4} />
       </PressableScale>
     </GlassCard>
   );
@@ -801,7 +898,7 @@ function CommunityLight({
           accessibilityRole="button"
           accessibilityLabel="커뮤니티 더보기">
           <Text style={styles.secMore}>더보기</Text>
-          <Ionicons name="chevron-forward" size={13} color={SPATIAL.text3} />
+          <Ionicons name="chevron-forward" size={13} color={HS.text3} />
         </PressableScale>
       </View>
 
@@ -949,8 +1046,8 @@ function BrandDot({ animate }: { animate: boolean }) {
 
 /* ───────────── 스타일 ───────────── */
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: SPATIAL.bg },
+const styles = themedStyles(() => StyleSheet.create({
+  root: { flex: 1, backgroundColor: HS.bg },
   flex: { flex: 1 },
 
   /* 상단 헤더 */
@@ -995,8 +1092,8 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     marginLeft: 3,
     marginTop: 1,
-    backgroundColor: SPATIAL.lime,
-    shadowColor: SPATIAL.lime,
+    backgroundColor: HS.lime,
+    shadowColor: HS.lime,
     shadowOpacity: 0.9,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 0 },
@@ -1026,7 +1123,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: '700',
     letterSpacing: -0.2,
-    color: SPATIAL.text,
+    color: HS.text,
   },
 
   /* 히어로 — 고정 브랜드 필름(SpatialHero) 배경 위로 카피가 스크롤되며 올라간다 (자체 배경 없음) */
@@ -1067,6 +1164,26 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
   },
 
+  /** 2027-01-02 — 라이트 테마(밝은 건축 이미지 위) 히어로 글씨: 쿨 잉크 + 은은한 흰 글로우 */
+  headlineLight: {
+    color: '#17212D',
+    textShadowColor: 'rgba(255,255,255,0.85)',
+    textShadowRadius: 10,
+    textShadowOffset: { width: 0, height: 1 },
+  },
+  headlineLightWide: {
+    color: '#17212D',
+  },
+  sublineLight: {
+    color: '#333F4C',
+    textShadowColor: 'rgba(255,255,255,0.8)',
+    textShadowRadius: 8,
+    textShadowOffset: { width: 0, height: 1 },
+  },
+  /** 2줄 인사 사이 — 두 줄이 한 덩어리로 읽히게 살짝만 띄운다 */
+  headlineSecond: {
+    marginTop: 2,
+  },
   /** 태블릿(≥740): 히어로 문구를 키운다 */
   headlineWide: {
     fontSize: 36,
@@ -1130,7 +1247,7 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 18,
     fontWeight: '700',
-    color: SPATIAL.text3,
+    color: HS.text3,
   },
 
   divider: {
@@ -1158,7 +1275,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 9,
     paddingVertical: 5,
     borderRadius: 14,
-    backgroundColor: SPATIAL.limeDim,
+    backgroundColor: HS.limeDim,
     borderWidth: 1,
     borderColor: 'rgba(200,255,62,0.26)',
   },
@@ -1166,13 +1283,13 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: SPATIAL.lime,
+    backgroundColor: HS.lime,
   },
   jobsChipText: {
     fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '800',
-    color: SPATIAL.lime,
+    color: HS.lime,
   },
   jobsHeadCount: {
     fontSize: 19.5,
@@ -1191,7 +1308,7 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     fontWeight: '900',
     letterSpacing: -0.2,
-    color: SPATIAL.lime,
+    color: HS.lime,
   },
   hireRow: {
     flexDirection: 'row',
@@ -1210,7 +1327,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
   },
-  kindPillUrgent: { backgroundColor: SPATIAL.lime },
+  kindPillUrgent: { backgroundColor: HS.lime },
   kindPillJob: {
     backgroundColor: 'rgba(200,255,62,0.12)',
     borderWidth: 1,
@@ -1225,16 +1342,16 @@ const styles = StyleSheet.create({
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: SPATIAL.onLime,
+    backgroundColor: HS.onLime,
   },
   kindPillText: {
     fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '800',
   },
-  kindPillTextUrgent: { color: SPATIAL.onLime, fontWeight: '900' },
-  kindPillTextJob: { color: SPATIAL.lime },
-  kindPillTextSeeker: { color: SPATIAL.text2 },
+  kindPillTextUrgent: { color: HS.onLime, fontWeight: '900' },
+  kindPillTextJob: { color: HS.lime },
+  kindPillTextSeeker: { color: HS.text2 },
   hireBody: { flex: 1, minWidth: 0 },
   hireTitle: {
     fontSize: 16.5,
@@ -1248,14 +1365,14 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 17,
     fontWeight: '500',
-    color: SPATIAL.text3,
+    color: HS.text3,
   },
   hirePay: {
     fontSize: 17.5,
     lineHeight: 23,
     fontWeight: '900',
     letterSpacing: -0.3,
-    color: SPATIAL.lime,
+    color: HS.lime,
   },
   deckFooter: {
     flexDirection: 'row',
@@ -1270,7 +1387,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     fontWeight: '800',
-    color: SPATIAL.lime,
+    color: HS.lime,
   },
   deckEmpty: {
     alignItems: 'center',
@@ -1282,7 +1399,7 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 19,
     fontWeight: '600',
-    color: SPATIAL.text3,
+    color: HS.text3,
     textAlign: 'center',
   },
   deckEmptyBtns: { flexDirection: 'row', gap: 8 },
@@ -1292,9 +1409,9 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: SPATIAL.lime,
+    backgroundColor: HS.lime,
   },
-  emptyCtaText: { fontSize: 13.5, fontWeight: '900', color: SPATIAL.onLime },
+  emptyCtaText: { fontSize: 13.5, fontWeight: '900', color: HS.onLime },
   emptyCtaGhost: {
     height: 40,
     paddingHorizontal: 16,
@@ -1305,7 +1422,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.14)',
   },
-  emptyCtaGhostText: { fontSize: 13.5, fontWeight: '800', color: SPATIAL.text2 },
+  emptyCtaGhostText: { fontSize: 13.5, fontWeight: '800', color: HS.text2 },
 
   /* 내 최근 3D 스캔 */
   scanList: { gap: 10 },
@@ -1353,7 +1470,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: SPATIAL.lime,
+    backgroundColor: HS.lime,
   },
   scanStatus: {
     flex: 1,
@@ -1361,15 +1478,15 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     fontWeight: '600',
   },
-  scanStatusActive: { color: SPATIAL.lime },
+  scanStatusActive: { color: HS.lime },
   scanStatusDone: {
     flex: 1,
     fontSize: 12.5,
     lineHeight: 17,
     fontWeight: '600',
-    color: SPATIAL.text3,
+    color: HS.text3,
   },
-  scanStatusErr: { color: SPATIAL.danger },
+  scanStatusErr: { color: HS.danger },
   scanEmpty: {
     alignItems: 'center',
     paddingVertical: 20,
@@ -1386,7 +1503,7 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 18,
     fontWeight: '500',
-    color: SPATIAL.text3,
+    color: HS.text3,
   },
   scanStartBtn: {
     marginTop: 10,
@@ -1396,13 +1513,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: SPATIAL.lime,
+    backgroundColor: HS.lime,
   },
   scanStartText: {
     fontSize: 14,
     lineHeight: 18,
     fontWeight: '900',
-    color: SPATIAL.onLime,
+    color: HS.onLime,
   },
 
   /* 현장 도구 바로가기 — 2×2 유리 카드 (2026-12-28 확정 시안) */
@@ -1424,7 +1541,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: SPATIAL.limeDim,
+    backgroundColor: HS.limeDim,
     borderWidth: 1,
     borderColor: 'rgba(200,255,62,0.34)',
     marginBottom: 9,
@@ -1434,13 +1551,13 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: '800',
     letterSpacing: -0.2,
-    color: SPATIAL.text,
+    color: HS.text,
   },
   toolSub: {
     fontSize: 12.5,
     lineHeight: 17,
     fontWeight: '600',
-    color: SPATIAL.text3,
+    color: HS.text3,
   },
 
   /* 현장 소식 한 줄 */
@@ -1455,7 +1572,7 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 17,
     fontWeight: '800',
-    color: SPATIAL.lime,
+    color: HS.lime,
   },
   newsSep: {
     width: 1,
@@ -1468,7 +1585,7 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 18,
     fontWeight: '600',
-    color: SPATIAL.text2,
+    color: HS.text2,
   },
 
   /* 커뮤니티 최신 */
@@ -1486,7 +1603,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 2.5,
     borderRadius: 7,
-    backgroundColor: SPATIAL.limeDim,
+    backgroundColor: HS.limeDim,
     borderWidth: 1,
     borderColor: 'rgba(200,255,62,0.24)',
   },
@@ -1494,7 +1611,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 14,
     fontWeight: '800',
-    color: SPATIAL.lime,
+    color: HS.lime,
   },
   commMine: {
     paddingHorizontal: 6,
@@ -1502,13 +1619,13 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
-  commMineText: { fontSize: 10.5, lineHeight: 13, fontWeight: '700', color: SPATIAL.text2 },
+  commMineText: { fontSize: 10.5, lineHeight: 13, fontWeight: '700', color: HS.text2 },
   commMeta: {
     flex: 1,
     fontSize: 12,
     lineHeight: 16,
     fontWeight: '500',
-    color: SPATIAL.text4,
+    color: HS.text4,
   },
   commTitle: {
     fontSize: 15.5,
@@ -1520,4 +1637,4 @@ const styles = StyleSheet.create({
 
   /* 브랜드 푸터 */
 
-});
+}));

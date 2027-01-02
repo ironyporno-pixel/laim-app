@@ -77,7 +77,7 @@ test('마이 탭 [다크 | 라이트] 스위치 — MyPanel 에 화면 테마 �
   assert.ok(panel.includes('onPress={() => {\n                    if (!on) setThemePref(pref);\n                  }}'));
   assert.ok(panel.includes('accessibilityLabel={pref === \'dark\' ? \'화면 테마 다크\' : \'화면 테마 라이트\'}'));
   // 위치 — 신뢰도/등급 카드(statRow) 뒤, 받은 평판 섹션 앞
-  const themeIdx = panel.indexOf('style={styles.themeCard}');
+  const themeIdx = panel.indexOf('styles.themeCard,');
   assert.ok(themeIdx > panel.indexOf('<Stat label="노쇼" value="0건" />'));
   assert.ok(themeIdx < panel.indexOf('<Text style={styles.sectionTitle}>받은 평판</Text>'));
   // 고른 값이 없으면 서버 스킨(white-lime)을 라이트로 보여 준다

@@ -19,7 +19,8 @@ test('색 대비 검사 — 빌드 29 변경 화면이 스킨 3종 모두에서 
   assert.match(r.stdout, /스킨: black-lime, white-lime, laser/);
   assert.match(r.stdout, /✅ 색 대비 검사 통과/);
   // 스킨 각각의 최소 대비가 수치로 찍힌다
-  assert.match(r.stdout, /onLime\s+lime\s+17\.21\s+13\.35\s+17\.21/);
+  // 2027-01-02 라이트 리퀴드 글래스 팔레트 — white-lime 라임 젤리(#B9F03A) 위 onLime(#16210B) 대비 12.41
+  assert.match(r.stdout, /onLime\s+lime\s+17\.21\s+12\.41\s+17\.21/);
 });
 
 test('색 대비 검사 — 일부러 넣은 "라임 배경 위 limeInk" 조합을 실패로 잡아낸다', () => {

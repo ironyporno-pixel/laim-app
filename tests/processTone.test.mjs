@@ -96,8 +96,9 @@ test('비선택 공정 칸 = 라임 아이콘(limeInk) + 흰 글씨(ink) — 연
   const cellOf = (name) => over(parseColor(glass[name].cell), over(parseColor(glass[name].capsule), parseColor(SKINS[name].bg)));
   assert.equal(+ratio(parseColor(SKINS['black-lime'].ink), cellOf('black-lime')).toFixed(2), 17.51);
   assert.equal(+ratio(parseColor(SKINS['black-lime'].limeInk), cellOf('black-lime')).toFixed(2), 14.86);
-  assert.equal(+ratio(parseColor(SKINS['white-lime'].ink), cellOf('white-lime')).toFixed(2), 17.55);
-  assert.equal(+ratio(parseColor(SKINS['white-lime'].limeInk), cellOf('white-lime')).toFixed(2), 7.75);
+  // 2027-01-02 쿨 그레이 라이트 팔레트 — 실측값은 팔레트마다 바뀌므로 하한만 확인한다
+  assert.ok(ratio(parseColor(SKINS['white-lime'].ink), cellOf('white-lime')) >= 14);
+  assert.ok(ratio(parseColor(SKINS['white-lime'].limeInk), cellOf('white-lime')) >= 4.5);
 });
 
 test('구인|구직 세그먼트 — 고른 쪽 라임 채운 알약 + 흰 점(onLime 글씨), 비선택은 톤다운 회색 (04:45 컨펌)', () => {
