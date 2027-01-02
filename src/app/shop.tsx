@@ -26,14 +26,17 @@ import {
   SHOP_BANK_INFO,
   SHOP_PAYMENT_NOTE,
   SHOP_PRICE_NOTICE,
+  SHOP_SHIPPING_DEFAULT,
   filterShopProducts,
   parseShopBankInfo,
   parseShopCatalog,
+  parseShopShipping,
   shopCategoryByKey,
   shopDefaultOptions,
   type ShopBankInfo,
   type ShopCatalog,
   type ShopProduct,
+  type ShopShippingInfo,
 } from '@/domain/shopCatalog';
 import { wonText } from '@/domain/shopOrders';
 import { requestShopOrdersOpen } from '@/store/ShopOrdersStore';
@@ -95,6 +98,8 @@ function ShopScreenBody() {
   const [directLine, setDirectLine] = useState<ShopCartLine | null>(null);
   /** 입금 계좌 — 관리자 콘솔 설정(GET /api/shop/config). 비어 있으면 SHOP_BANK_INFO(빈 계좌) */
   const [bankInfo, setBankInfo] = useState<ShopBankInfo>(SHOP_BANK_INFO);
+  /** 배송비 설정 (관리자 콘솔) — 기본 배송비 · 무료배송 기준 금액. 없으면 기본값 (2027-01-02 · 0043) */
+  const [shippingInfo, setShippingInfo] = useState<ShopShippingInfo>(SHOP_SHIPPING_DEFAULT);
   /**
    * 시트를 이어 열 때의 대기 자리들 (2027-01-02 iOS 모달 겹침 핫픽스)
    *  · pendingBuy : 「바로구매」로 누른 단건 품목 — 상세 시트 Modal 이 완전히 내려간 뒤에 연다
@@ -112,7 +117,10 @@ function ShopScreenBody() {
       setCatalog(parseShopCatalog(res));
       // 입금 계좌 설정은 실패해도 카탈로그를 막지 않는다
       apiGetShopConfig()
-        .then((cfg) => setBankInfo(parseShopBankInfo(cfg?.bank)))
+        .then((cfg) => {
+          setBankInfo(parseShopBankInfo(cfg?.bank));
+          setShippingInfo(parseShopShipping(cfg?.shipping));
+        })
         .catch(() => {});
     } catch {
       setFailed(true);
@@ -229,12 +237,20 @@ function ShopScreenBody() {
   };
 
   const addFromCard = (p: ShopProduct) => {
+    if (p.isSoldOut) {
+      notify(`품절된 상품이에요 · ${p.name}`);
+      return;
+    }
     // 카드의 빠른 담기 — 기본 옵션으로 담는다 (옵션을 고르려면 상세에서)
     addShopCartItem(p.sku, 1, p.options.length > 0 ? shopDefaultOptions(p) : undefined);
     notify('장바구니에 담았어요');
   };
 
   const addFromDetail = (sku: string, qty: number, options?: Record<string, string>) => {
+    if (bySku[sku]?.isSoldOut) {
+      notify(`품절된 상품이에요 · ${bySku[sku]?.name || sku}`);
+      return;
+    }
     addShopCartItem(sku, qty, options);
     setDetail(null);
     notify('장바구니에 담았어요');
@@ -252,6 +268,10 @@ function ShopScreenBody() {
    * · 장바구니(ShopCartStore)는 건드리지 않고, 접수해도 기존 장바구니를 비우지 않는다.
    */
   const buyNowFromDetail = (sku: string, qty: number, options?: Record<string, string>) => {
+    if (bySku[sku]?.isSoldOut) {
+      notify(`품절된 상품이에요 · ${bySku[sku]?.name || sku}`);
+      return;
+    }
     // 닫히는 동안 같은 버튼을 두 번 눌러도 한 번만 연다
     if (pendingBuyRef.current) return;
     pendingBuyRef.current = options ? { sku, qty, options } : { sku, qty };
@@ -507,6 +527,7 @@ function ShopScreenBody() {
           bySku={bySku}
           paymentNote={catalog?.paymentNote || SHOP_PAYMENT_NOTE}
           bankInfo={bankInfo}
+          shippingInfo={shippingInfo}
           onBrowse={closeCart}
           onViewOrders={viewOrders}
           notify={notify}
@@ -545,12 +566,17 @@ function ProductCard({
               {product.categoryLabel}
             </Text>
           </View>
+          {product.isSoldOut ? (
+            <View style={styles.cardSoldOut} testID={`shop-soldout-${product.sku}`}>
+              <Text style={styles.cardSoldOutText}>품절</Text>
+            </View>
+          ) : null}
         </View>
         <View style={styles.cardBody}>
           <Text style={styles.cardBrand} numberOfLines={1}>
             {product.brand}
           </Text>
-          <Text style={styles.cardName} numberOfLines={2}>
+          <Text style={[styles.cardName, product.isSoldOut && styles.cardNameSoldOut]} numberOfLines={2}>
             {product.name}
           </Text>
           <Text style={styles.cardSpec} numberOfLines={1}>
@@ -566,13 +592,15 @@ function ProductCard({
         </View>
         <PressableScale
           onPress={onAdd}
+          disabled={product.isSoldOut}
           haptic="medium"
           pressedScale={0.94}
-          style={styles.addBtn}
+          style={[styles.addBtn, product.isSoldOut && styles.addBtnOff]}
           accessibilityRole="button"
-          accessibilityLabel={`${product.name} 장바구니에 담기`}>
+          accessibilityState={{ disabled: product.isSoldOut }}
+          accessibilityLabel={product.isSoldOut ? `${product.name} 품절됨` : `${product.name} 장바구니에 담기`}>
           <Ionicons name="add" size={15} color={colors.limeInk} />
-          <Text style={styles.addBtnText}>담기</Text>
+          <Text style={styles.addBtnText}>{product.isSoldOut ? '품절' : '담기'}</Text>
         </PressableScale>
       </View>
     </View>
@@ -770,6 +798,18 @@ const makeStyles = () =>
       letterSpacing: -0.3,
       color: colors.ink,
     },
+    cardSoldOut: {
+      position: 'absolute',
+      top: 8,
+      right: 8,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: radius.pill,
+      backgroundColor: colors.ink,
+    },
+    cardSoldOutText: { fontSize: 11.5, lineHeight: 15, fontWeight: '800', color: colors.bg },
+    cardNameSoldOut: { color: colors.ink3 },
+    addBtnOff: { opacity: 0.45 },
     addBtn: {
       height: 30,
       flexDirection: 'row',

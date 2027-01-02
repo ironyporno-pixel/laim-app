@@ -106,18 +106,25 @@ export function ShopDetailSheet({ product, onClose, onAdd, onBuyNow, onDismiss }
                 <Text style={styles.footSumValue}>{wonText(lineTotal)}</Text>
               </View>
             </View>
-            <View style={styles.footBtns}>
-              <GhostButton
-                label="장바구니 담기"
-                onPress={() => onAdd(p.sku, qty, optionDelta > 0 || optionGroups.length > 0 ? selected : undefined)}
-                style={styles.cartBtn}
-              />
-              <PrimaryButton
-                label="바로구매"
-                onPress={() => onBuyNow(p.sku, qty, optionDelta > 0 || optionGroups.length > 0 ? selected : undefined)}
-                style={styles.buyBtn}
-              />
-            </View>
+            {p.isSoldOut ? (
+              // 품절 — 담기·바로구매 비활성 (2027-01-02 · 0043)
+              <View style={styles.footBtns}>
+                <PrimaryButton label="품절된 상품이에요" disabled onPress={() => {}} style={styles.buyBtn} />
+              </View>
+            ) : (
+              <View style={styles.footBtns}>
+                <GhostButton
+                  label="장바구니 담기"
+                  onPress={() => onAdd(p.sku, qty, optionDelta > 0 || optionGroups.length > 0 ? selected : undefined)}
+                  style={styles.cartBtn}
+                />
+                <PrimaryButton
+                  label="바로구매"
+                  onPress={() => onBuyNow(p.sku, qty, optionDelta > 0 || optionGroups.length > 0 ? selected : undefined)}
+                  style={styles.buyBtn}
+                />
+              </View>
+            )}
           </View>
         ) : null
       }>
@@ -136,6 +143,11 @@ export function ShopDetailSheet({ product, onClose, onAdd, onBuyNow, onDismiss }
               <View style={styles.chip}>
                 <Text style={styles.chipText}>{p.sku}</Text>
               </View>
+              {p.isSoldOut ? (
+                <View style={styles.chipSoldOut} testID="shop-detail-soldout">
+                  <Text style={styles.chipSoldOutText}>품절</Text>
+                </View>
+              ) : null}
             </View>
           </View>
 
@@ -150,6 +162,9 @@ export function ShopDetailSheet({ product, onClose, onAdd, onBuyNow, onDismiss }
             <Text style={styles.priceBreak}>
               {wonText(p.refPriceKrw)} + 옵션 {wonText(optionDelta)}
             </Text>
+          ) : null}
+          {p.isSoldOut ? (
+            <Text style={styles.soldOutNote}>지금은 품절이에요. 다시 입고되면 주문할 수 있어요.</Text>
           ) : null}
 
           {optionGroups.length > 0 ? (
@@ -251,6 +266,14 @@ const makeStyles = () =>
       fontWeight: '600',
       color: colors.ink3,
     },
+    chipSoldOut: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: radius.pill,
+      backgroundColor: colors.ink,
+    },
+    chipSoldOutText: { ...type.badge, fontSize: 11.5, fontWeight: '800', color: colors.bg },
+    soldOutNote: { ...type.small, fontSize: 13, fontWeight: '700', color: colors.danger, marginTop: -2 },
     name: {
       ...type.header,
       fontSize: 21,

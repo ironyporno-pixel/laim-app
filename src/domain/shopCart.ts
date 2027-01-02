@@ -365,6 +365,8 @@ export interface ShopOrderPayload {
   companyName: string;
   siteAddress: string;
   memo: string;
+  /** 증빙 (세금계산서 · 현금영수증) — 2027-01-02 · 0043. 신청 안 함이면 { type:'none' } */
+  receipt?: { type: string; bizNo?: string; bizName?: string; email?: string; cashIdentify?: string; cashUsage?: string };
 }
 
 /**
@@ -375,11 +377,12 @@ export function shopOrderPayload(
   lines: ShopCartLine[],
   form: ShopOrderForm,
   payment?: ShopPaymentChoice | null,
+  receipt?: ShopOrderPayload['receipt'] | null,
 ): ShopOrderPayload {
   const customerName = clean(form.customerName, SHOP_FORM_LIMITS.nameMax);
   const baseMemo = clean(form.memo, SHOP_FORM_LIMITS.memoMax);
   const memo = payment ? shopOrderMemoWithPayment(baseMemo, { ...payment, customerName }) : baseMemo;
-  return {
+  const body: ShopOrderPayload = {
     items: (lines || [])
       .filter((l) => l && l.sku && Number(l.qty) >= 1)
       .map((l) => {
@@ -394,4 +397,7 @@ export function shopOrderPayload(
     siteAddress: clean(form.siteAddress, SHOP_FORM_LIMITS.addressMax),
     memo,
   };
+  // 증빙은 줄 때만 싣는다 — 없으면 예전 본문 모양 그대로(기존 호출·테스트 호환)
+  if (receipt && receipt.type && receipt.type !== 'none') body.receipt = receipt;
+  return body;
 }

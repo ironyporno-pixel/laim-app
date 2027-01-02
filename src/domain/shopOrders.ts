@@ -48,8 +48,20 @@ export interface ShopOrderRecord {
   itemCount: number;
   /** 품목 수 */
   lineCount: number;
-  /** 참고가 합계 (원) */
+  /** 참고가 합계 — 상품 금액만 (원) */
   subtotalKrw: number;
+  /** 상품 금액 합계 — subtotalKrw 와 같은 값 (2027-01-02 · 0043) */
+  itemsSubtotalKrw: number;
+  /** 배송비 (무료면 0) */
+  shippingFeeKrw: number;
+  /** 총 결제 금액 = 상품 금액 + 배송비 */
+  totalKrw: number;
+  /** 택배사 이름 · 송장번호 · 배송 조회 링크 (배송 전이면 빈 값) */
+  carrierName: string;
+  trackingNo: string;
+  trackingUrl: string;
+  /** 배송 시작 시각 (epoch ms) — 없으면 0 */
+  shippedAt: number;
   items: ShopOrderItem[];
   /**
    * 주문 시 입력한 휴대폰 번호 — 기기에만 저장한다(서버 요약에는 없다).
@@ -87,6 +99,12 @@ export function shopOrderFromApi(raw: unknown): ShopOrderRecord | null {
       : { brand: str(i.brand, 40), name: str(i.name, 120), qty: int(i.qty) };
   }).filter((i) => i.name.length > 0 && i.qty > 0);
   const itemCount = int(o.itemCount) || items.reduce((s, i) => s + i.qty, 0);
+  const subtotalKrw = int(o.subtotalKrw);
+  const itemsSubtotalKrw = int(o.itemsSubtotalKrw) || subtotalKrw;
+  const shippingFeeKrw = int(o.shippingFeeKrw);
+  const totalKrw = int(o.totalKrw) || itemsSubtotalKrw + shippingFeeKrw;
+  const carrierName = str(o.carrierName, 40);
+  const trackingNo = str(o.trackingNo, 40);
   const rec: ShopOrderRecord = {
     orderNo,
     createdAt: int(o.createdAt) || Date.now(),
@@ -94,7 +112,14 @@ export function shopOrderFromApi(raw: unknown): ShopOrderRecord | null {
     statusLabel: str(o.statusLabel, 60) || SHOP_ORDER_STATUS_LABEL,
     itemCount,
     lineCount: int(o.lineCount) || items.length,
-    subtotalKrw: int(o.subtotalKrw),
+    subtotalKrw,
+    itemsSubtotalKrw,
+    shippingFeeKrw,
+    totalKrw,
+    carrierName,
+    trackingNo,
+    trackingUrl: carrierName && trackingNo ? str(o.trackingUrl, 400) : str(o.trackingUrl, 400),
+    shippedAt: int(o.shippedAt),
     items,
     claim: parseShopClaim(o.claim),
   };
@@ -118,6 +143,9 @@ export function shopOrderFromSubmitResponse(raw: unknown): ShopOrderRecord | nul
     itemCount: summary.itemCount,
     lineCount: summary.lineCount,
     subtotalKrw: summary.subtotalKrw,
+    itemsSubtotalKrw: summary.itemsSubtotalKrw,
+    shippingFeeKrw: summary.shippingFeeKrw,
+    totalKrw: summary.totalKrw,
   });
 }
 
@@ -165,6 +193,27 @@ export function upsertShopOrder(list: ShopOrderRecord[], rec: ShopOrderRecord): 
   if (merged.claim === undefined) merged.claim = prev?.claim ?? null;
   const rest = (list || []).filter((o) => o && o.orderNo !== rec.orderNo);
   return [merged, ...rest].sort((a, b) => b.createdAt - a.createdAt).slice(0, SHOP_MAX_RECORDS);
+}
+
+/** 결제 금액 — 새 주문은 totalKrw, 옛 기록(totalKrw 없음)은 subtotalKrw */
+export function shopOrderAmount(rec: Pick<ShopOrderRecord, 'totalKrw' | 'subtotalKrw'> | null | undefined): number {
+  if (!rec) return 0;
+  const t = int(rec.totalKrw);
+  return t > 0 ? t : int(rec.subtotalKrw);
+}
+
+/** 배송비 표기 — 0원이면 '무료' */
+export function shopOrderShippingText(rec: Pick<ShopOrderRecord, 'shippingFeeKrw'> | null | undefined): string {
+  const fee = int(rec?.shippingFeeKrw);
+  return fee > 0 ? wonText(fee) : '무료';
+}
+
+/** 배송 정보 한 줄 — 'CJ대한통운 1234-5678-9012' (없으면 '') */
+export function shopOrderTrackingText(rec: Pick<ShopOrderRecord, 'carrierName' | 'trackingNo'> | null | undefined): string {
+  const name = String(rec?.carrierName || '').trim();
+  const no = String(rec?.trackingNo || '').trim();
+  if (!name && !no) return '';
+  return [name, no].filter(Boolean).join(' ');
 }
 
 /** 금액 표기 — '12,000원' (2027-01-02 대표님 지시: 자릿수 콤마 + 원, 화면마다 같은 표기) */

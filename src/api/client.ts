@@ -382,9 +382,11 @@ export function apiGetHomeConfig(): Promise<HomeConfigResponse> {
  * GET /api/shop/orders?orderNo= — 자재 편집샵 주문/견적 요청 1건 요약 (2027-01-02)
  *  · 주문번호를 아는 사람만 한 건씩 조회 — 목록 API 없음, 연락처·주소·메모는 내려오지 않는다.
  *  · 앱 「내 주문」에서 접수 상태를 다시 확인할 때 쓴다.
+ *  · phone(전체 또는 뒷자리 4자리)을 주면 다른 기기에서도 내 주문을 불러온다 — 다르면 403 phone_mismatch (2027-01-02 · 0043).
  */
-export function apiGetShopOrder(orderNo: string): Promise<{ ok: true; order?: unknown }> {
-  return request<{ ok: true; order?: unknown }>(`/shop/orders?orderNo=${encodeURIComponent(orderNo)}`, { timeoutMs: 8000 });
+export function apiGetShopOrder(orderNo: string, phone?: string): Promise<{ ok: true; order?: unknown }> {
+  const q = `orderNo=${encodeURIComponent(orderNo)}${phone ? `&phone=${encodeURIComponent(phone)}` : ''}`;
+  return request<{ ok: true; order?: unknown }>(`/shop/orders?${q}`, { timeoutMs: 8000 });
 }
 
 /**
@@ -414,6 +416,8 @@ export interface ShopConfigResponse {
   ok: true;
   bank?: { bankName?: string; accountNumber?: string; accountHolder?: string; ready?: boolean };
   payment?: { bankTransfer?: boolean; card?: boolean; pgEnabled?: boolean; pgReason?: string };
+  /** 배송비 설정 — 기본 배송비 · 무료배송 기준 금액 (2027-01-02 · 0043) */
+  shipping?: { shippingFeeKrw?: number; freeShippingThresholdKrw?: number };
   updatedAt?: number;
 }
 
@@ -430,6 +434,8 @@ export interface ShopOrderSubmitBody {
   companyName: string;
   siteAddress: string;
   memo: string;
+  /** 증빙 (세금계산서 · 현금영수증) — 신청 안 함이면 { type:'none' } */
+  receipt?: { type: string; bizNo?: string; bizName?: string; email?: string; cashIdentify?: string; cashUsage?: string };
 }
 
 /** POST /api/shop/orders 응답 — 접수된 주문번호와 요약 (실제 결제 없음) */
@@ -439,6 +445,9 @@ export interface ShopOrderSubmitResponse {
   createdAt?: number;
   status?: string;
   statusLabel?: string;
+  itemsSubtotalKrw?: number;
+  shippingFeeKrw?: number;
+  totalKrw?: number;
   summary?: unknown;
 }
 

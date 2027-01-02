@@ -11,7 +11,8 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { apiGetShopOrder } from '@/api/client';
+import { ApiClientError, apiGetShopOrder } from '@/api/client';
+import { shopPhoneDigits } from '@/domain/shopCart';
 import {
   SHOP_ADDRESSES_KEY,
   parseShopAddresses,
@@ -23,6 +24,7 @@ import {
 } from '@/domain/shopAddress';
 import {
   SHOP_ORDERS_KEY,
+  isShopOrderNo,
   parseShopOrders,
   serializeShopOrders,
   shopOrderFromApi,
@@ -71,6 +73,46 @@ export async function refreshShopOrder(orderNo: string): Promise<ShopOrderRecord
   const next = upsertShopOrder(await loadShopOrders(), rec);
   await saveShopOrders(next);
   return next.find((o) => o.orderNo === rec.orderNo) ?? rec;
+}
+
+export type ShopOrderLookupResult =
+  | { ok: true; record: ShopOrderRecord }
+  | { ok: false; code: 'not_found' | 'phone_mismatch' | 'invalid' | 'rate_limited' | 'error'; message: string };
+
+/**
+ * 다른 기기에서 주문 불러오기 (2027-01-02 · 0043) — 주문번호 + 연락처(전체 또는 뒷자리 4자리).
+ *  · GET /api/shop/orders?orderNo=…&phone=… — 연락처가 다르면 403 phone_mismatch.
+ *  · 성공하면 기기 기록에 저장하고 그 기록을 돌려준다(입력한 연락처를 기기에만 남겨 취소·요청 본인 확인에 쓴다).
+ */
+export async function lookupShopOrder(orderNo: string, phone: string): Promise<ShopOrderLookupResult> {
+  const no = String(orderNo ?? '').trim().toUpperCase();
+  if (!isShopOrderNo(no)) {
+    return { ok: false, code: 'invalid', message: '주문번호 형식이 아니에요. 예) LM-20270102-ABCD' };
+  }
+  const digits = shopPhoneDigits(phone);
+  if (digits.length < 4) {
+    return { ok: false, code: 'invalid', message: '주문하실 때 입력한 휴대폰 번호를 넣어 주세요. 뒷자리 4자리만도 돼요.' };
+  }
+  try {
+    const res = await apiGetShopOrder(no, digits);
+    const rec = shopOrderFromApi((res as { order?: unknown } | null)?.order);
+    if (!rec) return { ok: false, code: 'not_found', message: '주문을 찾을 수 없어요. 주문번호와 연락처를 확인해 주세요.' };
+    const saved = upsertShopOrder(await loadShopOrders(), { ...rec, phone: digits });
+    await saveShopOrders(saved);
+    return { ok: true, record: saved.find((o) => o.orderNo === rec.orderNo) ?? rec };
+  } catch (e) {
+    const err = e as ApiClientError;
+    if (err?.code === 'phone_mismatch' || err?.status === 403) {
+      return { ok: false, code: 'phone_mismatch', message: '휴대폰 번호가 주문 정보와 달라요. 주문하실 때 입력한 번호를 확인해 주세요.' };
+    }
+    if (err?.code === 'not_found' || err?.status === 404) {
+      return { ok: false, code: 'not_found', message: '주문을 찾을 수 없어요. 주문번호와 연락처를 확인해 주세요.' };
+    }
+    if (err?.status === 429) {
+      return { ok: false, code: 'rate_limited', message: '잠시 후 다시 시도해 주세요.' };
+    }
+    return { ok: false, code: 'error', message: '주문을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.' };
+  }
 }
 
 /* ───────────── 저장 배송지 (laim:shop:addresses:v1) ───────────── */

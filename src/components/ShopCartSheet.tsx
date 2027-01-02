@@ -38,15 +38,33 @@ import {
   SHOP_BANK_INFO,
   SHOP_BANK_PENDING_TEXT,
   SHOP_PAYMENT_NOTE,
+  SHOP_SHIPPING_DEFAULT,
   shopBankInfoReady,
   shopBankInfoText,
   shopOptionText,
+  shopShippingHint,
+  shopShippingSummary,
   shopUnitPrice,
   shopUnitShort,
   type ShopBankInfo,
   type ShopProduct,
   type ShopCatalog,
+  type ShopShippingInfo,
 } from '@/domain/shopCatalog';
+import {
+  SHOP_CASH_USAGE_OPTIONS,
+  SHOP_RECEIPT_EMPTY,
+  SHOP_RECEIPT_LIMITS,
+  SHOP_RECEIPT_OPTIONS,
+  shopBizNoDigits,
+  shopCashIdentifyDigits,
+  shopReceiptPayload,
+  shopReceiptSummary,
+  validateShopReceiptForm,
+  type ShopReceiptField,
+  type ShopReceiptForm,
+  type ShopReceiptType,
+} from '@/domain/shopReceipt';
 import {
   shopOrderDateText,
   shopOrderFromSubmitResponse,
@@ -90,6 +108,8 @@ export interface ShopCartSheetProps {
   paymentNote?: string;
   /** 입금 계좌 — 관리자 설정(GET /api/shop/config). 없으면 SHOP_BANK_INFO(빈 계좌 → 접수 후 안내) */
   bankInfo?: ShopBankInfo;
+  /** 배송비 설정 — 기본 배송비 · 무료배송 기준 금액 (관리자 설정 · 2027-01-02 · 0043). 없으면 기본값 */
+  shippingInfo?: ShopShippingInfo;
   /** 빈 장바구니 · 접수 완료에서 「계속 둘러보기」 — 시트만 닫는다 */
   onBrowse: () => void;
   /** 접수 완료에서 「내 주문 보기」 — 내 주문 시트를 연다 */
@@ -115,6 +135,9 @@ type CartView = 'cart' | 'form' | 'postcode' | 'done';
  *    주소 검색으로 고른 주소 + 상세 주소를 합쳐 기존 `siteAddress` 필드(`[우편번호] 도로명주소 상세주소`)로 보낸다.
  *    주문 폼에서 「다음에도 쓰기」를 체크하면 접수할 때 그 배송지를 기기에 저장한다.
  *  · 바로구매(directLine) 폼 안에서도 수량을 - / + 로 바꿀 수 있다(장바구니는 건드리지 않는다).
+ *  · 배송비(2027-01-02 · 0043): 상품 금액 + 배송비 = 총 결제 금액(무료배송 기준 이상이면 배송비 0 → '무료').
+ *    최종 금액은 서버가 다시 계산하고, 화면은 미리 보기다.
+ *  · 증빙(2027-01-02 · 0043): 신청 안 함 / 세금계산서(사업자등록번호·상호·이메일) / 현금영수증(번호·용도) → 본문 receipt.
  *  · 접수에 성공하면 기기 AsyncStorage(`laim:shop:orders:v1`)에 즉시 저장하고 장바구니를 비운다.
  *    단, `directLine`(바로구매)으로 연 주문은 기존 장바구니를 비우지 않는다.
  *  · 가격은 모두 참고가(예시) · 카드 결제 없음 — 계좌이체(무통장 입금)는 요청 접수 후 계좌를 안내한다.
@@ -129,6 +152,7 @@ export function ShopCartSheet({
   bySku,
   paymentNote,
   bankInfo,
+  shippingInfo,
   onBrowse,
   onViewOrders,
   onDismiss,
@@ -164,6 +188,11 @@ export function ShopCartSheet({
   const [postcodeKey, setPostcodeKey] = useState(0);
   /** 바로구매 단건 폼 안 수량 (장바구니는 건드리지 않는다) */
   const [directQty, setDirectQty] = useState(1);
+  /** 증빙 (세금계산서 · 현금영수증) — 2027-01-02 · 0043 */
+  const [receipt, setReceipt] = useState<ShopReceiptForm>(SHOP_RECEIPT_EMPTY);
+  const [receiptErrors, setReceiptErrors] = useState<Partial<Record<ShopReceiptField, string>>>({});
+  /** 접수 완료 화면에 보여 줄 증빙 요약 */
+  const [lastReceiptText, setLastReceiptText] = useState('');
   const selectedSaved = savedAddressId ? addresses.find((a) => a.id === savedAddressId) ?? null : null;
   const postcodeHeight = Math.max(360, Math.min(560, winH * 0.6));
 
@@ -182,6 +211,9 @@ export function ShopCartSheet({
       setAddressLabel('');
       setSavedAddressId(null);
       setDirectQty(directLine?.qty ?? 1);
+      setReceipt(SHOP_RECEIPT_EMPTY);
+      setReceiptErrors({});
+      setLastReceiptText('');
       setForm(SHOP_ORDER_FORM_EMPTY);
       setPostcode('');
       setAddressBase('');
@@ -228,10 +260,19 @@ export function ShopCartSheet({
   const count = cartCount(orderLines);
   const lineCount = cartLineCount(orderLines);
   const subtotal = cartSubtotal(orderLines, bySku);
+  const shipInfo = shippingInfo || SHOP_SHIPPING_DEFAULT;
+  const shipping = shopShippingSummary(subtotal, shipInfo);
+  const shippingHint = shipping.isFreeShipping
+    ? subtotal > 0
+      ? '무료배송'
+      : ''
+    : shopShippingHint(shipping);
   const details = useMemo(
     () => orderLines.map((line) => ({ line, key: cartLineKey(line), product: bySku[line.sku] ?? null })),
     [orderLines, bySku],
   );
+  /** 품절된 품목 — 담기 전에 품절이 됐을 수 있다(서버도 거부 · 2027-01-02 · 0043) */
+  const soldOutItem = details.find((d) => d.product?.isSoldOut) || null;
   // 지금은 계좌이체(무통장 입금)만 고를 수 있다 — 카드·간편결제는 PG 연동 후
   const payOn = payMethod === 'bank_transfer';
   const bank = bankInfo || SHOP_BANK_INFO;
@@ -254,6 +295,10 @@ export function ShopCartSheet({
       notify(cartLimitError(lines) || '장바구니를 확인해 주세요.');
       return;
     }
+    if (soldOutItem) {
+      notify(`품절된 품목이 있어요 · ${soldOutItem.product?.name || soldOutItem.line.sku}`);
+      return;
+    }
     setErrors({});
     setFormError('');
     setView('form');
@@ -261,12 +306,25 @@ export function ShopCartSheet({
 
   const submit = async () => {
     if (submitting) return;
+    if (soldOutItem) {
+      setErrors({});
+      setFormError(`품절된 품목이 있어요: ${soldOutItem.product?.name || soldOutItem.line.sku}. 장바구니에서 빼고 다시 요청해 주세요.`);
+      return;
+    }
     const checked = validateShopOrderForm(form);
     if (!checked.ok) {
       setErrors(checked.errors);
       setFormError('');
       return;
     }
+    const receiptChecked = validateShopReceiptForm(receipt);
+    if (!receiptChecked.ok) {
+      setErrors({});
+      setReceiptErrors(receiptChecked.errors);
+      setFormError('증빙 신청 내용을 확인해 주세요.');
+      return;
+    }
+    setReceiptErrors({});
     const limit = cartLimitError(orderLines);
     if (limit) {
       if (!direct) setView('cart');
@@ -279,7 +337,9 @@ export function ShopCartSheet({
     try {
       // 결제 방법(계좌이체)은 새 필드 없이 메모 끝에 표식으로 붙여 보낸다 — 서버 스키마 그대로
       const payment = payOn ? { method: payMethod, depositorName: depositor } : null;
-      const res = await apiCreateShopOrder(shopOrderPayload(orderLines, checked.value, payment));
+      const res = await apiCreateShopOrder(
+        shopOrderPayload(orderLines, checked.value, payment, shopReceiptPayload(receiptChecked.value)),
+      );
       const baseRec = shopOrderFromSubmitResponse(res);
       if (!baseRec) {
         throw new ApiClientError(0, 'bad_response', '접수 결과를 확인하지 못했어요. 잠시 후 내 주문에서 확인해 주세요.');
@@ -314,6 +374,7 @@ export function ShopCartSheet({
       // 바로구매는 이번 한 품목만의 주문 — 기존 장바구니는 그대로 둔다
       if (!direct) clearShopCart();
       setLastOrder(rec);
+      setLastReceiptText(shopReceiptSummary(receiptChecked.value));
       setLastPay(payment ? { method: payment.method, depositor: depositor.trim() || checked.value.customerName } : null);
       setForm((f) => ({ ...f, memo: '' }));
       setDepositor('');
@@ -412,6 +473,22 @@ export function ShopCartSheet({
     notify('배송지를 삭제했어요');
   };
 
+  /* ── 증빙 입력 도우미 (세금계산서 · 현금영수증) ── */
+  const setReceiptField = <K extends keyof ShopReceiptForm>(key: K, value: ShopReceiptForm[K]) => {
+    setReceipt((r) => ({ ...r, [key]: value }));
+    if (key !== 'type' && receiptErrors[key as ShopReceiptField]) {
+      setReceiptErrors((e) => {
+        const next = { ...e };
+        delete next[key as ShopReceiptField];
+        return next;
+      });
+    }
+  };
+  const pickReceiptType = (type: ShopReceiptType) => {
+    setReceipt((r) => ({ ...r, type }));
+    setReceiptErrors({});
+  };
+
   const title = view === 'done' ? '접수 완료' : view === 'postcode' ? '주소 검색' : view === 'form' ? '주문 · 견적 요청' : '장바구니';
   const subtitle =
     view === 'done'
@@ -488,10 +565,12 @@ export function ShopCartSheet({
                       {optText}
                     </Text>
                   ) : null}
-                  <Text style={styles.itemUnit} numberOfLines={1}>
-                    {product
-                      ? `${wonText(unitPrice)} / ${shopUnitShort(product.unit) || product.unit}`
-                      : '지금 취급하지 않는 품목이에요'}
+                  <Text style={[styles.itemUnit, product?.isSoldOut && styles.itemSoldOut]} numberOfLines={1}>
+                    {product?.isSoldOut
+                      ? '품절된 품목이에요 · 장바구니에서 빼 주세요'
+                      : product
+                        ? `${wonText(unitPrice)} / ${shopUnitShort(product.unit) || product.unit}`
+                        : '지금 취급하지 않는 품목이에요'}
                   </Text>
                   <View style={styles.itemFoot}>
                     <View style={styles.stepSmall}>
@@ -517,7 +596,7 @@ export function ShopCartSheet({
                       </PressableScale>
                     </View>
                     <View style={styles.spacer} />
-                    {product ? (
+                    {product && !product.isSoldOut ? (
                       <Text style={styles.itemSum} numberOfLines={1}>
                         {wonText(unitPrice * line.qty)}
                       </Text>
@@ -537,10 +616,28 @@ export function ShopCartSheet({
               );
             })}
 
-            <View style={styles.sumBox}>
+            <View style={styles.sumBox} testID="shop-cart-totals">
               <View style={styles.sumRow}>
-                <Text style={styles.sumLabel}>합계</Text>
-                <Text style={styles.sumValue}>{wonText(subtotal)}</Text>
+                <Text style={styles.sumLabel}>상품 금액</Text>
+                <Text style={styles.sumLine}>{wonText(shipping.itemsSubtotalKrw)}</Text>
+              </View>
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>배송비</Text>
+                <Text style={styles.sumLine} testID="shop-cart-shipping">
+                  {shipping.shippingFeeKrw > 0 ? wonText(shipping.shippingFeeKrw) : '무료'}
+                </Text>
+              </View>
+              {shippingHint ? (
+                <Text style={styles.sumHint} testID="shop-cart-shipping-hint">
+                  {shippingHint}
+                </Text>
+              ) : null}
+              <View style={styles.sumDivider} />
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>총 결제 금액</Text>
+                <Text style={styles.sumValue} testID="shop-cart-total">
+                  {wonText(shipping.totalKrw)}
+                </Text>
               </View>
               <Text style={styles.sumSub}>
                 상품 {lineCount}종 · 수량 {count}개
@@ -671,8 +768,22 @@ export function ShopCartSheet({
             )}
             <View style={styles.sumDivider} />
             <View style={styles.sumRow}>
-              <Text style={styles.sumLabel}>합계</Text>
-              <Text style={styles.sumValue}>{wonText(subtotal)}</Text>
+              <Text style={styles.sumLabel}>상품 금액</Text>
+              <Text style={styles.sumLine}>{wonText(shipping.itemsSubtotalKrw)}</Text>
+            </View>
+            <View style={styles.sumRow}>
+              <Text style={styles.sumLabel}>배송비</Text>
+              <Text style={styles.sumLine} testID="shop-form-shipping">
+                {shipping.shippingFeeKrw > 0 ? wonText(shipping.shippingFeeKrw) : '무료'}
+              </Text>
+            </View>
+            {shippingHint ? <Text style={styles.sumHint}>{shippingHint}</Text> : null}
+            <View style={styles.sumDivider} />
+            <View style={styles.sumRow}>
+              <Text style={styles.sumLabel}>총 결제 금액</Text>
+              <Text style={styles.sumValue} testID="shop-form-total">
+                {wonText(shipping.totalKrw)}
+              </Text>
             </View>
           </View>
 
@@ -752,6 +863,142 @@ export function ShopCartSheet({
               {'\n'}
               {paymentNote || SHOP_PAYMENT_NOTE}
             </Text>
+          </View>
+
+          {/* 증빙 — 세금계산서 · 현금영수증 (2027-01-02 · 0043) */}
+          <View style={styles.payBox} testID="shop-receipt-box">
+            <Text style={styles.payBoxLabel}>증빙 (세금계산서 · 현금영수증)</Text>
+            {SHOP_RECEIPT_OPTIONS.map((opt) => {
+              const on = receipt.type === opt.type;
+              return (
+                <PressableScale
+                  key={opt.type}
+                  onPress={() => pickReceiptType(opt.type)}
+                  haptic="selection"
+                  pressedScale={0.985}
+                  style={[styles.payOpt, on && styles.payOptOn]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on, checked: on }}
+                  aria-checked={on}
+                  accessibilityLabel={`증빙 ${opt.label}`}>
+                  <View style={[styles.radio, on && styles.radioOn]}>
+                    {on ? <View style={styles.radioDot} /> : null}
+                  </View>
+                  <View style={styles.spacer}>
+                    <Text style={styles.payOptTitle}>{opt.label}</Text>
+                    <Text style={styles.payOptSub}>{opt.desc}</Text>
+                  </View>
+                  {on ? (
+                    <View style={styles.payCheck}>
+                      <Ionicons name="checkmark" size={14} color={colors.onLime} />
+                    </View>
+                  ) : null}
+                </PressableScale>
+              );
+            })}
+
+            {receipt.type === 'tax_invoice' ? (
+              <View style={styles.depoField} testID="shop-receipt-tax">
+                <View style={styles.fieldHead}>
+                  <Text style={styles.fieldLabel}>사업자등록번호</Text>
+                  <Text style={styles.fieldReq}>필수</Text>
+                </View>
+                <TextInput
+                  value={receipt.bizNo}
+                  onChangeText={(v) => setReceiptField('bizNo', shopBizNoDigits(v))}
+                  placeholder="10자리 숫자"
+                  placeholderTextColor={colors.ink4}
+                  style={[styles.input, !!receiptErrors.bizNo && styles.inputErr]}
+                  maxLength={10}
+                  keyboardType="number-pad"
+                  accessibilityLabel="세금계산서 사업자등록번호 필수"
+                  testID="shop-receipt-bizno"
+                />
+                {receiptErrors.bizNo ? <Text style={styles.fieldError}>{receiptErrors.bizNo}</Text> : null}
+                <View style={styles.fieldHead}>
+                  <Text style={styles.fieldLabel}>상호</Text>
+                  <Text style={styles.fieldReq}>필수</Text>
+                </View>
+                <TextInput
+                  value={receipt.bizName}
+                  onChangeText={(v) => setReceiptField('bizName', v)}
+                  placeholder="예) 주식회사 아무것도두려워말라"
+                  placeholderTextColor={colors.ink4}
+                  style={[styles.input, !!receiptErrors.bizName && styles.inputErr]}
+                  maxLength={SHOP_RECEIPT_LIMITS.bizNameMax}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  accessibilityLabel="세금계산서 상호 필수"
+                  testID="shop-receipt-bizname"
+                />
+                {receiptErrors.bizName ? <Text style={styles.fieldError}>{receiptErrors.bizName}</Text> : null}
+                <View style={styles.fieldHead}>
+                  <Text style={styles.fieldLabel}>발행 받을 이메일</Text>
+                  <Text style={styles.fieldReq}>필수</Text>
+                </View>
+                <TextInput
+                  value={receipt.email}
+                  onChangeText={(v) => setReceiptField('email', v)}
+                  placeholder="세금계산서를 받아볼 이메일"
+                  placeholderTextColor={colors.ink4}
+                  style={[styles.input, !!receiptErrors.email && styles.inputErr]}
+                  maxLength={SHOP_RECEIPT_LIMITS.emailMax}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  accessibilityLabel="세금계산서 발행 이메일 필수"
+                  testID="shop-receipt-email"
+                />
+                {receiptErrors.email ? <Text style={styles.fieldError}>{receiptErrors.email}</Text> : null}
+              </View>
+            ) : null}
+
+            {receipt.type === 'cash_receipt' ? (
+              <View style={styles.depoField} testID="shop-receipt-cash">
+                <View style={styles.fieldHead}>
+                  <Text style={styles.fieldLabel}>휴대폰 번호 또는 사업자등록번호</Text>
+                  <Text style={styles.fieldReq}>필수</Text>
+                </View>
+                <TextInput
+                  value={receipt.cashIdentify}
+                  onChangeText={(v) => setReceiptField('cashIdentify', shopCashIdentifyDigits(v))}
+                  placeholder="010-0000-0000 또는 10자리"
+                  placeholderTextColor={colors.ink4}
+                  style={[styles.input, !!receiptErrors.cashIdentify && styles.inputErr]}
+                  maxLength={11}
+                  keyboardType="number-pad"
+                  accessibilityLabel="현금영수증 번호 필수"
+                  testID="shop-receipt-cash"
+                />
+                {receiptErrors.cashIdentify ? (
+                  <Text style={styles.fieldError}>{receiptErrors.cashIdentify}</Text>
+                ) : null}
+                <View style={styles.fieldHead}>
+                  <Text style={styles.fieldLabel}>용도</Text>
+                  <Text style={styles.fieldReq}>필수</Text>
+                </View>
+                <View style={styles.reasonRow}>
+                  {SHOP_CASH_USAGE_OPTIONS.map((u) => {
+                    const on = receipt.cashUsage === u.value;
+                    return (
+                      <PressableScale
+                        key={u.value}
+                        onPress={() => setReceiptField('cashUsage', u.value)}
+                        haptic="selection"
+                        pressedScale={0.97}
+                        style={[styles.reasonChip, on && styles.reasonChipOn]}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: on, checked: on }}
+                        aria-checked={on}
+                        accessibilityLabel={`현금영수증 용도 ${u.label}`}>
+                        <Text style={[styles.reasonChipText, on && styles.reasonChipTextOn]}>{u.label}</Text>
+                      </PressableScale>
+                    );
+                  })}
+                </View>
+                {receiptErrors.cashUsage ? <Text style={styles.fieldError}>{receiptErrors.cashUsage}</Text> : null}
+              </View>
+            ) : null}
           </View>
 
           {/* 저장 배송지 — 사무실 · 충인동 현장 등 (기기 저장 · laim:shop:addresses:v1) */}
@@ -1021,10 +1268,21 @@ export function ShopCartSheet({
                 <Text style={styles.noDate}>{shopOrderDateText(lastOrder.createdAt)} 접수</Text>
               </View>
 
-                <View style={styles.sumBox}>
+                <View style={styles.sumBox} testID="shop-done-totals">
                   <View style={styles.sumRow}>
-                    <Text style={styles.sumLabel}>합계</Text>
-                    <Text style={styles.sumValue}>{wonText(lastOrder.subtotalKrw)}</Text>
+                    <Text style={styles.sumLabel}>상품 금액</Text>
+                    <Text style={styles.sumLine}>{wonText(lastOrder.itemsSubtotalKrw || lastOrder.subtotalKrw)}</Text>
+                  </View>
+                  <View style={styles.sumRow}>
+                    <Text style={styles.sumLabel}>배송비</Text>
+                    <Text style={styles.sumLine}>
+                      {lastOrder.shippingFeeKrw > 0 ? wonText(lastOrder.shippingFeeKrw) : '무료'}
+                    </Text>
+                  </View>
+                  <View style={styles.sumDivider} />
+                  <View style={styles.sumRow}>
+                    <Text style={styles.sumLabel}>총 결제 금액</Text>
+                    <Text style={styles.sumValue}>{wonText(lastOrder.totalKrw || lastOrder.subtotalKrw)}</Text>
                   </View>
                   <Text style={styles.sumSub}>
                     상품 {lastOrder.lineCount}종 · 수량 {lastOrder.itemCount}개
@@ -1047,6 +1305,12 @@ export function ShopCartSheet({
                       <Text style={styles.donePayLabel}>입금자명</Text>
                       <Text style={styles.donePayValue}>{lastPay.depositor}</Text>
                     </View>
+                    {lastReceiptText ? (
+                      <View style={styles.donePayRow} testID="shop-done-receipt">
+                        <Text style={styles.donePayLabel}>증빙</Text>
+                        <Text style={styles.donePayValue}>{lastReceiptText}</Text>
+                      </View>
+                    ) : null}
                     <Text style={styles.donePayPending}>입금 계좌 안내 대기 · 접수번호로 확인</Text>
                     <Text style={styles.donePaySub}>
                       {bankReady ? `입금 계좌 · ${bankText}` : SHOP_BANK_EMPTY_TEXT}
@@ -1184,11 +1448,27 @@ const makeStyles = () =>
     sumRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 },
     sumLabel: { ...type.sub, fontSize: 13, color: colors.ink2, fontWeight: '600' },
     sumCount: { ...type.sub, fontSize: 13, color: colors.ink2, fontWeight: '700' },
-    sumValue: { fontSize: 22, lineHeight: 28, fontWeight: '900', letterSpacing: -0.4, color: colors.ink },
+    sumLine: { ...type.chip, fontSize: 15, fontWeight: '800', letterSpacing: -0.2, color: colors.ink, fontVariant: ['tabular-nums'] },
+    sumHint: { ...type.small, fontSize: 12, fontWeight: '700', color: colors.limeInk },
+    sumValue: { fontSize: 22, lineHeight: 28, fontWeight: '900', letterSpacing: -0.4, color: colors.ink, fontVariant: ['tabular-nums'] },
+    itemSoldOut: { color: colors.danger, fontWeight: '700' },
     sumSub: { ...type.small, color: colors.ink3 },
     sumItem: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.ink3 },
     sumDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line2, marginVertical: 5 },
     sumNote: { ...type.small, fontSize: 12, fontWeight: '700', color: colors.limeInk, marginTop: 2 },
+    reasonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    reasonChip: {
+      minHeight: 40,
+      justifyContent: 'center',
+      paddingHorizontal: 14,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    reasonChipOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    reasonChipText: { fontSize: 13.5, lineHeight: 18, fontWeight: '700', color: colors.ink2 },
+    reasonChipTextOn: { color: colors.onLime, fontWeight: '800' },
     footNote: { ...type.small, color: colors.ink3, lineHeight: 17, textAlign: 'center', marginTop: 2 },
 
     backBtn: { alignSelf: 'flex-start' },

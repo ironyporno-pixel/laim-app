@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { ApiClientError, apiCancelShopOrder, apiCreateShopClaim } from '@/api/client';
 import { BottomSheet } from './BottomSheet';
@@ -34,14 +34,17 @@ import {
 } from '@/domain/shopClaims';
 import {
   SHOP_ORDER_STATUS_LABEL,
+  shopOrderAmount,
   shopOrderDateText,
+  shopOrderShippingText,
   shopOrderSummaryText,
+  shopOrderTrackingText,
   wonText,
   type ShopOrderRecord,
 } from '@/domain/shopOrders';
 import { setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
 import { colors, radius, type, useThemedStyles } from '@/theme/tokens';
-import { loadShopAddresses, loadShopOrders, refreshShopOrder, saveShopOrder } from '@/utils/shop';
+import { loadShopAddresses, loadShopOrders, lookupShopOrder, refreshShopOrder, saveShopOrder } from '@/utils/shop';
 
 /** 시트가 내려가는 모션(220ms) 뒤에 자재 편집샵을 연다 — 설정 카드와 같은 값 */
 const AFTER_CLOSE_MS = 280;
@@ -74,6 +77,8 @@ interface DoneInfo {
  *    iOS 모달 겹침이 없다.
  *  · 진행 중(접수·승인)인 요청이 있으면 카드에 `반품 요청 접수됨` 처럼 현재 상태만 보여 주고 새 요청 버튼은 숨긴다.
  *  · 가격은 참고가(예시) · 실제 결제 없음 · 이 목록은 이 기기에만 저장된다.
+ *  · 2027-01-02 · 0043: 카드 펼침에 상품 금액 · 배송비(무료면 '무료') · 총 결제 금액, 배송 정보(택배사 · 송장번호 · 배송 조회 링크).
+ *    목록 위에 「주문번호로 조회」 접이식 — 주문번호 + 휴대폰 번호(뒷자리 4자리 가능)로 다른 기기 주문을 불러온다.
  */
 export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
   const styles = useThemedStyles(makeStyles);
@@ -94,6 +99,13 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [doneInfo, setDoneInfo] = useState<DoneInfo | null>(null);
+  /* ── 주문번호로 조회 (다른 기기 주문 불러오기 · 2027-01-02 · 0043) ── */
+  const [lookupOpen, setLookupOpen] = useState(false);
+  const [lookupNo, setLookupNo] = useState('');
+  const [lookupPhone, setLookupPhone] = useState('');
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookupError, setLookupError] = useState('');
+  const [lookupNotice, setLookupNotice] = useState('');
 
   useEffect(
     () => () => {
@@ -113,6 +125,12 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
     setFormErrors({});
     setFormError('');
     setSubmitting(false);
+    setLookupOpen(false);
+    setLookupNo('');
+    setLookupPhone('');
+    setLookupBusy(false);
+    setLookupError('');
+    setLookupNotice('');
     loadShopOrders()
       .then((list) => {
         if (!alive) return;
@@ -167,6 +185,37 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
   };
 
   const phoneFallback = () => defaultShopAddress(addresses)?.phone ?? '';
+
+  /** 주문번호 + 연락처로 조회 → 이 기기 「내 주문」에 저장하고 그 카드를 펼친다 */
+  const submitLookup = async () => {
+    if (lookupBusy) return;
+    setLookupError('');
+    setLookupNotice('');
+    setLookupBusy(true);
+    try {
+      const res = await lookupShopOrder(lookupNo, lookupPhone);
+      if (!res.ok) {
+        setLookupError(res.message);
+        return;
+      }
+      setOrders((prev) => {
+        const rest = prev.filter((o) => o.orderNo !== res.record.orderNo);
+        return [res.record, ...rest].sort((a, b) => b.createdAt - a.createdAt);
+      });
+      setExpandedNo(res.record.orderNo);
+      setLookupOpen(false);
+      setLookupNo('');
+      setLookupPhone('');
+      setLookupNotice(`주문을 불러왔어요 · ${res.record.orderNo}`);
+    } finally {
+      setLookupBusy(false);
+    }
+  };
+
+  const openTracking = (o: ShopOrderRecord) => {
+    if (!o.trackingUrl) return;
+    void Linking.openURL(o.trackingUrl).catch(() => {});
+  };
 
   /** 「주문 취소」(입금 전) 화면 열기 */
   const openCancel = (o: ShopOrderRecord) => {
@@ -303,6 +352,70 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
             <Text style={styles.subtitle}>자재 편집샵 · 주문/견적 요청</Text>
           </View>
 
+          {/* 주문번호로 조회 — 다른 기기에서 요청한 주문 불러오기 */}
+          <View style={styles.lookupBox} testID="shop-lookup-box">
+            <PressableScale
+              onPress={() => {
+                setLookupOpen((v) => !v);
+                setLookupError('');
+              }}
+              haptic="light"
+              pressedScale={0.98}
+              style={styles.lookupToggle}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: lookupOpen }}
+              accessibilityLabel={lookupOpen ? '주문번호로 조회 접기' : '주문번호로 조회 펼치기'}>
+              <Text style={styles.lookupToggleText}>주문번호로 조회</Text>
+              <Ionicons name={lookupOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.ink3} />
+            </PressableScale>
+            {lookupOpen ? (
+              <View style={styles.lookupBody}>
+                <TextInput
+                  value={lookupNo}
+                  onChangeText={(v) => {
+                    setLookupNo(v.toUpperCase());
+                    if (lookupError) setLookupError('');
+                  }}
+                  placeholder="주문번호 (LM-20270102-ABCD)"
+                  placeholderTextColor={colors.ink4}
+                  style={[styles.input, !!lookupError && styles.inputErr]}
+                  maxLength={24}
+                  autoCapitalize="characters"
+                  autoCorrect={false}
+                  accessibilityLabel="주문번호"
+                  testID="shop-lookup-no"
+                />
+                <TextInput
+                  value={lookupPhone}
+                  onChangeText={(v) => {
+                    setLookupPhone(v);
+                    if (lookupError) setLookupError('');
+                  }}
+                  placeholder="주문하실 때 휴대폰 번호 (뒷자리 4자리 가능)"
+                  placeholderTextColor={colors.ink4}
+                  style={[styles.input, !!lookupError && styles.inputErr]}
+                  maxLength={20}
+                  keyboardType="phone-pad"
+                  autoCorrect={false}
+                  accessibilityLabel="주문자 휴대폰 번호"
+                  testID="shop-lookup-phone"
+                />
+                {lookupError ? <Text style={styles.fieldError} testID="shop-lookup-error">{lookupError}</Text> : null}
+                <PrimaryButton
+                  label={lookupBusy ? '불러오는 중…' : '주문 불러오기'}
+                  disabled={lookupBusy}
+                  onPress={() => void submitLookup()}
+                />
+                <Text style={styles.fieldHint}>다른 기기에서 요청한 주문도 주문번호와 연락처로 불러올 수 있어요.</Text>
+              </View>
+            ) : null}
+            {lookupNotice ? (
+              <Text style={styles.lookupNotice} testID="shop-lookup-notice">
+                {lookupNotice}
+              </Text>
+            ) : null}
+          </View>
+
           {!loaded ? <Text style={styles.note}>불러오는 중…</Text> : null}
 
           {loaded && orders.length === 0 ? (
@@ -358,7 +471,7 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
                           <View style={styles.chipDot} />
                           <Text style={styles.chipText}>{o.statusLabel || SHOP_ORDER_STATUS_LABEL}</Text>
                         </View>
-                        <Text style={styles.total}>{wonText(o.subtotalKrw)}</Text>
+                        <Text style={styles.total}>{wonText(shopOrderAmount(o))}</Text>
                       </View>
                       {claimLine ? (
                         <Text style={styles.claimLine} testID="shop-order-claim-line">
@@ -377,6 +490,46 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
                           </Text>
                         ))}
                         {o.items.length > 4 ? <Text style={styles.bodyItem}>외 {o.items.length - 4}종</Text> : null}
+
+                        <View style={styles.totalsBox} testID={`shop-order-totals-${o.orderNo}`}>
+                          <View style={styles.totalsRow}>
+                            <Text style={styles.totalsLabel}>상품 금액</Text>
+                            <Text style={styles.totalsValue}>{wonText(o.itemsSubtotalKrw || o.subtotalKrw)}</Text>
+                          </View>
+                          <View style={styles.totalsRow}>
+                            <Text style={styles.totalsLabel}>배송비</Text>
+                            <Text style={styles.totalsValue} testID={`shop-order-shipping-${o.orderNo}`}>
+                              {shopOrderShippingText(o)}
+                            </Text>
+                          </View>
+                          <View style={styles.totalsDivider} />
+                          <View style={styles.totalsRow}>
+                            <Text style={styles.totalsLabelStrong}>총 결제 금액</Text>
+                            <Text style={styles.totalsValueStrong}>{wonText(shopOrderAmount(o))}</Text>
+                          </View>
+                        </View>
+
+                        {shopOrderTrackingText(o) ? (
+                          <View style={styles.shipBox} testID={`shop-order-ship-${o.orderNo}`}>
+                            <Text style={styles.shipTitle}>배송 정보</Text>
+                            <Text style={styles.shipText}>{shopOrderTrackingText(o)}</Text>
+                            {o.trackingUrl ? (
+                              <PressableScale
+                                onPress={() => openTracking(o)}
+                                haptic="light"
+                                pressedScale={0.97}
+                                style={styles.shipLinkBtn}
+                                accessibilityRole="link"
+                                accessibilityLabel={`${o.orderNo} 배송 조회 열기`}
+                                testID={`shop-order-track-${o.orderNo}`}>
+                                <Text style={styles.shipLink}>배송 조회</Text>
+                                <Ionicons name="open-outline" size={14} color={colors.limeInk} />
+                              </PressableScale>
+                            ) : (
+                              <Text style={styles.shipHint}>택배사 배송 조회 없이 직접 전달해요.</Text>
+                            )}
+                          </View>
+                        ) : null}
 
                         {o.claim ? (
                           <View style={styles.claimBox} testID="shop-order-claim-box">
@@ -657,6 +810,64 @@ const makeStyles = () =>
       color: colors.ink3,
       marginTop: 4,
     },
+    lookupBox: {
+      borderRadius: radius.xl,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      marginBottom: 12,
+      overflow: 'hidden',
+    },
+    lookupToggle: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      gap: 8,
+    },
+    lookupToggleText: { ...type.chip, fontSize: 14.5, fontWeight: '800', color: colors.ink },
+    lookupBody: { paddingHorizontal: 14, paddingBottom: 14, gap: 8 },
+    lookupNotice: {
+      ...type.small,
+      fontSize: 12.5,
+      fontWeight: '700',
+      color: colors.limeInk,
+      paddingHorizontal: 14,
+      paddingBottom: 12,
+      marginTop: -4,
+    },
+    totalsBox: {
+      marginTop: 6,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      gap: 4,
+    },
+    totalsRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 },
+    totalsLabel: { ...type.sub, fontSize: 13, color: colors.ink2, fontWeight: '600' },
+    totalsLabelStrong: { ...type.chip, fontSize: 13.5, fontWeight: '800', color: colors.ink },
+    totalsValue: { ...type.chip, fontSize: 13.5, fontWeight: '700', color: colors.ink, fontVariant: ['tabular-nums'] },
+    totalsValueStrong: { ...type.chip, fontSize: 15, fontWeight: '900', color: colors.ink, fontVariant: ['tabular-nums'] },
+    totalsDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line2, marginVertical: 3 },
+    shipBox: {
+      marginTop: 6,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      gap: 3,
+    },
+    shipTitle: { ...type.badge, fontSize: 11.5, fontWeight: '800', color: colors.ink3, letterSpacing: 0.3 },
+    shipText: { ...type.chip, fontSize: 14, fontWeight: '800', color: colors.ink },
+    shipHint: { ...type.small, fontSize: 12, color: colors.ink3 },
+    shipLinkBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingVertical: 4 },
+    shipLink: { ...type.chip, fontSize: 13.5, fontWeight: '800', color: colors.limeInk },
     empty: {
       alignItems: 'center',
       paddingTop: 18,

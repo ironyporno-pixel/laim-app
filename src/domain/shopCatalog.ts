@@ -69,6 +69,79 @@ export function shopBankInfoText(info: ShopBankInfo | null | undefined = SHOP_BA
   return `${String(info.bankName).trim()} ${String(info.accountNumber).trim()}${holder ? ` (${holder})` : ''}`;
 }
 
+/* ───────────── 배송비 · 무료배송 기준 (2027-01-02 · 0043) ───────────── */
+
+export interface ShopShippingInfo {
+  /** 기본 배송비(원) — 0 이면 배송비 없음 */
+  shippingFeeKrw: number;
+  /** 이 금액 이상 상품 금액이면 무료배송 — 0 이면 기준 없음 */
+  freeShippingThresholdKrw: number;
+}
+
+/** 서버 GET /api/shop/config 의 shipping 이 없을 때의 기본값 (서버 SHOP_SHIPPING_DEFAULTS 와 같다) */
+export const SHOP_SHIPPING_DEFAULT: ShopShippingInfo = { shippingFeeKrw: 3000, freeShippingThresholdKrw: 100000 };
+
+function moneyIn(v: unknown, fallback: number, max: number): number {
+  if (v === undefined || v === null || v === '') return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  const r = Math.round(n);
+  return r < 0 || r > max ? fallback : r;
+}
+
+/** GET /api/shop/config 의 shipping → 앱 배송비 설정 (망가진 값은 기본값) */
+export function parseShopShipping(raw: unknown): ShopShippingInfo {
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return {
+    shippingFeeKrw: moneyIn(o.shippingFeeKrw, SHOP_SHIPPING_DEFAULT.shippingFeeKrw, 1_000_000),
+    freeShippingThresholdKrw: moneyIn(
+      o.freeShippingThresholdKrw,
+      SHOP_SHIPPING_DEFAULT.freeShippingThresholdKrw,
+      10_000_000,
+    ),
+  };
+}
+
+export interface ShopShippingSummary {
+  /** 상품 금액 합계 */
+  itemsSubtotalKrw: number;
+  /** 배송비 (무료면 0) */
+  shippingFeeKrw: number;
+  /** 총 결제 금액 = 상품 금액 + 배송비 */
+  totalKrw: number;
+  freeShippingThresholdKrw: number;
+  /** 무료배송까지 남은 금액 — 이미 무료거나 기준이 없으면 0 */
+  freeShippingRemainingKrw: number;
+  isFreeShipping: boolean;
+}
+
+/** 상품 금액 → 배송비 · 총 결제 금액 (서버 shopShippingSummary 와 같은 규칙 — 화면 표시용, 최종은 서버가 다시 계산) */
+export function shopShippingSummary(itemsSubtotalKrw: number, shipping?: ShopShippingInfo | null): ShopShippingSummary {
+  const s = parseShopShipping(shipping);
+  const items = Math.max(0, Math.round(Number(itemsSubtotalKrw) || 0));
+  let fee = 0;
+  if (s.shippingFeeKrw > 0 && !(s.freeShippingThresholdKrw > 0 && items >= s.freeShippingThresholdKrw)) fee = s.shippingFeeKrw;
+  const remaining = fee > 0 && s.freeShippingThresholdKrw > 0 ? Math.max(0, s.freeShippingThresholdKrw - items) : 0;
+  return {
+    itemsSubtotalKrw: items,
+    shippingFeeKrw: fee,
+    totalKrw: items + fee,
+    freeShippingThresholdKrw: s.freeShippingThresholdKrw,
+    freeShippingRemainingKrw: remaining,
+    isFreeShipping: fee === 0,
+  };
+}
+
+/** 배송비 안내 한 줄 — 무료면 '무료배송', 남았으면 '무료배송까지 48,000원', 기준 없으면 '' */
+export function shopShippingHint(sum: ShopShippingSummary | null | undefined): string {
+  if (!sum) return '';
+  if (sum.isFreeShipping) return '무료배송';
+  if (sum.freeShippingRemainingKrw > 0) {
+    return `무료배송까지 ${Math.round(sum.freeShippingRemainingKrw).toLocaleString('ko-KR')}원`;
+  }
+  return '';
+}
+
 export interface ShopProductDetail {
   label: string;
   value: string;
@@ -105,6 +178,8 @@ export interface ShopProduct {
   details: ShopProductDetail[];
   /** 선택 그룹(마감·색상·규격…) — 옵션이 없는 상품은 빈 배열 (2027-01-02) */
   options: ShopOptionGroup[];
+  /** 품절 — 목록에 남아 있지만 담기·바로구매·주문 불가 (2027-01-02 · 0043) */
+  isSoldOut: boolean;
 }
 
 export interface ShopCategory {
@@ -216,6 +291,7 @@ function parseProduct(raw: unknown): ShopProduct | null {
     description: text(o.description, 600),
     details: detailsRaw.map(parseDetail).filter((d): d is ShopProductDetail => d !== null),
     options,
+    isSoldOut: o.isSoldOut === true || o.isSoldOut === 1 || o.isSoldOut === '1',
   };
 }
 
