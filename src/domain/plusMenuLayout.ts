@@ -8,7 +8,7 @@
  */
 
 import { DOCK_TAB_NAMES } from './orbDock.ts';
-import type { DockTabName } from './orbDock.ts';
+import type { DockTabName, LaimTabName } from './orbDock.ts';
 
 /** 시트 판과 하단 도크가 함께 쓰는 좌우 여백 */
 export const DOCK_SIDE = 16;
@@ -168,11 +168,17 @@ export function tabFabBottom(safeBottom: number): number {
 }
 
 /**
- * 글쓰기 FAB(WriteFab) — 2026-12-31 오브 퀵 액션으로 통일하며 도크 위 FAB 은 없앴다.
- *  (오른쪽에 떠 있던 FAB 이 오브 메뉴와 겹쳐 보이지 않게 — 구인 등록·구직글 쓰기·새 현장은 오브 메뉴 5줄)
+ * 글쓰기 FAB(WriteFab) — 도크 바로 위 오른쪽에 뜨는 둥근 라임 글쓰기 버튼.
+ *  · 2026-12-31 오브 퀵 액션으로 통일하며 꺼 두었던 것을 2027-01-02 대표님 지시로 다시 켰다:
+ *    "구인구직 커뮤니티 글쓰기 어디있지!??" → "오른쪽아래".
+ *  · 글을 쓰는 두 탭 — 구인구직(jobs) · 커뮤니티(community) — 에만 보인다.
+ *    (커뮤니티는 도크 4탭이 아니라 오브 메뉴로 들어가는 탭이라 탭 이름은 LaimTabName 전체를 받는다)
+ *  · 구인구직 탭: 구인 보드면 구인 글쓰기(/register), 구직 보드면 구직 글쓰기(/seeker)
+ *  · 커뮤니티 탭: 커뮤니티 글쓰기 시트(WriteSheet) — /community?w=nonce
+ *  · 홈·도구·채팅·마이 탭에서는 그리지 않는다.
  */
-export function tabHasWriteFab(_tab: DockTabName): boolean {
-  return false;
+export function tabHasWriteFab(tab: LaimTabName): boolean {
+  return tab === 'jobs' || tab === 'community';
 }
 
 /**

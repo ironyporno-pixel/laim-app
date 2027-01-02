@@ -427,10 +427,12 @@ test('TabBar — 유리 도크 5칸 · 풍선 없음 · 오브 메뉴 · 글쓰�
   assert.ok(tab.includes('height: ORB_METRICS.expandedHeight'));
   assert.ok(!tab.includes('compactHeight'));
   assert.ok(tab.includes('reduceMotion'));
-  // 글쓰기 FAB 은 오브로 통일 — TabBar 에서는 더 이상 그리지 않는다
-  assert.ok(!tab.includes("from './WriteFab'"));
-  assert.ok(!tab.includes('<WriteFab'));
-  assert.ok(!tab.includes('tabHasWriteFab'));
+  // 2027-01-02 대표님 "오른쪽아래" — 글쓰기 FAB 을 구인구직·커뮤니티 탭에 다시 그린다 (오브 메뉴가 열려 있으면 그리지 않는다)
+  assert.ok(tab.includes("import { WriteFab } from './WriteFab';"), 'WriteFab import');
+  assert.ok(tab.includes('<WriteFab'), 'TabBar 가 WriteFab 을 그린다');
+  assert.ok(tab.includes('const showWriteFab = tabHasWriteFab(focusedName);'));
+  assert.ok(tab.includes('{showWriteFab && !menuOpen ? ('), '오브 메뉴 열림 중에는 FAB 을 그리지 않는다');
+  assert.ok(tab.includes('bottom={tabFabBottom(insets.bottom)}'));
   // 배지 숫자 + 미세한 펄스
   assert.ok(tab.includes('ChatBadge'));
   assert.ok(tab.includes('withRepeat'));

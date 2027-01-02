@@ -21,6 +21,7 @@ import { OrbDockButton } from './OrbDockButton';
 import { OrbQuickMenu } from './OrbQuickMenu';
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
+import { WriteFab } from './WriteFab';
 import {
   DOCK_DOT_SLOT_OFFSET,
   DOCK_METRICS,
@@ -35,7 +36,13 @@ import {
   type LaimTabName,
   type OrbQuickKey,
 } from '@/domain/orbDock';
-import { DOCK_SIDE, DOCK_WRAP_PAD_TOP, dockBottomSpace } from '@/domain/plusMenuLayout';
+import {
+  DOCK_SIDE,
+  DOCK_WRAP_PAD_TOP,
+  dockBottomSpace,
+  tabFabBottom,
+  tabHasWriteFab,
+} from '@/domain/plusMenuLayout';
 import { buildDockScrim } from '@/domain/dockScrim';
 import { RAIL_WIDTH } from '@/domain/layout';
 import { useHomeCommandFlow } from '@/hooks/useHomeCommandFlow';
@@ -107,6 +114,9 @@ function ChatBadge({ count, reduceMotion }: { count: number; reduceMotion: boole
  *  · 가운데 오브가 도크 윗선 위로 17pt 솟아 있고(지름 62pt · 도크 정중앙), 누르면 3줄 퀵 액션 메뉴가 아래→위로 올라온다.
  *  · 오브 래퍼(OrbDockButton)는 left:0·right:0 + alignItems:'center' 로 화면 정중앙에 선다 — 예전 left:'50%' 쏠림 없음.
  *  · 오른쪽에 떠 있던 글쓰기 FAB(WriteFab)은 없앴다 — 구인 등록·구직글 쓰기·새 현장은 오브 메뉴로 통일.
+ *    → 2027-01-02 대표님 지시로 되살렸다("구인구직 커뮤니티 글쓰기 어디있지!??" → "오른쪽아래").
+ *    구인구직(jobs)·커뮤니티(community) 탭에서만 도크 바로 위 오른쪽에 뜨고(`tabHasWriteFab`),
+ *    오브 퀵 메뉴가 열려 있을 때는 그리지 않는다(메뉴와 겹침 방지).
  *  · 2027-01-01 대표님 "내려가면서 사이즈 줄어드는것도 불필요" — 스크롤 축소(62→50) 제거.
  *    도크 62 · 오브 62 · 아이콘 18 · 라벨 10 · 배지 14 · 점 4 는 스크롤과 무관하게 항상 이 크기로 고정이다.
  *  · 넓은 화면(≥900 · 태블릿)은 왼쪽 세로 레일 + 같은 오브 메뉴.
@@ -127,6 +137,8 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const { routes } = state;
   const focusedKey = routes[state.index]?.key;
   const focusedName = (routes[state.index]?.name ?? 'home') as LaimTabName;
+  /** 글쓰기 FAB — 구인구직(jobs)·커뮤니티(community) 탭에서만 도크 바로 위 오른쪽에 뜬다 (2027-01-02 대표님 "오른쪽아래") */
+  const showWriteFab = tabHasWriteFab(focusedName);
 
   /** 헤더 알림·마이 오버레이 — 탭을 옮길 때 닫는다 */
   const headerOverlay = useHeaderOverlay();
@@ -344,6 +356,37 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
     }, Platform.OS === 'ios' ? 900 : 450);
   }, [headerOverlay, settingsOpen, flushPendingCommand]);
 
+  /* ── 글쓰기 FAB(WriteFab) 동작 — 구인구직 탭: 구인/구직 글쓰기 · 커뮤니티 탭: 커뮤니티 글쓰기 시트 ── */
+  /** 체험 모드면 로그인(회원가입)부터 — 로그인을 마치면(onDone) 이어서 연다 (오브 메뉴와 같은 규칙) */
+  const openAfterLogin = useCallback(
+    (action: () => void) => {
+      if (mode !== 'live') {
+        pendingActionRef.current = action;
+        setLoginOpen(true);
+        return;
+      }
+      action();
+    },
+    [mode],
+  );
+  /** 구인 글쓰기 — /register */
+  const openRegisterWrite = useCallback(() => {
+    openAfterLogin(() => router.push('/register' as never));
+  }, [openAfterLogin, router]);
+  /** 구직 글쓰기 — /seeker */
+  const openSeekerWrite = useCallback(() => {
+    openAfterLogin(() => router.push('/seeker' as never));
+  }, [openAfterLogin, router]);
+  /** 커뮤니티 글쓰기 — 커뮤니티 탭으로 보내며 w nonce 로 글쓰기 시트(WriteSheet)를 바로 열게 한다 */
+  const openCommunityWrite = useCallback(() => {
+    openAfterLogin(() =>
+      router.navigate({
+        pathname: '/(tabs)/community',
+        params: { w: String(Date.now()) },
+      } as never),
+    );
+  }, [openAfterLogin, router]);
+
   const bottomSpace = dockBottomSpace(insets.bottom);
   /**
    * 도크 뒤 그라데이션 스크림 — 스킨(colors.dockScrim)과 도크 아래 여백에 맞춰 다시 계산한다.
@@ -473,6 +516,18 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
           />
         </View>
       )}
+
+      {/* 도크 바로 위 오른쪽 글쓰기 FAB — 구인구직(구인/구직 글쓰기)·커뮤니티(커뮤니티 글쓰기) 탭에만.
+          오브 퀵 메뉴가 열려 있으면 그리지 않는다 — 메뉴 판·스크림과 겹쳐 보이지 않게 */}
+      {showWriteFab && !menuOpen ? (
+        <WriteFab
+          tabName={focusedName}
+          bottom={tabFabBottom(insets.bottom)}
+          onCommunityWrite={openCommunityWrite}
+          onRegister={openRegisterWrite}
+          onSeeker={openSeekerWrite}
+        />
+      ) : null}
 
       {/* 중앙 오브 퀵 액션 메뉴 (아래에서 위로 3줄) — Modal dismiss 완료(onDismiss) 후에 AI 검색 시트를 연다 */}
       <OrbQuickMenu

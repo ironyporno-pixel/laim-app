@@ -157,12 +157,15 @@ test('커뮤니티·구인구직 글쓰기 플로팅 버튼 — 도크 위로 �
   assert.equal(TAB_FAB_SIZE, 48);
 });
 
-test('글쓰기 FAB 은 없앴다 — 구인 등록·구직글 쓰기·새 현장은 중앙 오브 퀵 액션으로 통일 (2026-12-31)', () => {
+test('글쓰기 FAB — 구인구직(jobs)·커뮤니티(community) 탭에만 오른쪽 아래 (2027-01-02 대표님 "오른쪽아래")', () => {
+  // 도크 4탭 중에서는 구인구직만
   assert.deepEqual(
     DOCK_TAB_NAMES.filter((name) => tabHasWriteFab(name)),
-    [],
+    ['jobs'],
   );
-  for (const name of ['home', 'jobs', 'chats', 'my']) {
+  // 오브 메뉴로 들어가는 커뮤니티 탭에도 있어야 한다
+  assert.equal(tabHasWriteFab('community'), true);
+  for (const name of ['home', 'chats', 'my', 'tools']) {
     assert.equal(tabHasWriteFab(name), false, `${name} 탭에는 글쓰기 FAB 이 없어야 한다`);
   }
 });
