@@ -12,6 +12,8 @@
  *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/shopOrders.test.mjs`.
  */
 
+import { parseShopClaim, type ShopClaimInfo } from './shopClaims.ts';
+
 export const SHOP_ORDERS_KEY = 'laim:shop:orders:v1';
 /** 자재 편집샵 주소 */
 export const SHOP_URL = 'https://laim.co.kr/shop/';
@@ -49,6 +51,13 @@ export interface ShopOrderRecord {
   /** 참고가 합계 (원) */
   subtotalKrw: number;
   items: ShopOrderItem[];
+  /**
+   * 주문 시 입력한 휴대폰 번호 — 기기에만 저장한다(서버 요약에는 없다).
+   * 주문 취소·반품/교환 요청의 본인 확인 칸에 자동으로 채운다.
+   */
+  phone?: string;
+  /** 최신 취소·반품·교환 요청 요약 (GET /api/shop/orders?orderNo= 응답의 claim) — 없으면 null */
+  claim?: ShopClaimInfo | null;
 }
 
 export function isShopOrderNo(v: unknown): v is string {
@@ -78,7 +87,7 @@ export function shopOrderFromApi(raw: unknown): ShopOrderRecord | null {
       : { brand: str(i.brand, 40), name: str(i.name, 120), qty: int(i.qty) };
   }).filter((i) => i.name.length > 0 && i.qty > 0);
   const itemCount = int(o.itemCount) || items.reduce((s, i) => s + i.qty, 0);
-  return {
+  const rec: ShopOrderRecord = {
     orderNo,
     createdAt: int(o.createdAt) || Date.now(),
     status: str(o.status, 24) || 'requested',
@@ -87,7 +96,12 @@ export function shopOrderFromApi(raw: unknown): ShopOrderRecord | null {
     lineCount: int(o.lineCount) || items.length,
     subtotalKrw: int(o.subtotalKrw),
     items,
+    claim: parseShopClaim(o.claim),
   };
+  // 휴대폰 번호는 기기 기록에만 있다(서버 요약에는 없다) — 있을 때만 싣는다
+  const phone = str(o.phone, 24).replace(/[^0-9+\-\s]/g, '');
+  if (phone) rec.phone = phone;
+  return rec;
 }
 
 /** POST /api/shop/orders 응답 { orderNo, createdAt, status, statusLabel, summary } → 앱 기록 */
@@ -143,10 +157,14 @@ export function serializeShopOrders(list: ShopOrderRecord[]): string {
   return JSON.stringify(list.slice(0, SHOP_MAX_RECORDS));
 }
 
-/** 새 기록을 맨 앞에 넣거나(같은 주문번호면 교체) 최신순으로 정리 */
+/** 새 기록을 맨 앞에 넣거나(같은 주문번호면 교체) 최신순으로 정리 · 기기에만 있는 휴대폰 번호는 서버 응답에 없어도 지킨다 */
 export function upsertShopOrder(list: ShopOrderRecord[], rec: ShopOrderRecord): ShopOrderRecord[] {
+  const prev = (list || []).find((o) => o && o.orderNo === rec.orderNo);
+  const merged: ShopOrderRecord = { ...rec };
+  if (!merged.phone && prev?.phone) merged.phone = prev.phone;
+  if (merged.claim === undefined) merged.claim = prev?.claim ?? null;
   const rest = (list || []).filter((o) => o && o.orderNo !== rec.orderNo);
-  return [rec, ...rest].sort((a, b) => b.createdAt - a.createdAt).slice(0, SHOP_MAX_RECORDS);
+  return [merged, ...rest].sort((a, b) => b.createdAt - a.createdAt).slice(0, SHOP_MAX_RECORDS);
 }
 
 /** 금액 표기 — '12,000원' (2027-01-02 대표님 지시: 자릿수 콤마 + 원, 화면마다 같은 표기) */

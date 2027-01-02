@@ -1,12 +1,21 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type TextInputProps } from 'react-native';
+import {
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+  type KeyboardTypeOptions,
+  type TextInputProps,
+} from 'react-native';
 
 import { ApiClientError, apiCreateShopOrder } from '@/api/client';
 import { BottomSheet } from './BottomSheet';
 import { GhostButton, PrimaryButton } from './Buttons';
 import { PressableScale } from './PressableScale';
 import { ShopPhoto } from './ShopPhoto';
+import { ShopPostcodeView } from './ShopPostcodeView';
 import {
   SHOP_FORM_LIMITS,
   SHOP_MAX_QTY,
@@ -44,8 +53,24 @@ import {
   wonText,
   type ShopOrderRecord,
 } from '@/domain/shopOrders';
+import {
+  SHOP_ADDRESS_LIMITS,
+  composeShopAddress,
+  defaultShopAddress,
+  shopAddressDraftFromForm,
+  shopAddressLine,
+  type ShopAddress,
+} from '@/domain/shopAddress';
+import type { ShopPostcodeResult } from '@/domain/shopPostcode';
+import { shopPhoneDigits } from '@/domain/shopCart';
 import { clearShopCart, removeShopCartItem, setShopCartQty } from '@/store/ShopCartStore';
-import { saveShopOrder } from '@/utils/shop';
+import {
+  deleteShopAddress,
+  loadShopAddresses,
+  makeDefaultShopAddress,
+  saveShopAddress,
+  saveShopOrder,
+} from '@/utils/shop';
 import { colors, radius, type, useThemeVersion, useThemedStyles } from '@/theme/tokens';
 
 export interface ShopCartSheetProps {
@@ -77,14 +102,19 @@ export interface ShopCartSheetProps {
   notify: (text: string) => void;
 }
 
-type CartView = 'cart' | 'form' | 'done';
+type CartView = 'cart' | 'form' | 'postcode' | 'done';
 
 /**
  * 자재 편집샵 장바구니 + 주문/견적 요청 바텀 시트 (2027-01-02 — 앱 안 네이티브 /shop)
  *
- *  · 세 화면을 한 시트 안에서 바꾼다: `cart`(담은 목록 · 수량 조절 · 삭제 · 참고가 합계) →
- *    `form`(이름·휴대폰 필수, 이메일·업체명·현장 주소·메모 선택 · 결제 방법: 계좌이체만 선택, 카드·간편결제는 준비 중) →
+ *  · 네 화면을 한 시트 안에서 바꾼다: `cart`(담은 목록 · 수량 조절 · 삭제 · 참고가 합계) →
+ *    `form`(이름·휴대폰 필수, 이메일·업체명·배송지 주소·메모 선택 · 결제 방법: 계좌이체만 선택, 카드·간편결제는 준비 중) →
+ *    `postcode`(다음 우편번호 주소 검색 — 시트 안 화면 전환 · WebView/iframe) →
  *    `done`(주문번호 LM-… · 내 주문에 자동 저장 · 「내 주문 보기」 / 「계속 둘러보기」)
+ *  · 배송지(2027-01-02): 저장 배송지(`laim:shop:addresses:v1`)를 불러와 기본 배송지를 자동으로 채우고,
+ *    주소 검색으로 고른 주소 + 상세 주소를 합쳐 기존 `siteAddress` 필드(`[우편번호] 도로명주소 상세주소`)로 보낸다.
+ *    주문 폼에서 「다음에도 쓰기」를 체크하면 접수할 때 그 배송지를 기기에 저장한다.
+ *  · 바로구매(directLine) 폼 안에서도 수량을 - / + 로 바꿀 수 있다(장바구니는 건드리지 않는다).
  *  · 접수에 성공하면 기기 AsyncStorage(`laim:shop:orders:v1`)에 즉시 저장하고 장바구니를 비운다.
  *    단, `directLine`(바로구매)으로 연 주문은 기존 장바구니를 비우지 않는다.
  *  · 가격은 모두 참고가(예시) · 카드 결제 없음 — 계좌이체(무통장 입금)는 요청 접수 후 계좌를 안내한다.
@@ -116,24 +146,84 @@ export function ShopCartSheet({
   const [depositor, setDepositor] = useState('');
   const [lastPay, setLastPay] = useState<{ method: ShopPayMethod; depositor: string } | null>(null);
   const wasOpen = useRef(false);
+  const { height: winH } = useWindowDimensions();
+
+  /* ── 저장 배송지 · 주소 검색 (2027-01-02) ── */
+  const [addresses, setAddresses] = useState<ShopAddress[]>([]);
+  /** 지금 폼이 채워진 저장 배송지 id — 없으면 새 주소 */
+  const [savedAddressId, setSavedAddressId] = useState<string | null>(null);
+  const [postcode, setPostcode] = useState('');
+  const [addressBase, setAddressBase] = useState('');
+  const [addressDetail, setAddressDetail] = useState('');
+  /** 주소 검색 대신 직접 입력 — 검색을 못 할 때(네트워크 등)의 길 */
+  const [manualAddress, setManualAddress] = useState(false);
+  /** 「다음에도 쓰기」 — 주문 접수 때 이 배송지를 기기에 저장 */
+  const [saveAddress, setSaveAddress] = useState(false);
+  const [addressLabel, setAddressLabel] = useState('');
+  const [postcodeError, setPostcodeError] = useState('');
+  const [postcodeKey, setPostcodeKey] = useState(0);
+  /** 바로구매 단건 폼 안 수량 (장바구니는 건드리지 않는다) */
+  const [directQty, setDirectQty] = useState(1);
+  const selectedSaved = savedAddressId ? addresses.find((a) => a.id === savedAddressId) ?? null : null;
+  const postcodeHeight = Math.max(360, Math.min(560, winH * 0.6));
 
   // 시트를 새로 열면 장바구니부터 — 다만 바로구매(directLine)면 곧장 주문/견적 요청 폼으로
   // (접수 완료 화면은 닫는 순간 끝난다)
   useEffect(() => {
     if (visible && !wasOpen.current) {
+      wasOpen.current = visible;
       setView(directLine ? 'form' : 'cart');
       setErrors({});
       setFormError('');
       setSubmitting(false);
+      setPostcodeError('');
+      setManualAddress(false);
+      setSaveAddress(false);
+      setAddressLabel('');
+      setSavedAddressId(null);
+      setDirectQty(directLine?.qty ?? 1);
+      setForm(SHOP_ORDER_FORM_EMPTY);
+      setPostcode('');
+      setAddressBase('');
+      setAddressDetail('');
+      // 저장 배송지 불러오기 — 기본 배송지가 있으면 이름·연락처·주소를 자동으로 채운다
+      let alive = true;
+      loadShopAddresses()
+        .then((list) => {
+          if (!alive) return;
+          setAddresses(list);
+          const def = defaultShopAddress(list);
+          if (def) {
+            setSavedAddressId(def.id);
+            setAddressLabel(def.label || '');
+            setPostcode(def.postcode || '');
+            setAddressBase(def.address || '');
+            setAddressDetail(def.detail || '');
+            setForm((f) => ({
+              ...f,
+              customerName: def.recipient || f.customerName,
+              phone: def.phone || f.phone,
+              siteAddress: shopAddressLine(def),
+            }));
+          }
+        })
+        .catch(() => {});
+      return () => {
+        alive = false;
+      };
     }
     wasOpen.current = visible;
+    return undefined;
   }, [visible, directLine]);
 
   const direct = !!directLine;
-  /** 이번 주문의 품목 — 바로구매면 누른 한 품목만, 장바구니면 담아 둔 전체 */
+  /** 이번 주문의 품목 — 바로구매면 누른 한 품목만(폼 안 수량 directQty 반영), 장바구니면 담아 둔 전체 */
   const orderLines = useMemo<ShopCartLine[]>(
-    () => (directLine ? [directLine] : lines),
-    [directLine, lines],
+    () =>
+      directLine
+        ? [{ ...directLine, qty: Math.max(1, Math.min(SHOP_MAX_QTY, Math.floor(Number(directQty) || 1))) }]
+        : lines,
+    [directLine, directQty, lines],
   );
   const count = cartCount(orderLines);
   const lineCount = cartLineCount(orderLines);
@@ -190,11 +280,37 @@ export function ShopCartSheet({
       // 결제 방법(계좌이체)은 새 필드 없이 메모 끝에 표식으로 붙여 보낸다 — 서버 스키마 그대로
       const payment = payOn ? { method: payMethod, depositorName: depositor } : null;
       const res = await apiCreateShopOrder(shopOrderPayload(orderLines, checked.value, payment));
-      const rec = shopOrderFromSubmitResponse(res);
-      if (!rec) {
+      const baseRec = shopOrderFromSubmitResponse(res);
+      if (!baseRec) {
         throw new ApiClientError(0, 'bad_response', '접수 결과를 확인하지 못했어요. 잠시 후 내 주문에서 확인해 주세요.');
       }
+      // 휴대폰 번호는 기기 기록에만 남긴다 — 「내 주문」의 주문 취소·반품/교환 요청에서 본인 확인에 쓴다
+      const rec = { ...baseRec, phone: shopPhoneDigits(checked.value.phone), claim: null };
       await saveShopOrder(rec);
+      // 「다음에도 쓰기」 — 이 배송지를 기기에 저장(고른 저장 배송지가 있으면 그 항목을 갱신)
+      if (saveAddress) {
+        const draft = shopAddressDraftFromForm({
+          label: addressLabel,
+          customerName: checked.value.customerName,
+          phone: checked.value.phone,
+          postcode,
+          address: addressBase,
+          detail: addressDetail,
+          siteAddress: checked.value.siteAddress,
+        });
+        if (draft.address || draft.detail) {
+          const prev = savedAddressId ? addresses.find((a) => a.id === savedAddressId) : null;
+          try {
+            const nextList = await saveShopAddress({
+              ...draft,
+              ...(prev ? { id: prev.id, isDefault: prev.isDefault } : {}),
+            });
+            setAddresses(nextList);
+          } catch {
+            /* 배송지 저장 실패는 주문 접수를 막지 않는다 */
+          }
+        }
+      }
       // 바로구매는 이번 한 품목만의 주문 — 기존 장바구니는 그대로 둔다
       if (!direct) clearShopCart();
       setLastOrder(rec);
@@ -220,17 +336,95 @@ export function ShopCartSheet({
     }
   };
 
-  const title = view === 'done' ? '접수 완료' : view === 'form' ? '주문 · 견적 요청' : '장바구니';
+  /* ── 저장 배송지 · 주소 검색 도우미 ── */
+  const clearAddressErrors = () => {
+    setErrors((e) => {
+      if (!e.customerName && !e.phone && !e.siteAddress) return e;
+      const next = { ...e };
+      delete next.customerName;
+      delete next.phone;
+      delete next.siteAddress;
+      return next;
+    });
+  };
+
+  /** 저장 배송지 하나를 폼에 채운다 (선택) */
+  const applySavedAddress = (a: ShopAddress) => {
+    setSavedAddressId(a.id);
+    setManualAddress(false);
+    setPostcode(a.postcode || '');
+    setAddressBase(a.address || '');
+    setAddressDetail(a.detail || '');
+    setAddressLabel(a.label || '');
+    setForm((f) => ({
+      ...f,
+      customerName: a.recipient || f.customerName,
+      phone: a.phone || f.phone,
+      siteAddress: shopAddressLine(a),
+    }));
+    clearAddressErrors();
+  };
+
+  const openPostcode = useCallback(() => {
+    setPostcodeError('');
+    setPostcodeKey((k) => k + 1);
+    setView('postcode');
+  }, []);
+
+  /** 주소 검색에서 주소를 골랐다 — 주소 칸에 채우고 주문서로 돌아간다 */
+  const onPostcodeSelect = useCallback((r: ShopPostcodeResult) => {
+    setPostcode(r.postcode);
+    setAddressBase(r.address);
+    setAddressDetail('');
+    setSavedAddressId(null);
+    setManualAddress(false);
+    setPostcodeError('');
+    setForm((f) => ({ ...f, siteAddress: composeShopAddress(r.postcode, r.address, '') }));
+    setErrors((e) => {
+      if (!e.siteAddress) return e;
+      const n = { ...e };
+      delete n.siteAddress;
+      return n;
+    });
+    setView('form');
+  }, []);
+
+  const onPostcodeError = useCallback(() => {
+    setPostcodeError('주소 검색을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
+  }, []);
+
+  /** 상세 주소가 바뀌면 기존 siteAddress 에 합쳐 다시 만든다 */
+  const onDetailChange = (v: string) => {
+    setAddressDetail(v);
+    setField('siteAddress', composeShopAddress(postcode, addressBase, v));
+  };
+
+  const onMakeDefault = async (id: string) => {
+    const next = await makeDefaultShopAddress(id);
+    setAddresses(next);
+    notify('기본 배송지로 지정했어요');
+  };
+
+  const onDeleteSaved = async (id: string) => {
+    const next = await deleteShopAddress(id);
+    setAddresses(next);
+    if (savedAddressId === id) setSavedAddressId(null);
+    notify('배송지를 삭제했어요');
+  };
+
+  const title = view === 'done' ? '접수 완료' : view === 'postcode' ? '주소 검색' : view === 'form' ? '주문 · 견적 요청' : '장바구니';
   const subtitle =
     view === 'done'
       ? '내 주문에 저장했어요'
-      : view === 'form'
-        ? direct
-          ? '바로구매 · 연락처와 현장 정보를 남겨 주세요'
-          : '연락처와 현장 정보를 남겨 주세요'
-        : lineCount > 0
-          ? `수량 ${count}개 · 합계 ${wonText(subtotal)}`
-          : '담은 자재가 없어요';
+      : view === 'postcode'
+        ? '도로명 · 지번 주소를 검색해 주세요'
+        : view === 'form'
+          ? direct
+            ? '바로구매 · 연락처와 배송지를 남겨 주세요'
+            : '연락처와 배송지를 남겨 주세요'
+          : lineCount > 0
+            ? `수량 ${count}개 · 합계 ${wonText(subtotal)}`
+            : '담은 자재가 없어요';
 
   const footer =
     view === 'cart' && lineCount > 0 ? (
@@ -249,7 +443,15 @@ export function ShopCartSheet({
     ) : null;
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} onDismiss={onDismiss} title={title} subtitle={subtitle} showClose footer={footer}>
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      onDismiss={onDismiss}
+      title={title}
+      subtitle={subtitle}
+      showClose
+      footer={footer}
+      scrollEnabled={view !== 'postcode'}>
       {view === 'cart' ? (
         lineCount === 0 ? (
           <View style={styles.empty}>
@@ -350,6 +552,39 @@ export function ShopCartSheet({
             </Text>
           </>
         )
+      ) : view === 'postcode' ? (
+        <View style={styles.pcWrap} testID="shop-postcode-view">
+          <GhostButton
+            label="주문서로 돌아가기"
+            icon="chevron-back"
+            small
+            onPress={() => setView('form')}
+            style={styles.backBtn}
+          />
+          {postcodeError ? (
+            <View style={styles.errBox}>
+              <Text style={styles.errText}>{postcodeError}</Text>
+              <PressableScale
+                onPress={() => {
+                  setPostcodeError('');
+                  setPostcodeKey((k) => k + 1);
+                }}
+                haptic="light"
+                style={styles.pcRetry}
+                accessibilityRole="button"
+                accessibilityLabel="주소 검색 다시 불러오기">
+                <Text style={styles.pcRetryText}>다시 불러오기</Text>
+              </PressableScale>
+            </View>
+          ) : null}
+          <ShopPostcodeView
+            key={postcodeKey}
+            height={postcodeHeight}
+            onSelect={onPostcodeSelect}
+            onError={onPostcodeError}
+          />
+          <Text style={styles.footNote}>주소를 고르면 주문서로 돌아와요.</Text>
+        </View>
       ) : view === 'form' ? (
         <>
           <GhostButton
@@ -372,16 +607,68 @@ export function ShopCartSheet({
                 {lineCount}종 · 수량 {count}개
               </Text>
             </View>
-            {details.slice(0, 3).map(({ line, key, product }) => {
-              const opt = product ? shopOptionText(product, line.options) : '';
-              return (
-                <Text key={key} style={styles.sumItem} numberOfLines={2}>
-                  {product ? `${product.name} × ${line.qty}` : `${line.sku} × ${line.qty}`}
-                  {opt ? `\n${opt}` : ''}
-                </Text>
-              );
-            })}
-            {details.length > 3 ? <Text style={styles.sumItem}>외 {details.length - 3}종</Text> : null}
+            {direct && details[0] ? (
+              (() => {
+                const d = details[0];
+                const opt = d.product ? shopOptionText(d.product, d.line.options) : '';
+                const up = d.product ? shopUnitPrice(d.product, d.line.options) : 0;
+                const qty = orderLines[0]?.qty ?? directQty;
+                return (
+                  <View style={styles.directItem} testID="shop-direct-item">
+                    <Text style={styles.directItemName} numberOfLines={2}>
+                      {d.product?.name || d.line.sku}
+                    </Text>
+                    {opt ? <Text style={styles.sumItem}>{opt}</Text> : null}
+                    <View style={styles.directFoot}>
+                      <View style={styles.stepSmall} testID="shop-direct-qty">
+                        <PressableScale
+                          onPress={() => setDirectQty((q) => Math.max(1, q - 1))}
+                          disabled={qty <= 1}
+                          haptic="light"
+                          pressedScale={0.9}
+                          style={styles.stepSmallBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="바로구매 수량 줄이기">
+                          <Ionicons name="remove" size={15} color={qty <= 1 ? colors.ink4 : colors.ink2} />
+                        </PressableScale>
+                        <Text style={styles.stepSmallQty} testID="shop-direct-qty-value">
+                          {qty}
+                        </Text>
+                        <PressableScale
+                          onPress={() => setDirectQty((q) => Math.min(SHOP_MAX_QTY, q + 1))}
+                          disabled={qty >= SHOP_MAX_QTY}
+                          haptic="light"
+                          pressedScale={0.9}
+                          style={styles.stepSmallBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="바로구매 수량 늘리기">
+                          <Ionicons name="add" size={15} color={qty >= SHOP_MAX_QTY ? colors.ink4 : colors.ink2} />
+                        </PressableScale>
+                      </View>
+                      <View style={styles.spacer} />
+                      {d.product ? (
+                        <Text style={styles.itemSum} testID="shop-direct-sum">
+                          {wonText(up * qty)}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                );
+              })()
+            ) : (
+              <>
+                {details.slice(0, 3).map(({ line, key, product }) => {
+                  const opt = product ? shopOptionText(product, line.options) : '';
+                  return (
+                    <Text key={key} style={styles.sumItem} numberOfLines={2}>
+                      {product ? `${product.name} × ${line.qty}` : `${line.sku} × ${line.qty}`}
+                      {opt ? `\n${opt}` : ''}
+                    </Text>
+                  );
+                })}
+                {details.length > 3 ? <Text style={styles.sumItem}>외 {details.length - 3}종</Text> : null}
+              </>
+            )}
             <View style={styles.sumDivider} />
             <View style={styles.sumRow}>
               <Text style={styles.sumLabel}>합계</Text>
@@ -467,6 +754,70 @@ export function ShopCartSheet({
             </Text>
           </View>
 
+          {/* 저장 배송지 — 사무실 · 충인동 현장 등 (기기 저장 · laim:shop:addresses:v1) */}
+          {addresses.length > 0 ? (
+            <View style={styles.addrBox} testID="shop-saved-addresses">
+              <Text style={styles.addrBoxTitle}>저장 배송지</Text>
+              {addresses.map((a) => {
+                const on = savedAddressId === a.id;
+                return (
+                  <PressableScale
+                    key={a.id}
+                    onPress={() => applySavedAddress(a)}
+                    haptic="selection"
+                    pressedScale={0.985}
+                    style={[styles.addrOpt, on && styles.addrOptOn]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on, checked: on }}
+                    aria-checked={on}
+                    accessibilityLabel={`저장 배송지 ${a.label}, ${a.recipient}, ${shopAddressLine(a)}`}>
+                    <View style={[styles.radio, on && styles.radioOn]}>
+                      {on ? <View style={styles.radioDot} /> : null}
+                    </View>
+                    <View style={styles.addrOptBody}>
+                      <View style={styles.addrOptTop}>
+                        <Text style={styles.addrOptLabel} numberOfLines={1}>
+                          {a.label}
+                        </Text>
+                        {a.isDefault ? <Text style={styles.addrDefTag}>기본</Text> : null}
+                      </View>
+                      <Text style={styles.addrOptSub} numberOfLines={1}>
+                        {[a.recipient, a.phone].filter(Boolean).join(' · ')}
+                      </Text>
+                      <Text style={styles.addrOptLine} numberOfLines={2}>
+                        {shopAddressLine(a)}
+                      </Text>
+                    </View>
+                  </PressableScale>
+                );
+              })}
+              {selectedSaved ? (
+                <View style={styles.addrActs}>
+                  {!selectedSaved.isDefault ? (
+                    <PressableScale
+                      onPress={() => void onMakeDefault(selectedSaved.id)}
+                      haptic="light"
+                      hitSlop={6}
+                      style={styles.addrAct}
+                      accessibilityRole="button"
+                      accessibilityLabel="이 배송지를 기본 배송지로 지정">
+                      <Text style={styles.addrActText}>기본 배송지로</Text>
+                    </PressableScale>
+                  ) : null}
+                  <PressableScale
+                    onPress={() => void onDeleteSaved(selectedSaved.id)}
+                    haptic="light"
+                    hitSlop={6}
+                    style={styles.addrAct}
+                    accessibilityRole="button"
+                    accessibilityLabel="이 배송지 삭제">
+                    <Text style={styles.addrActDanger}>이 배송지 삭제</Text>
+                  </PressableScale>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
           <Field
             label="이름"
             required
@@ -509,16 +860,131 @@ export function ShopCartSheet({
             autoCapitalize="words"
             textContentType="organizationName"
           />
-          <Field
-            label="현장 주소"
-            value={form.siteAddress}
-            onChangeText={(v) => setField('siteAddress', v)}
-            placeholder="시공 현장 주소"
-            error={errors.siteAddress}
-            maxLength={SHOP_FORM_LIMITS.addressMax}
-            autoCapitalize="words"
-            textContentType="fullStreetAddress"
-          />
+          {/* 배송지 주소 — 주소 검색(다음 우편번호) + 상세 주소, 검색이 안 되면 직접 입력 */}
+          <View style={styles.field} testID="shop-address-block">
+            <View style={styles.fieldHead}>
+              <Text style={styles.fieldLabel}>배송지 주소</Text>
+              <Text style={styles.fieldOpt}>선택</Text>
+            </View>
+            {manualAddress ? (
+              <>
+                <TextInput
+                  value={form.siteAddress}
+                  onChangeText={(v) => setField('siteAddress', v)}
+                  placeholder="배송지 주소를 직접 입력해 주세요"
+                  placeholderTextColor={colors.ink4}
+                  style={[styles.input, !!errors.siteAddress && styles.inputErr]}
+                  maxLength={SHOP_FORM_LIMITS.addressMax}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  textContentType="fullStreetAddress"
+                  accessibilityLabel="배송지 주소 직접 입력"
+                  testID="shop-address-manual"
+                />
+                <PressableScale
+                  onPress={() => {
+                    setManualAddress(false);
+                    setField('siteAddress', composeShopAddress(postcode, addressBase, addressDetail));
+                  }}
+                  haptic="light"
+                  hitSlop={6}
+                  style={styles.addrLinkBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="주소 검색으로 찾기">
+                  <Text style={styles.addrLink}>주소 검색으로 찾기</Text>
+                </PressableScale>
+              </>
+            ) : (
+              <>
+                <PressableScale
+                  onPress={openPostcode}
+                  haptic="light"
+                  pressedScale={0.985}
+                  style={styles.addrSearchRow}
+                  testID="shop-address-search"
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    addressBase
+                      ? `주소 다시 검색, 지금 주소 ${shopAddressLine({ postcode, address: addressBase, detail: '' })}`
+                      : '주소 검색'
+                  }>
+                  <Ionicons name="search-outline" size={16} color={colors.limeInk} />
+                  <Text
+                    style={[styles.addrSearchText, !addressBase && styles.addrSearchPlaceholder]}
+                    numberOfLines={1}
+                    testID="shop-address-base">
+                    {addressBase ? shopAddressLine({ postcode, address: addressBase, detail: '' }) : '주소 검색'}
+                  </Text>
+                  <Text style={styles.addrSearchBtn}>찾기</Text>
+                </PressableScale>
+                <TextInput
+                  value={addressDetail}
+                  onChangeText={onDetailChange}
+                  placeholder="상세 주소 (동 · 호수 · 층)"
+                  placeholderTextColor={colors.ink4}
+                  style={[styles.input, !!errors.siteAddress && styles.inputErr]}
+                  maxLength={SHOP_ADDRESS_LIMITS.detailMax}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  textContentType="streetAddressLine2"
+                  accessibilityLabel="상세 주소"
+                  testID="shop-address-detail"
+                />
+                {errors.siteAddress ? <Text style={styles.fieldError}>{errors.siteAddress}</Text> : null}
+                <PressableScale
+                  onPress={() => {
+                    setManualAddress(true);
+                    setField('siteAddress', composeShopAddress(postcode, addressBase, addressDetail));
+                  }}
+                  haptic="light"
+                  hitSlop={6}
+                  style={styles.addrLinkBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="주소 검색이 안 되면 직접 입력">
+                  <Text style={styles.addrLink}>주소 검색이 안 되면 직접 입력</Text>
+                </PressableScale>
+              </>
+            )}
+          </View>
+
+          {/* 다음에도 쓰기 — 주문 접수 때 이 배송지를 기기에 저장 */}
+          <PressableScale
+            onPress={() => setSaveAddress((v) => !v)}
+            haptic="selection"
+            pressedScale={0.985}
+            style={styles.saveRow}
+            testID="shop-address-save-toggle"
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: saveAddress }}
+            aria-checked={saveAddress}
+            accessibilityLabel="다음에도 쓰기, 이 배송지를 저장">
+            <View style={[styles.check, saveAddress && styles.checkOn]}>
+              {saveAddress ? <Ionicons name="checkmark" size={14} color={colors.onLime} /> : null}
+            </View>
+            <Text style={styles.saveRowText}>다음에도 쓰기</Text>
+            <Text style={styles.saveRowSub}>이 배송지를 기기에 저장해요</Text>
+          </PressableScale>
+          {saveAddress ? (
+            <View style={styles.field}>
+              <View style={styles.fieldHead}>
+                <Text style={styles.fieldLabel}>배송지 별칭</Text>
+                <Text style={styles.fieldOpt}>선택</Text>
+              </View>
+              <TextInput
+                value={addressLabel}
+                onChangeText={setAddressLabel}
+                placeholder="사무실 · 충인동 현장"
+                placeholderTextColor={colors.ink4}
+                style={styles.input}
+                maxLength={SHOP_ADDRESS_LIMITS.labelMax}
+                autoCapitalize="words"
+                autoCorrect={false}
+                accessibilityLabel="배송지 별칭"
+                testID="shop-address-label"
+              />
+            </View>
+          ) : null}
+
           <Field
             label="요청 메모"
             value={form.memo}
@@ -825,6 +1291,90 @@ const makeStyles = () =>
       paddingVertical: 10,
     },
     errText: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.danger, fontWeight: '700' },
+
+    /* ── 저장 배송지 · 주소 검색 · 바로구매 수량 (2027-01-02) ── */
+    addrBox: {
+      gap: 8,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+      padding: 12,
+    },
+    addrBoxTitle: { ...type.chip, fontSize: 14, lineHeight: 19, color: colors.ink, fontWeight: '800' },
+    addrOpt: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.line2,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    addrOptOn: { backgroundColor: colors.limeDim, borderColor: colors.limeLine },
+    addrOptBody: { flex: 1, minWidth: 0, gap: 2 },
+    addrOptTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    addrOptLabel: { ...type.chip, fontSize: 14.5, lineHeight: 19, color: colors.ink, fontWeight: '800', flexShrink: 1 },
+    addrDefTag: { ...type.badge, fontSize: 11.5, lineHeight: 15, color: colors.limeInk, fontWeight: '800' },
+    addrOptSub: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.ink2, fontWeight: '700' },
+    addrOptLine: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.ink3 },
+    addrActs: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 2, paddingTop: 2 },
+    addrAct: { minHeight: 28, justifyContent: 'center' },
+    addrActText: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.limeInk, fontWeight: '800' },
+    addrActDanger: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.danger, fontWeight: '700' },
+
+    addrSearchRow: {
+      minHeight: 48,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.line2,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+    },
+    addrSearchText: { ...type.chip, flex: 1, minWidth: 0, fontSize: 14.5, lineHeight: 19, color: colors.ink, fontWeight: '700' },
+    addrSearchPlaceholder: { color: colors.ink4, fontWeight: '600' },
+    addrSearchBtn: { ...type.chip, fontSize: 13.5, lineHeight: 18, color: colors.limeInk, fontWeight: '800' },
+    addrLinkBtn: { alignSelf: 'flex-start', minHeight: 26, justifyContent: 'center' },
+    addrLink: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.limeInk, fontWeight: '700' },
+
+    saveRow: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 40, paddingHorizontal: 2 },
+    check: {
+      width: 22,
+      height: 22,
+      borderRadius: 7,
+      borderWidth: 2,
+      borderColor: colors.ink3,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    saveRowText: { ...type.chip, fontSize: 14, lineHeight: 19, color: colors.ink, fontWeight: '800' },
+    saveRowSub: { ...type.small, fontSize: 12, lineHeight: 17, color: colors.ink3, flexShrink: 1 },
+
+    directItem: { gap: 4 },
+    directItemName: { ...type.chip, fontSize: 14.5, lineHeight: 19, color: colors.ink, fontWeight: '800' },
+    directFoot: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 },
+
+    pcWrap: { gap: 10 },
+    pcRetry: {
+      alignSelf: 'flex-start',
+      marginTop: 8,
+      minHeight: 34,
+      paddingHorizontal: 14,
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.cardAccent,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    pcRetryText: { ...type.chip, fontSize: 13, lineHeight: 18, color: colors.limeInk, fontWeight: '800' },
 
     done: { alignItems: 'center', gap: 12, paddingTop: 6, paddingBottom: 4 },
     doneIcon: {

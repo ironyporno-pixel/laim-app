@@ -52,6 +52,8 @@ interface BottomSheetProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   scrollable?: boolean;
+  /** 본문 스크롤 허용 (기본 true) — 안에 WebView(주소 검색)를 넣을 때 바깥 스크롤이 터치를 가로채지 않게 false 로 */
+  scrollEnabled?: boolean;
   /** 값이 바뀌면 시트 본문을 맨 아래로 스크롤한다 (키보드에 가린 입력칸 보여 주기) */
   scrollToEndKey?: number;
   /** 스크롤 본문 맨 아래에 더 주는 여유(px) — 고정된 footer 버튼 바로 위에서 마지막 입력칸이 가려 보이지 않게 */
@@ -109,6 +111,7 @@ export function BottomSheet({
   children,
   footer,
   scrollable = true,
+  scrollEnabled = true,
   scrollToEndKey,
   bodyBottomInset = 0,
   floating = false,
@@ -457,6 +460,7 @@ export function BottomSheet({
           <ScrollView
             ref={scrollRef}
             style={styles.scroll}
+            scrollEnabled={scrollEnabled}
             contentContainerStyle={[
               styles.body,
               glass && styles.bodyGlass,

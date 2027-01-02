@@ -451,6 +451,47 @@ export function apiCreateShopOrder(input: ShopOrderSubmitBody): Promise<ShopOrde
   return request<ShopOrderSubmitResponse>('/shop/orders', { method: 'POST', body: input, timeoutMs: 15000 });
 }
 
+/**
+ * POST /api/shop/orders/:orderNo/cancel — 입금 전(접수·확인·입금 대기) 주문을 고객이 직접 취소한다 (2027-01-02 · 0042)
+ *  · 휴대폰 번호(전체 또는 뒷자리 4자리)로 본인 확인. 입금 확인·발주 이후면 409 cancel_not_allowed.
+ *  · 성공: { ok:true, order:{ orderNo, status:'cancelled', statusLabel, statusUpdatedAt } }
+ */
+export interface ShopCancelResponse {
+  ok: true;
+  order?: unknown;
+  claim?: unknown;
+}
+
+export function apiCancelShopOrder(orderNo: string, input: { phone: string; reason?: string }): Promise<ShopCancelResponse> {
+  return request<ShopCancelResponse>(`/shop/orders/${encodeURIComponent(orderNo)}/cancel`, {
+    method: 'POST',
+    body: input,
+    timeoutMs: 12000,
+  });
+}
+
+/**
+ * POST /api/shop/orders/:orderNo/claims — 취소 요청(입금 후) · 반품 · 교환 접수 (2027-01-02 · 0042)
+ *  · kind: 'cancel' | 'return' | 'exchange' · reason: 사유 목록 중 하나 · detail?: 500자 · phone
+ *  · 성공 201: { ok:true, claim:{ id, kind, kindLabel, status, statusLabel, reason, createdAt }, order:{…} }
+ */
+export interface ShopClaimResponse {
+  ok: true;
+  claim?: unknown;
+  order?: unknown;
+}
+
+export function apiCreateShopClaim(
+  orderNo: string,
+  input: { kind: 'cancel' | 'return' | 'exchange'; reason: string; detail?: string; phone: string },
+): Promise<ShopClaimResponse> {
+  return request<ShopClaimResponse>(`/shop/orders/${encodeURIComponent(orderNo)}/claims`, {
+    method: 'POST',
+    body: input,
+    timeoutMs: 12000,
+  });
+}
+
 export function apiRegister(input: { phone: string; name: string; pin: string }): Promise<{ token: string; profile: Profile }> {
   return request('/auth/register', { method: 'POST', body: input });
 }

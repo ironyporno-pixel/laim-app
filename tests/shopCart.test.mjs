@@ -546,7 +546,7 @@ test('상세 시트 · 장바구니/주문 시트 — 요구한 구성이 모두
     'shop-pay-methods',
     'shop-done-pay',
     'directLine',
-    '바로구매 · 연락처와 현장 정보를 남겨 주세요',
+    '바로구매 · 연락처와 배송지를 남겨 주세요',
     'apiCreateShopOrder',
     'saveShopOrder',
     'clearShopCart',
@@ -556,7 +556,7 @@ test('상세 시트 · 장바구니/주문 시트 — 요구한 구성이 모두
     '장바구니로 돌아가기',
     '휴대폰 번호',
     '업체명',
-    '현장 주소',
+    '배송지 주소',
     '요청 메모',
   ]) {
     assert.ok(cart.includes(s), `ShopCartSheet: ${s}`);
