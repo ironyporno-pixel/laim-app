@@ -12,6 +12,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
   type KeyboardEvent,
@@ -44,6 +45,14 @@ import { colors, getThemeSkin, radius, sp, type, themedStyles, useThemeVersion }
 /** white-lime 떠 있는 판의 윗선 림 — 밝은 유리 위 흰 하이라이트 */
 const LIGHT_RIM = ['rgba(255,255,255,0)', 'rgba(255,255,255,0.95)', 'rgba(255,255,255,0)'] as const;
 
+/** 키보드가 떠 있을 때 본문(ScrollView)에 쓸 수 있는 높이 등 — 시트 안 화면이 키보드에 맞춰 높이를 줄일 때 받는다 */
+export interface SheetKeyboardInfo {
+  /** 키보드가 올라와 시트를 올린 높이 (pt) — 없으면 0. 웹은 visualViewport 기준 */
+  keyboardHeight: number;
+  /** 키보드가 떠 있을 때 본문(ScrollView)이 쓸 수 있는 높이 (pt) — 키보드가 없으면 null */
+  bodyMaxHeight: number | null;
+}
+
 interface BottomSheetProps {
   visible: boolean;
   onClose: () => void;
@@ -58,6 +67,16 @@ interface BottomSheetProps {
   scrollToEndKey?: number;
   /** 스크롤 본문 맨 아래에 더 주는 여유(px) — 고정된 footer 버튼 바로 위에서 마지막 입력칸이 가려 보이지 않게 */
   bodyBottomInset?: number;
+  /**
+   * 값이 바뀌면 시트 본문을 이 위치(content y, px)로 스크롤한다 — 필수값이 빠진 입력칸 첫 번째 칸을 화면에 보여 줄 때.
+   * 같은 위치라도 누를 때마다 다시 스크롤하도록 seq 를 함께 바꿔 넘긴다.
+   */
+  scrollToY?: { y: number; seq: number } | null;
+  /**
+   * 키보드가 올라와 시트가 줄거나 제자리로 돌아올 때 그때 본문에 남는 높이를 알려 준다.
+   * 시트 안 화면(자재 주문 폼의 주소 검색 WebView 등)이 높이를 키보드 안으로 줄일 때 받는다.
+   */
+  onKeyboardInfo?: (info: SheetKeyboardInfo) => void;
   /**
    * 떠 있는 둥근 판 모드 (+ 메뉴 시트) — 좌우 여백(DOCK_SIDE)·아래 둥근 모서리·도크 위 여백.
    * 제목이 없어도 오른쪽 위에 44×44 X 닫기 버튼을 띄운다.
@@ -119,6 +138,8 @@ export function BottomSheet({
   glass = false,
   aboveDock = false,
   topReserve = 0,
+  scrollToY,
+  onKeyboardInfo,
   onDismiss,
 }: BottomSheetProps) {
   const router = useRouter();
@@ -131,6 +152,13 @@ export function BottomSheet({
   const wide = winW >= 600;
   const widePanel = wide ? { alignSelf: 'center' as const, width: '100%' as const, maxWidth: 560 } : null;
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  /** 본문 뷰포트 높이·스크롤 위치 — 포커스된 입력칸을 보이는 자리로 가져올 때 잰다 */
+  const viewportHRef = useRef(0);
+  const scrollYRef = useRef(0);
+  const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 손잡이·헤더 / footer 높이 — 키보드가 떠 있을 때 본문에 남는 높이를 시트 안 화면에 알려 준다 */
+  const [headerH, setHeaderH] = useState(0);
+  const [footerH, setFooterH] = useState(0);
   /** 웹(iPhone 홈 화면 앱)에서는 키보드가 올라와도 창 높이가 그대로라 visualViewport 로 직접 올린다 */
   const [kbInset, setKbInset] = useState(0);
   /** iOS 네이티브: Modal 안에서는 KeyboardAvoidingView 가 키보드 높이를 놓치는 경우가 있어 Keyboard 이벤트로 직접 띄운다 */
@@ -168,25 +196,75 @@ export function BottomSheet({
     };
   }, []);
 
-  // 키보드가 올라오면 가려진 입력칸이 보이게 본문을 맨 아래로 스크롤한다 (iOS)
+  /**
+   * 지금 포커스된 입력칸이 본문 보이는 영역 밖으로 밀려났으면 그 칸이 보이도록 최소한만 스크롤한다 (iOS).
+   *  2027-01-02 대표님 지시: 예전에는 keyboardWillShow 마다 본문을 맨 아래로 scrollToEnd 해서,
+   *  방금 누른 칸(이름 등)이 보이는 게 아니라 본문이 통째로 올라가 버렸다. 이제는 키보드가 시트를 올리고
+   *  본문이 줄면 포커스된 칸의 화면 좌표를 재서, 아래로 넘치면 그만큼 내리고 위로 넘치면 그만큼 올린다.
+   */
+  const revealFocusedInput = useCallback(() => {
+    if (Platform.OS !== 'ios') return;
+    const input = TextInput.State.currentlyFocusedInput();
+    const scrollNative = scrollRef.current?.getNativeScrollRef?.();
+    const viewportH = viewportHRef.current;
+    if (!input || !scrollNative || viewportH <= 0) return;
+    input.measure((_x, _y, _w, height, _px, pageY) => {
+      scrollNative.measure((_sx, _sy, _sw, _sh, _spx, sPageY) => {
+        const margin = 14;
+        const viewTop = sPageY;
+        const viewBottom = sPageY + viewportH;
+        const top = pageY;
+        const bottom = pageY + height;
+        if (bottom > viewBottom - margin) {
+          const delta = bottom - (viewBottom - margin);
+          scrollRef.current?.scrollTo({ y: Math.max(0, scrollYRef.current + delta), animated: true });
+        } else if (top < viewTop + margin) {
+          const delta = viewTop + margin - top;
+          scrollRef.current?.scrollTo({ y: Math.max(0, scrollYRef.current - delta), animated: true });
+        }
+      });
+    });
+  }, []);
+
+  /** 키보드가 나타나거나 높이가 바뀔 때 — 레이아웃이 자리 잡은 뒤 한 번만 맞춘다 */
+  const scheduleReveal = useCallback(
+    (delay = 120) => {
+      if (Platform.OS !== 'ios') return;
+      if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = setTimeout(() => {
+        revealTimerRef.current = null;
+        revealFocusedInput();
+      }, delay);
+    },
+    [revealFocusedInput],
+  );
+
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const sub = Keyboard.addListener('keyboardWillShow', () => {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 260);
-    });
+    const subs = [
+      Keyboard.addListener('keyboardWillShow', () => scheduleReveal(260)),
+      Keyboard.addListener('keyboardDidShow', () => scheduleReveal(60)),
+    ];
     return () => {
-      sub.remove();
-      if (timer) clearTimeout(timer);
+      subs.forEach((s) => s.remove());
+      if (revealTimerRef.current) clearTimeout(revealTimerRef.current);
     };
-  }, []);
+  }, [scheduleReveal]);
 
   useEffect(() => {
     if (!scrollToEndKey) return;
     const id = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 220);
     return () => clearTimeout(id);
   }, [scrollToEndKey]);
+
+  // 값이 바뀌면 본문을 그 위치로 스크롤한다 (필수값이 빠진 첫 칸 보여 주기)
+  useEffect(() => {
+    if (!scrollToY) return;
+    const id = setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: Math.max(0, scrollToY.y), animated: true });
+    }, 80);
+    return () => clearTimeout(id);
+  }, [scrollToY]);
 
   const [mounted, setMounted] = useState(visible);
   const closingRef = useRef(false);
@@ -300,6 +378,30 @@ export function BottomSheet({
    *  본문(ScrollView)이 안에서 스크롤되게 해 제목·첫 입력칸이 항상 화면 안에 남게 한다.
    */
   const keyboardMaxHeight = sheetMaxHeightWithKeyboard({ winH, kbHeight: kbLift, topInset: insets.top });
+  /** 키보드가 떠 있을 때 판이 가질 수 있는 최고 높이 — floating · glass · 기본 판을 모두 같은 값으로 제한한다 */
+  const kbPanelMaxHeight =
+    kbLift <= 0
+      ? null
+      : floating
+        ? Math.max(220, floatMaxHeight - kbLift)
+        : glass
+          ? sheetMaxHeightWithKeyboard({ winH, kbHeight: kbLift, topInset: insets.top, gap: 8 + 12 })
+          : keyboardMaxHeight;
+  /**
+   * 키보드가 떠 있을 때 본문(ScrollView)이 쓸 수 있는 높이 = 판 상한 − 판 아래 여백(12) − 손잡이·헤더 − footer.
+   *  시트 안 화면(자재 주문 폼의 주소 검색 WebView 등)이 이 값을 읽어 높이를 키보드 안으로 줄인다.
+   */
+  const kbBodyMaxHeight =
+    kbPanelMaxHeight != null
+      ? Math.max(0, kbPanelMaxHeight - 12 - headerH - (footer ? footerH : 0))
+      : null;
+  const sheetKeyboard = useMemo<SheetKeyboardInfo>(
+    () => ({ keyboardHeight: kbLift, bodyMaxHeight: kbBodyMaxHeight }),
+    [kbLift, kbBodyMaxHeight],
+  );
+  useEffect(() => {
+    onKeyboardInfo?.(sheetKeyboard);
+  }, [sheetKeyboard, onKeyboardInfo]);
 
   const panel = (
     <>
@@ -356,21 +458,18 @@ export function BottomSheet({
                 marginBottom: floatBottom,
                 paddingBottom: 12,
                 // 키보드가 뜨면 떠 있는 판(＋ 메뉴 검색 등)도 키보드만큼 올리고 높이를 남은 공간 안으로 제한한다
-                maxHeight: kbLift > 0 ? Math.max(220, floatMaxHeight - kbLift) : floatMaxHeight,
+                maxHeight: kbPanelMaxHeight ?? floatMaxHeight,
               }
             : glass
               ? {
                   marginBottom: kbLift > 0 ? 8 : glassBottom,
                   paddingBottom: kbHeight > 0 ? 12 : 0,
                   // 키보드가 뜨면 글래스 판도 화면 − 키보드 안으로 높이를 제한한다 (예전에는 glassMaxHeight 그대로라 위가 잘렸다)
-                  maxHeight:
-                    kbLift > 0
-                      ? sheetMaxHeightWithKeyboard({ winH, kbHeight: kbLift, topInset: insets.top, gap: 8 + 12 })
-                      : glassMaxHeight,
+                  maxHeight: kbPanelMaxHeight ?? glassMaxHeight,
                 }
               : {
                   paddingBottom: kbHeight > 0 ? 12 : Math.max(insets.bottom, 12) + 6,
-                  ...(kbLift > 0 ? { maxHeight: keyboardMaxHeight } : null),
+                  ...(kbPanelMaxHeight != null ? { maxHeight: kbPanelMaxHeight } : null),
                 },
           panelStyle,
         ]}
@@ -392,6 +491,7 @@ export function BottomSheet({
         {floating ? (
           <View
             {...pan.panHandlers}
+            onLayout={(e) => setHeaderH(e.nativeEvent.layout.height)}
             style={showClose ? styles.floatTop : styles.floatTopSlim}>
             <View style={[styles.floatHandleWrap, !showClose && styles.floatHandleWrapSlim]}>
               <View style={[styles.handle, styles.handleFloating]} />
@@ -409,7 +509,7 @@ export function BottomSheet({
             ) : null}
           </View>
         ) : (
-          <View {...pan.panHandlers}>
+          <View {...pan.panHandlers} onLayout={(e) => setHeaderH(e.nativeEvent.layout.height)}>
             {glass ? (
               <View style={styles.floatTop}>
                 <View style={[styles.floatHandleWrap, styles.floatHandleWrapSlim]}>
@@ -467,7 +567,16 @@ export function BottomSheet({
               bodyBottomInset > 0 && { paddingBottom: sp.lg + bodyBottomInset },
             ]}
             keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}>
+            showsVerticalScrollIndicator={false}
+            scrollEventThrottle={16}
+            onScroll={(e) => {
+              scrollYRef.current = e.nativeEvent.contentOffset.y;
+            }}
+            onLayout={(e) => {
+              // 키보드가 올라와 본문 높이가 바뀌면 — 포커스된 입력칸이 보이게 다시 맞춘다
+              viewportHRef.current = e.nativeEvent.layout.height;
+              if (kbLift > 0) scheduleReveal(120);
+            }}>
             {children}
           </ScrollView>
         ) : (
@@ -481,7 +590,13 @@ export function BottomSheet({
           </View>
         )}
 
-        {footer ? <View style={[styles.footer, glass && styles.footerGlass]}>{footer}</View> : null}
+        {footer ? (
+          <View
+            style={[styles.footer, glass && styles.footerGlass]}
+            onLayout={(e) => setFooterH(e.nativeEvent.layout.height)}>
+            {footer}
+          </View>
+        ) : null}
       </Animated.View>
     </>
   );

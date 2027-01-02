@@ -4,6 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -51,6 +52,11 @@ import type { ShopOrderRecord } from '@/domain/shopOrders';
 import { wonText } from '@/domain/shopOrders';
 import { requestShopOrdersOpen } from '@/store/ShopOrdersStore';
 import { addShopCartItem, hydrateShopCart, useShopCartLines } from '@/store/ShopCartStore';
+import {
+  SHOP_CAT_GRID_GAP,
+  shopCategoryCellWidth,
+  shopCategoryCols,
+} from '@/domain/shopCategoryGrid';
 import { useApp } from '@/store/AppStore';
 import { colors, getThemeSkin, radius, type, useThemeVersion, useThemedStyles } from '@/theme/tokens';
 
@@ -72,7 +78,7 @@ const SHEET_HANDOFF_FALLBACK_MS = Platform.OS === 'ios' ? 900 : 450;
  *  · 데이터는 웹과 같은 API 를 그대로 쓴다: GET /api/shop/products · POST /api/shop/orders · GET /api/shop/orders?orderNo=
  *    (새 네이티브 패키지 0개 · laim-web 수정 없음).
  *  · 화면 구성 — 상단 헤더(뒤로가기 · 「자재 편집샵」 · 부제 · 장바구니 유리 알약) ·
- *    검색 입력칸 · 카테고리 알약 가로 스크롤 · 2열 상품 그리드(유리 카드) ·
+ *    검색 입력칸 · 카테고리 알약 가로 스크롤(+ 오른쪽 ▾ 로 전체 카테고리 격자 펼침 · 2027-01-02) · 2열 상품 그리드(유리 카드) ·
  *    상품 상세 바텀 시트(ShopDetailSheet) · 장바구니/주문/접수 완료 바텀 시트(ShopCartSheet).
  *  · 장바구니는 기기 AsyncStorage(`laim:shop:cart:v1`, ShopCartStore)에 저장돼 앱을 껐다 켜도 유지되고,
  *    접수한 주문은 「내 주문」(`laim:shop:orders:v1`)에 즉시 저장된다.
@@ -102,6 +108,8 @@ function ShopScreenBody() {
   const [refreshing, setRefreshing] = useState(false);
   const [cat, setCat] = useState<string>(SHOP_ALL_CATEGORY);
   const [query, setQuery] = useState('');
+  /** 카테고리 격자 펼침 — 알약 줄 오른쪽 ▾ 을 누르면 전체 카테고리가 격자로 펼쳐진다 (구인구직 공정 바와 같은 방식) */
+  const [catOpen, setCatOpen] = useState(false);
   const [detail, setDetail] = useState<ShopProduct | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   /** 현장별 스크랩북 — 이 화면에서 담고, 상세 시트의 북마크 채움 표시에 쓴다 (2027-01-02 · 3차) */
@@ -226,11 +234,19 @@ function ShopScreenBody() {
 
   const shown = useMemo(() => filterShopProducts(items, activeCat, query), [items, activeCat, query]);
 
+  // 시트(상세 · 장바구니 · 스크랩)가 열리면 펼쳐 둔 카테고리 격자는 접는다
+  useEffect(() => {
+    if (detail || cartOpen || scrapOpen) setCatOpen(false);
+  }, [detail, cartOpen, scrapOpen]);
+
   const count = cartCount(cartLines);
   const scrapTotal = scrapCount(scrapbooks);
   const cols = winW >= 600 ? 3 : 2;
   const contentW = Math.min(winW, CONTENT_MAX) - 32;
   const cardW = Math.floor((contentW - GRID_GAP * (cols - 1)) / cols);
+  /** 카테고리 격자 — 화면 폭에 맞춘 열 수(2~5열)와 칸 너비 */
+  const catCols = shopCategoryCols(winW, CONTENT_MAX);
+  const catCellW = shopCategoryCellWidth(winW, CONTENT_MAX);
 
   /** 대기 중인 바로구매 전환 취소 — 다른 상품을 열거나 장바구니 알약을 누르면 남은 타이머가 뒤늦게 시트를 열지 않게 */
   const clearPendingBuy = useCallback(() => {
@@ -481,7 +497,11 @@ function ShopScreenBody() {
           </View>
 
           <ScrollView
-            contentContainerStyle={[styles.content, { paddingBottom: 44 + insets.bottom }]}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: 44 + insets.bottom },
+              catOpen && { flexGrow: 1 },
+            ]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             refreshControl={
@@ -492,7 +512,13 @@ function ShopScreenBody() {
               <Ionicons name="search" size={17} color={colors.ink4} />
               <TextInput
                 value={query}
-                onChangeText={setQuery}
+                onChangeText={(t) => {
+                  setQuery(t);
+                  if (catOpen) setCatOpen(false);
+                }}
+                onFocus={() => {
+                  if (catOpen) setCatOpen(false);
+                }}
                 placeholder="브랜드 · 상품명 · 규격 검색"
                 placeholderTextColor={colors.ink4}
                 style={styles.searchInput}
@@ -514,33 +540,90 @@ function ShopScreenBody() {
               ) : null}
             </View>
 
-            {/* 카테고리 알약 가로 스크롤 — 전체 + API 5개 카테고리 */}
+            {/* 카테고리 — 알약 가로 스크롤(빠른 선택) + 오른쪽 고정 ▾ 을 누르면 전체 카테고리 격자가 아래로 펼쳐진다.
+                카테고리가 늘어도 잘리지 않고 한눈에 고를 수 있다 (구인구직 공정 바의 펼침 격자와 같은 방식 · 2027-01-02) */}
             {pills.length > 1 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.pillRow}
-                style={styles.pillScroll}>
-                {pills.map((c) => {
-                  const on = activeCat === c.key;
-                  return (
-                    <PressableScale
-                      key={c.key}
-                      onPress={() => setCat(c.key)}
-                      haptic="selection"
-                      pressedScale={0.95}
-                      style={[styles.pill, on && styles.pillOn]}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      accessibilityLabel={`${c.label} ${c.count}종`}>
-                      <Text style={[styles.pillText, on && styles.pillTextOn]} numberOfLines={1}>
-                        {c.label}
-                      </Text>
-                      <Text style={[styles.pillCount, on && styles.pillCountOn]}>{c.count}</Text>
-                    </PressableScale>
-                  );
-                })}
-              </ScrollView>
+              <View style={styles.catBar}>
+                <View style={styles.catRow}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.pillRow}
+                    style={styles.pillScroll}>
+                    {pills.map((c) => {
+                      const on = activeCat === c.key;
+                      return (
+                        <PressableScale
+                          key={c.key}
+                          onPress={() => {
+                            setCat(c.key);
+                            setCatOpen(false);
+                          }}
+                          haptic="selection"
+                          pressedScale={0.95}
+                          style={[styles.pill, on && styles.pillOn]}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: on }}
+                          accessibilityLabel={`${c.label} ${c.count}종`}>
+                          <Text style={[styles.pillText, on && styles.pillTextOn]} numberOfLines={1}>
+                            {c.label}
+                          </Text>
+                          <Text style={[styles.pillCount, on && styles.pillCountOn]}>{c.count}</Text>
+                        </PressableScale>
+                      );
+                    })}
+                  </ScrollView>
+                  {/* 펼침 버튼 — 알약 줄 오른쪽 끝 고정 (구인구직 공정 펼침과 같은 톤) */}
+                  <PressableScale
+                    onPress={() => setCatOpen((v) => !v)}
+                    haptic="selection"
+                    pressedScale={0.94}
+                    style={[styles.catMoreBtn, catOpen && styles.catMoreBtnOn]}
+                    testID="shop-cat-more"
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: catOpen }}
+                    accessibilityLabel="카테고리 전체 보기">
+                    <Ionicons
+                      name={catOpen ? 'chevron-up' : 'chevron-down'}
+                      size={16}
+                      color={catOpen ? colors.onLime : colors.limeInk}
+                    />
+                  </PressableScale>
+                </View>
+
+                {/* 펼친 전체 카테고리 격자 — 전체 포함 · 이름 + 종수 · 고른 카테고리 강조 */}
+                {catOpen ? (
+                  <View style={styles.catGridCard} testID="shop-cat-grid">
+                    {pills.map((c) => {
+                      const on = activeCat === c.key;
+                      return (
+                        <PressableScale
+                          key={c.key}
+                          onPress={() => {
+                            setCat(c.key);
+                            setCatOpen(false);
+                          }}
+                          haptic="selection"
+                          pressedScale={0.97}
+                          style={[styles.catCell, { width: catCellW }, on && styles.catCellOn]}
+                          testID={`shop-cat-cell-${c.key}`}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: on }}
+                          accessibilityLabel={`${c.label} ${c.count}종`}>
+                          <Text
+                            style={[styles.catCellLabel, on && styles.catCellLabelOn]}
+                            numberOfLines={1}
+                            adjustsFontSizeToFit
+                            minimumFontScale={0.8}>
+                            {c.label}
+                          </Text>
+                          <Text style={[styles.catCellCount, on && styles.catCellCountOn]}>{c.count}종</Text>
+                        </PressableScale>
+                      );
+                    })}
+                  </View>
+                ) : null}
+              </View>
             ) : null}
 
             {loading && !catalog ? (
@@ -630,6 +713,16 @@ function ShopScreenBody() {
                 </Text>
               </>
             )}
+
+            {/* 카테고리 격자가 펼쳐진 동안 — 바깥 아무 곳이나 누르면 접힌다 (카테고리 바는 zIndex 10 으로 이 위에 선다) */}
+            {catOpen ? (
+              <Pressable
+                style={styles.catBackdrop}
+                onPress={() => setCatOpen(false)}
+                accessibilityRole="button"
+                accessibilityLabel="카테고리 선택 닫기"
+              />
+            ) : null}
           </ScrollView>
         </SafeAreaView>
 
@@ -882,8 +975,60 @@ const makeStyles = () =>
     },
     searchClear: { padding: 2 },
 
-    pillScroll: { flexGrow: 0, marginTop: 10, marginBottom: 12 },
-    pillRow: { gap: 8, paddingRight: 8 },
+    /** 카테고리 바 — 펼친 격자가 배경(zIndex 5) 위에 서서 계속 눌리게 */
+    catBar: { marginTop: 10, marginBottom: 12, zIndex: 10 },
+    catRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    pillScroll: { flex: 1 },
+    pillRow: { gap: 8, paddingRight: 2 },
+    /** 펼침 버튼 — 알약과 같은 36 높이의 둥근 라임 유리 버튼 (구인구직 공정 펼침과 같은 톤) */
+    catMoreBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    catMoreBtnOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    /** 펼친 전체 카테고리 격자 — 전체 포함 · 이름 + 종수 */
+    catGridCard: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: SHOP_CAT_GRID_GAP,
+      marginTop: 8,
+      padding: 10,
+      borderRadius: radius.xl,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    catCell: {
+      minHeight: 54,
+      justifyContent: 'center',
+      gap: 2,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.line2,
+    },
+    catCellOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    catCellLabel: { fontSize: 13.5, lineHeight: 18, fontWeight: '700', color: colors.ink },
+    catCellLabelOn: { color: colors.onLime, fontWeight: '800' },
+    catCellCount: { fontSize: 11.5, lineHeight: 15, fontWeight: '700', color: colors.ink3 },
+    catCellCountOn: { color: colors.onLime },
+    /** 펼친 카테고리 격자 바깥을 누르면 접히는 투명 배경 — 카테고리 바(zIndex 10) 아래에 깔린다 */
+    catBackdrop: {
+      position: 'absolute',
+      left: -16,
+      right: -16,
+      top: 0,
+      bottom: 0,
+      zIndex: 5,
+    },
     pill: {
       height: 36,
       flexDirection: 'row',

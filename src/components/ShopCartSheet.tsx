@@ -7,11 +7,13 @@ import {
   useWindowDimensions,
   View,
   type KeyboardTypeOptions,
+  type LayoutChangeEvent,
   type TextInputProps,
 } from 'react-native';
 
 import { ApiClientError, apiCreateShopOrder } from '@/api/client';
-import { BottomSheet } from './BottomSheet';
+import { BottomSheet, type SheetKeyboardInfo } from './BottomSheet';
+import { POSTCODE_CHROME_HEIGHT, postcodeViewHeight } from '@/domain/keyboardLayout';
 import { GhostButton, PrimaryButton } from './Buttons';
 import { PressableScale } from './PressableScale';
 import { ShopPhoto } from './ShopPhoto';
@@ -28,6 +30,7 @@ import {
   cartSubtotal,
   shopOrderPayload,
   validateShopOrderForm,
+  shopOrderErrorSummary,
   type ShopCartLine,
   type ShopOrderField,
   type ShopOrderForm,
@@ -61,6 +64,7 @@ import {
   shopReceiptPayload,
   shopReceiptSummary,
   validateShopReceiptForm,
+  shopReceiptErrorSummary,
   type ShopReceiptField,
   type ShopReceiptForm,
   type ShopReceiptType,
@@ -164,6 +168,8 @@ export function ShopCartSheet({
   const [form, setForm] = useState<ShopOrderForm>(SHOP_ORDER_FORM_EMPTY);
   const [errors, setErrors] = useState<Partial<Record<ShopOrderField, string>>>({});
   const [formError, setFormError] = useState('');
+  /** 지금 버튼 위 요약 상자(formError)에 뜬 문구의 종류 — 필수값 요약이면 칸을 고칠 때 남은 오류로 다시 맞춘다 */
+  const [formErrorKind, setFormErrorKind] = useState<'' | 'order' | 'receipt' | 'other'>('');
   const [submitting, setSubmitting] = useState(false);
   const [lastOrder, setLastOrder] = useState<ShopOrderRecord | null>(null);
   const [payMethod, setPayMethod] = useState<ShopPayMethod>('bank_transfer');
@@ -194,7 +200,19 @@ export function ShopCartSheet({
   /** 접수 완료 화면에 보여 줄 증빙 요약 */
   const [lastReceiptText, setLastReceiptText] = useState('');
   const selectedSaved = savedAddressId ? addresses.find((a) => a.id === savedAddressId) ?? null : null;
-  const postcodeHeight = Math.max(360, Math.min(560, winH * 0.6));
+  /** 키보드가 올라와 시트 본문이 줄면 — 그 높이(headroom)를 받아 주소 검색 WebView 높이를 맞춘다 */
+  const [sheetKeyboard, setSheetKeyboard] = useState<SheetKeyboardInfo>({ keyboardHeight: 0, bodyMaxHeight: null });
+  const postcodeBaseHeight = Math.max(360, Math.min(560, winH * 0.6));
+  const postcodeHeight = postcodeViewHeight({
+    baseHeight: postcodeBaseHeight,
+    bodyMaxHeight: sheetKeyboard.bodyMaxHeight,
+    // 주소 검색 오류 상자(다시 불러오기 버튼 포함)가 뜬 때는 그 자리만큼 덜 준다
+    chromeHeight: POSTCODE_CHROME_HEIGHT + (postcodeError ? 90 : 0),
+  });
+  /** 폼 칸이 스크롤 본문 어디에 있는지 — 필수값이 빠졌을 때 그 칸으로 스크롤하려고 잰다 */
+  const fieldYRef = useRef<Record<string, number>>({});
+  const scrollSeqRef = useRef(0);
+  const [scrollReq, setScrollReq] = useState<{ y: number; seq: number } | null>(null);
 
   // 시트를 새로 열면 장바구니부터 — 다만 바로구매(directLine)면 곧장 주문/견적 요청 폼으로
   // (접수 완료 화면은 닫는 순간 끝난다)
@@ -204,6 +222,8 @@ export function ShopCartSheet({
       setView(directLine ? 'form' : 'cart');
       setErrors({});
       setFormError('');
+      setFormErrorKind('');
+      setScrollReq(null);
       setSubmitting(false);
       setPostcodeError('');
       setManualAddress(false);
@@ -279,14 +299,43 @@ export function ShopCartSheet({
   const bankReady = shopBankInfoReady(bank);
   const bankText = shopBankInfoText(bank);
 
+  /** 칸 위치를 잰다 — ScrollView 본문 기준 y (필수값이 빠졌을 때 그 칸으로 스크롤) */
+  const measureField = (key: string) => (e: LayoutChangeEvent) => {
+    fieldYRef.current[key] = e.nativeEvent.layout.y;
+  };
+  /** 첫 오류 칸이 보이게 본문을 스크롤한다 (BottomSheet.scrollToY) */
+  const scrollToErrorField = (key: string) => {
+    const y = fieldYRef.current[key];
+    if (typeof y !== 'number') return;
+    scrollSeqRef.current += 1;
+    setScrollReq({ y: Math.max(0, y - 12), seq: scrollSeqRef.current });
+  };
+  /** 필수값 요약을 띄워 둔 상태라면 — 남은 칸 오류에 맞춰 요약을 다시 맞추고, 다 고쳤으면 지운다 */
+  const refreshOrderSummary = (
+    nextErrors: Partial<Record<ShopOrderField, string>>,
+    nextForm: ShopOrderForm,
+  ) => {
+    if (formErrorKind !== 'order') return;
+    const summary = shopOrderErrorSummary(nextErrors, nextForm);
+    setFormError(summary);
+    if (!summary) setFormErrorKind('');
+  };
+  const refreshReceiptSummary = (nextErrors: Partial<Record<ShopReceiptField, string>>) => {
+    if (formErrorKind !== 'receipt') return;
+    const summary = shopReceiptErrorSummary(nextErrors);
+    setFormError(summary);
+    if (!summary) setFormErrorKind('');
+  };
+
   const setField = (key: ShopOrderField, value: string) => {
-    setForm((f) => ({ ...f, [key]: value }));
+    const nextForm = { ...form, [key]: value };
+    setForm(nextForm);
     if (errors[key]) {
-      setErrors((e) => {
-        const next = { ...e };
-        delete next[key];
-        return next;
-      });
+      const nextErrors = { ...errors };
+      delete nextErrors[key];
+      setErrors(nextErrors);
+      // 사용자가 그 칸을 고치기 시작하면 칸 오류와 함께 요약 문구도 자연스럽게 지운다
+      refreshOrderSummary(nextErrors, nextForm);
     }
   };
 
@@ -301,6 +350,7 @@ export function ShopCartSheet({
     }
     setErrors({});
     setFormError('');
+    setFormErrorKind('');
     setView('form');
   };
 
@@ -309,19 +359,26 @@ export function ShopCartSheet({
     if (soldOutItem) {
       setErrors({});
       setFormError(`품절된 품목이 있어요: ${soldOutItem.product?.name || soldOutItem.line.sku}. 장바구니에서 빼고 다시 요청해 주세요.`);
+      setFormErrorKind('other');
       return;
     }
     const checked = validateShopOrderForm(form);
     if (!checked.ok) {
       setErrors(checked.errors);
-      setFormError('');
+      // 2027-01-02 대표님 지시: 버튼을 누르면 버튼 위 요약 상자에 「필수 항목을 입력해 주세요 · 이름, 휴대폰 번호」를
+      // 띄우고, 첫 오류 칸이 화면에 보이게 스크롤해서 아무 일도 안 일어난 것처럼 보이지 않게 한다
+      setFormError(shopOrderErrorSummary(checked.errors, form));
+      setFormErrorKind('order');
+      scrollToErrorField(checked.firstError || 'customerName');
       return;
     }
     const receiptChecked = validateShopReceiptForm(receipt);
     if (!receiptChecked.ok) {
       setErrors({});
       setReceiptErrors(receiptChecked.errors);
-      setFormError('증빙 신청 내용을 확인해 주세요.');
+      setFormError(shopReceiptErrorSummary(receiptChecked.errors) || '증빙 신청 내용을 확인해 주세요.');
+      setFormErrorKind('receipt');
+      scrollToErrorField('receipt');
       return;
     }
     setReceiptErrors({});
@@ -333,6 +390,7 @@ export function ShopCartSheet({
     }
     setErrors({});
     setFormError('');
+    setFormErrorKind('');
     setSubmitting(true);
     try {
       // 결제 방법(계좌이체)은 새 필드 없이 메모 끝에 표식으로 붙여 보낸다 — 서버 스키마 그대로
@@ -392,23 +450,13 @@ export function ShopCartSheet({
         setErrors(fe);
       }
       setFormError(err && err.message ? err.message : '요청을 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
+      setFormErrorKind('other');
     } finally {
       setSubmitting(false);
     }
   };
 
   /* ── 저장 배송지 · 주소 검색 도우미 ── */
-  const clearAddressErrors = () => {
-    setErrors((e) => {
-      if (!e.customerName && !e.phone && !e.siteAddress) return e;
-      const next = { ...e };
-      delete next.customerName;
-      delete next.phone;
-      delete next.siteAddress;
-      return next;
-    });
-  };
-
   /** 저장 배송지 하나를 폼에 채운다 (선택) */
   const applySavedAddress = (a: ShopAddress) => {
     setSavedAddressId(a.id);
@@ -417,13 +465,19 @@ export function ShopCartSheet({
     setAddressBase(a.address || '');
     setAddressDetail(a.detail || '');
     setAddressLabel(a.label || '');
-    setForm((f) => ({
-      ...f,
-      customerName: a.recipient || f.customerName,
-      phone: a.phone || f.phone,
+    const nextForm: ShopOrderForm = {
+      ...form,
+      customerName: a.recipient || form.customerName,
+      phone: a.phone || form.phone,
       siteAddress: shopAddressLine(a),
-    }));
-    clearAddressErrors();
+    };
+    setForm(nextForm);
+    const nextErrors = { ...errors };
+    delete nextErrors.customerName;
+    delete nextErrors.phone;
+    delete nextErrors.siteAddress;
+    setErrors(nextErrors);
+    refreshOrderSummary(nextErrors, nextForm);
   };
 
   const openPostcode = useCallback(() => {
@@ -433,22 +487,21 @@ export function ShopCartSheet({
   }, []);
 
   /** 주소 검색에서 주소를 골랐다 — 주소 칸에 채우고 주문서로 돌아간다 */
-  const onPostcodeSelect = useCallback((r: ShopPostcodeResult) => {
+  const onPostcodeSelect = (r: ShopPostcodeResult) => {
     setPostcode(r.postcode);
     setAddressBase(r.address);
     setAddressDetail('');
     setSavedAddressId(null);
     setManualAddress(false);
     setPostcodeError('');
-    setForm((f) => ({ ...f, siteAddress: composeShopAddress(r.postcode, r.address, '') }));
-    setErrors((e) => {
-      if (!e.siteAddress) return e;
-      const n = { ...e };
-      delete n.siteAddress;
-      return n;
-    });
+    const nextForm: ShopOrderForm = { ...form, siteAddress: composeShopAddress(r.postcode, r.address, '') };
+    setForm(nextForm);
+    const nextErrors = { ...errors };
+    delete nextErrors.siteAddress;
+    setErrors(nextErrors);
+    refreshOrderSummary(nextErrors, nextForm);
     setView('form');
-  }, []);
+  };
 
   const onPostcodeError = useCallback(() => {
     setPostcodeError('주소 검색을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.');
@@ -477,16 +530,17 @@ export function ShopCartSheet({
   const setReceiptField = <K extends keyof ShopReceiptForm>(key: K, value: ShopReceiptForm[K]) => {
     setReceipt((r) => ({ ...r, [key]: value }));
     if (key !== 'type' && receiptErrors[key as ShopReceiptField]) {
-      setReceiptErrors((e) => {
-        const next = { ...e };
-        delete next[key as ShopReceiptField];
-        return next;
-      });
+      const nextErrors = { ...receiptErrors };
+      delete nextErrors[key as ShopReceiptField];
+      setReceiptErrors(nextErrors);
+      // 증빙 오류 요약을 띄워 둔 상태라면 — 그 칸을 고치기 시작하면 함께 지운다
+      refreshReceiptSummary(nextErrors);
     }
   };
   const pickReceiptType = (type: ShopReceiptType) => {
     setReceipt((r) => ({ ...r, type }));
     setReceiptErrors({});
+    refreshReceiptSummary({});
   };
 
   const title = view === 'done' ? '접수 완료' : view === 'postcode' ? '주소 검색' : view === 'form' ? '주문 · 견적 요청' : '장바구니';
@@ -528,6 +582,8 @@ export function ShopCartSheet({
       subtitle={subtitle}
       showClose
       footer={footer}
+      scrollToY={scrollReq}
+      onKeyboardInfo={setSheetKeyboard}
       scrollEnabled={view !== 'postcode'}>
       {view === 'cart' ? (
         lineCount === 0 ? (
@@ -691,6 +747,7 @@ export function ShopCartSheet({
             onPress={() => {
               setErrors({});
               setFormError('');
+              setFormErrorKind('');
               if (direct) onClose();
               else setView('cart');
             }}
@@ -866,7 +923,7 @@ export function ShopCartSheet({
           </View>
 
           {/* 증빙 — 세금계산서 · 현금영수증 (2027-01-02 · 0043) */}
-          <View style={styles.payBox} testID="shop-receipt-box">
+          <View style={styles.payBox} testID="shop-receipt-box" onLayout={measureField('receipt')}>
             <Text style={styles.payBoxLabel}>증빙 (세금계산서 · 현금영수증)</Text>
             {SHOP_RECEIPT_OPTIONS.map((opt) => {
               const on = receipt.type === opt.type;
@@ -1065,50 +1122,58 @@ export function ShopCartSheet({
             </View>
           ) : null}
 
-          <Field
-            label="이름"
-            required
-            value={form.customerName}
-            onChangeText={(v) => setField('customerName', v)}
-            placeholder="주문하시는 분 성함"
-            error={errors.customerName}
-            maxLength={SHOP_FORM_LIMITS.nameMax}
-            autoCapitalize="words"
-            textContentType="name"
-          />
-          <Field
-            label="휴대폰 번호"
-            required
-            value={form.phone}
-            onChangeText={(v) => setField('phone', v)}
-            placeholder="010-0000-0000"
-            error={errors.phone}
-            maxLength={20}
-            keyboardType="phone-pad"
-            textContentType="telephoneNumber"
-          />
-          <Field
-            label="이메일"
-            value={form.email}
-            onChangeText={(v) => setField('email', v)}
-            placeholder="견적서를 받아볼 이메일"
-            error={errors.email}
-            maxLength={SHOP_FORM_LIMITS.emailMax}
-            keyboardType="email-address"
-            textContentType="emailAddress"
-          />
-          <Field
-            label="업체명"
-            value={form.companyName}
-            onChangeText={(v) => setField('companyName', v)}
-            placeholder="업체 · 상호"
-            error={errors.companyName}
-            maxLength={SHOP_FORM_LIMITS.companyMax}
-            autoCapitalize="words"
-            textContentType="organizationName"
-          />
+          <View onLayout={measureField('customerName')}>
+            <Field
+              label="이름"
+              required
+              value={form.customerName}
+              onChangeText={(v) => setField('customerName', v)}
+              placeholder="주문하시는 분 성함"
+              error={errors.customerName}
+              maxLength={SHOP_FORM_LIMITS.nameMax}
+              autoCapitalize="words"
+              textContentType="name"
+            />
+          </View>
+          <View onLayout={measureField('phone')}>
+            <Field
+              label="휴대폰 번호"
+              required
+              value={form.phone}
+              onChangeText={(v) => setField('phone', v)}
+              placeholder="010-0000-0000"
+              error={errors.phone}
+              maxLength={20}
+              keyboardType="phone-pad"
+              textContentType="telephoneNumber"
+            />
+          </View>
+          <View onLayout={measureField('email')}>
+            <Field
+              label="이메일"
+              value={form.email}
+              onChangeText={(v) => setField('email', v)}
+              placeholder="견적서를 받아볼 이메일"
+              error={errors.email}
+              maxLength={SHOP_FORM_LIMITS.emailMax}
+              keyboardType="email-address"
+              textContentType="emailAddress"
+            />
+          </View>
+          <View onLayout={measureField('companyName')}>
+            <Field
+              label="업체명"
+              value={form.companyName}
+              onChangeText={(v) => setField('companyName', v)}
+              placeholder="업체 · 상호"
+              error={errors.companyName}
+              maxLength={SHOP_FORM_LIMITS.companyMax}
+              autoCapitalize="words"
+              textContentType="organizationName"
+            />
+          </View>
           {/* 배송지 주소 — 주소 검색(다음 우편번호) + 상세 주소, 검색이 안 되면 직접 입력 */}
-          <View style={styles.field} testID="shop-address-block">
+          <View style={styles.field} testID="shop-address-block" onLayout={measureField('siteAddress')}>
             <View style={styles.fieldHead}>
               <Text style={styles.fieldLabel}>배송지 주소</Text>
               <Text style={styles.fieldOpt}>선택</Text>
@@ -1232,18 +1297,20 @@ export function ShopCartSheet({
             </View>
           ) : null}
 
-          <Field
-            label="요청 메모"
-            value={form.memo}
-            onChangeText={(v) => setField('memo', v)}
-            placeholder="필요한 수량 · 색상 · 납기 등 참고하실 내용"
-            error={errors.memo}
-            maxLength={SHOP_FORM_LIMITS.memoMax}
-            multiline
-          />
+          <View onLayout={measureField('memo')}>
+            <Field
+              label="요청 메모"
+              value={form.memo}
+              onChangeText={(v) => setField('memo', v)}
+              placeholder="필요한 수량 · 색상 · 납기 등 참고하실 내용"
+              error={errors.memo}
+              maxLength={SHOP_FORM_LIMITS.memoMax}
+              multiline
+            />
+          </View>
 
           {formError ? (
-            <View style={styles.errBox}>
+            <View style={styles.errBox} testID="shop-form-error">
               <Text style={styles.errText}>{formError}</Text>
             </View>
           ) : null}

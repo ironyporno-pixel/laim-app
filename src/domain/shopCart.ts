@@ -198,6 +198,40 @@ export const SHOP_ORDER_FIELDS: ShopOrderField[] = [
   'memo',
 ];
 
+/** 주문 폼 칸 이름 — 필수값 안내 요약에 그대로 쓴다 (화면 라벨과 같은 말) */
+export const SHOP_ORDER_FIELD_LABELS: Record<ShopOrderField, string> = {
+  customerName: '이름',
+  phone: '휴대폰 번호',
+  email: '이메일',
+  companyName: '업체명',
+  siteAddress: '배송지 주소',
+  memo: '요청 메모',
+};
+
+/** 비워 둘 수 없는 칸 — 비면 '필수 항목을 입력해 주세요' 로 안내한다 */
+export const SHOP_ORDER_REQUIRED_FIELDS: ShopOrderField[] = ['customerName', 'phone'];
+
+/**
+ * 주문/견적 요청 접수 버튼을 눌렀을 때 버튼 위 요약 상자에 띄우는 문구.
+ *  예) 이름·휴대폰이 비면 → '필수 항목을 입력해 주세요 · 이름, 휴대폰 번호'
+ *      형식만 틀리면(이메일 등) → '입력한 내용을 확인해 주세요 · 이메일'
+ *  오류가 없으면 ''.
+ */
+export function shopOrderErrorSummary(
+  errors: Partial<Record<ShopOrderField, string>> | null | undefined,
+  form?: Partial<ShopOrderForm> | null,
+): string {
+  const fields = SHOP_ORDER_FIELDS.filter((f) => !!(errors && errors[f]));
+  if (fields.length === 0) return '';
+  const names = fields.map((f) => SHOP_ORDER_FIELD_LABELS[f]).join(', ');
+  const requiredEmpty = fields.filter(
+    (f) => SHOP_ORDER_REQUIRED_FIELDS.includes(f) && !String(form ? form[f] ?? '' : '').trim(),
+  );
+  // form 을 주지 않으면 필수 칸 오류를 비어 있는 것으로 본다
+  const treatAsRequired = form ? requiredEmpty.length > 0 : fields.some((f) => SHOP_ORDER_REQUIRED_FIELDS.includes(f));
+  return treatAsRequired ? `필수 항목을 입력해 주세요 · ${names}` : `입력한 내용을 확인해 주세요 · ${names}`;
+}
+
 export interface ShopOrderForm {
   customerName: string;
   phone: string;

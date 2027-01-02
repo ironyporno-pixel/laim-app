@@ -61,6 +61,33 @@ export const SHOP_RECEIPT_LIMITS = { bizNameMax: 40, emailMax: 120 };
 
 export type ShopReceiptField = 'bizNo' | 'bizName' | 'email' | 'cashIdentify' | 'cashUsage';
 
+/** 증빙 칸 이름 — 실패 요약에 그대로 쓴다 (화면 라벨과 같은 말) */
+export const SHOP_RECEIPT_FIELD_LABELS: Record<ShopReceiptField, string> = {
+  bizNo: '사업자등록번호',
+  bizName: '상호',
+  email: '발행 이메일',
+  cashIdentify: '휴대폰 번호·사업자등록번호',
+  cashUsage: '용도',
+};
+
+/** 증빙 칸을 화면에 놓인 차례대로 */
+export const SHOP_RECEIPT_FIELD_ORDER: ShopReceiptField[] = ['bizNo', 'bizName', 'email', 'cashIdentify', 'cashUsage'];
+
+/**
+ * 증빙 신청 내용이 틀렸을 때 주문 버튼 위 요약 상자에 띄우는 문구 — 기존 안내 문구에 빠진 항목 이름을 붙인다.
+ *  예) '증빙 신청 내용을 확인해 주세요 · 사업자등록번호, 상호, 발행 이메일'
+ *  오류가 없으면 ''.
+ */
+export function shopReceiptErrorSummary(
+  errors: Partial<Record<ShopReceiptField, string>> | null | undefined,
+): string {
+  const names = SHOP_RECEIPT_FIELD_ORDER.filter((f) => !!(errors && errors[f])).map(
+    (f) => SHOP_RECEIPT_FIELD_LABELS[f],
+  );
+  if (names.length === 0) return '';
+  return `증빙 신청 내용을 확인해 주세요 · ${names.join(', ')}`;
+}
+
 export interface ShopReceiptValidation {
   ok: boolean;
   errors: Partial<Record<ShopReceiptField, string>>;
