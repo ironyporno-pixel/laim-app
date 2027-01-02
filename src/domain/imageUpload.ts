@@ -5,12 +5,13 @@
  *  · avatar — 프로필 사진: 400px · 품질 0.78 (아바타로만 보이므로 1280px 원본을 올릴 이유가 없다)
  *  · post   — 구인 · 구직 · 커뮤니티 · 포트폴리오 · 커버 사진: 1080px · 품질 0.68
  *  · doc    — 사업자등록증 · 자격증 서류 사진: 1280px · 품질 0.65 (글씨가 읽혀야 하므로 화질 유지)
+ *  · review — 자재 편집샵 시공 리뷰 사진: 1080px · 품질 0.72 · 한 장 ≤ 300,000자 (서버 shopReviews photoEachMaxChars · 2027-01-02 · 0054)
  *
  * 단계(steps)는 앞에서부터 차례로 시도하고, data URL 길이가 그 단계의 maxChars 를 넘으면
  * 다음 단계(더 낮은 화질 · 더 작은 크기)로 내려간다. (문자 수 ≈ 바이트 × 1.37)
  */
 
-export type UploadPresetName = 'avatar' | 'post' | 'doc';
+export type UploadPresetName = 'avatar' | 'post' | 'doc' | 'review';
 
 export interface UploadStep {
   /** 긴 변 최대 px */
@@ -59,6 +60,16 @@ export const UPLOAD_PRESETS: Record<UploadPresetName, UploadPreset> = {
       { maxSide: 1280, quality: 0.45, maxChars: 2_400_000 },
     ],
   },
+  review: {
+    name: 'review',
+    maxSide: 1080,
+    quality: 0.72,
+    steps: [
+      { maxSide: 1080, quality: 0.72, maxChars: 300_000 }, // 서버 photoEachMaxChars
+      { maxSide: 1080, quality: 0.6, maxChars: 300_000 },
+      { maxSide: 960, quality: 0.5, maxChars: 300_000 },
+    ],
+  },
 };
 
 /** data URL 접두어(`data:image/jpeg;base64,`) 길이 — base64 문자 수와 구분할 때 쓴다 */
@@ -91,6 +102,6 @@ export function shouldTryNextStep(dataUrlLength: number, index: number, steps: U
 
 /** 프리셋 이름을 안전하게 정한다 — 모르는 값이면 post */
 export function presetFor(name?: string | null): UploadPreset {
-  if (name === 'avatar' || name === 'post' || name === 'doc') return UPLOAD_PRESETS[name];
+  if (name === 'avatar' || name === 'post' || name === 'doc' || name === 'review') return UPLOAD_PRESETS[name];
   return UPLOAD_PRESETS.post;
 }

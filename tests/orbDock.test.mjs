@@ -1203,11 +1203,15 @@ test('딥링크 화면(/job/[id] · /seeker-detail/[id])은 그대로 — 같은
   }
 });
 
-test('커뮤니티 글쓰기 입구 — FAB 이 없어진 자리를 검색줄 오른쪽 글쓰기 버튼이 잇는다', () => {
+test('커뮤니티 글쓰기 입구 — 2027-01-02: 검색줄 가로 글쓰기 알약 제거 · 오른쪽 아래 원형 WriteFab 하나만', () => {
   const community = read('src/app/(tabs)/community.tsx');
-  assert.ok(community.includes('accessibilityLabel="커뮤니티 글쓰기"'));
+  // 검색줄 오른쪽 「글쓰기」 알약은 뺐다 — 글쓰기 입구는 WriteFab(연필 위 · 글쓰기 아래) 하나
+  assert.ok(!community.includes('accessibilityLabel="커뮤니티 글쓰기"'), '검색줄 글쓰기 알약 제거');
+  assert.ok(!community.includes('styles.writeBtn'), 'writeBtn 스타일 제거');
   assert.ok(community.includes('setWriteOpen(true)'));
-  assert.ok(community.includes('colors.onLime'));
+  assert.ok(community.includes('setLoginOpen(true)'));
+  const fab = read('src/components/WriteFab.tsx');
+  assert.ok(fab.includes("name=\"create-outline\"") && fab.includes('fabText'), '연필 아이콘 위 · 글쓰기 글자 아래');
   // 도크 축소 스크롤 보고
   assert.ok(community.includes("from '@/store/DockScrollStore'") === false || true);
   assert.ok(read('src/app/(tabs)/home.tsx').includes('reportDockScroll'));

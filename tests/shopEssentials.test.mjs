@@ -198,7 +198,8 @@ test('소스 — 앱 화면에 배송비·증빙·품절·배송조회·주문�
   const detail = read('src/components/ShopDetailSheet.tsx');
   assert.ok(detail.includes('품절된 상품이에요') && detail.includes('shop-detail-soldout'));
   const shop = read('src/app/shop.tsx');
-  for (const s of ['parseShopShipping', 'shippingInfo={shippingInfo}', 'shop-soldout-', '품절됨', 'isSoldOut']) {
+  // 2027-01-02 카드 최종안: 담기·북마크 버튼 없음 · 사진 위 「품절」 알약
+  for (const s of ['parseShopShipping', 'shippingInfo={shippingInfo}', 'feedConfig={feedConfig}', 'shop-soldout-', 'cardSoldPillText', 'isSoldOut']) {
     assert.ok(shop.includes(s), `shop.tsx: ${s}`);
   }
   const utils = read('src/utils/shop.ts');

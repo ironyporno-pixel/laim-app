@@ -72,12 +72,15 @@ export function FilterChip({
   icon,
   compact,
   glass,
+  testID,
 }: {
   label: string;
   active?: boolean;
   onPress: () => void;
   icon?: IoniconName;
   compact?: boolean;
+  /** 웹 스크린샷·자동 점검용 식별자 (2027-01-02) */
+  testID?: string;
   /**
    * 유리 톤 칩 — 흐린 유리 바탕 + 1px 얇은 림, 글씨 10.
    * 고르면 라임 꽉 찬 알약 대신 **뒤에서 퍼지는 은은한 라임 빛 + 흰 글씨·아이콘** (2027-01-01 대표님, 구인구직 정렬 줄).
@@ -88,6 +91,7 @@ export function FilterChip({
   const iconColor = glass ? (active ? colors.limeInk : colors.ink4) : active ? colors.onLime : colors.ink3;
   return (
     <PressableScale
+      testID={testID}
       accessibilityRole="button"
       accessibilityState={{ selected: !!active }}
       onPress={onPress}

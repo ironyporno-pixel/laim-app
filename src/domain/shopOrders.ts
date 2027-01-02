@@ -72,6 +72,17 @@ export interface ShopOrderRecord {
   phone?: string;
   /** 최신 취소·반품·교환 요청 요약 (GET /api/shop/orders?orderNo= 응답의 claim) — 없으면 null */
   claim?: ShopClaimInfo | null;
+  /** 받는 방법 — '택배 배송' | '현장 직접 방문 픽업' (GET /api/me/shop-orders · 0048~0053) */
+  deliveryTypeLabel?: string;
+  /** 수령 희망일 'YYYY-MM-DD' · 픽업 시간대 코드 */
+  desiredDate?: string;
+  pickupTime?: string;
+  /** 할인 합계(대량 + 쿠폰) · 쿠폰 코드 (내 주문 목록 응답) */
+  discountKrw?: number;
+  bulkDiscountKrw?: number;
+  couponCode?: string;
+  /** 이 주문의 리뷰를 이미 썼는지 (내 주문 목록 응답) */
+  reviewed?: boolean;
 }
 
 export function isShopOrderNo(v: unknown): v is string {
@@ -130,7 +141,40 @@ export function shopOrderFromApi(raw: unknown): ShopOrderRecord | null {
   // 휴대폰 번호는 기기 기록에만 있다(서버 요약에는 없다) — 있을 때만 싣는다
   const phone = str(o.phone, 24).replace(/[^0-9+\-\s]/g, '');
   if (phone) rec.phone = phone;
+  // 내 주문 목록(GET /api/me/shop-orders)에만 오는 확장 필드 — 있을 때만 싣는다
+  const deliveryTypeLabel = str(o.deliveryTypeLabel ?? o.deliveryType, 30);
+  if (deliveryTypeLabel) rec.deliveryTypeLabel = deliveryTypeLabel;
+  const desiredDate = str(o.desiredDate, 10);
+  if (desiredDate) rec.desiredDate = desiredDate;
+  const pickupTime = str(o.pickupTime, 12);
+  if (pickupTime) rec.pickupTime = pickupTime;
+  if (int(o.discountKrw) > 0) rec.discountKrw = int(o.discountKrw);
+  if (int(o.bulkDiscountKrw) > 0) rec.bulkDiscountKrw = int(o.bulkDiscountKrw);
+  const couponCode = str(o.couponCode, 24);
+  if (couponCode) rec.couponCode = couponCode;
+  if (o.reviewed === true) rec.reviewed = true;
   return rec;
+}
+
+/**
+ * GET /api/me/shop-orders 응답 → 앱 기록 목록 (최신순).
+ *  · 로그인 계정에 묶인 내 주문 — 비회원 주문 중 같은 휴대폰으로 넣은 것도 서버가 함께 묶어 준다.
+ *  · 응답 items 에는 brand 가 없어 빈 값으로 들어간다(화면은 이름·옵션만 쓴다).
+ */
+export function shopOrdersFromMeApi(raw: unknown): ShopOrderRecord[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  const o = raw as Record<string, unknown>;
+  const list = Array.isArray(o.orders) ? (o.orders as unknown[]) : [];
+  const seen = new Set<string>();
+  const out: ShopOrderRecord[] = [];
+  for (const it of list) {
+    const rec = shopOrderFromApi(it);
+    if (!rec || seen.has(rec.orderNo)) continue;
+    seen.add(rec.orderNo);
+    out.push(rec);
+    if (out.length >= SHOP_MAX_RECORDS) break;
+  }
+  return out.sort((a, b) => b.createdAt - a.createdAt);
 }
 
 /** POST /api/shop/orders 응답 { orderNo, createdAt, status, statusLabel, summary } → 앱 기록 */

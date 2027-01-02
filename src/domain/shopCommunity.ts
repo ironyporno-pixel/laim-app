@@ -9,7 +9,19 @@
 import type { ShopOrderRecord } from './shopOrders.ts';
 
 export const SHOP_QNA_APP_LIMITS = { bodyMin: 2, bodyMax: 500 } as const;
-export const SHOP_REVIEW_APP_LIMITS = { bodyMin: 2, bodyMax: 500, ratingMin: 1, ratingMax: 5 } as const;
+export const SHOP_REVIEW_APP_LIMITS = {
+  bodyMin: 2,
+  bodyMax: 500,
+  ratingMin: 1,
+  ratingMax: 5,
+  /** 사진 최대 4장 · 한 장 300,000자 이하 · 합계 900,000자 이하 data URL (서버 shopReviews 와 같은 값 · 2027-01-02 · 0054) */
+  photosMax: 4,
+  photoEachMaxChars: 300_000,
+  photosTotalMaxChars: 900_000,
+} as const;
+
+/** 리뷰 영상 버튼 안내 — R2 저장소가 아직 꺼져 있다(출시 전 열림) */
+export const SHOP_REVIEW_VIDEO_NOTICE = '영상 저장소 준비 중(출시 전 열림)';
 
 export interface ShopQnaForm {
   body: string;
@@ -21,10 +33,53 @@ export const SHOP_QNA_FORM_EMPTY: ShopQnaForm = { body: '', isSecret: false };
 export interface ShopReviewForm {
   rating: number;
   body: string;
+  /** 옛 한 장 필드 — photos[0] 과 같게 유지한다(예전 호출 호환) */
   photoUrl: string;
+  /** 시공 사진 — 최대 4장 (data URL 또는 https 주소) */
+  photos: string[];
 }
 
-export const SHOP_REVIEW_FORM_EMPTY: ShopReviewForm = { rating: 0, body: '', photoUrl: '' };
+export const SHOP_REVIEW_FORM_EMPTY: ShopReviewForm = { rating: 0, body: '', photoUrl: '', photos: [] };
+
+/** 리뷰 사진으로 쓸 수 있는 값인지 — https 주소 또는 data:image(jpeg·png·webp) data URL */
+export function isShopReviewPhoto(v: unknown): boolean {
+  const s = String(v ?? '').trim();
+  if (!s) return false;
+  if (/^https:\/\/[^\s]+$/i.test(s) && s.length <= 500) return true;
+  return /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s);
+}
+
+/** 리뷰에 실린 사진 목록 — 서버 응답의 photos 배열 우선, 없으면 옛 photoUrl 한 장 */
+export function shopReviewPhotos(r: { photos?: unknown; photoUrl?: unknown } | null | undefined): string[] {
+  if (!r) return [];
+  const arr = Array.isArray(r.photos) ? (r.photos as unknown[]) : [];
+  const out: string[] = [];
+  for (const v of arr) {
+    const s = typeof v === 'string' ? v.trim() : '';
+    if (s && !out.includes(s)) out.push(s);
+    if (out.length >= SHOP_REVIEW_APP_LIMITS.photosMax) break;
+  }
+  if (out.length === 0) {
+    const one = typeof r.photoUrl === 'string' ? r.photoUrl.trim() : '';
+    if (one) out.push(one);
+  }
+  return out;
+}
+
+/** 사진 목록 검사 — 개수 · 한 장 길이 · 합계 길이. 문제가 없으면 오류 '' */
+export function shopReviewPhotosError(photos: string[] | null | undefined): string {
+  const L = SHOP_REVIEW_APP_LIMITS;
+  const list = (photos || []).map((p) => String(p ?? '').trim()).filter(Boolean);
+  if (list.length > L.photosMax) return `리뷰 사진은 최대 ${L.photosMax}장까지 올릴 수 있어요.`;
+  let total = 0;
+  for (const p of list) {
+    if (!isShopReviewPhoto(p)) return '리뷰 사진은 이미지(jpeg · png · webp)만 올릴 수 있어요.';
+    if (p.length > L.photoEachMaxChars) return '리뷰 사진이 너무 커요. 조금 작게 줄여서 다시 골라 주세요.';
+    total += p.length;
+  }
+  if (total > L.photosTotalMaxChars) return '리뷰 사진 합계가 너무 커요. 장 수를 줄이거나 다시 골라 주세요.';
+  return '';
+}
 
 /* ───────────── Q&A ───────────── */
 
@@ -69,11 +124,11 @@ export function shopReviewSummaryLine(summary: { average?: number; count?: numbe
 
 export function validateShopReviewForm(input: Partial<ShopReviewForm> | null | undefined): {
   ok: boolean;
-  errors: { rating?: string; body?: string };
+  errors: { rating?: string; body?: string; photos?: string };
   value: ShopReviewForm;
 } {
   const f = { ...SHOP_REVIEW_FORM_EMPTY, ...(input || {}) };
-  const errors: { rating?: string; body?: string } = {};
+  const errors: { rating?: string; body?: string; photos?: string } = {};
   const rating = Math.floor(Number(f.rating) || 0);
   if (rating < SHOP_REVIEW_APP_LIMITS.ratingMin || rating > SHOP_REVIEW_APP_LIMITS.ratingMax) {
     errors.rating = '별점을 1~5 중에서 골라 주세요.';
@@ -81,10 +136,21 @@ export function validateShopReviewForm(input: Partial<ShopReviewForm> | null | u
   const body = String(f.body ?? '').replace(/\r\n/g, '\n').trim();
   if (body.length < SHOP_REVIEW_APP_LIMITS.bodyMin) errors.body = '후기를 2자 이상 적어 주세요.';
   if (body.length > SHOP_REVIEW_APP_LIMITS.bodyMax) errors.body = '후기는 500자 이하로 적어 주세요.';
+  // 사진 — photos 배열 우선, 없으면 옛 photoUrl 한 장 (예전 호출 호환)
+  const rawPhotos = Array.isArray(f.photos) && f.photos.length ? f.photos : f.photoUrl ? [f.photoUrl] : [];
+  const photos = rawPhotos.map((p) => String(p ?? '').trim()).filter(Boolean).slice(0, SHOP_REVIEW_APP_LIMITS.photosMax + 1);
+  const photosErr = shopReviewPhotosError(photos);
+  if (photosErr) errors.photos = photosErr;
+  const kept = photos.slice(0, SHOP_REVIEW_APP_LIMITS.photosMax);
   return {
     ok: Object.keys(errors).length === 0,
     errors,
-    value: { rating: rating >= 1 && rating <= 5 ? rating : 0, body: body.slice(0, SHOP_REVIEW_APP_LIMITS.bodyMax), photoUrl: String(f.photoUrl ?? '') },
+    value: {
+      rating: rating >= 1 && rating <= 5 ? rating : 0,
+      body: body.slice(0, SHOP_REVIEW_APP_LIMITS.bodyMax),
+      photoUrl: kept[0] ?? '',
+      photos: kept,
+    },
   };
 }
 

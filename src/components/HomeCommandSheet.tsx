@@ -1142,11 +1142,16 @@ function CommandSheetInner({
   const isRecordingUi = isRecording && !transcribing;
 
   const sheetMaxW = Math.min(winW, 560);
-  /** 시트 최대 높이 — 화면의 86% · 키보드가 뜨면 그만큼 줄여 히어로 오브·입력줄이 화면 밖으로 밀리지 않게 */
+  /**
+   * 시트 높이 — 2027-01-02 대표님 지시: 화면의 약 50%로 보이던 시트를 **약 70%**로 넓힌다(화면 높이 × 0.70 · 안전영역 고려).
+   *  · 키보드가 없을 때는 고정 높이(70%)로 열어 대화 영역이 남는 자리를 채운다 — 내용이 적어도 시트가 70% 로 뜬다.
+   *  · 키보드가 뜨면 예전처럼 그만큼 줄인 최대 높이(내용만큼) — 히어로 오브·입력줄이 화면 밖으로 밀리지 않게.
+   */
   const sheetMaxH =
     kbHeight > 0
       ? sheetMaxHeightWithKeyboard({ winH, kbHeight, topInset: insets.top, gap: 8 })
       : Math.min(Math.round(winH * 0.86), winH - insets.top - 8);
+  const sheetFixedH = kbHeight > 0 ? 0 : Math.min(Math.round(winH * 0.7), winH - insets.top - 8);
 
   const pushChat = (item: Omit<ChatItem, 'id'>) => {
     setChatItems((prev) => [...prev, { ...item, id: ++chatSeqRef.current }].slice(-14));
@@ -1306,7 +1311,7 @@ function CommandSheetInner({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="검색 시트 닫기" />
         <View style={[styles.sheetWrap, { maxWidth: sheetMaxW }]}>
-          <View style={[styles.sheet, { maxHeight: sheetMaxH }]}>
+          <View style={[styles.sheet, { maxHeight: sheetMaxH }, sheetFixedH > 0 && { height: sheetFixedH }]}>
           <View style={[styles.sheetInner, { paddingBottom: Math.max(insets.bottom, 14) + 8 }]}>
             {/* 헤더 — 가운데 손잡이 · 왼쪽 AI 비서 목소리 알약 · 오른쪽 닫기 */}
             <View style={styles.headRow}>
@@ -1385,7 +1390,7 @@ function CommandSheetInner({
             {/* 대화 영역 — 통화 자막 · 제출한 검색/답변 · 지금 입력 중인 말의 해석 */}
             <ScrollView
               ref={chatScrollRef}
-              style={styles.scroll}
+              style={[styles.scroll, sheetFixedH > 0 && styles.scrollGrow]}
               contentContainerStyle={styles.scrollBody}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
@@ -1717,7 +1722,8 @@ function CommandSheetInner({
               </View>
             ) : (
               <View style={[styles.inputRow, isRecordingUi && styles.inputRowRec]}>
-                <Ionicons name="sparkles" size={18} color={tone.lime} />
+                {/* 2027-01-02 대표님 지시 — 입력줄 왼쪽 반짝이(sparkles) 아이콘 제거(제미나이 로고처럼 보임).
+                    다른 아이콘은 넣지 않고 왼쪽 패딩만 맞춘다. 답변 말풍선의 bubbleSpark 는 그대로 둔다. */}
                 <TextInput
                   ref={inputRef}
                   value={query}
@@ -2304,7 +2310,7 @@ const styles = themedStyles(() => {
     inputRow: {
       height: 52,
       borderRadius: 26,
-      paddingLeft: 12,
+      paddingLeft: 17,
       paddingRight: 5,
       flexDirection: 'row',
       alignItems: 'center',
@@ -2444,6 +2450,8 @@ const styles = themedStyles(() => {
       color: t.text2,
     },
     scroll: { marginTop: 4, flexShrink: 1 },
+    /** 키보드 없이 70% 고정 높이일 때 — 남는 세로 자리를 대화 영역이 채워 입력줄이 시트 맨 아래에 붙는다 */
+    scrollGrow: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
     scrollBody: { paddingBottom: 10 },
     sectionLabel: {
       marginTop: 16,

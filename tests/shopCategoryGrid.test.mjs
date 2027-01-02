@@ -97,6 +97,7 @@ test('소스 — 알약 줄 오른쪽 ▾ 펼침 버튼 · 전체 카테고리 �
   // 시트(상세 · 장바구니 · 스크랩)가 열리면 접힘
   assert.ok(shop.includes('if (detail || cartOpen || scrapOpen) setCatOpen(false);'));
   // 기존 검색·카테고리 필터·상품 목록 동작은 그대로
-  assert.ok(shop.includes('const shown = useMemo(() => filterShopProducts(items, activeCat, query), [items, activeCat, query]);'));
+  // 2027-01-02: 세일 필터까지 적용 — filterShopProducts 기본 목록은 그대로 쓴다
+  assert.ok(shop.includes('const base = filterShopProducts(items, activeCat, query);'));
   assert.ok(shop.includes('placeholder="브랜드 · 상품명 · 규격 검색"'));
 });

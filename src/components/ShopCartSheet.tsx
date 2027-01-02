@@ -11,7 +11,7 @@ import {
   type TextInputProps,
 } from 'react-native';
 
-import { ApiClientError, apiCreateShopOrder } from '@/api/client';
+import { ApiClientError, apiCreateShopOrder, apiPreviewShopOrder, getStoredToken } from '@/api/client';
 import { BottomSheet, type SheetKeyboardInfo } from './BottomSheet';
 import { POSTCODE_CHROME_HEIGHT, postcodeViewHeight } from '@/domain/keyboardLayout';
 import { GhostButton, PrimaryButton } from './Buttons';
@@ -47,6 +47,7 @@ import {
   shopOptionText,
   shopShippingHint,
   shopShippingSummary,
+  shopStockShortage,
   shopUnitPrice,
   shopUnitShort,
   type ShopBankInfo,
@@ -54,6 +55,21 @@ import {
   type ShopCatalog,
   type ShopShippingInfo,
 } from '@/domain/shopCatalog';
+import {
+  SHOP_CHECKOUT_EMPTY,
+  SHOP_DELIVERY_OPTIONS,
+  normalizeShopCouponCode,
+  parseShopPreview,
+  shopDateChoices,
+  shopDeliveryLabel,
+  shopKstToday,
+  shopPickupSlots,
+  shopPreviewPayload,
+  validateShopCheckout,
+  type ShopCheckoutState,
+  type ShopPreview,
+} from '@/domain/shopCheckout';
+import { SHOP_FEED_CONFIG_EMPTY, type ShopFeedConfig } from '@/domain/shopFeed';
 import {
   SHOP_CASH_USAGE_OPTIONS,
   SHOP_RECEIPT_EMPTY,
@@ -114,6 +130,8 @@ export interface ShopCartSheetProps {
   bankInfo?: ShopBankInfo;
   /** 배송비 설정 — 기본 배송비 · 무료배송 기준 금액 (관리자 설정 · 2027-01-02 · 0043). 없으면 기본값 */
   shippingInfo?: ShopShippingInfo;
+  /** 7~12차 피드 설정 — 픽업 창고 · 시간대 · 대량 할인 · 추가 배송비 (GET /api/shop/config) */
+  feedConfig?: ShopFeedConfig;
   /** 빈 장바구니 · 접수 완료에서 「계속 둘러보기」 — 시트만 닫는다 */
   onBrowse: () => void;
   /** 접수 완료에서 「내 주문 보기」 — 내 주문 시트를 연다 */
@@ -157,6 +175,7 @@ export function ShopCartSheet({
   paymentNote,
   bankInfo,
   shippingInfo,
+  feedConfig,
   onBrowse,
   onViewOrders,
   onDismiss,
@@ -199,6 +218,20 @@ export function ShopCartSheet({
   const [receiptErrors, setReceiptErrors] = useState<Partial<Record<ShopReceiptField, string>>>({});
   /** 접수 완료 화면에 보여 줄 증빙 요약 */
   const [lastReceiptText, setLastReceiptText] = useState('');
+  /* ── 7~12차 주문 폼 확장 (2027-01-02): 받는 방법 · 수령 희망일 · 픽업 시간대 · 쿠폰 ── */
+  const feed = feedConfig || SHOP_FEED_CONFIG_EMPTY;
+  const [checkout, setCheckout] = useState<ShopCheckoutState>(SHOP_CHECKOUT_EMPTY);
+  const [checkoutErrors, setCheckoutErrors] = useState<{ desiredDate?: string; pickupTime?: string }>({});
+  /** 입력 중인 쿠폰 코드 · 적용된 쿠폰 코드 · 쿠폰 오류 · 다시 계산 신호 */
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState('');
+  const [couponErr, setCouponErr] = useState('');
+  const [couponNonce, setCouponNonce] = useState(0);
+  const [couponBusy, setCouponBusy] = useState(false);
+  /** 서버 미리보기 (쿠폰 · 대량 할인 · 배송비 · 추가 배송비 · 예상 적립) — 최종 금액은 주문 접수 때 서버가 다시 계산 */
+  const [preview, setPreview] = useState<ShopPreview | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewErr, setPreviewErr] = useState('');
   const selectedSaved = savedAddressId ? addresses.find((a) => a.id === savedAddressId) ?? null : null;
   /** 키보드가 올라와 시트 본문이 줄면 — 그 높이(headroom)를 받아 주소 검색 WebView 높이를 맞춘다 */
   const [sheetKeyboard, setSheetKeyboard] = useState<SheetKeyboardInfo>({ keyboardHeight: 0, bodyMaxHeight: null });
@@ -234,6 +267,15 @@ export function ShopCartSheet({
       setReceipt(SHOP_RECEIPT_EMPTY);
       setReceiptErrors({});
       setLastReceiptText('');
+      setCheckout(SHOP_CHECKOUT_EMPTY);
+      setCheckoutErrors({});
+      setCouponInput('');
+      setAppliedCoupon('');
+      setCouponErr('');
+      setCouponBusy(false);
+      setPreview(null);
+      setPreviewBusy(false);
+      setPreviewErr('');
       setForm(SHOP_ORDER_FORM_EMPTY);
       setPostcode('');
       setAddressBase('');
@@ -327,6 +369,119 @@ export function ShopCartSheet({
     if (!summary) setFormErrorKind('');
   };
 
+  /* ── 7~12차: 받는 방법 · 수령 희망일 · 픽업 시간대 · 쿠폰 미리보기 (2027-01-02) ── */
+  const today = shopKstToday();
+  const dateChoices = useMemo(() => shopDateChoices(today, 7), [today]);
+  const pickupSlots = shopPickupSlots(feed.pickup.slots);
+  const isPickup = checkout.deliveryType === 'pickup';
+  /** 남은 재고보다 많은 수량 — 서버도 400 stock_shortage 로 막는다 */
+  const stockIssue = details.find(
+    (d) => d.product && !d.product.isSoldOut && !shopStockShortage(d.product, d.line.qty).ok,
+  );
+  /**
+   * 서버 미리보기(쿠폰 · 대량 할인 · 배송비 · 제주/도서산간 추가 배송비 · 예상 적립)를
+   * 품목 · 받는 방법 · 쿠폰 · 주소가 바뀔 때마다 다시 받는다(250ms 묶음).
+   */
+  useEffect(() => {
+    if (!visible || view !== 'form') return;
+    if (orderLines.length === 0) return;
+    let alive = true;
+    const payload = shopPreviewPayload(orderLines, {
+      deliveryType: checkout.deliveryType,
+      couponCode: appliedCoupon,
+      siteAddress: form.siteAddress,
+    });
+    const timer = setTimeout(() => {
+      setPreviewBusy(true);
+      apiPreviewShopOrder(payload, getStoredToken())
+        .then((raw) => {
+          if (!alive) return;
+          const pv = parseShopPreview(raw);
+          if (pv) {
+            setPreview(pv);
+            setPreviewErr('');
+          }
+        })
+        .catch((e) => {
+          if (!alive) return;
+          const err = e as ApiClientError;
+          if (err?.code === 'invalid_coupon') {
+            // 잘못된 쿠폰 — 안내를 띄우고 쿠폰을 비워 다시 계산한다
+            setCouponErr(err.message || '사용할 수 없는 쿠폰이에요.');
+            setAppliedCoupon('');
+            setPreview(null);
+          } else {
+            setPreviewErr(err?.message || '금액을 다시 계산하지 못했어요.');
+          }
+        })
+        .finally(() => {
+          if (!alive) return;
+          setPreviewBusy(false);
+          setCouponBusy(false);
+        });
+    }, 250);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [visible, view, orderLines, checkout.deliveryType, appliedCoupon, couponNonce, form.siteAddress]);
+
+  /** 쿠폰 적용 — 서버 미리보기로 확인한다(잘못된 코드면 안내 후 쿠폰을 비운다) */
+  const applyCoupon = () => {
+    const code = normalizeShopCouponCode(couponInput);
+    if (!code) {
+      setCouponErr('쿠폰 코드를 입력해 주세요.');
+      return;
+    }
+    setCouponErr('');
+    setCouponBusy(true);
+    setAppliedCoupon(code);
+    setCouponNonce((n) => n + 1);
+  };
+
+  /** 적용된 쿠폰 빼기 */
+  const clearCoupon = () => {
+    setAppliedCoupon('');
+    setCouponInput('');
+    setCouponErr('');
+    setCouponBusy(false);
+  };
+
+  /** 화면에 보여 줄 금액 — 서버 미리보기가 있으면 그 값, 없으면(로딩 전) 로컬 계산 */
+  const totals = preview
+    ? {
+        itemsSubtotalKrw: preview.itemsSubtotalKrw,
+        bulkDiscountKrw: preview.bulkDiscountKrw,
+        bulkRuleText: preview.bulkRuleText,
+        couponDiscountKrw: preview.couponDiscountKrw,
+        couponName: preview.couponName,
+        couponCode: preview.couponCode,
+        shippingFeeKrw: preview.shippingFeeKrw,
+        extraShippingFeeKrw: preview.extraShippingFeeKrw,
+        extraShippingRegionLabel: preview.extraShippingRegionLabel,
+        totalKrw: preview.totalKrw,
+        estimatedPoints: preview.estimatedPoints,
+        pointsNote: preview.pointsNote,
+        deliveryType: preview.deliveryType,
+      }
+    : {
+        itemsSubtotalKrw: subtotal,
+        bulkDiscountKrw: 0,
+        bulkRuleText: '',
+        couponDiscountKrw: 0,
+        couponName: '',
+        couponCode: '',
+        shippingFeeKrw: isPickup ? 0 : shipping.shippingFeeKrw,
+        extraShippingFeeKrw: 0,
+        extraShippingRegionLabel: '',
+        totalKrw: Math.max(0, subtotal + (isPickup ? 0 : shipping.shippingFeeKrw)),
+        estimatedPoints: 0,
+        pointsNote: '',
+        deliveryType: checkout.deliveryType,
+      };
+  const couponApplied = !!preview && !!preview.couponCode && preview.couponDiscountKrw > 0;
+  const goodsAfterDiscount = Math.max(0, totals.itemsSubtotalKrw - totals.bulkDiscountKrw - totals.couponDiscountKrw);
+
   const setField = (key: ShopOrderField, value: string) => {
     const nextForm = { ...form, [key]: value };
     setForm(nextForm);
@@ -382,6 +537,27 @@ export function ShopCartSheet({
       return;
     }
     setReceiptErrors({});
+    // 받는 방법 · 수령 희망일 · 픽업 시간대 · 쿠폰 (2027-01-02 · 0048~0053)
+    if (stockIssue?.product) {
+      setErrors({});
+      setFormError(`남은 재고가 ${stockIssue.product.stock}개예요 · ${stockIssue.product.name}. 수량을 줄여 주세요.`);
+      setFormErrorKind('other');
+      return;
+    }
+    const checkoutChecked = validateShopCheckout(checkout, today);
+    if (!checkoutChecked.ok) {
+      setCheckoutErrors(checkoutChecked.errors);
+      setErrors({});
+      setFormError(
+        checkoutChecked.errors.desiredDate ||
+          checkoutChecked.errors.pickupTime ||
+          '받는 방법과 수령 희망일을 확인해 주세요.',
+      );
+      setFormErrorKind('other');
+      scrollToErrorField(checkoutChecked.firstError || 'delivery');
+      return;
+    }
+    setCheckoutErrors({});
     const limit = cartLimitError(orderLines);
     if (limit) {
       if (!direct) setView('cart');
@@ -396,7 +572,12 @@ export function ShopCartSheet({
       // 결제 방법(계좌이체)은 새 필드 없이 메모 끝에 표식으로 붙여 보낸다 — 서버 스키마 그대로
       const payment = payOn ? { method: payMethod, depositorName: depositor } : null;
       const res = await apiCreateShopOrder(
-        shopOrderPayload(orderLines, checked.value, payment, shopReceiptPayload(receiptChecked.value)),
+        shopOrderPayload(orderLines, checked.value, payment, shopReceiptPayload(receiptChecked.value), {
+          deliveryType: checkoutChecked.value.deliveryType,
+          desiredDate: checkoutChecked.value.desiredDate,
+          pickupTime: checkoutChecked.value.pickupTime,
+          couponCode: appliedCoupon || checkoutChecked.value.couponCode,
+        }),
       );
       const baseRec = shopOrderFromSubmitResponse(res);
       if (!baseRec) {
@@ -442,12 +623,20 @@ export function ShopCartSheet({
       const err = e as ApiClientError;
       if (err && err.fields && typeof err.fields === 'object') {
         const fe: Partial<Record<ShopOrderField, string>> = {};
+        const ce: { desiredDate?: string; pickupTime?: string } = {};
         for (const key of Object.keys(err.fields)) {
-          if ((SHOP_ORDER_FIELDS as string[]).includes(key)) {
-            fe[key as ShopOrderField] = String(err.fields[key]);
+          const val = String(err.fields[key]);
+          if ((SHOP_ORDER_FIELDS as string[]).includes(key)) fe[key as ShopOrderField] = val;
+          else if (key === 'desiredDate') ce.desiredDate = val;
+          else if (key === 'pickupTime') ce.pickupTime = val;
+          else if (key === 'couponCode') {
+            // 쿠폰 오류 — 쿠폰을 비워 다시 계산하게 한다
+            setCouponErr(val);
+            setAppliedCoupon('');
           }
         }
         setErrors(fe);
+        setCheckoutErrors(ce);
       }
       setFormError(err && err.message ? err.message : '요청을 보내지 못했어요. 잠시 후 다시 시도해 주세요.');
       setFormErrorKind('other');
@@ -826,22 +1015,260 @@ export function ShopCartSheet({
             <View style={styles.sumDivider} />
             <View style={styles.sumRow}>
               <Text style={styles.sumLabel}>상품 금액</Text>
-              <Text style={styles.sumLine}>{wonText(shipping.itemsSubtotalKrw)}</Text>
+              <Text style={styles.sumLine} testID="shop-form-subtotal">{wonText(totals.itemsSubtotalKrw)}</Text>
             </View>
+            {totals.bulkDiscountKrw > 0 ? (
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>
+                  대량 발주 할인{totals.bulkRuleText ? ` (${totals.bulkRuleText})` : ''}
+                </Text>
+                <Text style={styles.sumDiscount} testID="shop-form-bulk-discount">
+                  -{wonText(totals.bulkDiscountKrw)}
+                </Text>
+              </View>
+            ) : null}
+            {totals.couponDiscountKrw > 0 ? (
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>
+                  쿠폰 할인{totals.couponName ? ` (${totals.couponName})` : ''}
+                </Text>
+                <Text style={styles.sumDiscount} testID="shop-form-coupon-discount">
+                  -{wonText(totals.couponDiscountKrw)}
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.sumRow}>
-              <Text style={styles.sumLabel}>배송비</Text>
+              <Text style={styles.sumLabel}>
+                {isPickup ? '배송비 (현장 픽업 · 0원)' : '배송비'}
+              </Text>
               <Text style={styles.sumLine} testID="shop-form-shipping">
-                {shipping.shippingFeeKrw > 0 ? wonText(shipping.shippingFeeKrw) : '무료'}
+                {totals.shippingFeeKrw > 0 ? wonText(totals.shippingFeeKrw) : '무료'}
               </Text>
             </View>
-            {shippingHint ? <Text style={styles.sumHint}>{shippingHint}</Text> : null}
+            {totals.extraShippingFeeKrw > 0 ? (
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>
+                  {totals.extraShippingRegionLabel || '제주·도서산간 추가 배송비'}
+                </Text>
+                <Text style={styles.sumLine} testID="shop-form-extra-shipping">
+                  {wonText(totals.extraShippingFeeKrw)}
+                </Text>
+              </View>
+            ) : null}
+            {!isPickup && totals.shippingFeeKrw > 0 && !preview ? (
+              <Text style={styles.sumHint}>{shippingHint}</Text>
+            ) : null}
             <View style={styles.sumDivider} />
             <View style={styles.sumRow}>
               <Text style={styles.sumLabel}>총 결제 금액</Text>
               <Text style={styles.sumValue} testID="shop-form-total">
-                {wonText(shipping.totalKrw)}
+                {wonText(totals.totalKrw)}
               </Text>
             </View>
+            {/* 예상 적립 — 로그인이면 N원, 비회원은 적립 없음 한 줄 안내 (2027-01-02 · 0053) */}
+            {preview ? (
+              totals.estimatedPoints > 0 ? (
+                <Text style={styles.sumPoints} testID="shop-form-points">
+                  예상 적립 {wonText(totals.estimatedPoints)}
+                  {totals.pointsNote ? ` · ${totals.pointsNote}` : ''}
+                </Text>
+              ) : (
+                <Text style={styles.sumPointsMuted} testID="shop-form-points">
+                  {totals.pointsNote || '로그인 후 주문하면 적립금이 쌓여요. (비회원 주문은 적립 없음)'}
+                </Text>
+              )
+            ) : previewBusy ? (
+              <Text style={styles.sumPointsMuted}>금액을 다시 계산하는 중…</Text>
+            ) : null}
+            {previewErr ? <Text style={styles.fieldError}>{previewErr}</Text> : null}
+            {stockIssue?.product ? (
+              <Text style={styles.fieldError} testID="shop-form-stock-warn">
+                남은 재고가 {shopStockShortage(stockIssue.product, stockIssue.line.qty).left ?? 0}개예요 ·{' '}
+                {stockIssue.product.name}. 수량을 줄여 주세요.
+              </Text>
+            ) : null}
+            {totals.bulkRuleText && totals.bulkDiscountKrw === 0 ? (
+              <Text style={styles.sumHint} testID="shop-form-bulk-rule">
+                대량 발주 할인 · {totals.bulkRuleText}
+              </Text>
+            ) : null}
+          </View>
+
+          {/* 받는 방법 — 택배 배송 / 현장 직접 방문 픽업 (2027-01-02 · 0048) */}
+          <View style={styles.payBox} testID="shop-delivery-box" onLayout={measureField('delivery')}>
+            <Text style={styles.payBoxLabel}>받는 방법</Text>
+            {SHOP_DELIVERY_OPTIONS.map((opt) => {
+              const on = checkout.deliveryType === opt.key;
+              return (
+                <PressableScale
+                  key={opt.key}
+                  onPress={() => {
+                    setCheckout((c) => ({
+                      ...c,
+                      deliveryType: opt.key,
+                      pickupTime: opt.key === 'pickup' ? c.pickupTime : '',
+                    }));
+                    setCheckoutErrors({});
+                  }}
+                  haptic="selection"
+                  pressedScale={0.985}
+                  style={[styles.payOpt, on && styles.payOptOn]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on, checked: on }}
+                  aria-checked={on}
+                  accessibilityLabel={`${opt.label} — ${opt.desc}`}
+                  testID={`shop-delivery-${opt.key}`}>
+                  <View style={[styles.radio, on && styles.radioOn]}>
+                    {on ? <View style={styles.radioDot} /> : null}
+                  </View>
+                  <View style={styles.spacer}>
+                    <Text style={styles.payOptTitle}>{opt.label}</Text>
+                    <Text style={styles.payOptSub}>{opt.desc}</Text>
+                  </View>
+                  {on ? (
+                    <View style={styles.payCheck}>
+                      <Ionicons name="checkmark" size={14} color={colors.onLime} />
+                    </View>
+                  ) : null}
+                </PressableScale>
+              );
+            })}
+
+            {isPickup ? (
+              <View style={styles.pickupBox} testID="shop-pickup-info">
+                {feed.pickup.ready ? (
+                  <>
+                    <View style={styles.pickupRow}>
+                      <Ionicons name="location-outline" size={15} color={colors.limeInk} />
+                      <Text style={styles.pickupAddress}>{feed.pickup.address}</Text>
+                    </View>
+                    {feed.pickup.hours ? (
+                      <Text style={styles.pickupGuide}>운영 시간 · {feed.pickup.hours}</Text>
+                    ) : null}
+                    {feed.pickup.guide ? <Text style={styles.pickupGuide}>{feed.pickup.guide}</Text> : null}
+                  </>
+                ) : (
+                  <Text style={styles.pickupGuide}>
+                    픽업 창고 주소 준비 중 — 주문 접수 후 찾아오실 곳을 안내드려요.
+                  </Text>
+                )}
+                <Text style={styles.pickupGuide}>
+                  현장 직접 방문 픽업은 배송비 0원이고, 배송지 주소는 적지 않아도 돼요.
+                </Text>
+              </View>
+            ) : null}
+
+            {/* 수령 희망일 — 오늘부터 7일(과거 날짜 없음). 픽업은 필수 · 택배는 선택 */}
+            <View style={styles.fieldHead}>
+              <Text style={styles.fieldLabel}>수령 희망일</Text>
+              <Text style={isPickup ? styles.fieldReq : styles.fieldOpt}>{isPickup ? '필수' : '선택'}</Text>
+            </View>
+            <View style={styles.dateChips} testID="shop-desired-date-chips">
+              {dateChoices.map((d) => {
+                const on = checkout.desiredDate === d.ymd;
+                return (
+                  <PressableScale
+                    key={d.ymd}
+                    onPress={() => {
+                      setCheckout((c) => ({ ...c, desiredDate: on ? '' : d.ymd }));
+                      if (checkoutErrors.desiredDate) setCheckoutErrors((e) => ({ ...e, desiredDate: undefined }));
+                    }}
+                    haptic="selection"
+                    pressedScale={0.95}
+                    style={[styles.dateChip, on && styles.dateChipOn]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={`수령 희망일 ${d.label} ${d.ymd}${on ? ' 선택됨' : ''}`}
+                    testID={`shop-date-${d.ymd}`}>
+                    <Text style={[styles.dateChipText, on && styles.dateChipTextOn]}>{d.label}</Text>
+                  </PressableScale>
+                );
+              })}
+            </View>
+            {checkoutErrors.desiredDate ? (
+              <Text style={styles.fieldError} testID="shop-desired-date-error">{checkoutErrors.desiredDate}</Text>
+            ) : null}
+            <Text style={styles.fieldHint}>
+              {isPickup
+                ? '픽업 방문 희망일을 골라 주세요. 오늘 이후 날짜만 고를 수 있어요.'
+                : '배송받고 싶은 날이 있으면 골라 주세요. 비워 두면 확인 후 연락드려요.'}
+            </Text>
+
+            {/* 픽업 시간대 — 픽업일 때만 */}
+            {isPickup ? (
+              <>
+                <View style={styles.fieldHead}>
+                  <Text style={styles.fieldLabel}>픽업 시간대</Text>
+                  <Text style={styles.fieldReq}>필수</Text>
+                </View>
+                <View style={styles.dateChips} testID="shop-pickup-time-chips">
+                  {pickupSlots.map((sl) => {
+                    const on = checkout.pickupTime === sl.code;
+                    return (
+                      <PressableScale
+                        key={sl.code}
+                        onPress={() => {
+                          setCheckout((c) => ({ ...c, pickupTime: sl.code }));
+                          if (checkoutErrors.pickupTime) setCheckoutErrors((e) => ({ ...e, pickupTime: undefined }));
+                        }}
+                        haptic="selection"
+                        pressedScale={0.95}
+                        style={[styles.dateChip, on && styles.dateChipOn]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
+                        accessibilityLabel={`픽업 시간대 ${sl.label}${on ? ' 선택됨' : ''}`}
+                        testID={`shop-pickup-slot-${sl.code}`}>
+                        <Text style={[styles.dateChipText, on && styles.dateChipTextOn]}>{sl.label}</Text>
+                      </PressableScale>
+                    );
+                  })}
+                </View>
+                {checkoutErrors.pickupTime ? (
+                  <Text style={styles.fieldError} testID="shop-pickup-time-error">{checkoutErrors.pickupTime}</Text>
+                ) : null}
+              </>
+            ) : null}
+          </View>
+
+          {/* 쿠폰 코드 — 적용하면 서버 미리보기로 확인하고 주문 접수 때 서버가 다시 계산한다 (0053) */}
+          <View style={styles.payBox} testID="shop-coupon-box">
+            <Text style={styles.payBoxLabel}>쿠폰 코드</Text>
+            <View style={styles.couponRow}>
+              <TextInput
+                value={couponInput}
+                onChangeText={(v) => {
+                  setCouponInput(v.toUpperCase());
+                  if (couponErr) setCouponErr('');
+                }}
+                placeholder="쿠폰 코드를 입력하세요"
+                placeholderTextColor={colors.ink4}
+                style={[styles.input, styles.couponInput, !!couponErr && styles.inputErr]}
+                maxLength={24}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                accessibilityLabel="쿠폰 코드"
+                testID="shop-coupon-input"
+              />
+              {couponApplied ? (
+                <GhostButton label="쿠폰 빼기" small onPress={clearCoupon} disabled={submitting} />
+              ) : (
+                <PrimaryButton
+                  label={couponBusy ? '확인 중…' : '적용'}
+                  onPress={applyCoupon}
+                  disabled={couponBusy || submitting}
+                  style={styles.couponBtn}
+                />
+              )}
+            </View>
+            {couponErr ? (
+              <Text style={styles.fieldError} testID="shop-coupon-error">{couponErr}</Text>
+            ) : couponApplied && preview ? (
+              <Text style={styles.couponOk} testID="shop-coupon-applied">
+                쿠폰 적용됨 · {preview.couponName || preview.couponCode} (-{wonText(preview.couponDiscountKrw)})
+              </Text>
+            ) : (
+              <Text style={styles.fieldHint}>쿠폰이 있으면 코드를 넣고 적용을 눌러 주세요.</Text>
+            )}
           </View>
 
           {/* 결제 방법 — 지금은 계좌이체(무통장 입금)만 고를 수 있고 카드·간편결제는 준비 중 */}
@@ -1626,6 +2053,38 @@ const makeStyles = () =>
     soonBadgeText: { ...type.badge, fontSize: 11.5, lineHeight: 15, color: colors.ink3, fontWeight: '700' },
     depoField: { gap: 6, marginTop: 2 },
     fieldHint: { ...type.small, fontSize: 12, lineHeight: 17, color: colors.ink3 },
+    /* 7~12차 — 할인 · 적립 · 픽업 · 날짜 · 쿠폰 (2027-01-02) */
+    sumDiscount: { ...type.chip, fontSize: 14, fontWeight: '800', color: colors.limeInk, fontVariant: ['tabular-nums'] },
+    sumPoints: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.limeInk, fontWeight: '700' },
+    sumPointsMuted: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.ink3 },
+    pickupBox: {
+      gap: 4,
+      padding: 12,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    pickupRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+    pickupAddress: { ...type.chip, flex: 1, fontSize: 13.5, fontWeight: '800', color: colors.ink },
+    pickupGuide: { ...type.small, fontSize: 12, lineHeight: 17, color: colors.ink2 },
+    dateChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    dateChip: {
+      minHeight: 38,
+      justifyContent: 'center',
+      paddingHorizontal: 12,
+      borderRadius: radius.pill,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.line2,
+    },
+    dateChipOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    dateChipText: { ...type.chip, fontSize: 13, fontWeight: '700', color: colors.ink2 },
+    dateChipTextOn: { color: colors.onLime, fontWeight: '800' },
+    couponRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    couponInput: { flex: 1, minWidth: 0 },
+    couponBtn: { minHeight: 48, paddingHorizontal: 16 },
+    couponOk: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.limeInk, fontWeight: '700' },
     bankHint: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.limeInk, fontWeight: '700' },
     payFoot: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, paddingHorizontal: 2 },
     payFootText: { ...type.small, flex: 1, fontSize: 12, lineHeight: 17, color: colors.ink3 },

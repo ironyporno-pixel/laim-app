@@ -12,6 +12,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { ApiClientError, apiGetShopOrder } from '@/api/client';
+import { SHOP_RECENT_KEY, parseRecentSkus, pushRecentSku } from '@/domain/shopFeed';
 import { shopPhoneDigits } from '@/domain/shopCart';
 import {
   SHOP_SCRAPBOOKS_KEY,
@@ -224,4 +225,35 @@ export async function removeShopScrapItem(folderId: string, key: string): Promis
   const next = removeScrapItem(await loadShopScrapbooks(), folderId, key);
   await saveShopScrapbooks(next);
   return next;
+}
+
+/* ───────────── 최근 본 상품 (laim:shop:recent:v1) — 2027-01-02 ───────────── */
+
+/** 기기에 저장된 최근 본 상품 sku (최근 것이 앞 · 최대 10) */
+export async function loadShopRecent(): Promise<string[]> {
+  try {
+    return parseRecentSkus(await AsyncStorage.getItem(SHOP_RECENT_KEY));
+  } catch {
+    return [];
+  }
+}
+
+/** 최근 본 상품 맨 앞에 sku 를 넣어 저장하고 새 목록을 돌려준다 */
+export async function rememberShopRecent(sku: string): Promise<string[]> {
+  const prev = await loadShopRecent();
+  const next = pushRecentSku(prev, sku);
+  try {
+    await AsyncStorage.setItem(SHOP_RECENT_KEY, JSON.stringify(next));
+  } catch {
+    /* 저장 공간이 없으면 이번 실행 동안만 기억한다 */
+  }
+  return next;
+}
+
+/** 내 주문 목록에 서버(로그인 계정) 주문을 합쳐 저장한다 — 기기에만 있던 휴대폰 번호·요청은 upsertShopOrder 가 지킨다 */
+export async function mergeShopOrdersFromServer(server: ShopOrderRecord[]): Promise<ShopOrderRecord[]> {
+  let list = await loadShopOrders();
+  for (const rec of server || []) list = upsertShopOrder(list, rec);
+  await saveShopOrders(list);
+  return list;
 }

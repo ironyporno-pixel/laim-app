@@ -22,8 +22,11 @@ export const DOCK_PAD_BOTTOM_MIN = 10;
 /** + 메뉴 시트 판 바닥과 도크 윗선 사이의 여백 */
 export const DOCK_GAP_ABOVE = 12;
 
-/** 탭 화면 우하단에 뜨는 플로팅 글쓰기 버튼(커뮤니티·구인구직) 크기와 도크 윗선과의 간격 — 2026-12-30 모션 A안 시안에서 56→48 */
-export const TAB_FAB_SIZE = 48;
+/**
+ * 탭 화면 우하단에 뜨는 플로팅 글쓰기 버튼(커뮤니티·구인구직) 크기와 도크 윗선과의 간격.
+ *  · 2026-12-30 모션 A안 시안에서 56→48 → 2027-01-02 대표님 지시로 안에 「연필 위 · 글쓰기 아래」 세로 글자를 넣으며 60pt 로 키웠다.
+ */
+export const TAB_FAB_SIZE = 60;
 export const TAB_FAB_GAP = 14;
 
 /**

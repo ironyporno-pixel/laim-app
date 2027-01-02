@@ -17,9 +17,9 @@ import {
 } from '../src/domain/writeFabMotion.ts';
 import { TAB_FAB_SIZE, WRITE_MENU_METRICS } from '../src/domain/plusMenuLayout.ts';
 
-test('A안 공통 — FAB 48 · 아이콘 21 (레이아웃 상수와 일치)', () => {
-  assert.equal(WRITE_FAB_MOTION.fabSize, 48);
-  assert.equal(WRITE_FAB_MOTION.iconSize, 21);
+test('A안 공통 — FAB 60(연필 위·글쓰기 아래 세로 배치) · 아이콘 22 (레이아웃 상수와 일치)', () => {
+  assert.equal(WRITE_FAB_MOTION.fabSize, 60);
+  assert.equal(WRITE_FAB_MOTION.iconSize, 22);
   assert.equal(WRITE_FAB_MOTION.fabSize, TAB_FAB_SIZE);
   assert.equal(WRITE_FAB_ROW_COUNT, 3);
   assert.equal(WRITE_MENU_METRICS.width, 244);

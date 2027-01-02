@@ -401,6 +401,19 @@ export interface ShopOrderPayload {
   memo: string;
   /** 증빙 (세금계산서 · 현금영수증) — 2027-01-02 · 0043. 신청 안 함이면 { type:'none' } */
   receipt?: { type: string; bizNo?: string; bizName?: string; email?: string; cashIdentify?: string; cashUsage?: string };
+  /** 받는 방법 · 수령 희망일 · 픽업 시간대 · 쿠폰 (2027-01-02 · 0048~0053) */
+  deliveryType?: 'courier' | 'pickup';
+  desiredDate?: string;
+  pickupTime?: string;
+  couponCode?: string;
+}
+
+/** 주문에 함께 보내는 받는 방법 · 수령 희망일 · 픽업 시간대 · 쿠폰 */
+export interface ShopOrderCheckoutPayload {
+  deliveryType?: 'courier' | 'pickup';
+  desiredDate?: string;
+  pickupTime?: string;
+  couponCode?: string;
 }
 
 /**
@@ -412,6 +425,7 @@ export function shopOrderPayload(
   form: ShopOrderForm,
   payment?: ShopPaymentChoice | null,
   receipt?: ShopOrderPayload['receipt'] | null,
+  checkout?: ShopOrderCheckoutPayload | null,
 ): ShopOrderPayload {
   const customerName = clean(form.customerName, SHOP_FORM_LIMITS.nameMax);
   const baseMemo = clean(form.memo, SHOP_FORM_LIMITS.memoMax);
@@ -433,5 +447,18 @@ export function shopOrderPayload(
   };
   // 증빙은 줄 때만 싣는다 — 없으면 예전 본문 모양 그대로(기존 호출·테스트 호환)
   if (receipt && receipt.type && receipt.type !== 'none') body.receipt = receipt;
+  // 받는 방법 · 픽업 · 쿠폰 — checkout 을 줄 때만 싣는다
+  if (checkout) {
+    const deliveryType = checkout.deliveryType === 'pickup' ? 'pickup' : 'courier';
+    body.deliveryType = deliveryType;
+    const desiredDate = clean(checkout.desiredDate, 10);
+    if (desiredDate) body.desiredDate = desiredDate;
+    if (deliveryType === 'pickup') {
+      const pickupTime = clean(checkout.pickupTime, 12);
+      if (pickupTime) body.pickupTime = pickupTime;
+    }
+    const couponCode = clean(checkout.couponCode, 24).toUpperCase();
+    if (couponCode) body.couponCode = couponCode;
+  }
   return body;
 }

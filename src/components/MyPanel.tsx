@@ -5,7 +5,7 @@ import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-nat
 import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { apiOpsTicket, getStoredToken } from '@/api/client';
+import { apiOpsTicket, apiVendorAppTicket, getStoredToken } from '@/api/client';
 import { Avatar } from '@/components/Avatar';
 import { BizBadge, LevelBadge, RoleBadge } from '@/components/Badges';
 import { PressableScale } from '@/components/PressableScale';
@@ -136,6 +136,35 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
       notify('관리자 콘솔을 열 수 없어요.');
     });
   };
+
+  /**
+   * 업체(공급사) 담당자 — 앱 로그인 세션으로 1회용 티켓(60초)을 받아 업체 콘솔(`/vendor/#t=…`)에 바로 들어간다 (2027-01-02 · 0047).
+   *  · 티켓을 못 받으면 예전처럼 업체 콘솔 로그인 화면으로 보낸다.
+   */
+  const openVendorConsole = async () => {
+    let entryPath = '/vendor/';
+    const token = getStoredToken();
+    if (token) {
+      try {
+        const res = await apiVendorAppTicket(token);
+        if (res.ticket) entryPath = `/vendor/#t=${encodeURIComponent(res.ticket)}`;
+      } catch {
+        /* 티켓 발급 실패 → 업체 콘솔 로그인 화면으로 폴백 */
+      }
+    }
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.location) {
+        window.location.assign(entryPath);
+      }
+      return;
+    }
+    Linking.openURL(`https://laim.co.kr${entryPath}`).catch(() => {
+      notify('업체 콘솔을 열 수 없어요.');
+    });
+  };
+
+  /** 이 줄이 관리자 콘솔인지 업체 콘솔인지 — 관리자면 관리자 콘솔, 아니면(업체 담당자) 업체 콘솔 */
+  const isVendorConsole = !(me.isAdmin === true) && me.isVendor === true;
 
   return (
     <ScrollView
@@ -413,21 +442,23 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
           </Animated.View>
         ) : null}
 
-        {/* 관리자 콘솔 — 실서버 관리자에게만 보이는 강조 카드 (자주 쓰는 줄이라 마이 탭에 둔다) */}
-        {mode === 'live' && me.isAdmin === true ? (
+        {/* 관리자 콘솔 — 실서버 관리자에게만 보이는 강조 카드 (자주 쓰는 줄이라 마이 탭에 둔다)
+            업체 담당자 계정(isVendor)이면 같은 자리가 업체 콘솔(/vendor/#t=…) 입구로 바뀐다 (2027-01-02 · 0047) */}
+        {mode === 'live' && (me.isAdmin === true || me.isVendor === true) ? (
           <PressableScale
-            onPress={openAdminConsole}
+            onPress={isVendorConsole ? openVendorConsole : openAdminConsole}
             haptic="light"
             style={styles.adminCard}
+            testID="console-card"
             accessibilityRole="button"
-            accessibilityLabel="관리자 콘솔">
+            accessibilityLabel={isVendorConsole ? '업체 콘솔' : '관리자 콘솔'}>
             <View style={styles.adminIconBox}>
-              <Ionicons name="construct-outline" size={20} color={colors.limeInk} />
+              <Ionicons name={isVendorConsole ? 'storefront-outline' : 'construct-outline'} size={20} color={colors.limeInk} />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.adminTitle}>관리자 콘솔</Text>
+              <Text style={styles.adminTitle}>{isVendorConsole ? '업체 콘솔' : '관리자 콘솔'}</Text>
               <Text style={styles.adminSub} numberOfLines={1}>
-                운영 현황 · 회원 · 공고 · 신고 · 스킨 설정
+                {isVendorConsole ? '상품 · 주문 · 문의 채팅 · 정산' : '운영 현황 · 회원 · 공고 · 신고 · 스킨 설정'}
               </Text>
             </View>
             <Ionicons name="chevron-forward" size={18} color={colors.ink4} />

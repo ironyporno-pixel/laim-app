@@ -86,6 +86,10 @@ export interface Profile extends LevelMetrics {
   photoUri?: string | null;
   /** 실서버가 알려 주는 관리자 권한 — 체험 모드(시드)에는 없고 항상 false 로 본다 */
   isAdmin?: boolean;
+  /** 표시용 닉네임 — 서버가 내려주면 이름 대신 홈 인사에 쓴다(없으면 name) (2027-01-02) */
+  nickname?: string | null;
+  /** 업체(공급사) 담당자로 연결된 앱 계정 — 마이 > 관리자 콘솔 자리가 업체 콘솔 입장으로 바뀐다 (GET /api/me · 0047) */
+  isVendor?: boolean;
 }
 
 export type JobStatus = '모집중' | '마감' | '완료';
@@ -301,8 +305,16 @@ export type RoomCancelKind = 'cancel' | 'noshow';
 export interface ChatRoom {
   id: string;
   jobId: string;
-  /** 공고 지원으로 열린 방('job', 기본) · 구직글 제안으로 열린 방('proposal') */
-  kind?: 'job' | 'proposal';
+  /** 공고 지원으로 열린 방('job', 기본) · 구직글 제안으로 열린 방('proposal') · 자재 편집샵 업체 문의 방('shop' · id `shoproom_…`) */
+  kind?: 'job' | 'proposal' | 'shop';
+  /** 자재 편집샵 업체 문의 방 메타 (서버 DTO · kind==='shop') */
+  shopChat?: {
+    vendorId?: string;
+    sku?: string;
+    productName?: string;
+    orderNo?: string;
+    notice?: string;
+  };
   /** 구직 제안 방이면 연결된 구직글 id */
   seekerPostId?: string | null;
   /** 상대 계정 id (서버 DTO · 채팅방 헤더에서 상대 공개 프로필 /user/:id 로 들어갈 때 쓴다) */

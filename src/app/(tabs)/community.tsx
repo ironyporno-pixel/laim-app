@@ -255,8 +255,9 @@ export default function CommunityScreen() {
             textStyle={styles.tabText}
           />
 
-          {/* 커뮤니티 검색 + 글쓰기 — 2026-12-31 글쓰기 FAB 이 오브 퀵 액션으로 통일되며 글쓰기 입구를 이 줄 오른쪽에 두었다
-              (넓은 화면에서는 검색칸·버튼이 끝까지 늘지 않게 560 으로 묶는다) */}
+          {/* 커뮤니티 검색 — 2027-01-02 대표님 지시로 이 줄 오른쪽 가로 「글쓰기」 알약은 뺐다.
+              글쓰기는 오른쪽 아래 원형 라임 FAB(WriteFab — 연필 위 · 글쓰기 아래) 하나만 쓴다.
+              (넓은 화면에서는 검색칸이 끝까지 늘지 않게 560 으로 묶는다) */}
           <View style={[styles.searchRowWrap, !layout.phone && styles.wideCap]}>
             <View style={styles.searchRow}>
               <Ionicons name="search" size={18} color={colors.ink3} />
@@ -279,16 +280,6 @@ export default function CommunityScreen() {
                 </PressableScale>
               ) : null}
             </View>
-            <PressableScale
-              onPress={() => (mode === 'live' ? setWriteOpen(true) : setLoginOpen(true))}
-              haptic="selection"
-              pressedScale={0.95}
-              style={styles.writeBtn}
-              accessibilityRole="button"
-              accessibilityLabel="커뮤니티 글쓰기">
-              <Ionicons name="create-outline" size={17} color={colors.onLime} />
-              <Text style={styles.writeBtnText}>글쓰기</Text>
-            </PressableScale>
           </View>
 
           {/* 탭 안쪽 필터 */}
@@ -664,17 +655,6 @@ const styles = themedStyles(() => StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.cardBorder,
   },
-  /** 커뮤니티 글쓰기 — WriteSheet(8대 메뉴 글쓰기 시트)를 바로 연다 */
-  writeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 44,
-    paddingHorizontal: 14,
-    borderRadius: radius.pill,
-    backgroundColor: colors.lime,
-  },
-  writeBtnText: { ...type.chip, fontSize: 14, color: colors.onLime, fontWeight: '800' },
   searchInput: {
     flex: 1,
     ...type.body,

@@ -453,13 +453,6 @@ export function WriteFab({
         : primary === 'seekers'
           ? '구직 글쓰기'
           : '글쓰기 메뉴 열기';
-  const fabIcon: IoniconName =
-    primary === 'community' || primary === 'menu'
-      ? 'create-outline'
-      : primary === 'jobs'
-        ? 'briefcase-outline'
-        : 'person-add-outline';
-
   return (
     <>
       {!menuOpen ? (
@@ -474,7 +467,11 @@ export function WriteFab({
               style={styles.fabBtn}
               accessibilityRole="button"
               accessibilityLabel={fabLabel}>
-              <Ionicons name={fabIcon} size={M.iconSize} color={colors.onLime} />
+              {/* 2027-01-02 대표님 지시 — 어느 탭이든 위에 연필(create-outline), 아래 작게 한글 「글쓰기」 세로 배치 */}
+              <Ionicons name="create-outline" size={M.iconSize} color={colors.onLime} />
+              <Text style={styles.fabText} numberOfLines={1}>
+                글쓰기
+              </Text>
             </AnimatedPressable>
           </Animated.View>
           {/* 링 물결 · 글로우 펄스 (누름 순간에만 나타난다) */}
@@ -633,6 +630,15 @@ const styles = themedStyles(() =>
       shadowRadius: 18,
       shadowOffset: { width: 0, height: 8 },
       elevation: 16,
+    },
+    /** FAB 안 아래 글자 — 연필 아래 「글쓰기」 (10.5pt 800 · 라임 위 검정) */
+    fabText: {
+      fontSize: 10.5,
+      lineHeight: 12,
+      fontWeight: '800',
+      letterSpacing: -0.3,
+      color: colors.onLime,
+      marginTop: -1,
     },
     /** 글로우 펄스 — 0 → 0.55 → 0.24 → 0, 스케일 1 → 1.55 */
     glowPulse: {

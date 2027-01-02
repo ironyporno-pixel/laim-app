@@ -403,8 +403,9 @@ export interface ShopProductsResponse {
   version?: string;
 }
 
-export function apiGetShopProducts(): Promise<ShopProductsResponse> {
-  return request<ShopProductsResponse>('/shop/products', { timeoutMs: 10000 });
+export function apiGetShopProducts(sort?: string): Promise<ShopProductsResponse> {
+  const q = sort && sort !== 'recommended' ? `?sort=${encodeURIComponent(sort)}` : '';
+  return request<ShopProductsResponse>(`/shop/products${q}`, { timeoutMs: 10000 });
 }
 
 /**
@@ -418,11 +419,115 @@ export interface ShopConfigResponse {
   payment?: { bankTransfer?: boolean; card?: boolean; pgEnabled?: boolean; pgReason?: string };
   /** 배송비 설정 — 기본 배송비 · 무료배송 기준 금액 (2027-01-02 · 0043) */
   shipping?: { shippingFeeKrw?: number; freeShippingThresholdKrw?: number };
+  /** 픽업 창고 · 공지 · 이벤트 세일 · 대량 할인 · 추가 배송비 · 기본 적립률 (0048~0053) — domain/shopFeed.parseShopFeedConfig 가 다듬는다 */
+  pickup?: { address?: string; guide?: string; hours?: string; lat?: number; lng?: number; ready?: boolean; slots?: string[] };
+  notice?: { text?: string; active?: boolean; start?: number; end?: number };
+  event?: { name?: string; text?: string; active?: boolean; start?: number; end?: number };
+  bulk?: { qty?: number; percent?: number; ruleText?: string };
+  extraShipping?: { jeju?: number; island?: number };
+  defaultPointRate?: number;
   updatedAt?: number;
 }
 
 export function apiGetShopConfig(): Promise<ShopConfigResponse> {
   return request<ShopConfigResponse>('/shop/config', { timeoutMs: 8000 });
+}
+
+/**
+ * POST /api/shop/coupons/preview — 장바구니 미리보기 (쿠폰 · 대량 할인 · 배송비 · 추가 배송비 · 예상 적립)
+ *  · 서버가 주문 접수와 같은 계산을 다시 한다. 잘못된 쿠폰은 400 { code:'invalid_coupon', error }.
+ *  · 로그인 토큰이 있으면 1인 1회 사용 여부 확인 · 예상 적립금이 함께 온다.
+ */
+export function apiPreviewShopOrder(
+  payload: { items: { sku: string; qty: number; options?: Record<string, string> }[]; deliveryType?: 'courier' | 'pickup'; couponCode?: string; siteAddress?: string },
+  token?: string | null,
+): Promise<unknown> {
+  return request('/shop/coupons/preview', { method: 'POST', token: token || null, body: payload, timeoutMs: 12000 });
+}
+
+/** GET /api/me — 내 프로필 + 관리자 · 업체 담당자 여부 (isVendor · vendor) */
+export interface MeResponse {
+  ok: true;
+  profile: Profile;
+  isAdmin?: boolean;
+  isVendor?: boolean;
+  vendor?: { id: string; name: string } | null;
+}
+
+export function apiGetMe(token: string): Promise<MeResponse> {
+  return request<MeResponse>('/me', { token, timeoutMs: 8000 });
+}
+
+/** POST /api/vendor/app-ticket — 업체 담당자 앱 계정으로 업체 콘솔(/vendor/#t=) 1회용 티켓 발급 (60초) */
+export function apiVendorAppTicket(token: string): Promise<{ ok: true; ticket: string; expiresAt: number; vendor?: { id: string; name: string } }> {
+  return request('/vendor/app-ticket', { method: 'POST', token, timeoutMs: 8000 });
+}
+
+/** GET /api/shop/vendor?id= — 공개 업체 페이지 (연락처 비노출 · 판매 중 상품 포함) */
+export interface ShopVendorResponse {
+  ok: true;
+  vendor: { id: string; name: string; badge?: string; intro?: string; region?: string; logo?: string };
+  categories?: { key: string; label: string }[];
+  productCount?: number;
+  items?: unknown;
+  notice?: string;
+}
+
+export function apiGetShopVendor(id: string): Promise<ShopVendorResponse> {
+  return request<ShopVendorResponse>(`/shop/vendor?id=${encodeURIComponent(id)}`, { timeoutMs: 10000 });
+}
+
+/** POST /api/shop/vendors/:id/inquiry — 판매자(업체)에게 문의 채팅 시작 → /room/shoproom_… */
+export function apiShopVendorInquiry(
+  token: string,
+  vendorId: string,
+  payload: { sku?: string; orderNo?: string } = {},
+): Promise<{ ok: true; roomId: string; created: boolean; vendor: { id: string; name: string } }> {
+  return request(`/shop/vendors/${encodeURIComponent(vendorId)}/inquiry`, {
+    method: 'POST',
+    token,
+    body: payload,
+    timeoutMs: 12000,
+  });
+}
+
+/** POST /api/shop/products/:sku/restock — 품절 재입고 알림 신청 / DELETE — 취소 (로그인 필요) */
+export function apiShopRestock(
+  token: string,
+  sku: string,
+  on: boolean,
+): Promise<{ ok: true; requested: boolean; sku: string; message?: string }> {
+  return request(`/shop/products/${encodeURIComponent(sku)}/restock`, {
+    method: on ? 'POST' : 'DELETE',
+    token,
+    timeoutMs: 10000,
+  });
+}
+
+/** GET /api/me/shop-orders — 로그인 계정에 묶인 내 자재 주문 목록 (응답은 domain/shopOrders 가 다듬는다) */
+export function apiGetMyShopOrders(token: string): Promise<{ ok: true; orders?: unknown; count?: number }> {
+  return request('/me/shop-orders', { token, timeoutMs: 10000 });
+}
+
+/** GET /api/me/shop-points — 내 적립금 잔액 · 내역 */
+export interface MyShopPointsResponse {
+  ok: true;
+  balance?: number;
+  ledger?: { id?: number; orderNo?: string; amount?: number; type?: string; createdAt?: number }[];
+}
+
+export function apiGetMyShopPoints(token: string): Promise<MyShopPointsResponse> {
+  return request<MyShopPointsResponse>('/me/shop-points', { token, timeoutMs: 8000 });
+}
+
+/** GET /api/me/shop-restock — 내 재입고 알림 신청 목록 */
+export interface MyShopRestockResponse {
+  ok: true;
+  items?: { sku: string; name?: string; priceKrw?: number; image?: string; requestedAt?: number; notifiedAt?: number }[];
+}
+
+export function apiGetMyShopRestock(token: string): Promise<MyShopRestockResponse> {
+  return request<MyShopRestockResponse>('/me/shop-restock', { token, timeoutMs: 8000 });
 }
 
 /** POST /api/shop/orders 본문 — 가격·합계는 보내지 않는다(서버가 카탈로그 단가로 다시 계산) */
@@ -569,6 +674,8 @@ export interface ShopReviewItem {
   rating: number;
   body: string;
   photoUrl: string;
+  /** 0054 — 리뷰 사진 최대 4장 (없으면 photoUrl 한 장) */
+  photos?: string[];
   verifiedPurchase: boolean;
   createdAt: number;
 }
@@ -595,7 +702,7 @@ export function apiGetShopReviews(sku: string, page = 1, limit = 10): Promise<Sh
 /** POST /api/shop/reviews — 시공 사진 리뷰 쓰기 (로그인 · 배송 완료 주문의 주문자만 · 승인 후 게시) */
 export function apiCreateShopReview(
   token: string,
-  payload: { orderNo: string; sku: string; rating: number; body: string; photoUrl?: string },
+  payload: { orderNo: string; sku: string; rating: number; body: string; photoUrl?: string; photos?: string[]; videoUrl?: string },
 ): Promise<{ ok: true; review: { id: number; status: string; rating: number }; message?: string }> {
   return request('/shop/reviews', { method: 'POST', token, body: payload, timeoutMs: 30000 });
 }

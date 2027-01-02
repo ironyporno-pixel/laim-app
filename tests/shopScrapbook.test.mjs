@@ -201,11 +201,13 @@ test('소스 — 스크랩북이 앱 화면에 붙어 있다 (헤더 진입 · �
   assert.ok(domain.includes("'laim:shop:scrapbooks:v1'") && domain.includes("'기본 찜'"));
   const shop = read('src/app/shop.tsx');
   for (const s of [
-    'ShopScrapSheet', 'shop-scrap-pill', 'shop-scrap-add-', 'scrapFromDetail', 'scrapFromCard', 'openScrapList',
-    'pendingScrapRef', 'isItemScrapped', '스크랩에 저장', '스크랩됨',
+    'ShopScrapSheet', 'shop-scrap-pill', 'scrapFromDetail', 'openScrapList', 'pendingScrapRef', 'isItemScrapped',
   ]) {
     assert.ok(shop.includes(s), `shop.tsx: ${s}`);
   }
+  // 2027-01-02 카드 최종안 — 목록 카드의 북마크 버튼은 뺐다(상세에서만). 스크랩 입구는 헤더 알약 + 상세 북마크
+  assert.ok(!shop.includes('shop-scrap-add-'), '카드 북마크 버튼 제거');
+  assert.ok(!shop.includes('scrapFromCard'), '카드 스크랩 함수 제거');
   const detail = read('src/components/ShopDetailSheet.tsx');
   for (const s of ['onScrap', 'shop-detail-scrap', 'bookmark-outline', '스크랩에 담기']) assert.ok(detail.includes(s), `ShopDetailSheet: ${s}`);
   const contrast = read('scripts/check-contrast.mjs');

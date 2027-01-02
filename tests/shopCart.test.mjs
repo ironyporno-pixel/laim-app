@@ -480,7 +480,9 @@ test('입구 — 오브 퀵 메뉴 · 마이 「내 주문」 모두 네이티�
 test('API 클라이언트 — 상품 목록 · 주문 접수 · 오류의 칸별 안내', () => {
   const client = read('src/api/client.ts');
   assert.ok(client.includes('apiGetShopProducts'));
-  assert.ok(client.includes("'/shop/products'"));
+  // 정렬 질의(?sort=)를 붙일 수 있어 템플릿 문자열이다 (2027-01-02)
+  assert.ok(client.includes("request<ShopProductsResponse>(`/shop/products${q}`"));
+  assert.ok(client.includes("?sort=${encodeURIComponent(sort)}"));
   assert.ok(client.includes('apiCreateShopOrder'));
   assert.ok(client.includes("'/shop/orders'"));
   assert.ok(client.includes("method: 'POST'"));

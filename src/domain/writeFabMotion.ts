@@ -17,10 +17,10 @@
 
 /** A안 스펙 값 (ms · px · 무단위). Reanimated 매핑도 여기 값으로 만든다 */
 export const WRITE_FAB_MOTION = {
-  /** FAB 지름(px) — 기존 56에서 48로 (TAB_FAB_SIZE 와 같은 값이어야 한다) */
-  fabSize: 48,
-  /** FAB 아이콘 크기(px) — 21 */
-  iconSize: 21,
+  /** FAB 지름(px) — 48 → 2027-01-02 「연필 위 · 글쓰기 아래」 세로 배치로 60 (TAB_FAB_SIZE 와 같은 값이어야 한다) */
+  fabSize: 60,
+  /** FAB 연필 아이콘 크기(px) — 22 (아래 「글쓰기」 글자와 세로로 얹는다) */
+  iconSize: 22,
   /** FAB 스케일 키프레임 — atMs 시각에 scale. 구간 이징은 아래 SCALE_EASINGS 순서 */
   scaleFrames: [
     { atMs: 0, scale: 1 },

@@ -23,7 +23,8 @@ export function roomBannerAction(
   room: Pick<ChatRoom, 'kind' | 'status' | 'cancelled' | 'reviewedByMe'>,
 ): RoomBannerAction {
   if (isRoomCancelled(room)) return 'cancelled';
-  if (room.kind === 'proposal') return 'none';
+  // 구직 제안 방 · 자재 편집샵 업체 문의 방 — 작업 확정/완료 흐름이 없다
+  if (room.kind === 'proposal' || room.kind === 'shop') return 'none';
   if (room.status === '작업확정') return 'complete';
   if (room.status === '작업완료') return room.reviewedByMe ? 'reviewed' : 'review';
   if (room.status === '지원완료' || room.status === '채팅중') return 'confirm';
@@ -32,7 +33,8 @@ export function roomBannerAction(
 
 /** 이 방에서 작업 취소·노쇼 신고를 할 수 있는지 — 구직 제안 방이 아닌, 아직 안 취소된 작업확정 방 */
 export function canCancelRoom(room: Pick<ChatRoom, 'kind' | 'status' | 'cancelled'>): boolean {
-  return room.kind !== 'proposal' && !isRoomCancelled(room) && room.status === '작업확정';
+  if (room.kind === 'proposal' || room.kind === 'shop') return false;
+  return !isRoomCancelled(room) && room.status === '작업확정';
 }
 
 /** 입력줄(글·사진·퀵답장)을 잠글 방인지 — 취소된 방은 보내면 서버가 409 로 거절한다 */

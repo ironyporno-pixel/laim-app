@@ -56,8 +56,11 @@ test('FAB 자리 — 도크 바로 위 오른쪽, 스크롤 끝 여백이 버튼
     assert.equal(tabFabBottom(safeBottom), dockBottomSpace(safeBottom) + DOCK_HEIGHT + TAB_FAB_GAP);
     assert.ok(tabFabScrollPaddingBottom(safeBottom) >= tabFabBottom(safeBottom) + TAB_FAB_SIZE + 18);
   }
-  assert.equal(TAB_FAB_SIZE, 48);
+  assert.equal(TAB_FAB_SIZE, 60);
   const fab = read('src/components/WriteFab.tsx');
+  // 안에 연필(create-outline) 위 · 한글 「글쓰기」 아래 세로 배치 (2027-01-02 대표님 지시)
+  assert.ok(fab.includes("name=\"create-outline\""), '연필 아이콘 create-outline');
+  assert.ok(fab.includes('fabText') && fab.includes('글쓰기'), '아래 글쓰기 글자');
   // 오른쪽 아래 고정 — 오른쪽 여백 DOCK_SIDE, 아래 bottom 은 TabBar 가 tabFabBottom 으로 넘긴다
   assert.ok(fab.includes('right: DOCK_SIDE'));
   assert.ok(fab.includes('position: \'absolute\''));

@@ -180,6 +180,23 @@ export interface ShopProduct {
   options: ShopOptionGroup[];
   /** 품절 — 목록에 남아 있지만 담기·바로구매·주문 불가 (2027-01-02 · 0043) */
   isSoldOut: boolean;
+  /** 정가(할인 전) — 기간 한정 세일이 없으면 기준가와 같다 (10차 · 0052) */
+  listPriceKrw: number;
+  /** 지금 실제 판매 단가 — 세일 중이면 할인가, 아니면 기준가 (옵션 추가금 별도) */
+  sellingPriceKrw: number;
+  /** 기간 한정 세일 중인지 */
+  isOnSale: boolean;
+  /** 할인율 % (세일 중일 때만 1 이상) */
+  discountPercent: number;
+  /** 세일 이름 (예 '겨울 시공 특가') */
+  saleLabel: string;
+  /** 적립률 % — 0 이면 적립 없음 (11차 · 0053) */
+  pointRate: number;
+  /** 재고 수량 — null 이면 무제한 (11차 · 0051) */
+  stock: number | null;
+  /** 업체(공급사) id · 이름 — null 이면 라임 직판(PB) (12차 · 0047) */
+  vendorId: string | null;
+  vendorName: string | null;
 }
 
 export interface ShopCategory {
@@ -278,6 +295,22 @@ function parseProduct(raw: unknown): ShopProduct | null {
     if (options.length >= 10) break;
   }
   const category = text(o.category, 40);
+  const refPriceKrw = int(o.refPriceKrw);
+  const listRaw = int(o.listPriceKrw);
+  const listPriceKrw = listRaw > 0 ? listRaw : refPriceKrw;
+  const sellRaw = int(o.sellingPriceKrw);
+  const sellingPriceKrw = sellRaw > 0 ? sellRaw : refPriceKrw;
+  // 세일은 서버가 기간까지 따져 isOnSale 로 내려 준다 — 할인가가 정가보다 싼 경우에만 켠다
+  const isOnSale = (o.isOnSale === true || o.isOnSale === 1 || o.isOnSale === '1') && sellingPriceKrw < listPriceKrw;
+  const discountRaw = int(o.discountPercent);
+  const discountPercent = isOnSale ? discountRaw || Math.round(((listPriceKrw - sellingPriceKrw) / listPriceKrw) * 100) : 0;
+  const pointRaw = Number(o.pointRate);
+  const pointRate = Number.isFinite(pointRaw) && pointRaw > 0 ? Math.min(100, Math.round(pointRaw)) : 0;
+  const stockRaw = o.stock;
+  const stock = stockRaw === null || stockRaw === undefined || stockRaw === '' ? null : Math.max(0, Math.floor(Number(stockRaw) || 0));
+  const vendorId = text(o.vendorId, 40) || null;
+  const vendorName = vendorId ? text(o.vendorName, 80) || null : null;
+  const soldOut = o.isSoldOut === true || o.isSoldOut === 1 || o.isSoldOut === '1' || (stock !== null && stock <= 0);
   return {
     sku,
     category,
@@ -286,14 +319,23 @@ function parseProduct(raw: unknown): ShopProduct | null {
     name,
     spec: text(o.spec, 160),
     unit: text(o.unit, 24) || '개',
-    refPriceKrw: int(o.refPriceKrw),
+    refPriceKrw,
     leadTime: text(o.leadTime, 40),
     image: text(o.image, 300),
     isSamplePrice: o.isSamplePrice !== false,
     description: text(o.description, 600),
     details: detailsRaw.map(parseDetail).filter((d): d is ShopProductDetail => d !== null),
     options,
-    isSoldOut: o.isSoldOut === true || o.isSoldOut === 1 || o.isSoldOut === '1',
+    isSoldOut: soldOut,
+    listPriceKrw,
+    sellingPriceKrw: isOnSale ? sellingPriceKrw : refPriceKrw,
+    isOnSale,
+    discountPercent,
+    saleLabel: text(o.saleLabel, 40),
+    pointRate,
+    stock,
+    vendorId,
+    vendorName,
   };
 }
 
@@ -428,10 +470,27 @@ export function shopOptionDelta(product: ShopProduct | null | undefined, selecti
   return shopSelectedOptions(product, selection).reduce((s, o) => s + o.priceDeltaKrw, 0);
 }
 
-/** 옵션을 고른 단가 — 기본가 + 추가금 */
+/** 지금 판매 단가(옵션 제외) — 세일 중이면 할인가, 아니면 기준가. sellingPriceKrw 가 없는 옛 값은 refPriceKrw */
+export function shopBasePrice(product: Partial<ShopProduct> | null | undefined): number {
+  if (!product) return 0;
+  const sell = Number(product.sellingPriceKrw);
+  if (Number.isFinite(sell) && sell > 0) return Math.round(sell);
+  return Math.max(0, Number(product.refPriceKrw) || 0);
+}
+
+/** 옵션을 고른 단가 — 판매 단가(세일 중이면 할인가) + 옵션 추가금 (서버 priceShopOrder 와 같은 규칙) */
 export function shopUnitPrice(product: ShopProduct | null | undefined, selection?: Record<string, unknown> | null): number {
   if (!product) return 0;
-  return Math.max(0, Number(product.refPriceKrw) || 0) + shopOptionDelta(product, selection);
+  return shopBasePrice(product) + shopOptionDelta(product, selection);
+}
+
+/** 남은 재고로 이 수량을 살 수 있는지 — 재고가 null(무제한)이면 항상 여유. 부족하면 남은 수량을 돌려준다 */
+export function shopStockShortage(product: ShopProduct | null | undefined, qty: number): { ok: boolean; left: number | null } {
+  if (!product) return { ok: true, left: null };
+  const stock = product.stock;
+  if (stock === null || stock === undefined) return { ok: true, left: null };
+  const n = Math.max(0, Math.floor(Number(stock) || 0));
+  return { ok: (Math.floor(Number(qty) || 0) || 0) <= n, left: n };
 }
 
 /** '마감: 무광 블랙 (+2,000원) · 규격: 256mm' — 주문 줄·장바구니에 보이는 옵션 글자 (서버와 같은 규칙) */

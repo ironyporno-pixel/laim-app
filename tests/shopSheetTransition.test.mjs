@@ -68,7 +68,8 @@ test('ShopDetailSheet · ShopCartSheet — onDismiss 소품을 BottomSheet 로 �
   const detail = read('src/components/ShopDetailSheet.tsx');
   assert.ok(detail.includes('onDismiss?: () => void;'));
   assert.ok(detail.includes('}: ShopDetailSheetProps) {'));
-  assert.match(detail, /\n  onDismiss,\n\}: ShopDetailSheetProps\) \{/);
+  // 2027-01-02: onDismiss 뒤에 업체 페이지용 onOpenProduct · onGoRoom 소품이 붙었다
+  assert.match(detail, /\n  onDismiss,\n  onOpenProduct,\n  onGoRoom,\n\}: ShopDetailSheetProps\) \{/);
   const dBottom = detail.slice(detail.indexOf('<BottomSheet'), detail.indexOf('>', detail.indexOf('<BottomSheet')) + 1);
   assert.ok(dBottom.includes('onDismiss={onDismiss}'), 'ShopDetailSheet → BottomSheet onDismiss');
   // 바로구매 버튼은 그대로 onBuyNow 를 부른다 (버튼이 막히거나 바뀌지 않았다)

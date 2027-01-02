@@ -1,16 +1,21 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
   ApiClientError,
   apiCreateShopReview,
+  apiGetMyShopRestock,
   apiGetShopQna,
   apiGetShopReviews,
+  apiGetShopVendor,
   apiPostShopQna,
+  apiShopRestock,
+  apiShopVendorInquiry,
   getStoredToken,
   type ShopQnaQuestion,
   type ShopReviewItem,
+  type ShopVendorResponse,
 } from '@/api/client';
 import { BottomSheet } from './BottomSheet';
 import { GhostButton, PrimaryButton } from './Buttons';
@@ -18,8 +23,10 @@ import { PressableScale } from './PressableScale';
 import { ShopPhoto } from './ShopPhoto';
 import { SHOP_MAX_QTY } from '@/domain/shopCart';
 import {
+  shopBasePrice,
   shopDefaultOptions,
   shopOptionDelta,
+  shopStockShortage,
   shopUnitPrice,
   shopUnitShort,
   type ShopProduct,
@@ -29,10 +36,13 @@ import {
   SHOP_QNA_FORM_EMPTY,
   SHOP_REVIEW_APP_LIMITS,
   SHOP_REVIEW_FORM_EMPTY,
+  SHOP_REVIEW_VIDEO_NOTICE,
   shopQnaErrorText,
   shopQnaStatusText,
   shopRatingAverageText,
   shopReviewErrorText,
+  shopReviewPhotos,
+  shopReviewPhotosError,
   shopReviewStars,
   shopReviewSummaryLine,
   validateShopQnaForm,
@@ -40,6 +50,7 @@ import {
   type ShopQnaForm,
   type ShopReviewForm,
 } from '@/domain/shopCommunity';
+import { SHOP_RESTOCK_LOGIN_REQUIRED, shopRestockMessage } from '@/domain/shopMy';
 import { shopOrderDateText, wonText } from '@/domain/shopOrders';
 import { pickImages } from '@/utils/photoPicker';
 import { colors, radius, type, useThemeVersion, useThemedStyles } from '@/theme/tokens';
@@ -67,9 +78,13 @@ export interface ShopDetailSheetProps {
    * 바로구매처럼 상세를 닫고 바로 다음 시트(ShopCartSheet)를 여는 쪽이 이 시점에 연다 — 겹쳐 열면 iOS 가 무시한다.
    */
   onDismiss?: () => void;
+  /** 공개 업체 페이지의 판매 상품을 누르면 그 상품 상세로 — 부모(shop.tsx)가 카탈로그에서 찾아 연다 */
+  onOpenProduct?: (sku: string) => void;
+  /** 판매자에게 문의(대량 주문 문의) → 문의 채팅방 id 가 나오면 부모가 /room/<id> 로 보낸다 */
+  onGoRoom?: (roomId: string) => void;
 }
 
-type DetailView = 'detail' | 'ask' | 'review';
+type DetailView = 'detail' | 'ask' | 'review' | 'vendor';
 
 /**
  * 자재 편집샵 상품 상세 바텀 시트 (2027-01-02 — 앱 안 네이티브 /shop)
@@ -94,6 +109,8 @@ export function ShopDetailSheet({
   eligibleOrderNo,
   autoReview,
   onDismiss,
+  onOpenProduct,
+  onGoRoom,
 }: ShopDetailSheetProps) {
   useThemeVersion();
   const styles = useThemedStyles(makeStyles);
@@ -113,6 +130,16 @@ export function ShopDetailSheet({
   const [reviewPhotoBusy, setReviewPhotoBusy] = useState(false);
   const [reviewErr, setReviewErr] = useState('');
   const [busy, setBusy] = useState(false);
+  /** 리뷰 사진 크게 보기 — 상세 안에서 크게 펼친다(모달 겹침 없음) */
+  const [zoomPhoto, setZoomPhoto] = useState<{ photos: string[]; index: number } | null>(null);
+  /* ── 품절 재입고 알림 (2027-01-02 · 0049) ── */
+  const [restockOn, setRestockOn] = useState(false);
+  const [restockBusy, setRestockBusy] = useState(false);
+  /* ── 공개 업체 페이지 & 판매자 문의 (2027-01-02 · 0047 · 12차) ── */
+  const [vendorData, setVendorData] = useState<ShopVendorResponse | null>(null);
+  const [vendorLoading, setVendorLoading] = useState(false);
+  const [vendorErr, setVendorErr] = useState('');
+  const [inquiryBusy, setInquiryBusy] = useState(false);
 
   /* ── Q&A ── */
   const [qnaItems, setQnaItems] = useState<ShopQnaQuestion[]>([]);
@@ -166,8 +193,27 @@ export function ShopDetailSheet({
       setQnaItems([]);
       setQnaTotal(0);
       setQnaAnswered(0);
+      setZoomPhoto(null);
+      setRestockOn(false);
+      setRestockBusy(false);
+      setVendorData(null);
+      setVendorErr('');
+      setVendorLoading(false);
+      setInquiryBusy(false);
       loadReviews(product.sku);
       loadQna(product.sku);
+      // 품절 상품 — 로그인했으면 내 재입고 알림 신청 상태를 확인한다
+      if (product.isSoldOut) {
+        const token = getStoredToken();
+        if (token) {
+          apiGetMyShopRestock(token)
+            .then((res) => {
+              const on = (res?.items || []).some((it) => String(it.sku ?? '').toUpperCase() === product.sku);
+              setRestockOn(on);
+            })
+            .catch(() => {});
+        }
+      }
     }
   }, [product, loadReviews, loadQna]);
 
@@ -187,6 +233,11 @@ export function ShopDetailSheet({
   const scrapped = !!(p && isScrapped && isScrapped(p.sku, optsForSave));
   const canReview = !!eligibleOrderNo;
   const reviewSummaryText = shopReviewSummaryLine(reviewSummary);
+  /** 공개 업체 페이지의 판매 중 상품 (서버 DTO 그대로 — 필요한 칸만 읽는다) */
+  const vendorItems: Array<Record<string, unknown>> = Array.isArray(vendorData?.items)
+    ? (vendorData?.items as Array<Record<string, unknown>>)
+    : [];
+  const vendorCats = (vendorData?.categories ?? []).map((c) => c.label).filter(Boolean).join(' · ');
 
   /* ── 질문 남기기 ── */
   const submitAsk = async () => {
@@ -218,17 +269,51 @@ export function ShopDetailSheet({
   };
 
   /* ── 리뷰 등록 ── */
+  /**
+   * 사진 고르기 — 최대 4장까지 · 한 장 긴 변 1080px JPEG 0.72 리사이즈(review 프리셋) · 합계 900KB 이하 data URL.
+   *  · 이미 고른 장수만큼 남은 자리(max - 현재)만 고를 수 있다.
+   *  · 합계 한도를 넘으면 넘친 사진은 빼고 안내한다.
+   */
   const pickReviewPhoto = async () => {
     if (reviewPhotoBusy) return;
+    const left = SHOP_REVIEW_APP_LIMITS.photosMax - reviewForm.photos.length;
+    if (left <= 0) {
+      notify?.(`리뷰 사진은 최대 ${SHOP_REVIEW_APP_LIMITS.photosMax}장까지 올릴 수 있어요.`);
+      return;
+    }
     setReviewPhotoBusy(true);
     try {
-      const urls = await pickImages(1, 'post');
-      if (urls[0]) setReviewForm((f) => ({ ...f, photoUrl: urls[0] }));
+      const urls = await pickImages(left, 'review');
+      if (urls.length) {
+        setReviewForm((f) => {
+          const merged = [...f.photos, ...urls].filter(Boolean).slice(0, SHOP_REVIEW_APP_LIMITS.photosMax);
+          // 합계 한도(900,000자) 안에 드는 것만 남긴다
+          let total = 0;
+          const kept: string[] = [];
+          for (const u of merged) {
+            if (shopReviewPhotosError([u])) continue;
+            if (total + u.length > SHOP_REVIEW_APP_LIMITS.photosTotalMaxChars) continue;
+            total += u.length;
+            kept.push(u);
+          }
+          if (kept.length < merged.length) {
+            notify?.(`사진 합계 용량이 커서 ${merged.length - kept.length}장은 뺐어요.`);
+          }
+          return { ...f, photos: kept, photoUrl: kept[0] ?? '' };
+        });
+      }
     } catch {
       /* 사진을 못 고르면 사진 없이 쓴다 */
     } finally {
       setReviewPhotoBusy(false);
     }
+  };
+
+  const removeReviewPhoto = (index: number) => {
+    setReviewForm((f) => {
+      const photos = f.photos.filter((_, i) => i !== index);
+      return { ...f, photos, photoUrl: photos[0] ?? '' };
+    });
   };
 
   const submitReview = async () => {
@@ -257,7 +342,8 @@ export function ShopDetailSheet({
         sku: p.sku,
         rating: checked.value.rating,
         body: checked.value.body,
-        ...(checked.value.photoUrl ? { photoUrl: checked.value.photoUrl } : {}),
+        // 0054 — 사진 최대 4장(photos 배열). 한 장이면 photoUrl 도 함께(옛 소비자 호환)
+        ...(checked.value.photos.length ? { photos: checked.value.photos, photoUrl: checked.value.photos[0] } : {}),
       });
       notify?.(res?.message || '리뷰를 접수했어요. 운영진 확인 후 게시돼요.');
       setReviewForm(SHOP_REVIEW_FORM_EMPTY);
@@ -271,12 +357,76 @@ export function ShopDetailSheet({
     }
   };
 
+  /* ── 품절 재입고 알림 신청 / 취소 ── */
+  const toggleRestock = async () => {
+    if (restockBusy || !p) return;
+    const token = getStoredToken();
+    if (!token) {
+      notify?.(SHOP_RESTOCK_LOGIN_REQUIRED);
+      return;
+    }
+    setRestockBusy(true);
+    try {
+      const next = !restockOn;
+      const res = await apiShopRestock(token, p.sku, next);
+      setRestockOn(!!res?.requested);
+      notify?.(shopRestockMessage(next, res?.message));
+    } catch (e) {
+      const err = e as ApiClientError;
+      if (err?.status === 401) notify?.(SHOP_RESTOCK_LOGIN_REQUIRED);
+      else notify?.(err?.message || '재입고 알림을 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setRestockBusy(false);
+    }
+  };
+
+  /* ── 공개 업체 페이지 열기 ── */
+  const openVendor = () => {
+    if (!p?.vendorId) return;
+    setView('vendor');
+    setVendorErr('');
+    if (vendorData && vendorData.vendor?.id === p.vendorId) return;
+    setVendorData(null);
+    setVendorLoading(true);
+    apiGetShopVendor(p.vendorId)
+      .then((res) => setVendorData(res))
+      .catch((e) => {
+        const err = e as ApiClientError;
+        setVendorErr(err?.message || '업체 정보를 불러오지 못했어요.');
+      })
+      .finally(() => setVendorLoading(false));
+  };
+
+  /* ── 판매자에게 문의 (대량 주문 문의) → 문의 채팅방 ── */
+  const startInquiry = async (reason: string) => {
+    if (inquiryBusy || !p?.vendorId) return;
+    const token = getStoredToken();
+    if (!token) {
+      notify?.('로그인 후 판매자에게 문의할 수 있어요.');
+      return;
+    }
+    setInquiryBusy(true);
+    try {
+      const res = await apiShopVendorInquiry(token, p.vendorId, { sku: p.sku });
+      if (res?.roomId) {
+        notify?.(`${reason} · 판매자 문의 채팅을 열었어요`);
+        onGoRoom?.(res.roomId);
+      }
+    } catch (e) {
+      const err = e as ApiClientError;
+      if (err?.status === 401) notify?.('로그인 후 판매자에게 문의할 수 있어요.');
+      else notify?.(err?.message || '문의 채팅을 열지 못했어요. 잠시 후 다시 시도해 주세요.');
+    } finally {
+      setInquiryBusy(false);
+    }
+  };
+
   const footer =
     view === 'ask' ? (
       <PrimaryButton label={busy ? '남기는 중…' : '질문 남기기'} disabled={busy} onPress={() => void submitAsk()} />
     ) : view === 'review' ? (
       <PrimaryButton label={busy ? '등록하는 중…' : '리뷰 등록'} disabled={busy} onPress={() => void submitReview()} />
-    ) : p ? (
+    ) : view === 'vendor' ? null : p ? (
       <View style={styles.foot}>
         <View style={styles.footTop}>
           <View style={styles.stepper}>
@@ -463,17 +613,32 @@ export function ShopDetailSheet({
           <View style={styles.field}>
             <View style={styles.fieldHead}>
               <Text style={styles.fieldLabel}>시공 사진</Text>
-              <Text style={styles.fieldOpt}>선택 · 1장</Text>
+              <Text style={styles.fieldOpt}>
+                선택 · {reviewForm.photos.length}/{SHOP_REVIEW_APP_LIMITS.photosMax}장
+              </Text>
             </View>
-            {reviewForm.photoUrl ? (
-              <View style={styles.reviewPhotoRow}>
-                <ShopPhoto path={reviewForm.photoUrl} style={styles.reviewPhotoPreview} recyclingKey="shop-review-pick" />
-                <View style={styles.reviewPhotoActs}>
-                  <GhostButton label="사진 바꾸기" small onPress={() => void pickReviewPhoto()} disabled={reviewPhotoBusy || busy} />
-                  <GhostButton label="사진 빼기" small onPress={() => setReviewForm((f) => ({ ...f, photoUrl: '' }))} disabled={busy} />
-                </View>
+            {reviewForm.photos.length > 0 ? (
+              <View style={styles.reviewPhotoGrid} testID="shop-review-photo-grid">
+                {reviewForm.photos.map((ph, i) => (
+                  <View key={`${i}-${ph.slice(-16)}`} style={styles.reviewPhotoCell}>
+                    <ShopPhoto path={ph} style={styles.reviewPhotoThumb} recyclingKey={`shop-review-pick-${i}`} />
+                    <PressableScale
+                      onPress={() => removeReviewPhoto(i)}
+                      disabled={busy}
+                      hitSlop={6}
+                      haptic="light"
+                      pressedScale={0.9}
+                      style={styles.reviewPhotoRemove}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${i + 1}번째 리뷰 사진 빼기`}
+                      testID={`shop-review-photo-remove-${i}`}>
+                      <Ionicons name="close" size={14} color={colors.ink} />
+                    </PressableScale>
+                  </View>
+                ))}
               </View>
-            ) : (
+            ) : null}
+            {reviewForm.photos.length < SHOP_REVIEW_APP_LIMITS.photosMax ? (
               <PressableScale
                 onPress={() => void pickReviewPhoto()}
                 disabled={reviewPhotoBusy || busy}
@@ -483,10 +648,26 @@ export function ShopDetailSheet({
                 accessibilityLabel="시공 사진 고르기"
                 testID="shop-review-photo-add">
                 <Ionicons name="camera-outline" size={20} color={colors.limeInk} />
-                <Text style={styles.photoAddText}>{reviewPhotoBusy ? '사진 불러오는 중…' : '시공 사진 고르기'}</Text>
+                <Text style={styles.photoAddText}>
+                  {reviewPhotoBusy
+                    ? '사진 불러오는 중…'
+                    : reviewForm.photos.length > 0
+                      ? `사진 더 고르기 (${SHOP_REVIEW_APP_LIMITS.photosMax - reviewForm.photos.length}장 남음)`
+                      : `시공 사진 고르기 (최대 ${SHOP_REVIEW_APP_LIMITS.photosMax}장)`}
+                </Text>
               </PressableScale>
-            )}
-            <Text style={styles.fieldHint}>사진은 고를 때 1080px로 자동 압축돼요. 얼굴 · 다른 사람 정보가 보이면 피해서 골라 주세요.</Text>
+            ) : null}
+            {/* 영상 — R2 저장소가 아직 꺼져 있어(출시 전 열림) 비활성 안내만 (2027-01-02 · 0054) */}
+            <View style={styles.videoSoon} testID="shop-review-video-soon" accessibilityState={{ disabled: true }}>
+              <Ionicons name="videocam-outline" size={18} color={colors.ink4} />
+              <Text style={styles.videoSoonText}>리뷰 영상 추가</Text>
+              <View style={styles.videoSoonBadge}>
+                <Text style={styles.videoSoonBadgeText}>{SHOP_REVIEW_VIDEO_NOTICE}</Text>
+              </View>
+            </View>
+            <Text style={styles.fieldHint}>
+              사진은 고를 때 긴 변 1080px · JPEG 로 줄여 올라가요(최대 4장 · 합계 900KB). 얼굴 · 다른 사람 정보가 보이면 피해서 골라 주세요.
+            </Text>
           </View>
           {reviewErr ? (
             <View style={styles.errBox}>
@@ -497,8 +678,176 @@ export function ShopDetailSheet({
         </View>
       ) : null}
 
+      {p && view === 'vendor' ? (
+        <View style={styles.vendorWrap} testID="shop-vendor-view">
+          <GhostButton
+            label="상품으로 돌아가기"
+            icon="chevron-back"
+            small
+            onPress={() => setView('detail')}
+            style={styles.backBtn}
+          />
+          {vendorLoading && !vendorData ? (
+            <View style={styles.vendorState}>
+              <ActivityIndicator color={colors.limeInk} />
+              <Text style={styles.vendorStateText}>업체 정보를 불러오는 중…</Text>
+            </View>
+          ) : vendorErr && !vendorData ? (
+            <View style={styles.errBox}>
+              <Text style={styles.errText}>{vendorErr}</Text>
+            </View>
+          ) : vendorData && vendorData.vendor ? (
+            <>
+              <View style={styles.vendorCard} testID="shop-vendor-card">
+                <View style={styles.vendorTop}>
+                  {vendorData.vendor.logo ? (
+                    <ShopPhoto path={vendorData.vendor.logo} style={styles.vendorLogo} recyclingKey="shop-vendor-logo" />
+                  ) : (
+                    <View style={styles.vendorLogoFallback}>
+                      <Ionicons name="storefront-outline" size={22} color={colors.limeInk} />
+                    </View>
+                  )}
+                  <View style={styles.vendorHeadText}>
+                    <View style={styles.vendorBadge}>
+                      <Text style={styles.vendorBadgeText}>{vendorData.vendor.badge || '라임 입점 업체'}</Text>
+                    </View>
+                    <Text style={styles.vendorName} numberOfLines={2}>
+                      {vendorData.vendor.name}
+                    </Text>
+                    {vendorData.vendor.region ? (
+                      <Text style={styles.vendorRegion} numberOfLines={1}>
+                        {vendorData.vendor.region}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+                {vendorData.vendor.intro ? (
+                  <Text style={styles.vendorIntro}>{vendorData.vendor.intro}</Text>
+                ) : null}
+                <Text style={styles.vendorMeta}>
+                  판매 중 {Number(vendorData.productCount) || vendorItems.length}종
+                  {vendorCats ? ` · ${vendorCats}` : ''}
+                </Text>
+              </View>
+
+              {/* 대량 주문 문의 · 판매자에게 문의 → POST /api/shop/vendors/:id/inquiry → /room/shoproom_… */}
+              <View style={styles.vendorBtns}>
+                <GhostButton
+                  label={inquiryBusy ? '여는 중…' : '대량 주문 문의'}
+                  disabled={inquiryBusy}
+                  onPress={() => void startInquiry('대량 주문 문의')}
+                  style={styles.vendorBtn}
+                />
+                <PrimaryButton
+                  label={inquiryBusy ? '여는 중…' : '판매자에게 문의'}
+                  disabled={inquiryBusy}
+                  onPress={() => void startInquiry('판매자 문의')}
+                  style={styles.vendorBtn}
+                />
+              </View>
+
+              <Text style={styles.vendorNotice}>
+                {vendorData.notice || '모든 거래·문의는 라임 안에서 해요. 대량 주문도 판매자 문의 채팅으로 문의해 주세요.'}
+              </Text>
+
+              <Text style={styles.sectTitle}>판매 중인 상품</Text>
+              {vendorItems.length === 0 ? (
+                <Text style={styles.vendorStateText}>지금 판매 중인 상품이 없어요.</Text>
+              ) : (
+                vendorItems.map((it) => {
+                  const sku = String(it.sku ?? '').toUpperCase();
+                  const price = Number(it.sellingPriceKrw) > 0 ? Number(it.sellingPriceKrw) : Number(it.refPriceKrw) || 0;
+                  return (
+                    <PressableScale
+                      key={sku}
+                      onPress={() => {
+                        if (sku) onOpenProduct?.(sku);
+                        setView('detail');
+                      }}
+                      haptic="light"
+                      pressedScale={0.985}
+                      style={styles.vendorItem}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${String(it.name ?? sku)} ${wonText(price)} 상세 보기`}
+                      testID={`shop-vendor-item-${sku}`}>
+                      <ShopPhoto
+                        path={String(it.image ?? '')}
+                        style={styles.vendorItemPhoto}
+                        recyclingKey={`shop-vendor-${sku}`}
+                      />
+                      <View style={styles.vendorItemBody}>
+                        <Text style={styles.vendorItemBrand} numberOfLines={1}>
+                          {String(it.brand ?? '')}
+                        </Text>
+                        <Text style={styles.vendorItemName} numberOfLines={2}>
+                          {String(it.name ?? sku)}
+                        </Text>
+                        <Text style={styles.vendorItemPrice} numberOfLines={1}>
+                          {wonText(price)}
+                          {it.isSoldOut ? ' · 품절' : ''}
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={16} color={colors.ink4} />
+                    </PressableScale>
+                  );
+                })
+              )}
+            </>
+          ) : null}
+        </View>
+      ) : null}
+
       {p && view === 'detail' ? (
         <View style={styles.body}>
+          {/* 리뷰 사진 크게 보기 — 상세 안에서 펼친다(모달 겹침 없음 · 2027-01-02) */}
+          {zoomPhoto ? (
+            <View style={styles.zoomBox} testID="shop-review-zoom">
+              <ShopPhoto
+                path={zoomPhoto.photos[zoomPhoto.index] || ''}
+                style={styles.zoomPhoto}
+                recyclingKey={`shop-review-zoom-${zoomPhoto.index}`}
+                fit="contain"
+              />
+              <PressableScale
+                onPress={() => setZoomPhoto(null)}
+                hitSlop={8}
+                haptic="light"
+                pressedScale={0.92}
+                style={styles.zoomClose}
+                accessibilityRole="button"
+                accessibilityLabel="사진 크게 보기 닫기"
+                testID="shop-review-zoom-close">
+                <Ionicons name="close" size={18} color={colors.ink} />
+              </PressableScale>
+              {zoomPhoto.photos.length > 1 ? (
+                <View style={styles.zoomNav}>
+                  <PressableScale
+                    onPress={() =>
+                      setZoomPhoto((z) => (z ? { ...z, index: (z.index - 1 + z.photos.length) % z.photos.length } : z))
+                    }
+                    hitSlop={8}
+                    haptic="light"
+                    style={styles.zoomNavBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="이전 사진">
+                    <Ionicons name="chevron-back" size={18} color={colors.ink} />
+                  </PressableScale>
+                  <Text style={styles.zoomCount}>
+                    {zoomPhoto.index + 1} / {zoomPhoto.photos.length}
+                  </Text>
+                  <PressableScale
+                    onPress={() => setZoomPhoto((z) => (z ? { ...z, index: (z.index + 1) % z.photos.length } : z))}
+                    hitSlop={8}
+                    haptic="light"
+                    style={styles.zoomNavBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel="다음 사진">
+                    <Ionicons name="chevron-forward" size={18} color={colors.ink} />
+                  </PressableScale>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
           <ShopPhoto path={p.image} style={styles.hero} recyclingKey={`shop-detail-${p.sku}`} />
 
           <View style={styles.brandRow}>
@@ -520,6 +869,24 @@ export function ShopDetailSheet({
             </View>
           </View>
 
+          {/* 업체명 — 직판 PB(vendorId 없음)가 아니면 누를 수 있다 → 공개 업체 페이지 (2027-01-02 · 12차) */}
+          {p.vendorId && p.vendorName ? (
+            <PressableScale
+              onPress={openVendor}
+              haptic="light"
+              pressedScale={0.98}
+              style={styles.vendorLink}
+              accessibilityRole="button"
+              accessibilityLabel={`${p.vendorName} 판매 업체 소개 보기`}
+              testID="shop-vendor-link">
+              <Ionicons name="storefront-outline" size={14} color={colors.limeInk} />
+              <Text style={styles.vendorLinkText} numberOfLines={1}>
+                {p.vendorName} · 라임 입점 업체
+              </Text>
+              <Ionicons name="chevron-forward" size={14} color={colors.ink3} />
+            </PressableScale>
+          ) : null}
+
           {/* 평균 별점 · 리뷰 수 요약 — 리뷰가 있을 때만 (2027-01-02 · 6차) */}
           {reviewSummary.count > 0 ? (
             <View style={styles.ratingRow} testID="shop-review-summary">
@@ -533,16 +900,63 @@ export function ShopDetailSheet({
           {p.spec ? <Text style={styles.spec}>{p.spec}</Text> : null}
 
           <View style={styles.priceRow}>
-            <Text style={styles.price}>{wonText(unitPrice)}</Text>
+            {p.isOnSale ? <Text style={styles.priceWas}>{wonText(p.listPriceKrw)}</Text> : null}
+            <Text style={[styles.price, p.isOnSale && styles.priceSale]}>{wonText(unitPrice)}</Text>
             {unit ? <Text style={styles.priceUnit}>/ {unit}</Text> : null}
+            {p.isOnSale && p.discountPercent > 0 ? (
+              <View style={styles.saleChip} testID="shop-detail-sale-chip">
+                <Text style={styles.saleChipText}>세일 {p.discountPercent}%</Text>
+              </View>
+            ) : null}
+            {p.pointRate > 0 ? (
+              <View style={styles.pointChip}>
+                <Text style={styles.pointChipText}>적립 {p.pointRate}%</Text>
+              </View>
+            ) : null}
           </View>
           {optionDelta > 0 ? (
             <Text style={styles.priceBreak}>
-              {wonText(p.refPriceKrw)} + 옵션 {wonText(optionDelta)}
+              {wonText(shopBasePrice(p))} + 옵션 {wonText(optionDelta)}
+            </Text>
+          ) : null}
+          {p.stock !== null && p.stock > 0 ? (
+            <Text style={styles.stockNote} testID="shop-detail-stock">
+              남은 재고 {p.stock.toLocaleString('ko-KR')}개
             </Text>
           ) : null}
           {p.isSoldOut ? (
-            <Text style={styles.soldOutNote}>지금은 품절이에요. 다시 입고되면 주문할 수 있어요.</Text>
+            <View style={styles.restockBox} testID="shop-restock-box">
+              <Text style={styles.soldOutNote}>지금은 품절이에요. 다시 입고되면 주문할 수 있어요.</Text>
+              <PressableScale
+                onPress={() => void toggleRestock()}
+                disabled={restockBusy}
+                haptic="medium"
+                pressedScale={0.97}
+                style={[styles.restockBtn, restockOn && styles.restockBtnOn]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: restockOn }}
+                accessibilityLabel={restockOn ? '재입고 알림 신청됨, 취소하기' : '재입고 알림 받기'}
+                testID="shop-restock-toggle">
+                <Ionicons
+                  name={restockOn ? 'notifications' : 'notifications-outline'}
+                  size={16}
+                  color={restockOn ? colors.onLime : colors.limeInk}
+                />
+                <Text style={[styles.restockBtnText, restockOn && styles.restockBtnTextOn]}>
+                  {restockBusy ? '처리 중…' : restockOn ? '재입고 알림 신청됨 · 취소' : '재입고 알림 받기'}
+                </Text>
+              </PressableScale>
+              <Text style={styles.restockHint}>
+                {restockOn
+                  ? '재고가 다시 생기면 알림으로 알려 드려요.'
+                  : '로그인한 회원만 신청할 수 있어요 · 재고가 생기면 알려 드려요.'}
+              </Text>
+            </View>
+          ) : null}
+          {!p.isSoldOut && p.stock !== null && p.stock > 0 && !shopStockShortage(p, qty).ok ? (
+            <Text style={styles.stockWarn} testID="shop-detail-stock-short">
+              남은 재고가 {p.stock}개예요. 수량을 줄여 주세요.
+            </Text>
           ) : null}
 
           {optionGroups.length > 0 ? (
@@ -604,10 +1018,30 @@ export function ShopDetailSheet({
                 <Text style={styles.sectTitle}>시공 리뷰</Text>
                 <Text style={styles.sectMeta}>{reviewSummaryText}</Text>
               </View>
-              {reviewItems.slice(0, 5).map((r) => (
+              {reviewItems.slice(0, 5).map((r) => {
+                const photos = shopReviewPhotos(r);
+                return (
                 <View key={r.id} style={styles.reviewCard} testID={`shop-review-${r.id}`}>
-                  {r.photoUrl ? (
-                    <ShopPhoto path={r.photoUrl} style={styles.reviewPhoto} recyclingKey={`shop-review-${r.id}`} />
+                  {photos.length > 0 ? (
+                    <View style={[styles.reviewPhotos, photos.length === 1 ? styles.reviewPhotosOne : null]}>
+                      {photos.map((ph, i) => (
+                        <PressableScale
+                          key={`${r.id}-${i}`}
+                          onPress={() => setZoomPhoto({ photos, index: i })}
+                          haptic="light"
+                          pressedScale={0.97}
+                          style={photos.length === 1 ? styles.reviewPhotoOneWrap : styles.reviewPhotoCell}
+                          accessibilityRole="button"
+                          accessibilityLabel={`리뷰 사진 ${i + 1} 크게 보기`}
+                          testID={`shop-review-photo-${r.id}-${i}`}>
+                          <ShopPhoto
+                            path={ph}
+                            style={photos.length === 1 ? styles.reviewPhoto : styles.reviewPhotoThumb}
+                            recyclingKey={`shop-review-${r.id}-${i}`}
+                          />
+                        </PressableScale>
+                      ))}
+                    </View>
                   ) : null}
                   <View style={styles.reviewHead}>
                     <Text style={styles.reviewStars}>{shopReviewStars(r.rating)}</Text>
@@ -617,7 +1051,8 @@ export function ShopDetailSheet({
                   </View>
                   {r.body ? <Text style={styles.reviewBody}>{r.body}</Text> : null}
                 </View>
-              ))}
+                );
+              })}
               {canReview ? (
                 <PressableScale
                   onPress={() => {
@@ -927,6 +1362,216 @@ const makeStyles = () =>
       borderColor: colors.cardBorder2,
     },
     photoAddText: { ...type.chip, fontSize: 14, fontWeight: '800', color: colors.limeInk },
+
+    /* 업체 링크 · 세일 · 재고 · 재입고 (2027-01-02 · 7~12차) */
+    vendorLink: {
+      alignSelf: 'flex-start',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      maxWidth: '100%',
+      minHeight: 32,
+      paddingLeft: 10,
+      paddingRight: 8,
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    vendorLinkText: { ...type.chip, fontSize: 12.5, fontWeight: '800', color: colors.limeInk, flexShrink: 1 },
+    priceWas: {
+      ...type.sub,
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.ink3,
+      textDecorationLine: 'line-through',
+    },
+    priceSale: { color: colors.limeInk },
+    saleChip: {
+      height: 20,
+      paddingHorizontal: 7,
+      borderRadius: 6,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    saleChipText: { fontSize: 11, lineHeight: 15, fontWeight: '800', color: colors.limeInk },
+    pointChip: {
+      height: 20,
+      paddingHorizontal: 7,
+      borderRadius: 6,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    pointChipText: { fontSize: 11, lineHeight: 15, fontWeight: '800', color: colors.ink2 },
+    stockNote: { ...type.small, fontSize: 12.5, color: colors.ink3, fontWeight: '600' },
+    stockWarn: { ...type.small, fontSize: 12.5, color: colors.danger, fontWeight: '800' },
+    restockBox: { gap: 8, marginTop: 2 },
+    restockBtn: {
+      minHeight: 46,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      borderRadius: radius.pill,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    restockBtnOn: { backgroundColor: colors.lime, borderColor: colors.lime },
+    restockBtnText: { ...type.chip, fontSize: 14, fontWeight: '800', color: colors.limeInk },
+    restockBtnTextOn: { color: colors.onLime },
+    restockHint: { ...type.small, fontSize: 12, lineHeight: 17, color: colors.ink3 },
+
+    /* 리뷰 사진 크게 보기 */
+    zoomBox: {
+      borderRadius: radius.lg,
+      backgroundColor: colors.surface2,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+      overflow: 'hidden',
+    },
+    zoomPhoto: { width: '100%', aspectRatio: 1, backgroundColor: colors.surface2 },
+    zoomClose: {
+      position: 'absolute',
+      top: 8,
+      right: 8,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    zoomNav: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 14,
+      paddingVertical: 8,
+    },
+    zoomNavBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    zoomCount: { ...type.small, fontSize: 12.5, fontWeight: '700', color: colors.ink2 },
+
+    /* 리뷰 사진 그리드 (최대 4장) */
+    reviewPhotos: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    reviewPhotosOne: { flexWrap: 'nowrap' },
+    reviewPhotoOneWrap: { width: '100%' },
+    reviewPhotoCell: { width: 72, height: 72 },
+    reviewPhotoThumb: { width: '100%', height: '100%', borderRadius: radius.sm, backgroundColor: colors.surface2 },
+    reviewPhotoRemove: {
+      position: 'absolute',
+      top: 4,
+      right: 4,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    reviewPhotoGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+
+    /* 리뷰 영상 — 준비 중 비활성 안내 */
+    videoSoon: {
+      minHeight: 48,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+      opacity: 0.75,
+    },
+    videoSoonText: { ...type.chip, fontSize: 13.5, fontWeight: '700', color: colors.ink3 },
+    videoSoonBadge: {
+      marginLeft: 'auto',
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    videoSoonBadgeText: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.ink3 },
+
+    /* 공개 업체 페이지 */
+    vendorWrap: { gap: 10, paddingBottom: 4 },
+    vendorState: { alignItems: 'center', paddingVertical: 24, gap: 8 },
+    vendorStateText: { ...type.small, fontSize: 12.5, color: colors.ink3, textAlign: 'center' },
+    vendorCard: {
+      gap: 8,
+      padding: 14,
+      borderRadius: radius.xl,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    vendorTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+    vendorLogo: { width: 52, height: 52, borderRadius: 16, backgroundColor: colors.surface2 },
+    vendorLogoFallback: {
+      width: 52,
+      height: 52,
+      borderRadius: 16,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    vendorHeadText: { flex: 1, minWidth: 0, gap: 3 },
+    vendorBadge: {
+      alignSelf: 'flex-start',
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 6,
+      backgroundColor: colors.limeDim,
+      borderWidth: 1,
+      borderColor: colors.limeLine,
+    },
+    vendorBadgeText: { fontSize: 10.5, lineHeight: 14, fontWeight: '800', color: colors.limeInk },
+    vendorName: { ...type.header, fontSize: 19, lineHeight: 25, fontWeight: '800', color: colors.ink },
+    vendorRegion: { ...type.small, fontSize: 12.5, color: colors.ink3 },
+    vendorIntro: { ...type.body, fontSize: 14, lineHeight: 21, color: colors.ink2 },
+    vendorMeta: { ...type.small, fontSize: 12.5, color: colors.ink3, fontWeight: '600' },
+    vendorBtns: { flexDirection: 'row', gap: 8 },
+    vendorBtn: { flex: 1 },
+    vendorNotice: { ...type.small, fontSize: 12, lineHeight: 17, color: colors.ink3 },
+    vendorItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 8,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    vendorItemPhoto: { width: 56, height: 56, borderRadius: 12, backgroundColor: colors.surface2 },
+    vendorItemBody: { flex: 1, minWidth: 0, gap: 2 },
+    vendorItemBrand: { fontSize: 10.5, lineHeight: 14, fontWeight: '700', color: colors.ink4 },
+    vendorItemName: { ...type.chip, fontSize: 14, fontWeight: '700', color: colors.ink },
+    vendorItemPrice: { ...type.chip, fontSize: 13.5, fontWeight: '800', color: colors.ink },
 
     notice: { ...type.small, color: colors.ink3, lineHeight: 17, marginTop: 2 },
     foot: { gap: 10 },

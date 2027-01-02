@@ -30,6 +30,7 @@ import { isBlockedAuthor } from '@/domain/blocking';
 import { timeAgo } from '@/domain/format';
 import { useLayout } from '@/hooks/useLayout';
 import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
+import { greetingName, homeHeadline, localHourOf } from '@/domain/homeGreeting';
 import { reportDockScroll } from '@/store/DockScrollStore';
 import {
   walkSplatCardLines,
@@ -97,6 +98,12 @@ export default function HomeScreen() {
   const [locOpen, setLocOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  // 홈 첫 화면 시간대 인사 (2027-01-02) — 기기 로컬 시각 기준 · 1분마다 다시 잰다
+  const [greetHour, setGreetHour] = useState(() => localHourOf());
+  useEffect(() => {
+    const t = setInterval(() => setGreetHour(localHourOf()), 60_000);
+    return () => clearInterval(t);
+  }, []);
   // 스크롤 값(px) — 고정 배경 필름의 딤·상단 헤더 스크롬이 이 값을 따라 움직인다
   const scrollY = useRef(new Animated.Value(0)).current;
 
@@ -362,7 +369,11 @@ export default function HomeScreen() {
         {/* ── 첫 화면: Spatial Canvas ── */}
         <View style={[styles.hero, { height: heroH }]}>
           <View style={styles.heroCopy} pointerEvents="none">
-            <Text style={[styles.headline, layout.tablet && styles.headlineWide]}>{'현장을 스캔하고,\n바로 연결하세요.'}</Text>
+            <Text
+              style={[styles.headline, layout.tablet && styles.headlineWide]}
+              testID="home-headline">
+              {homeHeadline({ loggedIn: mode === 'live', hour: greetHour, name: greetingName(state.me) })}
+            </Text>
             <Text style={[styles.subline, layout.tablet && styles.sublineWide]} numberOfLines={1}>
               {subline}
             </Text>

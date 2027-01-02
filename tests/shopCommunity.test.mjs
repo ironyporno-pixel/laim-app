@@ -103,7 +103,8 @@ test('소스 — 상세 시트에 리뷰 요약·카드·리뷰 쓰기, Q&A 목�
   for (const s of [
     'apiGetShopQna', 'apiGetShopReviews', 'apiPostShopQna', 'apiCreateShopReview', 'getStoredToken',
     'shop-review-summary', 'shop-review-section', 'shop-review-write', 'shop-review-write-view',
-    'shop-review-star-', 'shop-review-body', 'shop-review-photo-add', 'pickImages(1, \'post\')',
+    'shop-review-star-', 'shop-review-body', 'shop-review-photo-add', 'pickImages(left, \'review\')',
+    'shop-review-video-soon', 'shop-review-photo-grid', 'shop-review-zoom', 'shopReviewPhotos',
     'shop-qna-section', 'shop-qna-ask', 'shop-qna-ask-view', 'shop-qna-input', 'shop-qna-secret',
     '리뷰 쓰기', '질문하기', '질문 남기기', '리뷰 등록', '답변 완료', '라임 답변', 'shopReviewSummaryLine',
     'eligibleOrderNo', 'autoReview', 'reviewItems.length > 0', 'reviewItems.length === 0 && canReview',

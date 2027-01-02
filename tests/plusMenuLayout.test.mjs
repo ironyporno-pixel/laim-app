@@ -153,8 +153,9 @@ test('커뮤니티·구인구직 글쓰기 플로팅 버튼 — 도크 위로 �
     assert.ok(tabFabScrollPaddingBottom(safeBottom) >= tabFabBottom(safeBottom) + TAB_FAB_SIZE + 18);
     assert.equal(tabFabScrollPaddingBottom(safeBottom), tabScrollPaddingBottom(safeBottom) + TAB_FAB_GAP + TAB_FAB_SIZE);
   }
-  // 2026-12-30 모션 A안 시안 — FAB 지름 48
-  assert.equal(TAB_FAB_SIZE, 48);
+  // 2027-01-02 대표님 지시 — 「연필 위 · 글쓰기 아래」 세로 배치로 FAB 지름 60 (58~64pt)
+  assert.equal(TAB_FAB_SIZE, 60);
+  assert.ok(TAB_FAB_SIZE >= 58 && TAB_FAB_SIZE <= 64);
 });
 
 test('글쓰기 FAB — 구인구직(jobs)·커뮤니티(community) 탭에만 오른쪽 아래 (2027-01-02 대표님 "오른쪽아래")', () => {
@@ -179,8 +180,8 @@ test('글쓰기 3줄 메뉴 — 모션 A안 시안: 폭 244 · 줄 58 · 간격 
   assert.equal(WRITE_MENU_METRICS.rowIcon, 36);
   assert.equal(WRITE_MENU_METRICS.rowIconGlyph, 18);
   assert.equal(writeMenuColumnHeight(), 3 * 58 + 2 * 6);
-  // 아이폰 세이프 에어리어 34 기준: 메뉴 바닥 = 110 + 48 + 12 = 170 (시안과 같은 높이)
-  assert.equal(tabFabBottom(34) + TAB_FAB_SIZE + WRITE_MENU_METRICS.gapAboveFab, 170);
+  // 아이폰 세이프 에어리어 34 기준: 메뉴 바닥 = 110 + 60 + 12 = 182 (FAB 60 기준)
+  assert.equal(tabFabBottom(34) + TAB_FAB_SIZE + WRITE_MENU_METRICS.gapAboveFab, 182);
 });
 
 test('+ 메뉴 등록 섹션은 3줄(구인 글 등록·구직 글 등록·커뮤니티 글쓰기)이고 부제 줄이 없다', () => {

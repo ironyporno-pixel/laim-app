@@ -19,7 +19,6 @@ import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
 import { SocialLoginButtons } from '@/components/SocialLoginButtons';
 import { HERO_IMAGE } from '@/data/images';
-import { DOCK_SIDE } from '@/domain/plusMenuLayout';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { useApp } from '@/store/AppStore';
 import { GLASS } from '@/theme/spatial';
@@ -34,6 +33,13 @@ import { GLASS } from '@/theme/spatial';
  *      현장에 필요한 모든 것, 라임으로 시작하세요 (짧은 라임 밑줄)
  *      라임 솔리드 `둘러보기 →` · 유리 테두리 `휴대폰 번호로 로그인 · 가입` · 약관 한 줄
  *  · 기존 버튼 액션/라우팅/자동 로그인 이동 로직은 그대로다
+ *
+ *  2027-01-02 대표님 지시("뒤이미지 원래그대로에서 유리카드느낌만" · 시안 `tmp/laim-login-design/A.png`·`B.png`):
+ *   · 뒤 배경(블루프린트 히어로 · 안내선 · 딤)은 그대로 둔다.
+ *   · 앞쪽 카드만 정돈된 짙은 스모크 유리 판으로: 화면 아래에 붙는 라운드 32 판 · 위 1px 은은한 하이라이트 ·
+ *     라임 네온 글로우/테두리 완화 · 형광 라임 밑줄 제거 · 「둘러보기 →」 외곽 발광 제거(깔끔한 라임 그라데이션) ·
+ *     「간편 로그인 · 가입」 옆 점 대신 얇은 구분선 · 소셜 4종은 다크 유리 2×2 로 통일(아이콘만 브랜드 색).
+ *   · 브랜드(라임 LAIM · 건축 인테리어 필수 앱)는 카드 위 왼쪽(배경 위)으로 — 시안과 같은 자리.
  *
  *  2026-12-29: 저장된 로그인 복원 중(booting)이거나 이미 로그인(live)이면 웰컴을 아예 그리지 않고
  *  `LaimLaserLoader`(레이저 건축 스캔 로딩 화면)만 보여 준 뒤 홈으로 이동한다 —
@@ -105,85 +111,80 @@ export default function WelcomeScreen() {
       </View>
 
       <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          { paddingTop: insets.top + 10, paddingBottom: Math.max(insets.bottom, 14) },
-        ]}
+        contentContainerStyle={[styles.content, { paddingTop: insets.top + 14 }]}
         bounces={false}
         showsVerticalScrollIndicator={false}>
-        {/* 좌상단 LAIM · 호흡하는 라임 점 */}
+        {/* 좌상단 브랜드 — 라임 LAIM · 호흡하는 라임 점 · 건축 인테리어 필수 앱 (시안과 같은 자리, 배경 위) */}
         <View style={styles.topBar}>
-          <Text style={styles.logo}>라임</Text>
-          <BreathingDot animate={!reduceMotion} />
+          <View style={styles.brandLine}>
+            <Text style={styles.logo}>라임</Text>
+            <Text style={styles.logoEn}>LAIM</Text>
+            <BreathingDot animate={!reduceMotion} />
+          </View>
+          <Text style={styles.logoSub}>건축 인테리어 필수 앱</Text>
         </View>
 
         {/* 히어로가 보이는 여백 — 작은 화면에서도 카드가 접히지 않게 최소 높이만 둔다 */}
         <View style={styles.heroSpace} />
 
-        {/* W1 — 떠 있는 다크 에메랄드 유리 판 */}
-        <View style={styles.card}>
+        {/* 2027-01-02 시안 — 화면 아래에 붙는 짙은 스모크 유리 판 */}
+        <View style={[styles.card, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]} testID="login-card">
           <LinearGradient
-            colors={['rgba(200,255,62,0.16)', 'rgba(200,255,62,0.04)', 'rgba(200,255,62,0)']}
-            locations={[0, 0.45, 1]}
-            style={styles.cardGlow}
+            colors={['rgba(17,23,18,0.60)', 'rgba(8,12,9,0.82)', 'rgba(6,9,7,0.90)']}
+            locations={[0, 0.58, 1]}
+            style={StyleSheet.absoluteFill}
             pointerEvents="none"
           />
+          {/* 위쪽 1px 은은한 하이라이트 (가운데가 밝고 양끝은 사라지는 선) */}
           <LinearGradient
-            colors={GLASS.rim}
+            colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.50)', 'rgba(255,255,255,0)']}
             locations={[0, 0.5, 1]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
-            style={styles.cardRim}
+            style={styles.cardTopLine}
             pointerEvents="none"
           />
 
-          <View style={styles.brandRow}>
-            <Text style={styles.brandKo}>라임</Text>
-            <Text style={styles.brandEn}>LAIM</Text>
-          </View>
-          <Text style={styles.brandSub}>건축 인테리어 필수 앱</Text>
-
-          <Text style={styles.slogan}>
+          <Text style={styles.overture}>
             <Text style={styles.sloganInitial}>L</Text>ink.{' '}
             <Text style={styles.sloganInitial}>A</Text>rchitecture.{' '}
             <Text style={styles.sloganInitial}>I</Text>nterior.{' '}
             <Text style={styles.sloganInitial}>M</Text>akers.
           </Text>
 
-          <View style={styles.headlineWrap}>
-            <Text style={styles.headline}>현장에 필요한 모든 것,</Text>
-            <View style={styles.headlineUnder}>
-              <Text style={styles.headline}>라임으로 시작하세요</Text>
-              <View style={styles.underline} pointerEvents="none" />
-            </View>
-          </View>
+          <Text style={styles.headline}>{'현장에 필요한 모든 것,\n라임으로 시작하세요'}</Text>
 
-          {/* 체험 모드 진입 — 기존 액션 그대로 */}
+          {/* 체험 모드 진입 — 깔끔한 라임 그라데이션 버튼 (과한 외곽 발광 없음). 액션은 기존 그대로 */}
           <PressableScale
             onPress={enter}
             haptic="medium"
             pressedScale={0.98}
             style={styles.cta}
+            testID="welcome-browse"
             accessibilityRole="button"
             accessibilityLabel="둘러보기">
+            <LinearGradient
+              colors={['#D9FF62', '#C8FB3F', '#BFF23A']}
+              locations={[0, 0.55, 1]}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.ctaFill}
+              pointerEvents="none"
+            />
             <Text style={styles.ctaText}>둘러보기</Text>
-            <Ionicons name="arrow-forward" size={19} color={GLASS.onLime} />
+            <Ionicons name="arrow-forward" size={18} color={GLASS.onLime} />
           </PressableScale>
 
-          {/* 네이티브: 소셜 로그인 4종(같은 크기 2×2 타일) + 또는 + 휴대폰 번호 로그인 / 웹: 휴대폰 번호만 */}
+          {/* 네이티브: 소셜 로그인 4종(다크 유리 2×2) + 또는 + 휴대폰 번호 로그인 / 웹: 휴대폰 번호만 */}
           {showSocial ? (
             <>
-              <View style={styles.loginHead}>
-                <View style={styles.loginDot} />
-                <Text style={styles.loginHeadTitle}>간편 로그인 · 가입</Text>
-                <View style={styles.loginDot} />
+              <View style={styles.caption}>
+                <View style={styles.captionLine} />
+                <Text style={styles.captionText}>간편 로그인 · 가입</Text>
+                <View style={styles.captionLine} />
               </View>
               <SocialLoginButtons onSignedIn={() => router.replace('/home')} />
-              <View style={styles.orRow}>
-                <View style={styles.orLine} />
-                <Text style={styles.orText}>또는</Text>
-                <View style={styles.orLine} />
-              </View>
+              <Text style={styles.orText}>또는</Text>
             </>
           ) : null}
 
@@ -191,13 +192,14 @@ export default function WelcomeScreen() {
             onPress={() => setLoginOpen(true)}
             haptic="light"
             pressedScale={0.98}
-            style={styles.loginBtn}
+            style={[styles.loginBtn, !showSocial && styles.loginBtnFirst]}
+            testID="welcome-phone-login"
             accessibilityRole="button"
             accessibilityLabel="휴대폰 번호로 로그인, 가입">
             <Text style={styles.loginText}>휴대폰 번호로 로그인 · 가입</Text>
           </PressableScale>
 
-          <Text style={styles.terms} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+          <Text style={styles.terms}>
             가입 시{' '}
             <Text style={styles.termsLink} onPress={() => router.push('/terms/terms')} suppressHighlighting>
               이용약관
@@ -288,212 +290,168 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   topBar: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
     paddingHorizontal: 24,
   },
+  brandLine: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 7,
+  },
   logo: {
-    fontSize: 25,
-    lineHeight: 31,
-    fontWeight: '900',
-    letterSpacing: -0.7,
-    color: GLASS.text,
+    fontSize: 23,
+    lineHeight: 27,
+    fontWeight: '800',
+    letterSpacing: -1.0,
+    color: '#FFFFFF',
+  },
+  logoEn: {
+    fontSize: 15,
+    lineHeight: 27,
+    fontWeight: '600',
+    letterSpacing: 3.0,
+    color: 'rgba(255,255,255,0.92)',
+  },
+  logoSub: {
+    marginTop: 5,
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.72)',
   },
   logoDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginLeft: 4,
-    marginBottom: 5,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginLeft: 1,
+    marginBottom: 4,
     backgroundColor: GLASS.lime,
-    shadowColor: GLASS.lime,
-    shadowOpacity: 0.9,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 0 },
   },
   heroSpace: {
     flexGrow: 1,
-    minHeight: 110,
+    minHeight: 96,
   },
 
-  /* W1 유리 판 */
+  /* 2027-01-02 시안 — 화면 아래에 붙는 짙은 스모크 유리 판 (라운드 32 · 위 1px 하이라이트) */
   card: {
-    marginHorizontal: DOCK_SIDE,
-    borderRadius: 22,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.24)',
-    backgroundColor: 'rgba(10,17,13,0.95)',
-    paddingHorizontal: 20,
-    paddingTop: 22,
-    paddingBottom: 18,
+    borderColor: 'rgba(255,255,255,0.10)',
+    borderBottomWidth: 0,
+    backgroundColor: 'rgba(8,12,9,0.86)',
+    paddingHorizontal: 22,
+    paddingTop: 30,
     overflow: 'hidden',
   },
-  cardGlow: {
+  cardTopLine: {
     position: 'absolute',
     top: 0,
-    left: 0,
-    right: 0,
-    height: 84,
+    left: 28,
+    right: 28,
+    height: 1,
   },
-  cardRim: {
-    position: 'absolute',
-    top: 0,
-    left: 22,
-    right: 22,
-    height: 1.5,
-  },
-  brandRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  brandKo: {
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '900',
-    letterSpacing: -0.4,
-    color: GLASS.lime,
-  },
-  brandEn: {
-    fontSize: 20,
-    lineHeight: 26,
-    fontWeight: '900',
-    letterSpacing: 0.3,
-    color: GLASS.text,
-  },
-  brandSub: {
-    marginTop: 4,
-    fontSize: 13.5,
-    lineHeight: 19,
+  overture: {
+    fontSize: 11,
+    lineHeight: 15,
     fontWeight: '500',
-    letterSpacing: -0.1,
-    color: GLASS.text3,
-  },
-  slogan: {
-    marginTop: 22,
-    fontSize: 13.5,
-    lineHeight: 19,
-    fontWeight: '500',
-    letterSpacing: 0.5,
-    color: GLASS.text3,
+    letterSpacing: 0.7,
+    color: 'rgba(255,255,255,0.56)',
   },
   /** 슬로건 약어 L·A·I·M 첫 글자만 라임 — 나머지 글자는 회색 그대로 */
   sloganInitial: {
     color: GLASS.lime,
   },
-  headlineWrap: {
-    marginTop: 10,
-  },
   headline: {
-    fontSize: 24,
-    lineHeight: 33,
+    marginTop: 11,
+    fontSize: 28,
+    lineHeight: 35,
     fontWeight: '800',
-    letterSpacing: -0.9,
-    color: GLASS.text,
-  },
-  headlineUnder: {
-    alignSelf: 'flex-start',
-  },
-  underline: {
-    position: 'absolute',
-    left: -1,
-    right: -1,
-    bottom: 1,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: GLASS.lime,
-    shadowColor: GLASS.lime,
-    shadowOpacity: 0.8,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 0 },
+    letterSpacing: -1.0,
+    color: '#FFFFFF',
   },
   cta: {
-    marginTop: 18,
-    height: 46,
-    borderRadius: 16,
-    backgroundColor: GLASS.lime,
+    marginTop: 22,
+    height: 54,
+    borderRadius: 17,
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    shadowColor: GLASS.lime,
-    shadowOpacity: 0.32,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 4 },
+    gap: 8,
+  },
+  ctaFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   ctaText: {
     fontSize: 16.5,
     lineHeight: 22,
     fontWeight: '800',
-    letterSpacing: -0.2,
-    color: GLASS.onLime,
+    letterSpacing: -0.3,
+    color: '#07100A',
   },
-  loginHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: 18,
-    marginBottom: 10,
-  },
-  loginDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: GLASS.lime,
-    opacity: 0.8,
-  },
-  loginHeadTitle: {
-    fontSize: 12.5,
-    lineHeight: 17,
-    fontWeight: '700',
-    letterSpacing: 0.2,
-    color: GLASS.text3,
-  },
-  orRow: {
+  /** 「간편 로그인 · 가입」 — 점·발광 없이 양옆 얇은 구분선 */
+  caption: {
+    marginTop: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginTop: 12,
   },
-  orLine: {
+  captionLine: {
     flex: 1,
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.10)',
+  },
+  captionText: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+    letterSpacing: 0.6,
+    color: 'rgba(255,255,255,0.50)',
   },
   orText: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '600',
-    color: GLASS.text4,
+    marginTop: 10,
+    textAlign: 'center',
+    fontSize: 10.5,
+    lineHeight: 14,
+    fontWeight: '500',
+    letterSpacing: 0.8,
+    color: 'rgba(255,255,255,0.46)',
   },
   loginBtn: {
-    marginTop: 8,
-    height: 46,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.045)',
+    marginTop: 7,
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.035)',
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.28)',
+    borderColor: 'rgba(255,255,255,0.16)',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  /** 웹(소셜 버튼 없음): 캡션 줄이 없으니 버튼 위 여백을 조금 더 준다 */
+  loginBtnFirst: {
+    marginTop: 20,
+  },
   loginText: {
-    fontSize: 15.5,
+    fontSize: 15,
     lineHeight: 21,
     fontWeight: '700',
     letterSpacing: -0.2,
-    color: GLASS.text,
+    color: '#FFFFFF',
   },
   terms: {
-    marginTop: 12,
-    fontSize: 9.2,
-    lineHeight: 14,
-    letterSpacing: -0.2,
-    color: GLASS.text4,
+    marginTop: 13,
+    fontSize: 10.5,
+    lineHeight: 16,
+    letterSpacing: -0.1,
+    color: 'rgba(255,255,255,0.58)',
     textAlign: 'center',
   },
   termsLink: {
-    color: GLASS.text3,
+    color: 'rgba(255,255,255,0.80)',
     fontWeight: '600',
     textDecorationLine: 'underline',
   },

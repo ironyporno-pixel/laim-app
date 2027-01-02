@@ -2,7 +2,15 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Ionicons } from '@expo/vector-icons';
 import { Linking, StyleSheet, Text, TextInput, View } from 'react-native';
 
-import { ApiClientError, apiCancelShopOrder, apiCreateShopClaim } from '@/api/client';
+import {
+  ApiClientError,
+  apiCancelShopOrder,
+  apiCreateShopClaim,
+  apiGetMyShopOrders,
+  apiGetMyShopPoints,
+  apiGetMyShopRestock,
+  getStoredToken,
+} from '@/api/client';
 import { BottomSheet } from './BottomSheet';
 import { GhostButton, PrimaryButton } from './Buttons';
 import { PressableScale } from './PressableScale';
@@ -39,13 +47,28 @@ import {
   shopOrderShippingText,
   shopOrderSummaryText,
   shopOrderTrackingText,
+  shopOrdersFromMeApi,
   wonText,
   type ShopOrderRecord,
 } from '@/domain/shopOrders';
+import {
+  parseShopPoints,
+  parseShopRestockList,
+  shopPointAmountText,
+  type ShopPointsSummary,
+  type ShopRestockItem,
+} from '@/domain/shopMy';
 import { setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
 import { setShopReviewIntent } from '@/store/ShopReviewIntent';
 import { colors, radius, type, useThemedStyles } from '@/theme/tokens';
-import { loadShopAddresses, loadShopOrders, lookupShopOrder, refreshShopOrder, saveShopOrder } from '@/utils/shop';
+import {
+  loadShopAddresses,
+  loadShopOrders,
+  lookupShopOrder,
+  mergeShopOrdersFromServer,
+  refreshShopOrder,
+  saveShopOrder,
+} from '@/utils/shop';
 
 /** 시트가 내려가는 모션(220ms) 뒤에 자재 편집샵을 연다 — 설정 카드와 같은 값 */
 const AFTER_CLOSE_MS = 280;
@@ -107,6 +130,11 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState('');
   const [lookupNotice, setLookupNotice] = useState('');
+  /* ── 로그인 계정에 묶인 내 자재 주문 · 적립금 · 재입고 알림 (2027-01-02 · 0047~0053) ── */
+  const [points, setPoints] = useState<ShopPointsSummary | null>(null);
+  const [restockList, setRestockList] = useState<ShopRestockItem[]>([]);
+  /** 적립금 내역 펼침 (잔액만 보이고 누르면 내역) */
+  const [pointsOpen, setPointsOpen] = useState(false);
 
   useEffect(
     () => () => {
@@ -146,6 +174,29 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
         if (alive) setAddresses(list);
       })
       .catch(() => {});
+    setPoints(null);
+    setRestockList([]);
+    setPointsOpen(false);
+    // 로그인 상태면 서버에서 내 주문 · 적립금 · 재입고 알림을 함께 불러온다 (비회원은 기기 기록만)
+    const token = getStoredToken();
+    if (token) {
+      apiGetMyShopOrders(token)
+        .then(async (res) => {
+          const merged = await mergeShopOrdersFromServer(shopOrdersFromMeApi(res));
+          if (alive) setOrders(merged);
+        })
+        .catch(() => {});
+      apiGetMyShopPoints(token)
+        .then((res) => {
+          if (alive) setPoints(parseShopPoints(res));
+        })
+        .catch(() => {});
+      apiGetMyShopRestock(token)
+        .then((res) => {
+          if (alive) setRestockList(parseShopRestockList(res));
+        })
+        .catch(() => {});
+    }
     return () => {
       alive = false;
     };
@@ -422,6 +473,59 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
               </Text>
             ) : null}
           </View>
+
+          {/* 내 적립금 · 재입고 알림 (로그인 계정 · 2027-01-02 · 0049 · 0053) */}
+          {points || restockList.length > 0 ? (
+            <View style={styles.accountBox} testID="shop-my-account">
+              {points ? (
+                <PressableScale
+                  onPress={() => setPointsOpen((v) => !v)}
+                  haptic="light"
+                  pressedScale={0.985}
+                  style={styles.pointsRow}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: pointsOpen }}
+                  accessibilityLabel={`내 적립금 ${wonText(points.balance)}, 내역 ${pointsOpen ? '접기' : '보기'}`}
+                  testID="shop-points-row">
+                  <Ionicons name="gift-outline" size={16} color={colors.limeInk} />
+                  <Text style={styles.pointsLabel}>내 적립금</Text>
+                  <Text style={styles.pointsValue} testID="shop-points-balance">
+                    {wonText(points.balance)}
+                  </Text>
+                  <Ionicons name={pointsOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.ink3} />
+                </PressableScale>
+              ) : null}
+              {points && pointsOpen ? (
+                points.ledger.length === 0 ? (
+                  <Text style={styles.pointsEmpty}>아직 적립금 내역이 없어요. 배송 완료된 주문에 적립돼요.</Text>
+                ) : (
+                  <View style={styles.pointsLedger} testID="shop-points-ledger">
+                    {points.ledger.slice(0, 8).map((it) => (
+                      <View key={`${it.id}-${it.createdAt}`} style={styles.ledgerRow}>
+                        <Text style={styles.ledgerLabel} numberOfLines={1}>
+                          {it.typeLabel}
+                          {it.orderNo ? ` · ${it.orderNo}` : ''}
+                        </Text>
+                        <Text style={[styles.ledgerAmount, it.amount < 0 && styles.ledgerAmountMinus]}>
+                          {shopPointAmountText(it.amount)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )
+              ) : null}
+              {restockList.length > 0 ? (
+                <View style={styles.restockList} testID="shop-restock-list">
+                  <Text style={styles.restockTitle}>재입고 알림 신청 {restockList.length}개</Text>
+                  {restockList.slice(0, 5).map((it) => (
+                    <Text key={it.sku} style={styles.restockItem} numberOfLines={1}>
+                      {it.name} · {shopOrderDateText(it.requestedAt).slice(0, 10)} 신청
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
 
           {!loaded ? <Text style={styles.note}>불러오는 중…</Text> : null}
 
@@ -935,6 +1039,29 @@ const makeStyles = () =>
       letterSpacing: -0.2,
       color: colors.onLime,
     },
+    /* 내 적립금 · 재입고 알림 (2027-01-02) */
+    accountBox: {
+      gap: 6,
+      padding: 10,
+      marginBottom: 10,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.cardBorder,
+    },
+    pointsRow: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6 },
+    pointsLabel: { ...type.chip, fontSize: 13.5, fontWeight: '800', color: colors.ink },
+    pointsValue: { ...type.chip, fontSize: 15, fontWeight: '900', color: colors.limeInk, marginLeft: 'auto' },
+    pointsEmpty: { ...type.small, fontSize: 12, color: colors.ink3 },
+    pointsLedger: { gap: 4, paddingTop: 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line2 },
+    ledgerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+    ledgerLabel: { ...type.small, flex: 1, fontSize: 12, color: colors.ink2 },
+    ledgerAmount: { ...type.small, fontSize: 12.5, fontWeight: '800', color: colors.limeInk },
+    ledgerAmountMinus: { color: colors.ink2 },
+    restockList: { gap: 3, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line2 },
+    restockTitle: { ...type.chip, fontSize: 12.5, fontWeight: '800', color: colors.ink },
+    restockItem: { ...type.small, fontSize: 12, color: colors.ink3 },
+
     note: {
       ...type.small,
       marginTop: 14,

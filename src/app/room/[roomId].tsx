@@ -358,6 +358,8 @@ export default function RoomScreen(
     );
   }
 
+  /** 자재 편집샵 업체 문의 방 — 작업 흐름(확정·후기·통화·단골)이 없는 1:1 문의 채팅 (2027-01-02 · 0047) */
+  const isShopRoom = room.kind === 'shop';
   const canReview = room.status === '작업완료' && !room.reviewedByMe;
   const bannerAction = roomBannerAction(room);
   const cancelled = bannerAction === 'cancelled';
@@ -403,13 +405,21 @@ export default function RoomScreen(
                 {room.peerName}
               </Text>
               {room.peerLevel ? <LevelBadge level={room.peerLevel} size="sm" /> : null}
-              <Ionicons name="speedometer-outline" size={15} color={colors.limeInk} />
-              <Text style={styles.peerTemp}>{room.peerTemp.toFixed(1)}</Text>
+              {isShopRoom ? (
+                <View style={styles.shopChatBadge}>
+                  <Text style={styles.shopChatBadgeText}>자재 문의</Text>
+                </View>
+              ) : (
+                <>
+                  <Ionicons name="speedometer-outline" size={15} color={colors.limeInk} />
+                  <Text style={styles.peerTemp}>{room.peerTemp.toFixed(1)}</Text>
+                </>
+              )}
               {profileRouteForRoom(room) ? (
                 <Ionicons name="chevron-forward" size={15} color={colors.ink4} />
               ) : null}
             </PressableScale>
-            {regularWorker ? (
+            {isShopRoom ? null : regularWorker ? (
               <PressableScale
                 onPress={() => removeRegular(regularWorker.id)}
                 style={styles.regularBtn}
@@ -435,15 +445,17 @@ export default function RoomScreen(
               </PressableScale>
             )}
           </View>
-          <CircleIconButton
-            icon="call-outline"
-            onPress={() => {
-              void startCall({ id: room.id, peerName: room.peerName });
-            }}
-            accessibilityLabel={`${room.peerName}님에게 음성 통화`}
-            variant="plain"
-            size={40}
-          />
+          {isShopRoom ? null : (
+            <CircleIconButton
+              icon="call-outline"
+              onPress={() => {
+                void startCall({ id: room.id, peerName: room.peerName });
+              }}
+              accessibilityLabel={`${room.peerName}님에게 음성 통화`}
+              variant="plain"
+              size={40}
+            />
+          )}
           <CircleIconButton
             icon="ellipsis-horizontal"
             onPress={() =>
@@ -543,8 +555,8 @@ export default function RoomScreen(
           ))}
         </ScrollView>
 
-        {/* 빠른 문구 · 현장 도착 / 완료 보고 체크 버튼 (취소된 방은 잠금) */}
-        {inputLocked ? null : (
+        {/* 빠른 문구 · 현장 도착 / 완료 보고 체크 버튼 (취소된 방은 잠금 · 자재 문의 방은 없음) */}
+        {inputLocked || isShopRoom ? null : (
         <View style={[styles.quickWrap, styles.column]}>
           {room.status !== '작업완료' ? (
             <View style={styles.checkRow}>
@@ -1286,6 +1298,15 @@ const styles = themedStyles(() => StyleSheet.create({
     flexShrink: 1,
     minWidth: 0,
   },
+  shopChatBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: colors.limeDim,
+    borderWidth: 1,
+    borderColor: colors.limeLine,
+  },
+  shopChatBadgeText: { fontSize: 10.5, lineHeight: 14, fontWeight: '800', color: colors.limeInk },
   peerName: {
     fontSize: 19,
     lineHeight: 24,

@@ -350,6 +350,9 @@ const DEFAULT_FILES = [
   'src/components/ShopOrdersSheet.tsx',
   'src/components/ShopScrapSheet.tsx',
   'src/components/ShopPhoto.tsx',
+  // 2027-01-02 정렬 시트 · 글쓰기 FAB(연필 위 · 글쓰기 아래)
+  'src/components/ShopSortSheet.tsx',
+  'src/components/WriteFab.tsx',
 ];
 
 /** 파일에서 스타일 규칙 { name: { backgroundColor: colors.X, color: colors.Y, fontSize: 26 ... } } 를 뽑는다 */

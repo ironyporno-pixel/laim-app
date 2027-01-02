@@ -979,7 +979,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const dong = DONG_LIST.find((d) => d.name === data.profile.dong);
     return {
       ...prev,
-      me: data.profile,
+      // GET /api/sync 프로필에는 없는 표시용 닉네임 · 업체 담당자 여부(isVendor — GET /api/me)는 직전 값을 지킨다 (2027-01-02 · 0047)
+      me: {
+        ...data.profile,
+        nickname: data.profile.nickname ?? prev.me.nickname,
+        isVendor: data.profile.isVendor ?? prev.me.isVendor,
+      },
       dongId: dong ? dong.id : prev.dongId,
       jobs: data.jobs,
       applicants: data.applicants,
@@ -998,13 +1003,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (token: string) => {
       sessionEpochRef.current += 1;
       const epoch = sessionEpochRef.current;
-      const [data, communityRes, reportsRes, alertsResInit, blocksRes] = await Promise.all([
+      const [data, communityRes, reportsRes, alertsResInit, blocksRes, meRes] = await Promise.all([
         api.apiSync(token),
         api.apiGetCommunity(token).catch(() => null),
         api.apiMyReports(token).catch(() => null),
         api.apiGetAlerts(token).catch(() => null),
         api.apiGetBlocks(token).catch(() => null),
+        api.apiGetMe(token).catch(() => null),
       ]);
+      // GET /api/me — 업체 담당자(isVendor) · 관리자 여부는 이 응답에만 온다 (2027-01-02 · 0047)
+      if (meRes) {
+        data.profile = {
+          ...data.profile,
+          isVendor: meRes.isVendor === true,
+          isAdmin: meRes.isAdmin === true || data.profile.isAdmin === true,
+        };
+      }
       // 서버에 알림 기준이 아직 없으면 이 기기에 저장돼 있던 기준을 서버로 올린다 (한 번 옮기기)
       let alertsRes = alertsResInit;
       if (alertsRes && alertsRes.alerts.length === 0) {
@@ -1184,12 +1198,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const token = tokenRef.current;
     if (!token || modeRef.current !== 'live') return;
     try {
-      const [data, reportsRes, communityRes] = await Promise.all([
+      const [data, reportsRes, communityRes, meRes] = await Promise.all([
         api.apiSync(token),
         api.apiMyReports(token).catch(() => null),
         api.apiGetCommunity(token).catch(() => null),
+        api.apiGetMe(token).catch(() => null),
       ]);
       if (tokenRef.current !== token) return;
+      if (meRes) {
+        data.profile = {
+          ...data.profile,
+          isVendor: meRes.isVendor === true,
+          isAdmin: meRes.isAdmin === true || data.profile.isAdmin === true,
+        };
+      }
       setState((prev) => ({
         ...applySync(data, prev),
         community: communityRes ? (communityRes.posts ?? []).map(communityPostFromApi) : prev.community,
@@ -1521,9 +1543,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       try {
-        const data = await api.apiSync(token);
+        // 저장된 토큰으로 다시 열 때도 GET /api/me 를 함께 불러 업체 담당자(isVendor) · 관리자 여부를 채운다 (2027-01-02 · 0047)
+        const [data, meRes] = await Promise.all([api.apiSync(token), api.apiGetMe(token).catch(() => null)]);
         // 기다리는 사이 로그아웃/로그인이 일어났다면 이 응답은 버린다
         if (cancelled || sessionEpochRef.current !== epoch) return;
+        if (meRes) {
+          data.profile = {
+            ...data.profile,
+            isVendor: meRes.isVendor === true,
+            isAdmin: meRes.isAdmin === true || data.profile.isAdmin === true,
+          };
+        }
         tokenRef.current = token;
         setState((prev) => applySync(data, prev));
         setMode('live');
