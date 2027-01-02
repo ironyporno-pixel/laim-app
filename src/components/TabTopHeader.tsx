@@ -4,13 +4,14 @@ import { useFocusEffect } from 'expo-router';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 
 import { HeaderRightActions } from './HeaderRightActions';
+import { LightGlassFill } from './LightGlass';
 import { LocationSheet } from './LocationSheet';
 import { PressableScale } from './PressableScale';
 import { useLayout } from '@/hooks/useLayout';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { getDong, useApp } from '@/store/AppStore';
 import { SPATIAL } from '@/theme/spatial';
-import { colors, getThemeSkin, themedStyles } from '@/theme/tokens';
+import { colors, getThemeSkin, isLightSkin, themedStyles, useThemeVersion } from '@/theme/tokens';
 
 /**
  * 탭 상단 헤더 색 — white-lime 에서는 미색 바탕 위에 읽히는 흑갈색 워드마크·진한 라임 포인트·밝은 유리 칩,
@@ -86,6 +87,8 @@ export function TabTopHeader({
   const { state } = useApp();
   const dong = getDong(state);
   const [locOpen, setLocOpen] = useState(false);
+  // 2027-01-02 C안 — 라이트 동네 알약은 진한 유리(.66→.50) + 1px 흰 테두리(.80)
+  const lightPill = isLightSkin(useThemeVersion());
   const tone = topHeaderTone();
 
   return (
@@ -111,9 +114,10 @@ export function TabTopHeader({
             onPress={() => setLocOpen(true)}
             haptic="selection"
             pressedScale={0.95}
-            style={styles.locPill}
+            style={[styles.locPill, lightPill && styles.locPillLight]}
             accessibilityRole="button"
             accessibilityLabel={`${dong.name}, 위치 변경`}>
+            {lightPill ? <LightGlassFill pill radius={16} /> : null}
             <Ionicons name="location-sharp" size={12} color={tone.accent} />
             <Text style={styles.locName} numberOfLines={1}>
               {dong.name}
@@ -226,6 +230,11 @@ const styles = themedStyles(() => {
       backgroundColor: tone.pillBg,
       borderWidth: 1,
       borderColor: tone.pillBorder,
+    },
+    locPillLight: {
+      backgroundColor: 'transparent',
+      borderColor: 'rgba(255,255,255,0.80)',
+      boxShadow: '0px 6px 18px rgba(60,80,100,0.11), 0px 1px 3px rgba(60,80,100,0.06)',
     },
     locName: {
       fontSize: 13.5,

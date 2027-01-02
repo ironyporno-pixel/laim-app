@@ -360,7 +360,8 @@ test('새 통화 UI 색 대비 — 빨간 통화 버튼 위 흰 아이콘 · 상
   const tokens = read('src/theme/tokens.ts');
   const spatial = read('src/theme/spatial.ts');
   // 토큰 값이 실제 팔레트에 있는지 (값이 바뀌면 이 테스트가 먼저 알려 준다)
-  for (const v of ["limeInk: '#2E3841'", "limeDim: 'rgba(46,56,65,0.055)'", "ink: '#2E3841'", "ink2: '#56616B'", "lime: '#2E3841'", "onLime: '#FFFFFF'"]) {
+  // 2027-01-02 C안 — 라이트 팔레트 중성 잉크/차콜로 조정 (ink #2B343C · ink2 #4E5963 · lime #262F37)
+  for (const v of ["limeInk: '#2B343C'", "limeDim: 'rgba(43,52,60,0.06)'", "ink: '#2B343C'", "ink2: '#4E5963'", "lime: '#262F37'", "onLime: '#FFFFFF'"]) {
     assert.ok(tokens.includes(v), 'tokens.ts: ' + v);
   }
   assert.ok(spatial.includes("limeSoft: '#D8FF7E'"));

@@ -12,6 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { AuroraBackground } from './AuroraBackground';
+import { LightGlassFill } from './LightGlass';
 import { OrbDockButton } from './OrbDockButton';
 import { PressableScale } from './PressableScale';
 import {
@@ -24,7 +25,7 @@ import {
   orbRowDelayMs,
   type OrbQuickKey,
 } from '@/domain/orbDock';
-import { colors, isLightSkin, useThemedStyles, useThemeVersion } from '@/theme/tokens';
+import { colors, getThemeSkin, isLightSkin, useThemedStyles, useThemeVersion } from '@/theme/tokens';
 
 /**
  * 중앙 오브 퀵 액션 메뉴 (2027-01-01 대표님 확정 — 5번 에디토리얼 레이아웃 + 검색창 맨 위)
@@ -244,39 +245,40 @@ export function OrbQuickMenu({
       <View style={styles.root}>
         {/* 라이트 — 메뉴 뒤에도 같은 은은한 오로라 배경이 흐른다 (다크 스킨은 기존처럼 화면이 어둡게만 깔린다) */}
         {light ? <AuroraBackground /> : null}
-        {/* 어둡게 깔리는 스크림 — 누르면 닫힌다 */}
+        {/* 어둡게 깔리는 스크림 — 누르면 닫힌다 (C안 라이트: 오로라가 그대로 보이는 아주 옅은 스크림) */}
         <AnimatedPressable
-          style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}
+          style={[StyleSheet.absoluteFill, styles.scrim, light && styles.scrimLight, scrimStyle]}
           onPress={onClose}
           accessibilityRole="button"
           accessibilityLabel="빠른 실행 메뉴 닫기"
         />
 
-        {/* 오브에서 퍼지는 라임 빛 — 좌우 꽉 찬 래퍼에서 가운데 정렬(도크 정중앙과 같은 선) */}
-        <Animated.View pointerEvents="none" style={[styles.glowWrap, { bottom: bottomSpace + 20 }, glowStyle]}>
-          <LinearGradient
-            colors={
-              light
-                ? ['rgba(255,255,255,0)', 'rgba(255,255,255,0.22)', 'rgba(255,255,255,0.52)']
-                : ['rgba(200,255,62,0)', 'rgba(200,255,62,0.045)', 'rgba(200,255,62,0.11)']
-            }
-            locations={[0, 0.55, 1]}
-            start={{ x: 0.5, y: 0 }}
-            end={{ x: 0.5, y: 1 }}
-            style={styles.glowFill}
-          />
-        </Animated.View>
+        {/* 오브에서 퍼지는 라임 빛 — 다크 스킨 (C안 라이트는 오브 자체 halo 로 충분하고, 판 뒤 흰 빛덩어리가 생기지 않게 그리지 않는다) */}
+        {light ? null : (
+          <Animated.View pointerEvents="none" style={[styles.glowWrap, { bottom: bottomSpace + 20 }, glowStyle]}>
+            <LinearGradient
+              colors={['rgba(200,255,62,0)', 'rgba(200,255,62,0.045)', 'rgba(200,255,62,0.11)']}
+              locations={[0, 0.55, 1]}
+              start={{ x: 0.5, y: 0 }}
+              end={{ x: 0.5, y: 1 }}
+              style={styles.glowFill}
+            />
+          </Animated.View>
+        )}
 
         {/* 5번 에디토리얼 유리 카드 — 검색창 맨 위 + 도구 · 커뮤니티 · 현장노트 3줄 */}
         <Animated.View
           testID="orb-quick-menu"
           style={[
             styles.panel,
+            light && styles.panelLight,
             light ? styles.panelShadowLight : styles.panelShadow,
             { bottom: orbMenuBottom(bottomSpace) },
             wide && { left: Math.max(16, Math.round((winW - 420) / 2)), right: Math.max(16, Math.round((winW - 420) / 2)) },
             panelStyle,
           ]}>
+          {/* 2027-01-02 C안 — 라이트는 진짜 유리 판(GlassView/폴백): 흰 .58→.42→.45 · 흰 테두리 .72 · 라운드 30 */}
+          {light ? <LightGlassFill radius={30} /> : null}
           {/* 윗선 림 하이라이트 — 유리 판 모서리를 가볍게 받는 1px 선 */}
           <LinearGradient
             pointerEvents="none"
@@ -312,6 +314,8 @@ export function OrbQuickMenu({
 }
 
 const makeStyles = () => {
+  /** 2027-01-02 C안 — 라이트 유리 판: 바탕은 LightGlassFill, 검색 알약은 흰 .55 + rgba(43,52,60,.08) 테두리 */
+  const L = getThemeSkin() === 'white-lime';
   return StyleSheet.create({
     root: { flex: 1 },
     scrim: { backgroundColor: colors.scrim },
@@ -339,6 +343,17 @@ const makeStyles = () => {
       paddingHorizontal: 10,
       overflow: 'hidden',
     },
+    panelLight: {
+      backgroundColor: 'transparent',
+      borderColor: 'rgba(255,255,255,0.72)',
+      borderRadius: 30,
+      paddingHorizontal: 14,
+      paddingBottom: 10,
+    },
+    /** C안 라이트 스크림 — 오로라 위에 아주 옅게만 덮는다 (mock 에는 어두운 딤이 없다) */
+    scrimLight: {
+      backgroundColor: 'rgba(43,52,60,0.05)',
+    },
     panelShadow: {
       shadowColor: '#000000',
       shadowOpacity: 0.42,
@@ -348,11 +363,7 @@ const makeStyles = () => {
     },
     /** 라이트 — 유리 판이 오로라 위에 부드럽게 떠 보이는 얕은 쿨 그림자 */
     panelShadowLight: {
-      shadowColor: '#5B6B7C',
-      shadowOpacity: 0.20,
-      shadowRadius: 26,
-      shadowOffset: { width: 0, height: 14 },
-      elevation: 14,
+      boxShadow: '0px 8px 24px rgba(60,80,100,0.10), 0px 2px 5px rgba(60,80,100,0.05)',
     },
     panelRim: {
       position: 'absolute',
@@ -377,35 +388,35 @@ const makeStyles = () => {
       paddingLeft: 14,
       paddingRight: 6,
       borderRadius: 20,
-      backgroundColor: colors.surface2,
+      backgroundColor: L ? 'rgba(255,255,255,0.55)' : colors.surface2,
       borderWidth: 1,
-      borderColor: colors.line2,
+      borderColor: L ? 'rgba(43,52,60,0.08)' : colors.line2,
     },
     searchText: {
       flex: 1,
-      fontSize: 14.5,
+      fontSize: L ? 15 : 14.5,
       lineHeight: 19,
-      fontWeight: '600',
+      fontWeight: L ? '500' : '600',
       letterSpacing: -0.2,
       color: colors.ink3,
     },
     searchGo: {
-      height: 28,
-      paddingHorizontal: 10,
-      borderRadius: 14,
+      height: L ? 32 : 28,
+      paddingHorizontal: L ? 11 : 10,
+      borderRadius: L ? 16 : 14,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 3,
-      backgroundColor: colors.limeDim,
-      borderWidth: 1,
+      gap: L ? 4 : 3,
+      backgroundColor: L ? 'rgba(43,52,60,0.07)' : colors.limeDim,
+      borderWidth: L ? 0 : 1,
       borderColor: colors.cardAccent,
     },
     searchGoText: {
-      fontSize: 12,
-      lineHeight: 15,
-      fontWeight: '800',
-      color: colors.limeInk,
+      fontSize: L ? 13 : 12,
+      lineHeight: L ? 17 : 15,
+      fontWeight: L ? '600' : '800',
+      color: L ? colors.ink : colors.limeInk,
     },
     rows: {
       gap: ORB_MENU_METRICS.rowGap,
@@ -428,8 +439,8 @@ const makeStyles = () => {
     rowLabel: {
       fontSize: 21,
       lineHeight: 27,
-      fontWeight: '800',
-      letterSpacing: -0.5,
+      fontWeight: L ? '600' : '800',
+      letterSpacing: L ? -0.6 : -0.5,
       color: colors.ink,
     },
     /** 「자재 편집샵」 — 글씨용 라임(밝은 스킨은 진한 라임, 다크 스킨은 애시드 라임)으로 눈에 띄게 */
@@ -439,7 +450,7 @@ const makeStyles = () => {
     shopBadge: {
       paddingHorizontal: 7,
       height: 20,
-      borderRadius: 10,
+      borderRadius: L ? 6 : 10,
       justifyContent: 'center',
       backgroundColor: colors.lime,
     },

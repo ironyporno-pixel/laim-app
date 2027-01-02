@@ -53,7 +53,7 @@ import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
 import { setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
 import { GLASS } from '@/theme/spatial';
-import { colors, useThemedStyles, useThemeVersion } from '@/theme/tokens';
+import { colors, getThemeSkin, isLightSkin, useThemedStyles, useThemeVersion } from '@/theme/tokens';
 
 const TAB_META: Record<DockTabName, { icon: IoniconName; active: IoniconName }> = {
   home: { icon: 'home-outline', active: 'home' },
@@ -126,7 +126,8 @@ function ChatBadge({ count, reduceMotion }: { count: number; reduceMotion: boole
  *    도크 높이(62)는 그대로다. `pointerEvents="none"` 이라 스크롤·탭 터치를 가로채지 않는다.
  */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
-  useThemeVersion(); // 스킨이 바뀌면 도크·오브를 바로 다시 그린다
+  // 스킨이 바뀌면 도크·오브를 바로 다시 그린다 · 라이트 C안은 윗선 림을 흰빛으로
+  const light = isLightSkin(useThemeVersion());
   // 스킨(black-lime ↔ white-lime)이 바뀌면 도크 유리 바탕·글씨 색을 다시 그린다
   // (React Compiler 가 JSX 를 메모해도 스타일이 스킨 버전에 묶여 다시 만들어진다)
   const styles = useThemedStyles(makeStyles);
@@ -459,9 +460,9 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
                 style={StyleSheet.absoluteFill}
               />
             </View>
-            {/* 윗선 가운데 얇은 림 하이라이트 */}
+            {/* 윗선 가운데 얇은 림 하이라이트 (C안 라이트: 흰빛 / 다크: 라임) */}
             <LinearGradient
-              colors={['rgba(200,255,62,0)', colors.dockRim, 'rgba(200,255,62,0)']}
+              colors={light ? ['rgba(255,255,255,0)', colors.dockRim, 'rgba(255,255,255,0)'] : ['rgba(200,255,62,0)', colors.dockRim, 'rgba(200,255,62,0)']}
               locations={[0, 0.5, 1]}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
@@ -573,8 +574,10 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   );
 }
 
-const makeStyles = () =>
-  StyleSheet.create({
+const makeStyles = () => {
+  /** 2027-01-02 C안 — 라이트 도크는 쿨톤 그림자 · 라이트 글씨 — 다크는 기존 값 그대로 */
+  const L = getThemeSkin() === 'white-lime';
+  return StyleSheet.create({
     dockWrap: {
       position: 'absolute',
       left: 0,
@@ -607,13 +610,15 @@ const makeStyles = () =>
       borderColor: colors.dockBorder,
     },
     /** 도크 아래쪽 부양감 — 그림자는 따로 둔다 (대비 검사기가 dock 바탕색을 읽게) */
-    dockShadow: {
-      shadowColor: '#000000',
-      shadowOpacity: 0.5,
-      shadowRadius: 16,
-      shadowOffset: { width: 0, height: 8 },
-      elevation: 14,
-    },
+    dockShadow: L
+      ? { boxShadow: '0px 6px 18px rgba(60,80,100,0.11), 0px 1px 3px rgba(60,80,100,0.06)' }
+      : {
+          shadowColor: '#000000',
+          shadowOpacity: 0.5,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: 8 },
+          elevation: 14,
+        },
     dockSheen: {
       position: 'absolute',
       top: 0,
@@ -694,7 +699,7 @@ const makeStyles = () =>
     },
     labelActive: {
       color: colors.limeInk,
-      fontWeight: '800',
+      fontWeight: L ? '700' : '800',
     },
     badgeWrap: {
       position: 'absolute',
@@ -788,3 +793,4 @@ const makeStyles = () =>
       borderColor: colors.cardAccent,
     },
   });
+};

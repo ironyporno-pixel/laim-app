@@ -11,6 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
+import { LightGlassFill } from './LightGlass';
 import { ProcessGlow } from './ProcessGlow';
 import { ProcessGrid } from './ProcessGrid';
 import { PressableScale } from './PressableScale';
@@ -19,7 +20,7 @@ import { PROCESS_FILTERS } from '@/data/seed';
 import type { ProcessFilter } from '@/domain/types';
 import { PROCESS_BAR_METRICS, processPanelHeight } from '@/domain/processBar';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
-import { colors, getThemeSkin, useThemedStyles, useThemeVersion } from '@/theme/tokens';
+import { colors, getThemeSkin, isLightSkin, useThemedStyles, useThemeVersion } from '@/theme/tokens';
 
 /** 한 줄 유리 캡슐 바 — 높이 60 · 한 칸 64 · 세로 구분선 1 */
 const CAP_H = 60;
@@ -84,6 +85,7 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
   const reduceMotion = useReduceMotion();
   // 스킨이 바뀌면 캡슐·빛을 새 팔레트로 다시 그린다 (useThemedStyles 가 스킨 버전에 묶는다)
   const styles = useThemedStyles(makeStyles);
+  const light = isLightSkin(useThemeVersion());
   /** 접히는 애니메이션이 끝날 때까지 펼침 격자를 붙잡아 두는 상태 */
   const [panelMounted, setPanelMounted] = useState(expanded);
   const [allPicked, setAllPicked] = useState(false);
@@ -207,24 +209,30 @@ export function ProcessBar({ value, onChange, expanded, onExpandedChange }: Proc
     <View style={styles.root}>
       {/* ── 유리 캡슐 — 접히면 한 줄, 펼치면 같은 유리 바탕이 아래로 이어서 내려온다 ── */}
       <View style={[styles.capsule, styles.capsuleGlass]}>
-        {/* 유리 결(위→아래 은은한 광택) */}
-        <LinearGradient
-          pointerEvents="none"
-          colors={['rgba(255,255,255,0.07)', 'rgba(255,255,255,0.015)', 'rgba(255,255,255,0)']}
-          locations={[0, 0.45, 1]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        {/* 바닥 라임 림 헤어라인 — 가운데가 밝고 양끝으로 사라지는 1px 선 */}
-        <LinearGradient
-          pointerEvents="none"
-          colors={['rgba(200,255,62,0)', colors.limeLine, 'rgba(200,255,62,0)']}
-          locations={[0, 0.5, 1]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={styles.capsuleRim}
-        />
+        {/* 2027-01-02 C안 — 라이트는 진짜 유리(LightGlassFill: GlassView 또는 같은 값의 그라데이션 폴백) */}
+        {light ? <LightGlassFill pill radius={CAP_H / 2} /> : null}
+        {/* 유리 결(위→아래 은은한 광택) — 다크 스킨 */}
+        {light ? null : (
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(255,255,255,0.07)', 'rgba(255,255,255,0.015)', 'rgba(255,255,255,0)']}
+            locations={[0, 0.45, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+        )}
+        {/* 바닥 라임 림 헤어라인 — 가운데가 밝고 양끝으로 사라지는 1px 선 (다크 스킨) */}
+        {light ? null : (
+          <LinearGradient
+            pointerEvents="none"
+            colors={['rgba(200,255,62,0)', colors.limeLine, 'rgba(200,255,62,0)']}
+            locations={[0, 0.5, 1]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.capsuleRim}
+          />
+        )}
 
         {/* ── 한 줄 — 왼쪽 고정 `전체 ⌄` + 가로 스크롤 공정 (펼치면 접혀서 격자만 남는다) ── */}
         <Animated.View
@@ -372,10 +380,11 @@ function hexToRgba(hex: string, alpha: number): string {
 const makeStyles = () => {
   const light = getThemeSkin() === 'white-lime';
   /** 깨끗한 글래스 톤 — 어두운 스킨은 짙은 다크 글래스, 화이트 라임은 밝고 정갈한 프로스티드 글래스 */
+  // 2027-01-02 C안 — 라이트 캡슐은 흰 유리(바탕은 LightGlassFill) + 1px 흰 테두리(.72) + 쿨 그림자
   const glass = light
     ? {
-        capsuleBg: 'rgba(255,255,255,0.90)',
-        capsuleBorder: 'rgba(46,56,65,0.10)',
+        capsuleBg: 'transparent',
+        capsuleBorder: 'rgba(255,255,255,0.72)',
       }
     : {
         capsuleBg: 'rgba(9,15,12,0.80)',
@@ -393,6 +402,9 @@ const makeStyles = () => {
       borderColor: colors.line2,
       overflow: 'hidden',
       position: 'relative',
+      ...(light
+        ? { boxShadow: '0px 8px 24px rgba(60,80,100,0.10), 0px 2px 5px rgba(60,80,100,0.05)' as const }
+        : null),
     },
     capsuleGlass: {
       backgroundColor: glass.capsuleBg,

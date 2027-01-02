@@ -118,53 +118,53 @@ const BLACK_LIME: Palette = {
 };
 
 const WHITE_LIME: Palette = {
-  // 미니멀 라이트 오로라 (2027-01-02 대표님 확정 재설계)
-  //  · 바탕은 쿨 화이트(#F1F3F5) + 화면 뒤 은은한 파스텔 오로라(AuroraBackground — 라임·민트·아이보리·하늘)
-  //  · 카드는 화이트 반투명 유리 + 얇은 흰 림 + 부드러운 그림자, 글씨는 순검정 대신 차분한 차콜
-  //    제목 #2E3841 · 본문 #56616B · 보조 #5E6974 · 흐린 보조 #616C76 (모두 바탕 대비 4.5:1 이상)
-  //  · 라임 액센트 최소화 — lime/limeInk/onLime 계열 토큰을 중성 잉크·화이트로 내렸다.
-  //    라임은 배경 오로라와 오브 액체(orb-*-light.png)에만 남는다.
+  // 라이트(white-lime) — 2027-01-02 대표님 확정 C안(유리·타이포·문구 정리) 최종 수치
+  //  · 바탕은 쿨 화이트(#F1F3F5) + 화면 뒤 은은한 파스텔 오로라(AuroraBackground — 라임은 .40 으로 더 옅게)
+  //  · 유리: 낮은 흰 불투명도(0.42~0.58 그라데이션) + 1px 흰 테두리(.72) + 안쪽 흰 림 + 쿨 그림자(rgba(60,80,100,.10))
+  //    (GlassCard·LightGlass 가 expo-glass-effect GlassView 위에 이 값을 얹는다 — 미지원 환경은 같은 값의 그라데이션 폴백)
+  //  · 글씨: 제목 #2B343C · 본문 #4E5963 · 보조 #57626C · 흐린 보조 #5A6570 (바탕 대비 모두 4.5:1 이상)
+  //  · 라임은 배경 오로라와 오브 액체에만 — UI 강조는 차콜(#262F37)·잉크(#2B343C)·화이트
   bg: '#F1F3F5',
   bg2: '#E9EDF0',
   screen: 'transparent',
-  surface: 'rgba(255,255,255,0.72)',
-  surface2: 'rgba(255,255,255,0.56)',
-  surface3: '#E2E7EB',
-  // 유리 림 — 얇은 흰 테두리(스페큘러)로 유리 벽을 만든다
-  cardBorder: 'rgba(255,255,255,0.90)',
-  cardBorder2: 'rgba(255,255,255,0.64)',
-  cardAccent: 'rgba(46,56,65,0.16)',
-  boxBg: 'rgba(255,255,255,0.62)',
-  inset: 'rgba(231,235,239,0.92)',
-  line: 'rgba(46,56,65,0.07)',
-  line2: 'rgba(46,56,65,0.13)',
-  ink: '#2E3841',
-  ink2: '#56616B',
-  ink3: '#59646F',
-  ink4: '#606B75',
-  lime: '#2E3841',
-  lime2: '#3A4650',
-  limeInk: '#2E3841',
+  surface: 'rgba(255,255,255,0.46)',
+  surface2: 'rgba(255,255,255,0.42)',
+  surface3: 'rgba(43,52,60,0.09)',
+  // 유리 림 — 1px 흰 테두리(.72)
+  cardBorder: 'rgba(255,255,255,0.72)',
+  cardBorder2: 'rgba(255,255,255,0.62)',
+  cardAccent: 'rgba(43,52,60,0.14)',
+  boxBg: 'rgba(255,255,255,0.46)',
+  inset: 'rgba(43,52,60,0.055)',
+  line: 'rgba(43,52,60,0.075)',
+  line2: 'rgba(43,52,60,0.14)',
+  ink: '#2B343C',
+  ink2: '#4E5963',
+  ink3: '#57626C',
+  ink4: '#5A6570',
+  lime: '#262F37',
+  lime2: '#35414B',
+  limeInk: '#2B343C',
   limeMute: '#5E6974',
-  limeDim: 'rgba(46,56,65,0.055)',
-  limeLine: 'rgba(46,56,65,0.34)',
+  limeDim: 'rgba(43,52,60,0.06)',
+  limeLine: 'rgba(43,52,60,0.28)',
   onLime: '#FFFFFF',
   danger: '#B3261E',
   dangerDim: 'rgba(179,38,30,0.10)',
   gold: '#7A5A00',
   goldInk: '#FFFFFF',
-  scrim: 'rgba(46,56,65,0.14)',
+  scrim: 'rgba(43,52,60,0.16)',
   kakao: '#FEE500',
   kakaoInk: '#191600',
   naver: '#03C75A',
   naverInk: '#FFFFFF',
   appleBg: '#FFFFFF',
-  appleInk: '#2E3841',
+  appleInk: '#2B343C',
   dockBg: 'rgba(255,255,255,0.84)',
-  dockBorder: 'rgba(255,255,255,0.94)',
+  dockBorder: 'rgba(255,255,255,0.80)',
   dockRim: 'rgba(255,255,255,0.99)',
-  dockPanel: 'rgba(252,253,254,0.92)',
-  dockPanelBorder: 'rgba(46,56,65,0.10)',
+  dockPanel: 'rgba(255,255,255,0.50)',
+  dockPanelBorder: 'rgba(255,255,255,0.72)',
   dockScrim: '#F1F3F5',
 };
 
@@ -357,25 +357,59 @@ const TYPE_SPECS = {
 
 export type TypeKey = keyof typeof TYPE_SPECS;
 
+/**
+ * 2027-01-02 C안 — 라이트(white-lime) 타이포그래피.
+ * 제목을 한 단계 가볍게(700→600)하고 큰 제목 자간을 -.032em(글자 크기 비례 pt)으로 조인다.
+ * 다크 스킨(black-lime · laser)은 TYPE_SPECS 그대로다.
+ */
+const LIGHT_TYPE_SPECS: Partial<Record<TypeKey, Partial<Omit<TypeSpec, 'colorKey'>>>> = {
+  // 화면 제목("마이") 28 / 600 / -.032em / 1.2
+  screenTitle: { fontSize: 28, lineHeight: 34, fontWeight: '600', letterSpacing: -0.9 },
+  // 섹션 제목 21 / 600 / -.03em / 1.26
+  header: { fontSize: 21, lineHeight: 26, fontWeight: '600', letterSpacing: -0.63 },
+  // 카드 제목 16.5 / 600 / -.022em / 1.32
+  cardTitle: { fontSize: 16.5, lineHeight: 22, fontWeight: '600', letterSpacing: -0.36 },
+  // 본문 15 / -.01em / 1.4
+  body: { fontSize: 15, lineHeight: 21, fontWeight: '400', letterSpacing: -0.15 },
+  bodyBold: { fontSize: 15, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15 },
+  // 메뉴·작은 라벨 13 / 500 / -.005em
+  chip: { fontSize: 13, lineHeight: 18, fontWeight: '500', letterSpacing: -0.07 },
+  sub: { fontSize: 13, lineHeight: 18, fontWeight: '500', letterSpacing: -0.065 },
+  small: { fontSize: 12, lineHeight: 16, fontWeight: '500', letterSpacing: -0.04 },
+  // 배지·칩 12.5 / 600 / -.01em
+  badge: { fontSize: 12, lineHeight: 16, fontWeight: '600', letterSpacing: -0.1 },
+  tab: { fontSize: 11, lineHeight: 14, fontWeight: '500', letterSpacing: -0.05 },
+};
+
+/** 라이트 스킨이면 LIGHT_TYPE_SPECS 를 얹은 스펙, 아니면 다크 스펙 그대로 */
+function typeSpecFor(key: TypeKey): TypeSpec | undefined {
+  const base = (TYPE_SPECS as Record<string, TypeSpec>)[key as string];
+  if (!base) return undefined;
+  const over = activeSkin === 'white-lime' ? LIGHT_TYPE_SPECS[key] : undefined;
+  return over ? { ...base, ...over } : base;
+}
+
+function styledSpec(spec: TypeSpec): TextStyle {
+  const { colorKey, ...rest } = spec;
+  return colorKey ? { ...rest, color: activePalette[colorKey] } : { ...rest };
+}
+
 /** 현재 스킨의 글씨 색을 입혀 돌려주는 타이포그래피 — 스프레드(`...type.body`)해서 쓴다 */
 export const type: Record<TypeKey, TextStyle> = new Proxy({} as Record<TypeKey, TextStyle>, {
   get(_target, prop: PropertyKey) {
-    const spec = (TYPE_SPECS as Record<PropertyKey, TypeSpec>)[prop];
-    if (!spec) return undefined;
-    const { colorKey, ...rest } = spec;
-    return colorKey ? { ...rest, color: activePalette[colorKey] } : { ...rest };
+    const spec = typeSpecFor(prop as TypeKey);
+    return spec ? styledSpec(spec) : undefined;
   },
   ownKeys() {
     return Reflect.ownKeys(TYPE_SPECS);
   },
   getOwnPropertyDescriptor(_target, prop: PropertyKey) {
-    const spec = (TYPE_SPECS as Record<PropertyKey, TypeSpec>)[prop];
+    const spec = typeSpecFor(prop as TypeKey);
     if (!spec) return undefined;
-    const { colorKey, ...rest } = spec;
     return {
       configurable: true,
       enumerable: true,
-      value: colorKey ? { ...rest, color: activePalette[colorKey] } : { ...rest },
+      value: styledSpec(spec),
     };
   },
 });

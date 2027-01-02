@@ -3,20 +3,23 @@ import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { roleIcon } from './ProcessIcon';
-import { colors, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, getThemeSkin, isLightSkin, radius, type, themedStyles, useThemeVersion } from '@/theme/tokens';
 import { levelSpec } from '@/domain/levels';
 import { splitRoles } from '@/domain/format';
 import type { ApplicantStatus, JobStatus, LevelKey, MyApplicationStatus, Process, WorkerRole } from '@/domain/types';
 
-/** 급구 — 애시드 라임 배지 */
+/** 급구 — 애시드 라임 배지 (라이트 C안: 차콜 #262F37 알약 + 흰 점·흰 글씨 11.5/600) */
 export function UrgentBadge() {
+  const light = isLightSkin(useThemeVersion());
   return (
     <View style={styles.urgent}>
+      {light ? <View style={styles.urgentDot} /> : null}
       <Text style={styles.urgentText}>급구</Text>
     </View>
   );
 }
 
+/** 공정 칩 — 라이트 C안: 소프트 회색 알약(rgba(43,52,60,.065)·테두리 없음) 11.5/600 */
 export function ProcessBadge({ process }: { process: Process }) {
   return (
     <View style={styles.proc}>
@@ -185,36 +188,51 @@ export function levelKo(level: LevelKey): string {
   return levelSpec(level).ko;
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const styles = themedStyles(() => {
+  const L = getThemeSkin() === 'white-lime';
+  return StyleSheet.create({
   urgent: {
-    height: 24,
+    height: L ? 22 : 24,
     paddingHorizontal: 8,
-    borderRadius: 7,
+    borderRadius: L ? 999 : 7,
     backgroundColor: colors.lime,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: L ? 4 : 0,
+  },
+  /** 라이트 C안 — 배지 앞 흰 점 4px (mock `.tag.dark i`) */
+  urgentDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.9)',
   },
   urgentText: {
     ...type.chip,
-    fontSize: 13,
+    fontSize: L ? 11.5 : 13,
+    lineHeight: L ? 15 : 19,
     color: colors.onLime,
-    fontWeight: '700',
+    fontWeight: L ? '600' : '700',
+    letterSpacing: L ? -0.115 : undefined,
   },
   proc: {
-    height: 24,
+    height: L ? 22 : 24,
     paddingHorizontal: 8,
-    borderRadius: 7,
-    backgroundColor: colors.surface3,
-    borderWidth: 1,
+    borderRadius: L ? 999 : 7,
+    backgroundColor: L ? 'rgba(43,52,60,0.065)' : colors.surface3,
+    borderWidth: L ? 0 : 1,
     borderColor: colors.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   procText: {
     ...type.chip,
-    fontSize: 13,
+    fontSize: L ? 11.5 : 13,
+    lineHeight: L ? 15 : 19,
     color: colors.ink2,
-    fontWeight: '700',
+    fontWeight: L ? '600' : '700',
+    letterSpacing: L ? -0.115 : undefined,
   },
   role: {
     height: 24,
@@ -320,4 +338,5 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 16,
     fontWeight: '700',
   },
-}));
+  });
+});

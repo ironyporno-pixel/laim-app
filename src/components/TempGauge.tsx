@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { TEMP_TICKS, gaugePercent } from '@/domain/levels';
-import { colors, type, themedStyles } from '@/theme/tokens';
+import { colors, isLightSkin, type, themedStyles, useThemeVersion } from '@/theme/tokens';
 
 /** 기포 반지름만큼 양끝을 비워 막대 밖으로 잘리지 않게 한다 */
 const BUBBLE_MIN = 3;
@@ -17,21 +17,23 @@ const BUBBLE_MAX = 97;
  * 기포 위치가 정확히 같은 비율 위에 놓인다 (36.5 는 38 눈금 왼쪽).
  */
 export function TempGauge({ temp, showScale = true }: { temp: number; showScale?: boolean }) {
+  // 2027-01-02 C안 — 라이트에서는 눈금 숫자(38·55·68·80)를 덜어 낸다 (다크는 그대로)
+  const light = isLightSkin(useThemeVersion());
   const pct = gaugePercent(temp);
   const bubbleLeft = Math.min(BUBBLE_MAX, Math.max(BUBBLE_MIN, pct));
   return (
     <View style={styles.wrap}>
-      <View style={styles.track}>
-        <View style={[styles.fill, { width: `${pct}%` }]} />
+      <View style={[styles.track, light && styles.trackL]}>
+        <View style={[styles.fill, light && styles.fillL, { width: `${pct}%` }]} />
         {TEMP_TICKS.map((t) => (
-          <View key={t} style={[styles.tick, { left: `${gaugePercent(t)}%` }]} />
+          <View key={t} style={[styles.tick, light && styles.tickL, { left: `${gaugePercent(t)}%` }]} />
         ))}
         <View style={styles.vial}>
-          <View style={styles.bubbleLine} />
-          <View style={[styles.bubble, { left: `${bubbleLeft}%` }]} />
+          <View style={[styles.bubbleLine, light && styles.bubbleLineL]} />
+          <View style={[styles.bubble, light && styles.bubbleL, { left: `${bubbleLeft}%` }]} />
         </View>
       </View>
-      {showScale ? (
+      {showScale && !light ? (
         <View style={styles.scale}>
           {TEMP_TICKS.map((t) => (
             <Text key={t} style={[styles.scaleText, { left: `${gaugePercent(t)}%` }]}>
@@ -44,7 +46,8 @@ export function TempGauge({ temp, showScale = true }: { temp: number; showScale?
   );
 }
 
-const styles = themedStyles(() => StyleSheet.create({
+const styles = themedStyles(() => {
+  return StyleSheet.create({
   wrap: { alignSelf: 'stretch' },
   track: {
     height: 26,
@@ -97,6 +100,42 @@ const styles = themedStyles(() => StyleSheet.create({
     shadowOffset: { width: 0, height: 1 },
     elevation: 2,
   },
+  /* 2027-01-02 C안 — 라이트: 수평계 트랙 24 · 차콜 채움(#28313A) · 흰 손잡이 24px 테두리 #2B343C */
+  trackL: {
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(43,52,60,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(43,52,60,0.07)',
+  },
+  fillL: {
+    backgroundColor: '#28313A',
+    opacity: 1,
+  },
+  tickL: {
+    top: 7,
+    bottom: 7,
+    width: 1.5,
+    marginLeft: -0.75,
+    backgroundColor: 'rgba(43,52,60,0.20)',
+  },
+  bubbleLineL: {
+    backgroundColor: 'transparent',
+  },
+  bubbleL: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    marginLeft: -12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#2B343C',
+    shadowColor: '#2B343C',
+    shadowOpacity: 0.22,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
   scale: {
     height: 18,
     marginTop: 4,
@@ -110,4 +149,5 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 11,
     color: colors.ink4,
   },
-}));
+  });
+});

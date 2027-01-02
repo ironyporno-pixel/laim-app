@@ -11,6 +11,7 @@ import { PrimaryButton } from '@/components/Buttons';
 import { JobCard } from '@/components/JobCard';
 import { JobDetailSheet } from '@/components/JobDetailSheet';
 import { JobsFilterSheet, filterPillLabel } from '@/components/JobsFilterSheet';
+import { LightGlassFill } from '@/components/LightGlass';
 import { LocationSheet } from '@/components/LocationSheet';
 import { LoginSheet } from '@/components/LoginSheet';
 import { PressableScale } from '@/components/PressableScale';
@@ -47,7 +48,7 @@ import {
   useApp,
 } from '@/store/AppStore';
 import { isReportedHidden } from '@/domain/reports';
-import { colors, getThemeSkin, radius, type, themedStyles } from '@/theme/tokens';
+import { colors, getThemeSkin, isLightSkin, radius, type, themedStyles, useThemeVersion } from '@/theme/tokens';
 
 /** 상단 왼쪽 유리 세그먼트 — 구인 | 구직 (2027-01-01 대표님, 글씨만 띄운 탭 대신 유리 캡슐 안 세그먼트) */
 const BOARD_TABS: { key: 'jobs' | 'seekers'; label: string; a11y: string }[] = [
@@ -65,6 +66,9 @@ export default function JobsScreen() {
   const cardW = gridItemWidth(layout, 12);
   const params = useLocalSearchParams<{ board?: string; t?: string; search?: string }>();
   const scrollRef = useRef<ScrollViewInstance>(null);
+  // 2027-01-02 C안 — 라이트(white-lime)에서는 부제·시간·메타·역할 칩을 덜어 낸 3줄 카드로 (다크는 그대로)
+  const themeVersion = useThemeVersion();
+  const light = isLightSkin(themeVersion);
   const {
     state,
     mode,
@@ -322,16 +326,20 @@ export default function JobsScreen() {
           {/* 상단 바 — 왼쪽 유리 세그먼트(구인 | 구직) · 오른쪽 유리 검색 버튼.
               내 공고 버튼은 뺐다 (2027-01-01 대표님 — 진입은 다른 곳에 그대로). */}
           <View style={styles.topBar}>
-            <View style={styles.boardSeg}>
+            <View style={[styles.boardSeg, light && styles.boardSegLight]}>
+              {/* C안 — 라이트는 진한 유리(.66→.50) + 1px 흰 테두리(.80) (LightGlassFill 이 유리 바탕) */}
+              {light ? <LightGlassFill pill radius={20} /> : null}
               {/* 유리 결(위→아래 은은한 광택) */}
-              <LinearGradient
-                pointerEvents="none"
-                colors={['rgba(255,255,255,0.07)', 'rgba(255,255,255,0.015)', 'rgba(255,255,255,0)']}
-                locations={[0, 0.45, 1]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 0, y: 1 }}
-                style={StyleSheet.absoluteFill}
-              />
+              {light ? null : (
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={['rgba(255,255,255,0.07)', 'rgba(255,255,255,0.015)', 'rgba(255,255,255,0)']}
+                  locations={[0, 0.45, 1]}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={StyleSheet.absoluteFill}
+                />
+              )}
               {BOARD_TABS.map((t) => {
                 const active = board === t.key;
                 return (
@@ -349,7 +357,7 @@ export default function JobsScreen() {
                         <ProcessGlow size={40} />
                       </View>
                     ) : null}
-                    <Text style={[styles.boardSegText, active && styles.boardSegTextOn]} numberOfLines={1}>
+                    <Text style={[styles.boardSegText, active && styles.boardSegTextOn, active && light && styles.boardSegTextOnL]} numberOfLines={1}>
                       {t.label}
                     </Text>
                   </PressableScale>
@@ -363,9 +371,10 @@ export default function JobsScreen() {
                 if (searchOpen) setQuery('');
               }}
               haptic="selection"
-              style={styles.searchGlass}
+              style={[styles.searchGlass, light && styles.searchGlassLight]}
               accessibilityRole="button"
               accessibilityLabel={searchOpen ? '검색 닫기' : '검색'}>
+              {light ? <LightGlassFill pill radius={21} /> : null}
               <Ionicons name={searchOpen ? 'close' : 'search'} size={19} color={colors.ink} />
             </PressableScale>
           </View>
@@ -415,10 +424,13 @@ export default function JobsScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.secTitle}>지금 진행 중인 구인 목록</Text>
                   <View style={styles.secSubRow}>
-                    <Text style={styles.secSub}>
-                      {dong.name} {formatRadiusLabel(state.radiusKm)}
-                      {state.dongFilter.length > 0 ? ` · ${dongFilterLabel}` : ''} · {items.length}건
-                    </Text>
+                    {/* C안 — 라이트에서는 부제("잠실동 반경 5km · 119건")를 덜어 낸다 (다크는 그대로) */}
+                    {light ? null : (
+                      <Text style={styles.secSub}>
+                        {dong.name} {formatRadiusLabel(state.radiusKm)}
+                        {state.dongFilter.length > 0 ? ` · ${dongFilterLabel}` : ''} · {items.length}건
+                      </Text>
+                    )}
                     {hasFilter ? (
                       <PressableScale onPress={resetFilters} hitSlop={8} accessibilityRole="button" accessibilityLabel="필터 초기화">
                         <Text style={styles.reset}>필터 초기화</Text>
@@ -433,9 +445,10 @@ export default function JobsScreen() {
                   style={styles.filterPill}
                   accessibilityRole="button"
                   accessibilityLabel={`정렬·필터 열기, 지금 ${filterPillLabel(state.sortMode, jobFilterCount)}`}>
+                  {light ? <LightGlassFill pill radius={17} /> : null}
                   <LinearGradient
                     pointerEvents="none"
-                    colors={['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.02)', 'rgba(255,255,255,0)']}
+                    colors={light ? ['rgba(255,255,255,0)', 'rgba(255,255,255,0)', 'rgba(255,255,255,0)'] : ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.02)', 'rgba(255,255,255,0)']}
                     locations={[0, 0.5, 1]}
                     start={{ x: 0, y: 0 }}
                     end={{ x: 0, y: 1 }}
@@ -494,9 +507,11 @@ export default function JobsScreen() {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.secTitle}>구직하는 작업자</Text>
                     <View style={styles.secSubRow}>
-                      <Text style={styles.secSub}>
-                        내 주변 구직글 {seekerItems.length}명 · {seekerSort}
-                      </Text>
+                      {light ? null : (
+                        <Text style={styles.secSub}>
+                          내 주변 구직글 {seekerItems.length}명 · {seekerSort}
+                        </Text>
+                      )}
                       {hasSeekerFilter ? (
                         <PressableScale onPress={resetSeekerFilters} hitSlop={8} accessibilityRole="button" accessibilityLabel="필터 초기화">
                           <Text style={styles.reset}>필터 초기화</Text>
@@ -511,9 +526,10 @@ export default function JobsScreen() {
                     style={styles.filterPill}
                     accessibilityRole="button"
                     accessibilityLabel={`정렬·필터 열기, 지금 ${filterPillLabel(seekerSort, seekerFilterCount)}`}>
+                    {light ? <LightGlassFill pill radius={17} /> : null}
                     <LinearGradient
                       pointerEvents="none"
-                      colors={['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.02)', 'rgba(255,255,255,0)']}
+                      colors={light ? ['rgba(255,255,255,0)', 'rgba(255,255,255,0)', 'rgba(255,255,255,0)'] : ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.02)', 'rgba(255,255,255,0)']}
                       locations={[0, 0.5, 1]}
                       start={{ x: 0, y: 0 }}
                       end={{ x: 0, y: 1 }}
@@ -626,8 +642,9 @@ export default function JobsScreen() {
 const styles = themedStyles(() => {
   /** 화이트 라임은 밝은 프로스티드 유리, 나머지는 짙은 다크 유리 — 상단 세그먼트·검색 버튼이 같은 톤 */
   const light = getThemeSkin() === 'white-lime';
+  // 2027-01-02 C안 — 라이트는 진한 유리(.66→.50). 바탕은 LightGlassFill 이 그리고 여기서는 테두리만 맡는다
   const boardGlass = light
-    ? { bg: 'rgba(255,255,255,0.90)', border: 'rgba(60,48,28,0.12)' }
+    ? { bg: 'transparent', border: 'rgba(255,255,255,0.80)' }
     : { bg: 'rgba(9,15,12,0.80)', border: 'rgba(200,255,62,0.20)' };
   return StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.screen },
@@ -670,6 +687,10 @@ const styles = themedStyles(() => {
     borderColor: boardGlass.border,
     overflow: 'hidden',
   },
+  /** C안 알약 유리 — 쿨톤 그림자 0 6px 18px rgba(60,80,100,.11) */
+  boardSegLight: {
+    boxShadow: '0px 6px 18px rgba(60,80,100,0.11), 0px 1px 3px rgba(60,80,100,0.06)',
+  },
   boardSegBtn: {
     height: 34,
     paddingHorizontal: 15,
@@ -697,6 +718,10 @@ const styles = themedStyles(() => {
     color: colors.onLime,
     fontWeight: '800',
   },
+  boardSegTextOnL: {
+    fontWeight: '600',
+    letterSpacing: -0.3,
+  },
   /** 같은 유리 톤의 원형 검색 버튼 — 상단 오른쪽이 비어 보이지 않게 */
   searchGlass: {
     width: 42,
@@ -708,6 +733,9 @@ const styles = themedStyles(() => {
     borderWidth: 1,
     borderColor: boardGlass.border,
     overflow: 'hidden',
+  },
+  searchGlassLight: {
+    boxShadow: '0px 6px 18px rgba(60,80,100,0.11), 0px 1px 3px rgba(60,80,100,0.06)',
   },
   /** 펼친 공정 격자 바깥을 누르면 닫히는 투명 배경 — 공정 바(zIndex 10) 아래에 깔린다 */
   panelBackdrop: {
@@ -745,6 +773,7 @@ const styles = themedStyles(() => {
     marginBottom: 12,
   },
   /** 섹션 헤드 오른쪽 정렬/필터 유리 알약 — 현재 정렬 이름(+ 필터 개수)만 보여 준다 */
+  /** C안 — 라이트에서는 가까운 순 같은 정렬 알약도 흰 유리(.66→.50, LightGlassFill) + 흰 테두리(.80) */
   filterPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -753,17 +782,20 @@ const styles = themedStyles(() => {
     paddingLeft: 11,
     paddingRight: 8,
     borderRadius: radius.pill,
-    backgroundColor: colors.surface,
+    backgroundColor: light ? 'transparent' : colors.surface,
     borderWidth: 1,
-    borderColor: colors.line2,
+    borderColor: light ? 'rgba(255,255,255,0.80)' : colors.line2,
     overflow: 'hidden',
+    ...(light
+      ? { boxShadow: '0px 6px 18px rgba(60,80,100,0.11), 0px 1px 3px rgba(60,80,100,0.06)' as const }
+      : null),
   },
   filterPillText: {
     fontSize: 12.5,
     lineHeight: 17,
-    fontWeight: '700',
+    fontWeight: light ? '600' : '700',
     letterSpacing: -0.2,
-    color: colors.ink,
+    color: light ? colors.ink2 : colors.ink,
   },
   /** 필터가 걸렸을 때 정렬 이름 앞의 라임 점 */
   filterDot: {
@@ -774,7 +806,7 @@ const styles = themedStyles(() => {
   },
   secTitle: {
     ...type.header,
-    fontSize: 20,
+    fontSize: light ? 21 : 20,
   },
   secSub: {
     ...type.sub,
@@ -794,7 +826,7 @@ const styles = themedStyles(() => {
     paddingBottom: 2,
   },
   list: {
-    gap: 10,
+    gap: light ? 14 : 10,
   },
   /** 구인·구직 목록 본문 — 섹션·카드 묶음. 남는 높이를 채워 브랜드 문구를 맨 아래로 밀 수 있게 flexGrow */
   jobsBody: {

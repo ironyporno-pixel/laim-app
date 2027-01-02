@@ -45,17 +45,19 @@ type Blob = {
   opacity: number;
 };
 
+// 2027-01-02 C안 — 오로라 중심 알파를 notes.md 1장 실측값으로 낮췄다.
+// 라임은 .72 → .40 ("배경에 라임이 살짝 있다고 생각하고, 웬만하면 라임 잘 안 쓰고" — 강도 높이지 말 것).
 const BLOBS: Blob[] = [
-  // 왼쪽 위 — 연한 라임 (가장 큰 흐름)
-  { src: require('../../assets/aurora/aurora-lime.png'), size: 1.28, x: 0.06, y: 0.10, dx: 0.16, dy: 0.07, dur: 27000, scale: 0.96, scaleTo: 1.06, opacity: 0.72 },
-  // 오른쪽 위 — 민트
-  { src: require('../../assets/aurora/aurora-mint.png'), size: 1.22, x: 0.96, y: 0.20, dx: -0.14, dy: 0.08, dur: 33000, scale: 1.02, scaleTo: 0.94, opacity: 0.55 },
-  // 아래 왼쪽 — 아이보리 (따뜻한 빛)
-  { src: require('../../assets/aurora/aurora-ivory.png'), size: 1.30, x: 0.16, y: 0.86, dx: 0.12, dy: -0.07, dur: 30000, scale: 0.98, scaleTo: 1.07, opacity: 0.72 },
-  // 아래 오른쪽 — 하늘
-  { src: require('../../assets/aurora/aurora-sky.png'), size: 1.18, x: 0.92, y: 0.78, dx: -0.12, dy: -0.06, dur: 37000, scale: 1.04, scaleTo: 0.95, opacity: 0.50 },
-  // 가운데 아래 — 아주 옅은 복숭아 (온기 한 점)
-  { src: require('../../assets/aurora/aurora-peach.png'), size: 0.95, x: 0.52, y: 0.52, dx: 0.10, dy: 0.06, dur: 24000, scale: 0.95, scaleTo: 1.05, opacity: 0.45 },
+  // 왼쪽 위 — 연한 라임 (가장 큰 흐름) · .40
+  { src: require('../../assets/aurora/aurora-lime.png'), size: 1.28, x: 0.06, y: 0.10, dx: 0.16, dy: 0.07, dur: 27000, scale: 0.96, scaleTo: 1.06, opacity: 0.40 },
+  // 오른쪽 위 — 민트 · .56
+  { src: require('../../assets/aurora/aurora-mint.png'), size: 1.22, x: 0.96, y: 0.20, dx: -0.14, dy: 0.08, dur: 33000, scale: 1.02, scaleTo: 0.94, opacity: 0.56 },
+  // 아래 왼쪽 — 아이보리 (따뜻한 빛) · .58
+  { src: require('../../assets/aurora/aurora-ivory.png'), size: 1.30, x: 0.16, y: 0.86, dx: 0.12, dy: -0.07, dur: 30000, scale: 0.98, scaleTo: 1.07, opacity: 0.58 },
+  // 아래 오른쪽 — 하늘 · .56
+  { src: require('../../assets/aurora/aurora-sky.png'), size: 1.18, x: 0.92, y: 0.78, dx: -0.12, dy: -0.06, dur: 37000, scale: 1.04, scaleTo: 0.95, opacity: 0.56 },
+  // 가운데 아래 — 아주 옅은 복숭아 (온기 한 점) · .44
+  { src: require('../../assets/aurora/aurora-peach.png'), size: 0.95, x: 0.52, y: 0.52, dx: 0.10, dy: 0.06, dur: 24000, scale: 0.95, scaleTo: 1.05, opacity: 0.44 },
 ];
 
 const AnimatedImage = Animated.createAnimatedComponent(Image);

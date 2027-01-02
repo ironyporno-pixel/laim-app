@@ -23,6 +23,7 @@ import { AuroraBackground } from '@/components/AuroraBackground';
 import { ago } from '@/components/CommunityCard';
 import { BrandFoot } from '@/components/BrandFoot';
 import { GlassCard } from '@/components/GlassCard';
+import { LightGlassFill } from '@/components/LightGlass';
 import { LocationSheet } from '@/components/LocationSheet';
 import { HeaderRightActions } from '@/components/HeaderRightActions';
 import { PressableScale } from '@/components/PressableScale';
@@ -44,7 +45,7 @@ import { filteredJobItems, getDong, sortedSeekerPosts, useApp } from '@/store/Ap
 import { isHiringClosed } from '@/domain/jobSort';
 import { useWalkSplat } from '@/store/WalkSplatStore';
 import { SPATIAL, payManShort } from '@/theme/spatial';
-import { colors, getThemeSkin, themedStyles, useThemeVersion } from '@/theme/tokens';
+import { colors, getThemeSkin, isLightSkin, themedStyles, useThemeVersion } from '@/theme/tokens';
 import { useHomeConfig } from '@/utils/useHomeConfig';
 import { useInfoFeed } from '@/utils/useInfoFeed';
 /**
@@ -56,25 +57,26 @@ type HomePalette = Record<keyof typeof SPATIAL, string>;
 const HOME_LIGHT: HomePalette = {
   ...SPATIAL,
   bg: '#F1F3F5',
-  panel: 'rgba(255,255,255,0.72)',
+  panel: 'rgba(255,255,255,0.46)',
   panelSolid: '#FFFFFF',
-  panelSoft: 'rgba(255,255,255,0.56)',
-  border: 'rgba(255,255,255,0.90)',
-  borderSoft: 'rgba(46,56,65,0.10)',
-  borderLime: 'rgba(46,56,65,0.30)',
-  lime: '#2E3841',
-  limeSoft: '#2E3841',
-  limeDim: 'rgba(46,56,65,0.055)',
-  limeLine: 'rgba(46,56,65,0.34)',
+  panelSoft: 'rgba(255,255,255,0.42)',
+  border: 'rgba(255,255,255,0.72)',
+  borderSoft: 'rgba(43,52,60,0.10)',
+  borderLime: 'rgba(43,52,60,0.22)',
+  // 2027-01-02 C안 — UI 강조는 중성(차콜 #262F37 · 잉크 #2B343C), 라임은 배경 오로라에만
+  lime: '#2B343C',
+  limeSoft: '#2B343C',
+  limeDim: 'rgba(43,52,60,0.06)',
+  limeLine: 'rgba(43,52,60,0.28)',
   onLime: '#FFFFFF',
   emerald: '#1F7A4D',
-  text: '#2E3841',
-  text2: '#56616B',
-  text3: '#59646F',
-  text4: '#606B75',
+  text: '#2B343C',
+  text2: '#4E5963',
+  text3: '#57626C',
+  text4: '#5A6570',
   danger: '#B3261E',
   dangerDim: 'rgba(179,38,30,0.10)',
-  scrim: 'rgba(46,56,65,0.22)',
+  scrim: 'rgba(43,52,60,0.22)',
 };
 const HS: HomePalette = new Proxy({} as HomePalette, {
   get(_t, prop: PropertyKey) {
@@ -84,8 +86,8 @@ const HS: HomePalette = new Proxy({} as HomePalette, {
 });
 /** 라이트(white-lime)면 light, 아니면 dark — 홈 스타일시트의 색 상수를 스킨에 맞춘다 */
 const lt = (light: string, dark: string): string => (getThemeSkin() === 'white-lime' ? light : dark);
-/** 강조 채움(버튼·점) — 라이트는 중성 잉크(차콜), 다크는 애시드 라임. 라이트에서 라임은 배경 오로라·오브 액체에만 남긴다 */
-const limeFill = (): string => (getThemeSkin() === 'white-lime' ? '#2E3841' : SPATIAL.lime);
+/** 강조 채움(버튼·점) — 라이트는 중성 잉크(차콜 #262F37), 다크는 애시드 라임. 라이트에서 라임은 배경 오로라·오브 액체에만 남긴다 */
+const limeFill = (): string => (getThemeSkin() === 'white-lime' ? '#262F37' : SPATIAL.lime);
 
 
 /** 구인구직 한눈에 — 최근 올라온 구인 · 구직을 섞어서 보여 줄 줄 */
@@ -151,8 +153,9 @@ export default function HomeScreen() {
   // 2027-01-02 — 인사는 2줄: 1줄 「{이름} 님,」 · 2줄 시간대 문구. 줄마다 글자 수에 맞춰 글씨 크기를 줄이고(아래) 한 줄 안에 넣는다
   const greetLoggedIn = mode === 'live';
   const greet = greetingLines(greetHour, greetingName(state.me));
-  const headlineBase = layout.tablet ? 36 : 31;
-  const headlineLineH = layout.tablet ? 46 : 38;
+  // 2027-01-02 C안 — 라이트 히어로 H1: 34 / 600 / -.032em / 1.24 (다크는 기존 31 · 900 그대로)
+  const headlineBase = isLight ? (layout.tablet ? 38 : 34) : layout.tablet ? 36 : 31;
+  const headlineLineH = isLight ? (layout.tablet ? 48 : 42) : layout.tablet ? 46 : 38;
   // 스크롤 값(px) — 고정 배경 필름의 딤·상단 헤더 스크롬이 이 값을 따라 움직인다
   const scrollY = useRef(new Animated.Value(0)).current;
 
@@ -417,6 +420,13 @@ export default function HomeScreen() {
                 locations={[0.8, 0.93, 1]}
                 style={StyleSheet.absoluteFill}
               />
+              {/* C안 — 상단 92pt 흰 헤이즈: 워드마크·동네 알약·히어로 제목이 사진 위에서도 또렷하게 (대비 5.3↑) */}
+              <LinearGradient
+                pointerEvents="none"
+                colors={['rgba(248,250,251,0.86)', 'rgba(248,250,251,0.82)', 'rgba(248,250,251,0.30)', 'rgba(248,250,251,0)']}
+                locations={[0, 0.44, 0.72, 1]}
+                style={styles.heroTopHaze}
+              />
             </View>
           </View>
         ) : (
@@ -453,6 +463,7 @@ export default function HomeScreen() {
                     style={[
                       styles.headline,
                       isLight && styles.headlineLight,
+                      isLight && styles.headlineTypoL,
                       layout.tablet && styles.headlineWide,
                       layout.tablet && isLight && styles.headlineLightWide,
                       { fontSize: headlineBase * greetingFontScale(greet.line1), lineHeight: headlineLineH * greetingFontScale(greet.line1) },
@@ -469,6 +480,7 @@ export default function HomeScreen() {
                     styles.headline,
                     styles.headlineSecond,
                     isLight && styles.headlineLight,
+                    isLight && styles.headlineTypoL,
                     layout.tablet && styles.headlineWide,
                     layout.tablet && isLight && styles.headlineLightWide,
                     { fontSize: headlineBase * greetingFontScale(greet.line2), lineHeight: headlineLineH * greetingFontScale(greet.line2) },
@@ -482,14 +494,17 @@ export default function HomeScreen() {
               </>
             ) : (
               <Text
-                style={[styles.headline, isLight && styles.headlineLight, layout.tablet && styles.headlineWide, layout.tablet && isLight && styles.headlineLightWide]}
+                style={[styles.headline, isLight && styles.headlineLight, isLight && styles.headlineTypoL, layout.tablet && styles.headlineWide, layout.tablet && isLight && styles.headlineLightWide]}
                 testID="home-headline">
                 {homeHeadline({ loggedIn: false, hour: greetHour })}
               </Text>
             )}
-            <Text style={[styles.subline, isLight && styles.sublineLight, layout.tablet && styles.sublineWide]} numberOfLines={1}>
-              {subline}
-            </Text>
+            {/* 2027-01-02 C안 — 라이트에서는 히어로 보조줄("실시간 구인 119 · 구직 3 · 최고 일당 85만")을 덜어 낸다 (다크는 그대로) */}
+            {isLight ? null : (
+              <Text style={[styles.subline, layout.tablet && styles.sublineWide]} numberOfLines={1}>
+                {subline}
+              </Text>
+            )}
           </View>
         </View>
 
@@ -550,10 +565,11 @@ export default function HomeScreen() {
           onPress={() => setLocOpen(true)}
           haptic="selection"
           pressedScale={0.95}
-          style={styles.locPill}
+          style={[styles.locPill, isLight && styles.locPillLight]}
           accessibilityRole="button"
           accessibilityLabel={`${dong.name}, 위치 변경`}>
-          <Ionicons name="location-sharp" size={12} color={HS.lime} />
+          {isLight ? <LightGlassFill pill radius={16} /> : null}
+          <Ionicons name="location-sharp" size={12} color={isLight ? colors.ink : HS.lime} />
           <Text style={styles.locName}>{dong.name}</Text>
           <Ionicons name="chevron-down" size={13} color={isLight ? colors.ink3 : 'rgba(255,255,255,0.62)'} />
         </PressableScale>
@@ -584,14 +600,16 @@ function JobsDeck({
   onMoreSeekers: () => void;
   onOpenRow: (row: HireRow) => void;
 }) {
+  // 2027-01-02 C안 — 라이트는 부가 문구를 덜어 낸 얇은 3줄(배지·제목·금액) 카드 (다크는 그대로)
+  const light = isLightSkin(useThemeVersion());
   return (
     <GlassCard glow>
-      <View style={styles.jobsHead}>
-        <View style={styles.jobsChip}>
-          <View style={styles.jobsChipDot} />
-          <Text style={styles.jobsChipText}>오늘 구인</Text>
+      <View style={[styles.jobsHead, light && styles.jobsHeadL]}>
+        <View style={[styles.jobsChip, light && styles.jobsChipL]}>
+          <View style={[styles.jobsChipDot, light && styles.jobsChipDotL]} />
+          <Text style={[styles.jobsChipText, light && styles.jobsChipTextL]}>오늘 구인</Text>
         </View>
-        <Text style={styles.jobsHeadCount}>{jobCount}건</Text>
+        <Text style={[styles.jobsHeadCount, light && styles.jobsHeadCountL]}>{jobCount}건</Text>
         <View style={{ flex: 1 }} />
         <PressableScale
           onPress={onMore}
@@ -600,11 +618,11 @@ function JobsDeck({
           style={styles.jobsHeadRight}
           accessibilityRole="button"
           accessibilityLabel="최고 일당 공고 보기">
-          {maxDailyPay ? <Text style={styles.jobsMaxPay}>최고 일당 {payManShort(maxDailyPay)}</Text> : null}
-          <Ionicons name="chevron-forward" size={15} color={HS.lime} />
+          {maxDailyPay ? <Text style={[styles.jobsMaxPay, light && styles.jobsMaxPayL]}>최고 일당 {payManShort(maxDailyPay)}</Text> : null}
+          <Ionicons name="chevron-forward" size={15} color={light ? HS.text2 : HS.lime} />
         </PressableScale>
       </View>
-      <View style={styles.rowDivider} />
+      <View style={[styles.rowDivider, light && styles.rowDividerL]} />
 
       {rows.length === 0 ? (
         <View style={styles.deckEmpty}>
@@ -644,37 +662,46 @@ function JobsDeck({
             <PressableScale
               key={row.key}
               onPress={() => onOpenRow(row)}
-              style={[styles.hireRow, i < rows.length - 1 && styles.rowDivider]}
+              style={[styles.hireRow, i < rows.length - 1 && styles.rowDivider, i < rows.length - 1 && light && styles.rowDividerL, light && styles.hireRowL]}
               haptic="light"
               accessibilityRole="button"
               accessibilityLabel={`${row.kind === 'job' ? '구인' : '구직'} ${title}`}>
               <View
                 style={[
                   styles.kindPill,
-                  urgent ? styles.kindPillUrgent : row.kind === 'job' ? styles.kindPillJob : styles.kindPillSeeker,
+                  light && styles.kindPillL,
+                  urgent
+                    ? [styles.kindPillUrgent, light && styles.kindPillUrgentL]
+                    : row.kind === 'job'
+                      ? [styles.kindPillJob, light && styles.kindPillJobL]
+                      : [styles.kindPillSeeker, light && styles.kindPillSeekerL],
                 ]}>
-                {urgent ? <View style={styles.kindPillDot} /> : null}
+                {urgent ? <View style={[styles.kindPillDot, light && styles.kindPillDotL]} /> : null}
                 <Text
                   style={[
                     styles.kindPillText,
+                    light && styles.kindPillTextL,
                     urgent
-                      ? styles.kindPillTextUrgent
+                      ? [styles.kindPillTextUrgent, light && styles.kindPillTextUrgentL]
                       : row.kind === 'job'
-                        ? styles.kindPillTextJob
-                        : styles.kindPillTextSeeker,
+                        ? [styles.kindPillTextJob, light && styles.kindPillTextJobL]
+                        : [styles.kindPillTextSeeker, light && styles.kindPillTextSeekerL],
                   ]}>
                   {row.kind === 'job' ? (urgent ? '급구' : '구인') : '구직'}
                 </Text>
               </View>
               <View style={styles.hireBody}>
-                <Text style={styles.hireTitle} numberOfLines={1}>
+                <Text style={[styles.hireTitle, light && styles.hireTitleL]} numberOfLines={1}>
                   {title}
                 </Text>
-                <Text style={styles.hireMeta} numberOfLines={1}>
-                  {meta}
-                </Text>
+                {/* C안 — 라이트에서는 행 보조줄("잠실동 · 2분 전")을 덜어 낸다 (다크는 그대로) */}
+                {light ? null : (
+                  <Text style={styles.hireMeta} numberOfLines={1}>
+                    {meta}
+                  </Text>
+                )}
               </View>
-              <Text style={styles.hirePay}>{pay}</Text>
+              <Text style={[styles.hirePay, light && styles.hirePayL]}>{pay}</Text>
             </PressableScale>
           );
         })
@@ -686,8 +713,8 @@ function JobsDeck({
         style={styles.deckFooter}
         accessibilityRole="button"
         accessibilityLabel="구인구직 전체 보기">
-        <Text style={styles.deckFooterText}>전체 보기</Text>
-        <Ionicons name="chevron-forward" size={13} color={HS.lime} />
+        <Text style={[styles.deckFooterText, light && styles.deckFooterTextL]}>전체 보기</Text>
+        <Ionicons name="chevron-forward" size={13} color={light ? HS.text2 : HS.lime} />
       </PressableScale>
     </GlassCard>
   );
@@ -1062,7 +1089,10 @@ function BrandDot({ animate }: { animate: boolean }) {
 
 /* ───────────── 스타일 ───────────── */
 
-const styles = themedStyles(() => StyleSheet.create({
+const styles = themedStyles(() => {
+  /** 2027-01-02 C안 — 라이트(white-lime) 전용 타이포·여백. 다크 스킨은 기존 값 그대로 */
+  const L = getThemeSkin() === 'white-lime';
+  return StyleSheet.create({
   root: { flex: 1, backgroundColor: HS.bg },
   flex: { flex: 1 },
 
@@ -1096,11 +1126,11 @@ const styles = themedStyles(() => StyleSheet.create({
     marginRight: 2,
   },
   brandLaim: {
-    fontSize: 24,
+    fontSize: L ? 25 : 24,
     lineHeight: 30,
-    fontWeight: '900',
-    letterSpacing: -0.6,
-    color: lt('#2E3841', '#FFFFFF'),
+    fontWeight: L ? '800' : '900',
+    letterSpacing: L ? -1.1 : -0.6,
+    color: lt('#2B343C', '#FFFFFF'),
   },
   brandDot: {
     width: 7,
@@ -1134,11 +1164,17 @@ const styles = themedStyles(() => StyleSheet.create({
     borderWidth: 1,
     borderColor: lt('rgba(255,255,255,0.95)', 'rgba(255,255,255,0.11)'),
   },
+  /** C안 — 라이트 동네 알약은 진한 유리(.66→.50) + 1px 흰 테두리(.80) (LightGlassFill 이 바탕) */
+  locPillLight: {
+    backgroundColor: 'transparent',
+    borderColor: 'rgba(255,255,255,0.80)',
+    boxShadow: '0px 6px 18px rgba(60,80,100,0.11), 0px 1px 3px rgba(60,80,100,0.06)',
+  },
   locName: {
     fontSize: 13.5,
     lineHeight: 18,
-    fontWeight: '700',
-    letterSpacing: -0.2,
+    fontWeight: L ? '600' : '700',
+    letterSpacing: L ? -0.27 : -0.2,
     color: HS.text,
   },
 
@@ -1165,13 +1201,21 @@ const styles = themedStyles(() => StyleSheet.create({
     top: 0,
     overflow: 'hidden',
   },
+  /** C안 — 히어로 사진 상단 92pt 흰 헤이즈 (헤더·제목 대비) */
+  heroTopHaze: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: 92,
+  },
   headline: {
     marginTop: 4,
-    fontSize: 31,
-    lineHeight: 40,
+    fontSize: L ? 34 : 31,
+    lineHeight: L ? 42 : 40,
     fontWeight: '900',
     letterSpacing: -1.0,
-    color: lt('#2E3841', '#FFFFFF'),
+    color: lt('#2B343C', '#FFFFFF'),
     textAlign: 'center',
     textShadowColor: 'rgba(0,0,0,0.55)',
     textShadowRadius: 14,
@@ -1193,16 +1237,23 @@ const styles = themedStyles(() => StyleSheet.create({
 
   /** 2027-01-02 — 라이트 테마(밝은 건축 이미지 위) 히어로 글씨: 쿨 잉크 + 은은한 흰 글로우 */
   headlineLight: {
-    color: '#2E3841',
+    color: '#2B343C',
     textShadowColor: 'rgba(255,255,255,0.85)',
     textShadowRadius: 10,
     textShadowOffset: { width: 0, height: 1 },
   },
   headlineLightWide: {
-    color: '#2E3841',
+    color: '#2B343C',
+  },
+  /** C안 — 라이트 H1: 34 / 600 / -.032em (34×.032=1.09) */
+  headlineTypoL: {
+    fontWeight: '600',
+    letterSpacing: -1.09,
+    textShadowColor: 'rgba(255,255,255,0.85)',
+    textShadowRadius: 10,
   },
   sublineLight: {
-    color: '#56616B',
+    color: '#4E5963',
     textShadowColor: 'rgba(255,255,255,0.8)',
     textShadowRadius: 8,
     textShadowOffset: { width: 0, height: 1 },
@@ -1255,12 +1306,12 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 2,
   },
   secTitle: {
-    fontSize: 20,
+    fontSize: L ? 21 : 20,
     lineHeight: 26,
-    fontWeight: '900',
-    letterSpacing: -0.4,
-    color: lt('#2E3841', '#FFFFFF'),
-    textShadowColor: 'rgba(0,0,0,0.6)',
+    fontWeight: L ? '600' : '900',
+    letterSpacing: L ? -0.63 : -0.4,
+    color: lt('#2B343C', '#FFFFFF'),
+    textShadowColor: L ? 'transparent' : 'rgba(0,0,0,0.6)',
     textShadowRadius: 10,
     textShadowOffset: { width: 0, height: 1 },
   },
@@ -1283,7 +1334,10 @@ const styles = themedStyles(() => StyleSheet.create({
   },
   rowDivider: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: lt('rgba(23,33,45,0.08)', 'rgba(255,255,255,0.08)'),
+    borderBottomColor: lt('rgba(43,52,60,0.075)', 'rgba(255,255,255,0.08)'),
+  },
+  rowDividerL: {
+    borderBottomColor: 'rgba(43,52,60,0.075)',
   },
 
   /* 오늘 구인구직 카드 */
@@ -1295,6 +1349,14 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingTop: 15,
     paddingBottom: 13,
   },
+  /** C안 — 헤드 한 줄 58pt · 좌우 18 (mock .jc-head) */
+  jobsHeadL: {
+    height: 58,
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingTop: 0,
+    paddingBottom: 0,
+  },
   jobsChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1304,7 +1366,17 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 14,
     backgroundColor: HS.limeDim,
     borderWidth: 1,
-    borderColor: lt('rgba(46,56,65,0.18)', 'rgba(200,255,62,0.26)'),
+    borderColor: lt('rgba(43,52,60,0.18)', 'rgba(200,255,62,0.26)'),
+  },
+  /** C안 `.chip` — 흰 .55 유리 · rgba(43,52,60,.09) 테두리 · 잉크2 글씨 */
+  jobsChipL: {
+    height: 28,
+    paddingHorizontal: 11,
+    paddingVertical: 0,
+    gap: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.55)',
+    borderColor: 'rgba(43,52,60,0.09)',
   },
   jobsChipDot: {
     width: 6,
@@ -1312,18 +1384,37 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 3,
     backgroundColor: limeFill(),
   },
+  jobsChipDotL: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: '#4E5963',
+  },
   jobsChipText: {
     fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '800',
     color: HS.lime,
   },
+  jobsChipTextL: {
+    fontWeight: '600',
+    letterSpacing: -0.125,
+    color: '#4E5963',
+  },
   jobsHeadCount: {
     fontSize: 19.5,
     lineHeight: 25,
     fontWeight: '900',
     letterSpacing: -0.4,
-    color: lt('#2E3841', '#FFFFFF'),
+    color: lt('#2B343C', '#FFFFFF'),
+  },
+  /** C안 — 119건: 21 / 700 / -.028em / tabular (금액·개수 자리 맞춤) */
+  jobsHeadCountL: {
+    fontSize: 21,
+    lineHeight: 25,
+    fontWeight: '700',
+    letterSpacing: -0.59,
+    fontVariant: ['tabular-nums'],
   },
   jobsHeadRight: {
     flexDirection: 'row',
@@ -1337,12 +1428,26 @@ const styles = themedStyles(() => StyleSheet.create({
     letterSpacing: -0.2,
     color: HS.lime,
   },
+  jobsMaxPayL: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: '600',
+    letterSpacing: -0.16,
+    color: '#4E5963',
+  },
   hireRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 11,
     paddingHorizontal: 16,
     paddingVertical: 13,
+  },
+  /** C안 — 한 줄 64pt (mock .jc-row height 64 · 좌우 18) */
+  hireRowL: {
+    height: 64,
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 0,
   },
   kindPill: {
     minWidth: 46,
@@ -1354,16 +1459,35 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
   },
+  /** C안 `.tag.dark` — 차콜(#262F37) 알약 · 흰 글씨 · 12.5 / 600 / 26pt */
+  kindPillL: {
+    minWidth: 44,
+    height: 26,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    gap: 5,
+  },
   kindPillUrgent: { backgroundColor: limeFill() },
+  kindPillUrgentL: { backgroundColor: '#262F37' },
   kindPillJob: {
-    backgroundColor: lt('rgba(46,56,65,0.06)', 'rgba(200,255,62,0.12)'),
+    backgroundColor: lt('rgba(43,52,60,0.06)', 'rgba(200,255,62,0.12)'),
     borderWidth: 1,
-    borderColor: lt('rgba(46,56,65,0.18)', 'rgba(200,255,62,0.30)'),
+    borderColor: lt('rgba(43,52,60,0.18)', 'rgba(200,255,62,0.30)'),
+  },
+  /** C안 `.tag.soft` — rgba(43,52,60,.065) · 테두리 없음 */
+  kindPillJobL: {
+    backgroundColor: 'rgba(43,52,60,0.065)',
+    borderWidth: 0,
+    borderColor: 'transparent',
   },
   kindPillSeeker: {
     backgroundColor: lt('rgba(255,255,255,0.70)', 'rgba(255,255,255,0.07)'),
     borderWidth: 1,
     borderColor: lt('rgba(23,33,45,0.14)', 'rgba(255,255,255,0.13)'),
+  },
+  kindPillSeekerL: {
+    backgroundColor: 'rgba(255,255,255,0.55)',
+    borderColor: 'rgba(43,52,60,0.09)',
   },
   kindPillDot: {
     width: 5,
@@ -1371,21 +1495,40 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 3,
     backgroundColor: HS.onLime,
   },
+  kindPillDotL: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255,255,255,0.9)',
+  },
   kindPillText: {
     fontSize: 12.5,
     lineHeight: 16,
     fontWeight: '800',
   },
+  kindPillTextL: {
+    fontWeight: '600',
+    letterSpacing: -0.125,
+  },
   kindPillTextUrgent: { color: HS.onLime, fontWeight: '900' },
+  kindPillTextUrgentL: { fontWeight: '600' },
   kindPillTextJob: { color: HS.lime },
+  kindPillTextJobL: { color: HS.text2 },
   kindPillTextSeeker: { color: HS.text2 },
+  kindPillTextSeekerL: { color: HS.text2 },
   hireBody: { flex: 1, minWidth: 0 },
   hireTitle: {
     fontSize: 16.5,
     lineHeight: 22,
     fontWeight: '800',
     letterSpacing: -0.3,
-    color: lt('#2E3841', '#FFFFFF'),
+    color: lt('#2B343C', '#FFFFFF'),
+  },
+  /** C안 — 카드 제목 16.5 / 600 / -.022em */
+  hireTitleL: {
+    fontWeight: '600',
+    letterSpacing: -0.36,
+    lineHeight: 22,
   },
   hireMeta: {
     marginTop: 3,
@@ -1401,6 +1544,14 @@ const styles = themedStyles(() => StyleSheet.create({
     letterSpacing: -0.3,
     color: HS.lime,
   },
+  /** C안 — 금액 17.5 / 700 / -.022em / tabular / 잉크 #2B343C */
+  hirePayL: {
+    lineHeight: 22,
+    fontWeight: '700',
+    letterSpacing: -0.385,
+    color: '#2B343C',
+    fontVariant: ['tabular-nums'],
+  },
   deckFooter: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1415,6 +1566,14 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 18,
     fontWeight: '800',
     color: HS.lime,
+  },
+  /** C안 — 전체 보기 14.5 / 600 / 잉크2 */
+  deckFooterTextL: {
+    fontSize: 14.5,
+    lineHeight: 20,
+    fontWeight: '600',
+    letterSpacing: -0.22,
+    color: '#4E5963',
   },
   deckEmpty: {
     alignItems: 'center',
@@ -1454,7 +1613,7 @@ const styles = themedStyles(() => StyleSheet.create({
   /* 내 최근 3D 스캔 */
   scanList: { gap: 10 },
   scanCardActive: {
-    borderColor: lt('rgba(46,56,65,0.20)', 'rgba(200,255,62,0.34)'),
+    borderColor: lt('rgba(43,52,60,0.20)', 'rgba(200,255,62,0.34)'),
   },
   scanCardErr: {
     borderColor: 'rgba(255,138,122,0.45)',
@@ -1475,7 +1634,7 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: lt('#FFFFFF', '#09110C'),
     borderWidth: 1,
-    borderColor: lt('rgba(46,56,65,0.12)', 'rgba(200,255,62,0.24)'),
+    borderColor: lt('rgba(43,52,60,0.12)', 'rgba(200,255,62,0.24)'),
     overflow: 'hidden',
   },
   scanThumbImg: { width: 46, height: 40 },
@@ -1485,7 +1644,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 22,
     fontWeight: '800',
     letterSpacing: -0.3,
-    color: lt('#2E3841', '#FFFFFF'),
+    color: lt('#2B343C', '#FFFFFF'),
   },
   scanStatusRow: {
     marginTop: 4,
@@ -1524,7 +1683,7 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 15.5,
     lineHeight: 21,
     fontWeight: '800',
-    color: lt('#2E3841', '#FFFFFF'),
+    color: lt('#2B343C', '#FFFFFF'),
   },
   scanEmptySub: {
     fontSize: 12.5,
@@ -1570,7 +1729,7 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: HS.limeDim,
     borderWidth: 1,
-    borderColor: lt('rgba(46,56,65,0.16)', 'rgba(200,255,62,0.34)'),
+    borderColor: lt('rgba(43,52,60,0.16)', 'rgba(200,255,62,0.34)'),
     marginBottom: 9,
   },
   toolLabel: {
@@ -1632,7 +1791,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 7,
     backgroundColor: HS.limeDim,
     borderWidth: 1,
-    borderColor: lt('rgba(46,56,65,0.14)', 'rgba(200,255,62,0.24)'),
+    borderColor: lt('rgba(43,52,60,0.14)', 'rgba(200,255,62,0.24)'),
   },
   commChipText: {
     fontSize: 11,
@@ -1659,9 +1818,10 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 21,
     fontWeight: '800',
     letterSpacing: -0.2,
-    color: lt('#2E3841', '#FFFFFF'),
+    color: lt('#2B343C', '#FFFFFF'),
   },
 
   /* 브랜드 푸터 */
 
-}));
+  });
+});

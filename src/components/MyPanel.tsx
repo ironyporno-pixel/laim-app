@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiOpsTicket, apiVendorAppTicket, getStoredToken } from '@/api/client';
 import { Avatar } from '@/components/Avatar';
 import { BizBadge, LevelBadge, RoleBadge } from '@/components/Badges';
+import { LightGlassFill } from '@/components/LightGlass';
 import { PressableScale } from '@/components/PressableScale';
 import { tabTopHeaderContentPadTop } from '@/components/TabTopHeader';
 import { TempGauge } from '@/components/TempGauge';
@@ -21,7 +22,7 @@ import { tabFabScrollPaddingBottom } from '@/domain/plusMenuLayout';
 import { useLayout } from '@/hooks/useLayout';
 import type { LevelMetrics } from '@/domain/types';
 import { useApp } from '@/store/AppStore';
-import { colors, radius, type, useThemedStyles } from '@/theme/tokens';
+import { colors, getThemeSkin, isLightSkin, radius, type, useThemedStyles, useThemeVersion } from '@/theme/tokens';
 import type { ThemePref } from '@/theme/tokens';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -49,6 +50,8 @@ export interface MyPanelProps {
 export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSettings, onOpenOrders }: MyPanelProps) {
   // 스킨이 바뀌면 스타일 객체를 새로 만들어 JSX 가 확실히 다시 그려지게 한다 (useThemeVersion 구독 포함)
   const styles = useThemedStyles(makeStyles);
+  // 2027-01-02 C안 — 라이트(white-lime): 진짜 유리 카드 + 부가 문구를 덜어 낸 마이 화면 (다크는 그대로)
+  const light = isLightSkin(useThemeVersion());
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const layout = useLayout();
@@ -195,11 +198,16 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
             style={[styles.quickTileCol, styles.quickTileCard]}
             accessibilityRole="button"
             accessibilityLabel="내 현장, 현장 노트 열기">
-            <View style={styles.quickIconBox}>
-              <Ionicons name="business-outline" size={21} color={colors.limeInk} />
+            {light ? <LightGlassFill radius={20} /> : null}
+            <View style={[styles.quickIconBox, light && styles.quickIconBoxL]}>
+              {light ? (
+                <Ionicons name="business-outline" size={23} color={colors.ink} />
+              ) : (
+                <Ionicons name="business-outline" size={21} color={colors.limeInk} />
+              )}
             </View>
             <Text style={styles.quickTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>내 현장</Text>
-            <Text style={styles.quickSub} numberOfLines={2}>현장 노트 · 3D</Text>
+            {light ? null : <Text style={styles.quickSub} numberOfLines={2}>현장 노트 · 3D</Text>}
           </PressableScale>
           <PressableScale
             onPress={() => navigate(() => router.push('/site/calendar' as never))}
@@ -207,11 +215,16 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
             style={[styles.quickTileCol, styles.quickTileCard]}
             accessibilityRole="button"
             accessibilityLabel="내 달력, 내 현장 일정 모아보기">
-            <View style={styles.quickIconBox}>
-              <Ionicons name="calendar-outline" size={21} color={colors.limeInk} />
+            {light ? <LightGlassFill radius={20} /> : null}
+            <View style={[styles.quickIconBox, light && styles.quickIconBoxL]}>
+              {light ? (
+                <Ionicons name="calendar-outline" size={23} color={colors.ink} />
+              ) : (
+                <Ionicons name="calendar-outline" size={21} color={colors.limeInk} />
+              )}
             </View>
             <Text style={styles.quickTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>내 달력</Text>
-            <Text style={styles.quickSub} numberOfLines={2}>일정 모아보기</Text>
+            {light ? null : <Text style={styles.quickSub} numberOfLines={2}>일정 모아보기</Text>}
           </PressableScale>
           <PressableScale
             onPress={() => navigate(() => router.push('/wallet' as never))}
@@ -219,11 +232,16 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
             style={[styles.quickTileCol, styles.quickTileCard]}
             accessibilityRole="button"
             accessibilityLabel="내 지갑, 받을 돈과 나갈 돈·내 일당">
-            <View style={styles.quickIconBox}>
-              <Ionicons name="wallet-outline" size={21} color={colors.limeInk} />
+            {light ? <LightGlassFill radius={20} /> : null}
+            <View style={[styles.quickIconBox, light && styles.quickIconBoxL]}>
+              {light ? (
+                <Ionicons name="wallet-outline" size={23} color={colors.ink} />
+              ) : (
+                <Ionicons name="wallet-outline" size={21} color={colors.limeInk} />
+              )}
             </View>
             <Text style={styles.quickTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>내 지갑</Text>
-            <Text style={styles.quickSub} numberOfLines={2}>받을 돈 · 나갈 돈</Text>
+            {light ? null : <Text style={styles.quickSub} numberOfLines={2}>받을 돈 · 나갈 돈</Text>}
           </PressableScale>
           <PressableScale
             onPress={() => onOpenOrders?.()}
@@ -231,11 +249,16 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
             style={[styles.quickTileCol, styles.quickTileCard]}
             accessibilityRole="button"
             accessibilityLabel="내 주문, 자재 편집샵 주문과 견적 요청 내역">
-            <View style={styles.quickIconBox}>
-              <Ionicons name="receipt-outline" size={21} color={colors.limeInk} />
+            {light ? <LightGlassFill radius={20} /> : null}
+            <View style={[styles.quickIconBox, light && styles.quickIconBoxL]}>
+              {light ? (
+                <Ionicons name="receipt-outline" size={23} color={colors.ink} />
+              ) : (
+                <Ionicons name="receipt-outline" size={21} color={colors.limeInk} />
+              )}
             </View>
             <Text style={styles.quickTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>내 주문</Text>
-            <Text style={styles.quickSub} numberOfLines={2}>{shopOrderTileSub(shopOrderCount)}</Text>
+            {light ? null : <Text style={styles.quickSub} numberOfLines={2}>{shopOrderTileSub(shopOrderCount)}</Text>}
           </PressableScale>
         </View>
 
@@ -243,15 +266,37 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
         {mode === 'demo' ? (
           <PressableScale
             onPress={() => onOpenLogin?.()}
-            style={styles.loginCard}
+            style={[styles.loginCard, light && styles.loginCardL]}
             haptic="medium"
             accessibilityRole="button"
             accessibilityLabel="로그인, 회원가입">
+            {/* C안 `.banner` — 차콜 세로 그라데이션(#35414B→#262F37) · 위쪽 55% 얕은 광택 · 쿨 그림자 */}
+            {light ? (
+              <>
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={['#35414B', '#262F37']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={[StyleSheet.absoluteFill, styles.loginCardFill]}
+                />
+                <LinearGradient
+                  pointerEvents="none"
+                  colors={['rgba(255,255,255,0.10)', 'rgba(255,255,255,0)']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                  style={styles.loginCardGloss}
+                />
+              </>
+            ) : null}
             <View style={{ flex: 1 }}>
               <Text style={styles.loginTitle}>로그인 · 회원가입</Text>
-              <Text style={styles.loginSub}>휴대폰 번호로 가입하면 올린 글이 실제로 올라가요</Text>
+              {/* C안 — 라이트에서는 배너 설명문을 덜어 낸다 (다크는 그대로) */}
+              {light ? null : (
+                <Text style={styles.loginSub}>휴대폰 번호로 가입하면 올린 글이 실제로 올라가요</Text>
+              )}
             </View>
-            <Ionicons name="arrow-forward" size={18} color={colors.onLime} />
+            <Ionicons name="arrow-forward" size={light ? 20 : 18} color={colors.onLime} />
           </PressableScale>
         ) : null}
 
@@ -259,11 +304,13 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
         <PressableScale
           onPress={() => onOpenSettings?.()}
           haptic="light"
-          style={styles.profileCard}
+          style={[styles.profileCard, light && styles.profileCardL]}
           accessibilityRole="button"
           accessibilityLabel="프로필과 설정 열기">
-          {/* 2027-01-02 재설계 라이트 테마 — 프로필 카드 아래쪽에 아주 옅은 쿨 화이트 미스트만 (라임 제거) */}
-          {currentPref === 'light' ? (
+          {/* C안 — 라이트는 진짜 유리 카드(GlassView/폴백). 다크·밝은 미스트는 그대로 */}
+          {light ? (
+            <LightGlassFill radius={24} />
+          ) : currentPref === 'light' ? (
             <LinearGradient
               pointerEvents="none"
               colors={['rgba(255,255,255,0)', 'rgba(240,243,246,0.60)', 'rgba(226,232,238,0.85)']}
@@ -273,7 +320,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
           ) : null}
           <View>
             <Avatar initial={me.initial} size={58} highlight uri={me.photoUri} />
-            <View style={styles.avatarCam}>
+            <View style={[styles.avatarCam, light && styles.avatarCamL]}>
               <Ionicons name="camera" size={12} color={colors.onLime} />
             </View>
           </View>
@@ -283,31 +330,37 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
                 {me.name}
               </Text>
               {showAccountType ? (
-                <View style={styles.unified}>
+                <View style={[styles.unified, light && styles.unifiedL]}>
                   <Text style={styles.unifiedText}>{accountTypeLabel}</Text>
                 </View>
               ) : null}
             </View>
-            <Text style={styles.profileSub} numberOfLines={1}>
-              {me.dong} · {me.processes.join(' · ')} · 경력 {me.careerYears}년
-            </Text>
-            <View style={styles.profileBadges}>
-              <LevelBadge level={myLevel} size="sm" />
-              <RoleBadge role={me.role} compact />
-              {me.verifiedPhone ? (
-                <View style={styles.phoneBadge}>
-                  <Text style={styles.phoneBadgeText}>휴대폰 인증</Text>
-                </View>
-              ) : null}
-              {me.verifiedBiz ? <BizBadge compact /> : null}
-              <Text style={styles.responseText}>응답률 {me.responseRate}%</Text>
-            </View>
+            {/* C안 — 라이트에서는 프로필 부제(동네·공정·경력)와 칩 3개(등급·역할·휴대폰)를 덜어 낸다 */}
+            {light ? null : (
+              <Text style={styles.profileSub} numberOfLines={1}>
+                {me.dong} · {me.processes.join(' · ')} · 경력 {me.careerYears}년
+              </Text>
+            )}
+            {light ? null : (
+              <View style={styles.profileBadges}>
+                <LevelBadge level={myLevel} size="sm" />
+                <RoleBadge role={me.role} compact />
+                {me.verifiedPhone ? (
+                  <View style={styles.phoneBadge}>
+                    <Text style={styles.phoneBadgeText}>휴대폰 인증</Text>
+                  </View>
+                ) : null}
+                {me.verifiedBiz ? <BizBadge compact /> : null}
+                <Text style={styles.responseText}>응답률 {me.responseRate}%</Text>
+              </View>
+            )}
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.ink4} />
+          <Ionicons name="chevron-forward" size={18} color={light ? colors.ink3 : colors.ink4} />
         </PressableScale>
 
         {/* 신뢰도 + 등급 진행바 */}
-        <View style={styles.tempCard}>
+        <View style={[styles.tempCard, light && styles.tempCardL]}>
+          {light ? <LightGlassFill radius={24} /> : null}
           <View style={styles.tempTop}>
             <View style={{ flex: 1 }}>
               <Text style={styles.tempLabel}>신뢰도</Text>
@@ -318,28 +371,40 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
             </View>
             <View style={styles.levelPath}>
               <Text style={styles.levelPathText}>
-                Lv.{next.current.lv} {next.current.ko}
+                {light ? `Lv.${next.current.lv}` : `Lv.${next.current.lv} ${next.current.ko}`}
               </Text>
-              <Text style={styles.levelPathArrow}>→</Text>
-              <Text style={styles.levelPathNext}>
-                {nextSpec ? `Lv.${nextSpec.lv} ${nextSpec.ko}` : '최고 등급'}
-              </Text>
+              {/* C안 — 라이트에서는 '프로 →' 다음 등급 안내를 덜어 낸다 (다크는 그대로) */}
+              {light ? null : (
+                <>
+                  <Text style={styles.levelPathArrow}>→</Text>
+                  <Text style={styles.levelPathNext}>
+                    {nextSpec ? `Lv.${nextSpec.lv} ${nextSpec.ko}` : '최고 등급'}
+                  </Text>
+                </>
+              )}
             </View>
           </View>
 
           <TempGauge temp={me.temp} />
 
-          <View style={styles.progressBox}>
+          <View style={[styles.progressBox, light && styles.progressBoxL]}>
             <View style={styles.progressHead}>
               <Text style={styles.progressLabel}>
-                {nextSpec ? `${nextSpec.ko} 등급 진행률` : '등급 진행률'}
+                {light
+                  ? nextSpec
+                    ? `${nextSpec.ko}까지`
+                    : '등급 진행률'
+                  : nextSpec
+                    ? `${nextSpec.ko} 등급 진행률`
+                    : '등급 진행률'}
               </Text>
               <Text style={styles.progressPct}>{Math.round(next.progress * 100)}%</Text>
             </View>
             <View style={styles.progressTrack}>
               <View style={[styles.progressFill, { width: `${Math.round(next.progress * 100)}%` }]} />
             </View>
-            <Text style={styles.progressSummary}>{next.summary}</Text>
+            {/* C안 — 라이트에서는 "프로까지 작업 2건 · 신뢰도 12.2 남았어요"를 덜어 낸다 */}
+            {light ? null : <Text style={styles.progressSummary}>{next.summary}</Text>}
           </View>
 
           <View style={styles.statRow}>
@@ -351,7 +416,8 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
         </View>
 
         {/* 화면 테마 — [다크 | 라이트] (2027-01-01 대표님 지시) · 누르면 바로 저장되고 앱 전체가 즉시 바뀐다 */}
-        <View style={[styles.themeCard, currentPref === 'light' && styles.themeCardLight]}>
+        <View style={[styles.themeCard, currentPref === 'light' && styles.themeCardLight, light && styles.themeCardGlass]}>
+          {light ? <LightGlassFill radius={22} /> : null}
           <View style={styles.themeLabelWrap}>
             <View style={styles.themeIconBox}>
               <Ionicons
@@ -492,6 +558,7 @@ export function MyPanel({ variant = 'screen', onNavigate, onOpenLogin, onOpenSet
               style={[styles.activityTile, layout.tablet && styles.activityTileWide]}
               accessibilityRole="button"
               accessibilityLabel={tile.label}>
+              {light ? <LightGlassFill radius={22} /> : null}
               <View style={styles.activityIconBox}>
                 <Ionicons name={tile.icon as IoniconName} size={20} color={colors.limeInk} />
               </View>
@@ -525,8 +592,10 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-const makeStyles = () =>
-  StyleSheet.create({
+const makeStyles = () => {
+  /** 2027-01-02 C안 — 라이트(white-lime) 전용 유리 카드·타이포. 다크 스킨은 기존 값 그대로 */
+  const L = getThemeSkin() === 'white-lime';
+  return StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   safe: { flex: 1 },
   content: {
@@ -557,12 +626,25 @@ const makeStyles = () =>
   },
   /** 라이트 미니멀 — 유리 카드 한 칸(아이콘·제목·부제 가운데 정렬, 글씨가 한 글자씩 떨어지지 않는 크기) */
   quickTileCard: {
-    paddingVertical: 11,
+    paddingVertical: L ? 14 : 11,
     paddingHorizontal: 4,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
+    borderRadius: L ? 20 : radius.lg,
+    minHeight: L ? 86 : undefined,
+    justifyContent: L ? 'center' : undefined,
+    backgroundColor: L ? 'transparent' : colors.surface,
     borderWidth: 1,
-    borderColor: colors.cardBorder,
+    borderColor: L ? 'rgba(255,255,255,0.72)' : colors.cardBorder,
+    ...(L
+      ? { boxShadow: '0px 8px 24px rgba(60,80,100,0.10), 0px 2px 5px rgba(60,80,100,0.05)' as const }
+      : null),
+  },
+  /** C안 `.tile` — 아이콘 23 잉크 · 이름 12.5/600 · 부제 없음 */
+  quickIconBoxL: {
+    width: 24,
+    height: 24,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    marginBottom: 3,
   },
   quickTile: {
     flex: 1,
@@ -583,10 +665,10 @@ const makeStyles = () =>
     marginBottom: 3,
   },
   quickTitle: {
-    fontSize: 14.5,
-    lineHeight: 19,
-    fontWeight: '800',
-    letterSpacing: -0.2,
+    fontSize: L ? 12.5 : 14.5,
+    lineHeight: L ? 15 : 19,
+    fontWeight: L ? '600' : '800',
+    letterSpacing: L ? -0.19 : -0.2,
     color: colors.ink,
     textAlign: 'center',
   },
@@ -603,16 +685,33 @@ const makeStyles = () =>
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderRadius: radius.xl,
+    paddingHorizontal: L ? 20 : 16,
+    paddingVertical: L ? 15 : 14,
+    borderRadius: L ? 24 : radius.xl,
     backgroundColor: colors.lime,
     marginBottom: 12,
+    ...(L ? { overflow: 'hidden' as const, boxShadow: '0px 8px 20px rgba(43,52,60,0.20)' as const } : null),
+  },
+  /** C안 `.banner` — 차콜 그라데이션(#35414B→#262F37) 이 바탕을 덮는다 */
+  loginCardL: {
+    backgroundColor: '#262F37',
+  },
+  loginCardFill: {
+    borderRadius: 24,
+  },
+  /** 배너 위 55% 높이의 얕은 광택 */
+  loginCardGloss: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: 0,
+    height: '55%',
   },
   loginTitle: {
-    fontSize: 16,
-    lineHeight: 21,
-    fontWeight: '800',
+    fontSize: L ? 18 : 16,
+    lineHeight: L ? 23 : 21,
+    fontWeight: L ? '600' : '800',
+    letterSpacing: L ? -0.4 : undefined,
     color: colors.onLime,
   },
   loginSub: {
@@ -634,6 +733,18 @@ const makeStyles = () =>
     borderColor: colors.cardBorder,
     overflow: 'hidden',
   },
+  /** C안 `.profile` — 유리 라운드 24 · 여백 14 16 14 14 · 쿨 그림자 */
+  profileCardL: {
+    paddingTop: 14,
+    paddingBottom: 14,
+    paddingLeft: 14,
+    paddingRight: 16,
+    borderRadius: 24,
+    backgroundColor: 'transparent',
+    borderColor: 'rgba(255,255,255,0.72)',
+    overflow: 'visible',
+    boxShadow: '0px 8px 24px rgba(60,80,100,0.10), 0px 2px 5px rgba(60,80,100,0.05)',
+  },
   avatarCam: {
     position: 'absolute',
     right: -2,
@@ -647,6 +758,9 @@ const makeStyles = () =>
     borderWidth: 2,
     borderColor: colors.bg,
   },
+  avatarCamL: {
+    borderColor: 'rgba(255,255,255,0.9)',
+  },
   nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -656,10 +770,15 @@ const makeStyles = () =>
   name: {
     fontSize: 21,
     lineHeight: 27,
-    fontWeight: '700',
+    fontWeight: L ? '600' : '700',
     color: colors.ink,
-    letterSpacing: -0.4,
+    letterSpacing: L ? -0.59 : -0.4,
     flexShrink: 1,
+  },
+  unifiedL: {
+    backgroundColor: 'rgba(43,52,60,0.07)',
+    borderColor: 'transparent',
+    borderRadius: 7,
   },
   unified: {
     paddingHorizontal: 7,
@@ -714,6 +833,13 @@ const makeStyles = () =>
     borderColor: colors.cardBorder,
     gap: 14,
   },
+  /** C안 `.trust` — 유리 라운드 24 · 여백 18 · 쿨 그림자 */
+  tempCardL: {
+    borderRadius: 24,
+    backgroundColor: 'transparent',
+    borderColor: 'rgba(255,255,255,0.72)',
+    boxShadow: '0px 8px 24px rgba(60,80,100,0.10), 0px 2px 5px rgba(60,80,100,0.05)',
+  },
   tempTop: {
     flexDirection: 'row',
     alignItems: 'flex-end',
@@ -730,11 +856,12 @@ const makeStyles = () =>
     marginTop: 2,
   },
   tempValue: {
-    fontSize: 38,
-    lineHeight: 44,
+    fontSize: L ? 44 : 38,
+    lineHeight: L ? 48 : 44,
     fontWeight: '700',
-    color: colors.limeInk,
-    letterSpacing: -1,
+    color: L ? colors.ink : colors.limeInk,
+    letterSpacing: L ? -1.76 : -1,
+    ...(L ? { fontVariant: ['tabular-nums' as const] } : null),
   },
   levelPath: {
     alignItems: 'flex-end',
@@ -744,6 +871,7 @@ const makeStyles = () =>
   levelPathText: {
     ...type.small,
     color: colors.ink3,
+    ...(L ? { fontSize: 13, lineHeight: 18, fontWeight: '600' as const, letterSpacing: -0.156, color: colors.ink2 } : null),
   },
   levelPathArrow: {
     ...type.small,
@@ -763,6 +891,15 @@ const makeStyles = () =>
     borderColor: colors.cardBorder,
     gap: 8,
   },
+  /** C안 — 라이트는 박스 없이 카드 안에 바로 놓는다 (라벨·52% 한 줄 + 6pt 바) */
+  progressBoxL: {
+    padding: 0,
+    borderRadius: 0,
+    backgroundColor: 'transparent',
+    borderWidth: 0,
+    borderColor: 'transparent',
+    gap: 6,
+  },
   progressHead: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -770,24 +907,29 @@ const makeStyles = () =>
   },
   progressLabel: {
     ...type.chip,
-    fontSize: 13.5,
-    color: colors.ink2,
+    fontSize: L ? 13 : 13.5,
+    fontWeight: L ? '500' : '500',
+    letterSpacing: L ? -0.065 : undefined,
+    color: L ? colors.ink3 : colors.ink2,
   },
   progressPct: {
     ...type.chip,
-    fontSize: 13.5,
-    color: colors.limeInk,
+    fontSize: L ? 13.5 : 13.5,
+    fontWeight: L ? '700' : '500',
+    letterSpacing: L ? -0.2 : undefined,
+    color: L ? colors.ink : colors.limeInk,
+    ...(L ? { fontVariant: ['tabular-nums' as const] } : null),
   },
   progressTrack: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.surface3,
+    height: L ? 6 : 8,
+    borderRadius: L ? 3 : 4,
+    backgroundColor: L ? 'rgba(43,52,60,0.09)' : colors.surface3,
     overflow: 'hidden',
   },
   progressFill: {
     height: '100%',
-    borderRadius: 4,
-    backgroundColor: colors.lime,
+    borderRadius: L ? 3 : 4,
+    backgroundColor: L ? '#28313A' : colors.lime,
   },
   progressSummary: {
     ...type.sub,
@@ -801,20 +943,27 @@ const makeStyles = () =>
   stat: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    backgroundColor: colors.inset,
-    borderWidth: 1,
+    paddingVertical: L ? 9 : 10,
+    borderRadius: L ? 14 : radius.md,
+    backgroundColor: L ? 'rgba(43,52,60,0.055)' : colors.inset,
+    borderWidth: L ? 0 : 1,
     borderColor: colors.cardBorder,
   },
   statValue: {
     ...type.cardTitle,
-    fontSize: 16.5,
+    fontSize: L ? 18 : 16.5,
+    lineHeight: L ? 22 : undefined,
+    fontWeight: L ? '700' : undefined,
+    letterSpacing: L ? -0.36 : undefined,
+    ...(L ? { fontVariant: ['tabular-nums' as const] } : null),
   },
   statLabel: {
     ...type.small,
-    fontSize: 11.5,
-    marginTop: 2,
+    fontSize: L ? 11 : 11.5,
+    fontWeight: L ? '500' : undefined,
+    letterSpacing: L ? -0.055 : undefined,
+    color: L ? colors.ink3 : undefined,
+    marginTop: L ? 1 : 2,
   },
   /** 화면 테마 [다크 | 라이트] — 한 줄 유리 카드 */
   themeCard: {
@@ -862,6 +1011,12 @@ const makeStyles = () =>
   themeCardLight: {
     backgroundColor: 'rgba(255,255,255,0.86)',
     borderColor: 'rgba(255,255,255,0.96)',
+  },
+  /** C안 — 라이트에서는 다른 유리 카드와 같은 진짜 유리(LightGlassFill) */
+  themeCardGlass: {
+    backgroundColor: 'transparent',
+    borderColor: 'rgba(255,255,255,0.72)',
+    boxShadow: '0px 8px 24px rgba(60,80,100,0.10), 0px 2px 5px rgba(60,80,100,0.05)',
   },
   themeSeg: {
     flexDirection: 'row',
@@ -1054,10 +1209,11 @@ const makeStyles = () =>
     minHeight: 108,
     padding: 14,
     borderRadius: radius.xl,
-    backgroundColor: colors.surface,
+    backgroundColor: L ? 'transparent' : colors.surface,
     borderWidth: 1,
-    borderColor: colors.cardBorder,
+    borderColor: L ? 'rgba(255,255,255,0.72)' : colors.cardBorder,
     gap: 3,
+    ...(L ? { boxShadow: '0px 8px 24px rgba(60,80,100,0.10), 0px 2px 5px rgba(60,80,100,0.05)' as const } : null),
   },
   activityIconBox: {
     width: 36,
@@ -1071,8 +1227,8 @@ const makeStyles = () =>
   activityTitle: {
     fontSize: 16.5,
     lineHeight: 22,
-    fontWeight: '800',
-    letterSpacing: -0.2,
+    fontWeight: L ? '600' : '800',
+    letterSpacing: L ? -0.36 : -0.2,
     color: colors.ink,
   },
   activitySub: {
@@ -1118,4 +1274,5 @@ const makeStyles = () =>
     color: colors.ink,
     lineHeight: 19,
   },
-});
+  });
+};
