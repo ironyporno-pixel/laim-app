@@ -4,7 +4,7 @@
  *  · 장바구니는 기기 AsyncStorage `laim:shop:cart:v1` 에 `[{ sku, qty }]` 로 저장한다(앱을 껐다 켜도 유지).
  *  · 주문/견적 요청 폼 검증은 서버(functions/_lib/shop.ts validateShopOrder)와 같은 규칙·같은 문구다.
  *    (이름 2~40자 · 연락처 숫자 9~11자리 0으로 시작 · 이메일 형식(선택) · 업체명 60 · 현장 주소 200 · 메모 500)
- *  · 가격은 모두 참고가(예시) · 실제 결제 없음.
+ *  · 가격은 모두 참고가(예시) · 카드 결제 없음 · 계좌이체(무통장 입금)는 요청 접수 후 계좌 안내.
  *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/shopCart.test.mjs`.
  */
 
@@ -277,6 +277,49 @@ export function validateShopOrderForm(input: Partial<ShopOrderForm> | null | und
   };
 }
 
+/* ───────────── 결제 방법 (계좌이체 · 무통장 입금) ───────────── */
+
+/**
+ * 지금 고를 수 있는 결제 방법 — 계좌이체(무통장 입금)만.
+ * 카드·간편결제는 통신판매업 변경신고·PG 연동 후에 연다(지금은 선택 불가).
+ */
+export type ShopPayMethod = 'bank_transfer';
+
+export interface ShopPaymentChoice {
+  method: ShopPayMethod;
+  /** 입금자명 — 비어 있으면 주문자(이름)와 동일하게 본다 */
+  depositorName?: string;
+}
+
+/** 서버로 보내는 메모 표식 — 예) `[결제: 계좌이체 / 입금자: 강경민]` (서버 스키마는 memo 하나 그대로) */
+export function shopPaymentMemoTag(payment: {
+  method?: ShopPayMethod;
+  depositorName?: string;
+  customerName?: string;
+}): string {
+  const dep =
+    clean(payment?.depositorName, 40).replace(/\s+/g, ' ') ||
+    clean(payment?.customerName, SHOP_FORM_LIMITS.nameMax).replace(/\s+/g, ' ');
+  return `[결제: 계좌이체 / 입금자: ${dep || '주문자'}]`;
+}
+
+/**
+ * 주문 메모 끝에 결제 정보를 붙인다 — 서버 `memo` 필드(최대 500자) 그대로, 스키마를 바꾸지 않는다.
+ *  · 메모가 비어 있으면 표식만 남긴다.
+ *  · 메모가 길면 표식이 잘리지 않게 앞쪽 메모만 잘라 전체를 500자 안에 맞춘다.
+ */
+export function shopOrderMemoWithPayment(
+  memo: string,
+  payment: ShopPaymentChoice & { customerName?: string },
+): string {
+  const tag = shopPaymentMemoTag(payment);
+  const body = clean(memo, SHOP_FORM_LIMITS.memoMax + 100);
+  const room = SHOP_FORM_LIMITS.memoMax - tag.length - 1; // 표식 앞 줄바꿈 한 글자
+  if (room <= 0) return tag.slice(0, SHOP_FORM_LIMITS.memoMax);
+  const kept = body.length > room ? body.slice(0, room).trimEnd() : body;
+  return kept ? `${kept}\n${tag}` : tag;
+}
+
 export interface ShopOrderPayload {
   items: { sku: string; qty: number }[];
   customerName: string;
@@ -287,17 +330,27 @@ export interface ShopOrderPayload {
   memo: string;
 }
 
-/** POST /api/shop/orders 로 보낼 본문 — 가격·합계는 보내지 않는다(서버가 카탈로그로 다시 계산) */
-export function shopOrderPayload(lines: ShopCartLine[], form: ShopOrderForm): ShopOrderPayload {
+/**
+ * POST /api/shop/orders 로 보낼 본문 — 가격·합계는 보내지 않는다(서버가 카탈로그로 다시 계산).
+ *  · payment 를 주면 계좌이체 결제 표식을 memo 끝에 붙인다(새 필드 없음 · 서버 스키마 그대로).
+ */
+export function shopOrderPayload(
+  lines: ShopCartLine[],
+  form: ShopOrderForm,
+  payment?: ShopPaymentChoice | null,
+): ShopOrderPayload {
+  const customerName = clean(form.customerName, SHOP_FORM_LIMITS.nameMax);
+  const baseMemo = clean(form.memo, SHOP_FORM_LIMITS.memoMax);
+  const memo = payment ? shopOrderMemoWithPayment(baseMemo, { ...payment, customerName }) : baseMemo;
   return {
     items: (lines || [])
       .filter((l) => l && l.sku && Number(l.qty) >= 1)
       .map((l) => ({ sku: l.sku, qty: Math.min(SHOP_MAX_QTY, Math.floor(Number(l.qty))) })),
-    customerName: clean(form.customerName, SHOP_FORM_LIMITS.nameMax),
+    customerName,
     phone: shopPhoneDigits(form.phone),
     email: clean(form.email, SHOP_FORM_LIMITS.emailMax),
     companyName: clean(form.companyName, SHOP_FORM_LIMITS.companyMax),
     siteAddress: clean(form.siteAddress, SHOP_FORM_LIMITS.addressMax),
-    memo: clean(form.memo, SHOP_FORM_LIMITS.memoMax),
+    memo,
   };
 }

@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { BottomSheet } from './BottomSheet';
-import { PrimaryButton } from './Buttons';
+import { GhostButton, PrimaryButton } from './Buttons';
 import { PressableScale } from './PressableScale';
 import { ShopPhoto } from './ShopPhoto';
 import { SHOP_MAX_QTY } from '@/domain/shopCart';
@@ -17,16 +17,18 @@ export interface ShopDetailSheetProps {
   onClose: () => void;
   /** 담기 — 상품 상세의 수량 스테퍼 값을 그대로 넘긴다 */
   onAdd: (sku: string, qty: number) => void;
+  /** 바로구매 — 스테퍼에 고른 수량 그대로, 이 상품 하나만 주문/견적 요청 폼을 연다 */
+  onBuyNow: (sku: string, qty: number) => void;
 }
 
 /**
  * 자재 편집샵 상품 상세 바텀 시트 (2027-01-02 — 앱 안 네이티브 /shop)
  *
  *  · 큰 사진 · 브랜드/카테고리/SKU 칩 · 참고가(예시) 금액과 단위 · 입고 예상 · 설명 · 상세 스펙 표
- *  · 아래 고정 footer: 수량 스테퍼(− qty +) + 「장바구니 담기」 라임 주 버튼
+ *  · 아래 고정 footer: 수량 스테퍼(− qty +) + 참고가 합계 → 「장바구니 담기」(보조 유리) + 「바로구매」(라임 주)
  *  · BottomSheet(공용) 를 그대로 쓴다 — 스킨(white-lime · black-lime · laser)에 맞춰 판·글씨가 바뀐다.
  */
-export function ShopDetailSheet({ product, onClose, onAdd }: ShopDetailSheetProps) {
+export function ShopDetailSheet({ product, onClose, onAdd, onBuyNow }: ShopDetailSheetProps) {
   useThemeVersion();
   const styles = useThemedStyles(makeStyles);
   const [shown, setShown] = useState<ShopProduct | null>(product);
@@ -51,32 +53,51 @@ export function ShopDetailSheet({ product, onClose, onAdd }: ShopDetailSheetProp
       footer={
         p ? (
           <View style={styles.foot}>
-            <View style={styles.stepper}>
-              <PressableScale
-                onPress={() => setQty((q) => Math.max(1, q - 1))}
-                disabled={qty <= 1}
-                haptic="light"
-                pressedScale={0.9}
-                style={styles.stepBtn}
-                accessibilityRole="button"
-                accessibilityLabel="수량 줄이기">
-                <Ionicons name="remove" size={18} color={qty <= 1 ? colors.ink4 : colors.ink} />
-              </PressableScale>
-              <Text style={styles.stepQty} accessibilityLabel={`수량 ${qty}`}>
-                {qty}
-              </Text>
-              <PressableScale
-                onPress={() => setQty((q) => Math.min(SHOP_MAX_QTY, q + 1))}
-                disabled={qty >= SHOP_MAX_QTY}
-                haptic="light"
-                pressedScale={0.9}
-                style={styles.stepBtn}
-                accessibilityRole="button"
-                accessibilityLabel="수량 늘리기">
-                <Ionicons name="add" size={18} color={qty >= SHOP_MAX_QTY ? colors.ink4 : colors.ink} />
-              </PressableScale>
+            <View style={styles.footTop}>
+              <View style={styles.stepper}>
+                <PressableScale
+                  onPress={() => setQty((q) => Math.max(1, q - 1))}
+                  disabled={qty <= 1}
+                  haptic="light"
+                  pressedScale={0.9}
+                  style={styles.stepBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="수량 줄이기">
+                  <Ionicons name="remove" size={18} color={qty <= 1 ? colors.ink4 : colors.ink} />
+                </PressableScale>
+                <Text style={styles.stepQty} accessibilityLabel={`수량 ${qty}`}>
+                  {qty}
+                </Text>
+                <PressableScale
+                  onPress={() => setQty((q) => Math.min(SHOP_MAX_QTY, q + 1))}
+                  disabled={qty >= SHOP_MAX_QTY}
+                  haptic="light"
+                  pressedScale={0.9}
+                  style={styles.stepBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="수량 늘리기">
+                  <Ionicons name="add" size={18} color={qty >= SHOP_MAX_QTY ? colors.ink4 : colors.ink} />
+                </PressableScale>
+              </View>
+              <View style={styles.footSum}>
+                <Text style={styles.footSumLabel}>참고가(예시) · 수량 {qty}</Text>
+                <Text style={styles.footSumValue}>{wonText(p.refPriceKrw * qty)}</Text>
+              </View>
             </View>
-            <PrimaryButton label="장바구니 담기" onPress={() => onAdd(p.sku, qty)} style={styles.addBtn} />
+            <View style={styles.footBtns}>
+              <GhostButton
+                label="장바구니 담기"
+                icon="bag-add-outline"
+                onPress={() => onAdd(p.sku, qty)}
+                style={styles.cartBtn}
+              />
+              <PrimaryButton
+                label="바로구매"
+                icon="flash-outline"
+                onPress={() => onBuyNow(p.sku, qty)}
+                style={styles.buyBtn}
+              />
+            </View>
           </View>
         ) : null
       }>
@@ -209,7 +230,20 @@ const makeStyles = () =>
     rowLabel: { ...type.sub, fontSize: 13, lineHeight: 19, color: colors.ink3, width: 78 },
     rowValue: { ...type.sub, flex: 1, fontSize: 13.5, lineHeight: 19, color: colors.ink, fontWeight: '600' },
     notice: { ...type.small, color: colors.ink3, lineHeight: 17, marginTop: 2 },
-    foot: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    foot: { gap: 10 },
+    footTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+    footSum: { flex: 1, minWidth: 0, alignItems: 'flex-end' },
+    footSumLabel: { ...type.small, fontSize: 12, color: colors.ink3, fontWeight: '600' },
+    footSumValue: {
+      fontSize: 20,
+      lineHeight: 26,
+      fontWeight: '800',
+      letterSpacing: -0.3,
+      color: colors.ink,
+    },
+    footBtns: { flexDirection: 'row', alignItems: 'stretch', gap: 8 },
+    cartBtn: { flex: 1 },
+    buyBtn: { flex: 1 },
     stepper: {
       height: 52,
       flexDirection: 'row',
@@ -229,5 +263,4 @@ const makeStyles = () =>
       fontWeight: '800',
       color: colors.ink,
     },
-    addBtn: { flex: 1 },
   });

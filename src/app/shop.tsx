@@ -19,7 +19,7 @@ import { ShopCartSheet } from '@/components/ShopCartSheet';
 import { ShopDetailSheet } from '@/components/ShopDetailSheet';
 import { ShopPhoto } from '@/components/ShopPhoto';
 import { SwipeBack } from '@/components/SwipeBack';
-import { cartCount } from '@/domain/shopCart';
+import { cartCount, type ShopCartLine } from '@/domain/shopCart';
 import {
   SHOP_ALL_CATEGORY,
   SHOP_PAYMENT_NOTE,
@@ -80,6 +80,8 @@ function ShopScreenBody() {
   const [query, setQuery] = useState('');
   const [detail, setDetail] = useState<ShopProduct | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  /** 바로구매 — 상세에서 누른 품목·수량 하나만 주문/견적 요청 폼으로 연다(기존 장바구니는 그대로) */
+  const [directLine, setDirectLine] = useState<ShopCartLine | null>(null);
 
   const loadCatalog = useCallback(async () => {
     setFailed(false);
@@ -144,12 +146,34 @@ function ShopScreenBody() {
   };
 
   /**
+   * 바로구매 — 상세 시트를 붙고, 스테퍼에 고른 수량 그대로 그 상품 한 품목만의 주문/견적 요청 폼을 연다.
+   * 장바구니(ShopCartStore)는 건드리지 않고, 접수해도 기존 장바구니를 비우지 않는다.
+   */
+  const buyNowFromDetail = (sku: string, qty: number) => {
+    setDetail(null);
+    setDirectLine({ sku, qty });
+    setCartOpen(true);
+  };
+
+  /** 장바구니 알약 — 바로구매로 열었던 단건 상태를 지우고 평소 장바구니 시트를 연다 */
+  const openCart = () => {
+    setDirectLine(null);
+    setCartOpen(true);
+  };
+
+  const closeCart = () => {
+    setCartOpen(false);
+    setDirectLine(null);
+  };
+
+  /**
    * 접수 완료의 「내 주문 보기」 — 장바구니 시트를 닫고, 신호(requestShopOrdersOpen)를 남긴 뒤
    * 탭 화면으로 돌아간다. 탭 화면의 헤더 오버레이 호스트(HeaderOverlayHost)가 경로가 바뀐 순간
    * 그 신호를 받아 「내 주문」 시트(ShopOrdersSheet)를 연다.
    */
   const viewOrders = () => {
     setCartOpen(false);
+    setDirectLine(null);
     requestShopOrdersOpen();
     if (router.canGoBack()) router.back();
     else router.replace('/(tabs)/home' as never);
@@ -183,7 +207,7 @@ function ShopScreenBody() {
                 </Text>
               </View>
               <PressableScale
-                onPress={() => setCartOpen(true)}
+                onPress={openCart}
                 haptic="medium"
                 pressedScale={0.96}
                 style={styles.cartPill}
@@ -349,16 +373,22 @@ function ShopScreenBody() {
         </SafeAreaView>
 
         {/* 상품 상세 바텀 시트 */}
-        <ShopDetailSheet product={detail} onClose={() => setDetail(null)} onAdd={addFromDetail} />
+        <ShopDetailSheet
+          product={detail}
+          onClose={() => setDetail(null)}
+          onAdd={addFromDetail}
+          onBuyNow={buyNowFromDetail}
+        />
 
-        {/* 장바구니 · 주문/견적 요청 · 접수 완료 바텀 시트 */}
+        {/* 장바구니 · 주문/견적 요청 · 접수 완료 바텀 시트 (directLine 이 있으면 바로구매 단건 폼) */}
         <ShopCartSheet
           visible={cartOpen}
-          onClose={() => setCartOpen(false)}
+          onClose={closeCart}
           lines={cartLines}
+          directLine={directLine}
           bySku={bySku}
           paymentNote={catalog?.paymentNote || SHOP_PAYMENT_NOTE}
-          onBrowse={() => setCartOpen(false)}
+          onBrowse={closeCart}
           onViewOrders={viewOrders}
           notify={notify}
         />

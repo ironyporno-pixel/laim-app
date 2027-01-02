@@ -21,9 +21,15 @@ import {
   type ShopCartLine,
   type ShopOrderField,
   type ShopOrderForm,
+  type ShopPayMethod,
 } from '@/domain/shopCart';
 import {
+  SHOP_BANK_EMPTY_TEXT,
+  SHOP_BANK_INFO,
+  SHOP_BANK_PENDING_TEXT,
   SHOP_PAYMENT_NOTE,
+  shopBankInfoReady,
+  shopBankInfoText,
   shopUnitShort,
   type ShopProduct,
   type ShopCatalog,
@@ -43,6 +49,12 @@ export interface ShopCartSheetProps {
   onClose: () => void;
   /** 지금 담아 둔 장바구니 (ShopCartStore) */
   lines: ShopCartLine[];
+  /**
+   * 바로구매 — 이번에 누른 한 품목만 주문/견적 요청 폼으로 연다.
+   *  · 기존 장바구니(lines)는 건드리지 않고, 접수해도 장바구니를 비우지 않는다.
+   *  · null 이면 평소처럼 장바구니(cart) → 폼(form) 순서로 연다.
+   */
+  directLine?: ShopCartLine | null;
   /** sku → 상품 (카탈로그) */
   bySku: ShopCatalog['bySku'];
   /** 서버가 내려준 결제 안내 문구 (없으면 기본 문구) */
@@ -60,16 +72,19 @@ type CartView = 'cart' | 'form' | 'done';
  * 자재 편집샵 장바구니 + 주문/견적 요청 바텀 시트 (2027-01-02 — 앱 안 네이티브 /shop)
  *
  *  · 세 화면을 한 시트 안에서 바꾼다: `cart`(담은 목록 · 수량 조절 · 삭제 · 참고가 합계) →
- *    `form`(이름·휴대폰 필수, 이메일·업체명·현장 주소·메모 선택, 결제 UI 없음) →
+ *    `form`(이름·휴대폰 필수, 이메일·업체명·현장 주소·메모 선택 · 결제 방법: 계좌이체만 선택, 카드·간편결제는 준비 중) →
  *    `done`(주문번호 LM-… · 내 주문에 자동 저장 · 「내 주문 보기」 / 「계속 둘러보기」)
  *  · 접수에 성공하면 기기 AsyncStorage(`laim:shop:orders:v1`)에 즉시 저장하고 장바구니를 비운다.
- *  · 가격은 모두 참고가(예시) · 실제 결제 없음 — 「온라인 결제 준비 중 · 확정 견적 별도 안내」.
+ *    단, `directLine`(바로구매)으로 연 주문은 기존 장바구니를 비우지 않는다.
+ *  · 가격은 모두 참고가(예시) · 카드 결제 없음 — 계좌이체(무통장 입금)는 요청 접수 후 계좌를 안내한다.
+ *    (계좌 정보는 shopCatalog.SHOP_BANK_INFO — 비어 있으면 "주문 접수 후 입금 계좌를 안내해 드려요".)
  *  · BottomSheet(공용) 를 그대로 써서 스킨(white-lime · black-lime · laser)에 맞춰 바뀐다.
  */
 export function ShopCartSheet({
   visible,
   onClose,
   lines,
+  directLine,
   bySku,
   paymentNote,
   onBrowse,
@@ -84,26 +99,40 @@ export function ShopCartSheet({
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [lastOrder, setLastOrder] = useState<ShopOrderRecord | null>(null);
+  const [payMethod, setPayMethod] = useState<ShopPayMethod>('bank_transfer');
+  const [depositor, setDepositor] = useState('');
+  const [lastPay, setLastPay] = useState<{ method: ShopPayMethod; depositor: string } | null>(null);
   const wasOpen = useRef(false);
 
-  // 시트를 새로 열면 항상 장바구니부터 (접수 완료 화면은 닫는 순간 끝난다)
+  // 시트를 새로 열면 장바구니부터 — 다만 바로구매(directLine)면 곧장 주문/견적 요청 폼으로
+  // (접수 완료 화면은 닫는 순간 끝난다)
   useEffect(() => {
     if (visible && !wasOpen.current) {
-      setView('cart');
+      setView(directLine ? 'form' : 'cart');
       setErrors({});
       setFormError('');
       setSubmitting(false);
     }
     wasOpen.current = visible;
-  }, [visible]);
+  }, [visible, directLine]);
 
-  const count = cartCount(lines);
-  const lineCount = cartLineCount(lines);
-  const subtotal = cartSubtotal(lines, bySku);
-  const details = useMemo(
-    () => lines.map((line) => ({ line, product: bySku[line.sku] ?? null })),
-    [lines, bySku],
+  const direct = !!directLine;
+  /** 이번 주문의 품목 — 바로구매면 누른 한 품목만, 장바구니면 담아 둔 전체 */
+  const orderLines = useMemo<ShopCartLine[]>(
+    () => (directLine ? [{ sku: directLine.sku, qty: directLine.qty }] : lines),
+    [directLine, lines],
   );
+  const count = cartCount(orderLines);
+  const lineCount = cartLineCount(orderLines);
+  const subtotal = cartSubtotal(orderLines, bySku);
+  const details = useMemo(
+    () => orderLines.map((line) => ({ line, product: bySku[line.sku] ?? null })),
+    [orderLines, bySku],
+  );
+  // 지금은 계좌이체(무통장 입금)만 고를 수 있다 — 카드·간편결제는 PG 연동 후
+  const payOn = payMethod === 'bank_transfer';
+  const bankReady = shopBankInfoReady(SHOP_BANK_INFO);
+  const bankText = shopBankInfoText(SHOP_BANK_INFO);
 
   const setField = (key: ShopOrderField, value: string) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -134,9 +163,9 @@ export function ShopCartSheet({
       setFormError('');
       return;
     }
-    const limit = cartLimitError(lines);
+    const limit = cartLimitError(orderLines);
     if (limit) {
-      setView('cart');
+      if (!direct) setView('cart');
       notify(limit);
       return;
     }
@@ -144,15 +173,20 @@ export function ShopCartSheet({
     setFormError('');
     setSubmitting(true);
     try {
-      const res = await apiCreateShopOrder(shopOrderPayload(lines, checked.value));
+      // 결제 방법(계좌이체)은 새 필드 없이 메모 끝에 표식으로 붙여 보낸다 — 서버 스키마 그대로
+      const payment = payOn ? { method: payMethod, depositorName: depositor } : null;
+      const res = await apiCreateShopOrder(shopOrderPayload(orderLines, checked.value, payment));
       const rec = shopOrderFromSubmitResponse(res);
       if (!rec) {
         throw new ApiClientError(0, 'bad_response', '접수 결과를 확인하지 못했어요. 잠시 후 내 주문에서 확인해 주세요.');
       }
       await saveShopOrder(rec);
-      clearShopCart();
+      // 바로구매는 이번 한 품목만의 주문 — 기존 장바구니는 그대로 둔다
+      if (!direct) clearShopCart();
       setLastOrder(rec);
+      setLastPay(payment ? { method: payment.method, depositor: depositor.trim() || checked.value.customerName } : null);
       setForm((f) => ({ ...f, memo: '' }));
+      setDepositor('');
       setView('done');
       notify(`주문/견적 요청을 접수했어요 · ${rec.orderNo}`);
     } catch (e) {
@@ -177,7 +211,9 @@ export function ShopCartSheet({
     view === 'done'
       ? '내 주문에 저장했어요'
       : view === 'form'
-        ? '연락처와 현장 정보를 남겨 주세요'
+        ? direct
+          ? '바로구매 · 연락처와 현장 정보를 남겨 주세요'
+          : '연락처와 현장 정보를 남겨 주세요'
         : lineCount > 0
           ? `${count}개 · 참고가(예시) ${wonText(subtotal)}`
           : '담은 자재가 없어요';
@@ -187,7 +223,7 @@ export function ShopCartSheet({
       <PrimaryButton label="주문/견적 요청하기" icon="document-text-outline" onPress={goForm} />
     ) : view === 'form' ? (
       <PrimaryButton
-        label={submitting ? '보내는 중…' : '주문/견적 요청 보내기'}
+        label={submitting ? '보내는 중…' : '주문·견적 요청 접수'}
         disabled={submitting}
         onPress={() => void submit()}
       />
@@ -299,13 +335,14 @@ export function ShopCartSheet({
       ) : view === 'form' ? (
         <>
           <GhostButton
-            label="장바구니로 돌아가기"
-            icon="chevron-back"
+            label={direct ? '닫기' : '장바구니로 돌아가기'}
+            icon={direct ? 'close' : 'chevron-back'}
             small
             onPress={() => {
               setErrors({});
               setFormError('');
-              setView('cart');
+              if (direct) onClose();
+              else setView('cart');
             }}
             style={styles.backBtn}
           />
@@ -328,6 +365,84 @@ export function ShopCartSheet({
               <Text style={styles.sumLabel}>참고가 합계 (예시)</Text>
               <Text style={styles.sumValue}>{wonText(subtotal)}</Text>
             </View>
+          </View>
+
+          {/* 결제 방법 — 지금은 계좌이체(무통장 입금)만 고를 수 있고 카드·간편결제는 준비 중 */}
+          <View style={styles.payBox} testID="shop-pay-methods">
+            <Text style={styles.payBoxLabel}>결제 방법</Text>
+
+            <PressableScale
+              onPress={() => setPayMethod('bank_transfer')}
+              haptic="selection"
+              pressedScale={0.985}
+              style={[styles.payOpt, payOn && styles.payOptOn]}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: payOn, checked: payOn }}
+              aria-checked={payOn}
+              accessibilityLabel="계좌이체 (무통장 입금)">
+              <View style={[styles.radio, payOn && styles.radioOn]}>
+                {payOn ? <View style={styles.radioDot} /> : null}
+              </View>
+              <View style={styles.spacer}>
+                <Text style={styles.payOptTitle}>계좌이체 (무통장 입금)</Text>
+                <Text style={styles.payOptSub}>{bankReady ? bankText : SHOP_BANK_PENDING_TEXT}</Text>
+              </View>
+              {payOn ? (
+                <View style={styles.payCheck}>
+                  <Ionicons name="checkmark" size={14} color={colors.onLime} />
+                </View>
+              ) : null}
+            </PressableScale>
+
+            <View
+              style={[styles.payOpt, styles.payOptOff]}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: false, checked: false, disabled: true }}
+              aria-checked={false}
+              aria-disabled
+              accessibilityLabel="카드·간편결제, 준비 중 (PG 연동 후 오픈)">
+              <View style={styles.radioOff} />
+              <View style={styles.spacer}>
+                <Text style={styles.payOptOffTitle}>카드·간편결제</Text>
+                <View style={styles.soonBadge}>
+                  <Text style={styles.soonBadgeText}>준비 중 (PG 연동 후 오픈)</Text>
+                </View>
+              </View>
+            </View>
+
+            {payOn ? (
+              <View style={styles.depoField}>
+                <View style={styles.fieldHead}>
+                  <Text style={styles.fieldLabel}>입금자명</Text>
+                  <Text style={styles.fieldOpt}>선택</Text>
+                </View>
+                <TextInput
+                  value={depositor}
+                  onChangeText={setDepositor}
+                  placeholder="다른 분이 입금하시면 그분 성함"
+                  placeholderTextColor={colors.ink4}
+                  style={styles.input}
+                  maxLength={20}
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  textContentType="name"
+                  accessibilityLabel="입금자명 선택"
+                />
+                <Text style={styles.fieldHint}>비워 두면 주문자 이름과 동일하게 접수돼요.</Text>
+                <Text style={styles.bankHint}>
+                  {bankReady ? `입금 계좌 · ${bankText}` : SHOP_BANK_EMPTY_TEXT}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.payFoot}>
+            <Ionicons name="information-circle-outline" size={16} color={colors.ink3} />
+            <Text style={styles.payFootText}>
+              지금은 요청 접수만 받아요. 카드·간편결제는 통신판매업 변경신고·PG 연동 후 열려요.
+              {'\n'}
+              {paymentNote || SHOP_PAYMENT_NOTE}
+            </Text>
           </View>
 
           <Field
@@ -392,14 +507,6 @@ export function ShopCartSheet({
             multiline
           />
 
-          <View style={styles.payNote}>
-            <Ionicons name="card-outline" size={17} color={colors.limeInk} />
-            <View style={styles.spacer}>
-              <Text style={styles.payTitle}>온라인 결제 준비 중 · 확정 견적 별도 안내</Text>
-              <Text style={styles.payText}>{paymentNote || SHOP_PAYMENT_NOTE}</Text>
-            </View>
-          </View>
-
           {formError ? (
             <View style={styles.errBox}>
               <Text style={styles.errText}>{formError}</Text>
@@ -426,20 +533,37 @@ export function ShopCartSheet({
                 <Text style={styles.noDate}>{shopOrderDateText(lastOrder.createdAt)} 접수</Text>
               </View>
 
-              <View style={styles.sumBox}>
-                <View style={styles.sumRow}>
-                  <Text style={styles.sumLabel}>참고가 합계 (예시)</Text>
-                  <Text style={styles.sumValue}>{wonText(lastOrder.subtotalKrw)}</Text>
-                </View>
-                <Text style={styles.sumSub}>
-                  상품 {lastOrder.lineCount}종 · 수량 {lastOrder.itemCount}개
-                </Text>
-                {lastOrder.items.slice(0, 4).map((it, i) => (
-                  <Text key={`${it.name}-${i}`} style={styles.sumItem} numberOfLines={1}>
-                    {it.name} × {it.qty}
+                <View style={styles.sumBox}>
+                  <View style={styles.sumRow}>
+                    <Text style={styles.sumLabel}>참고가 합계 (예시)</Text>
+                    <Text style={styles.sumValue}>{wonText(lastOrder.subtotalKrw)}</Text>
+                  </View>
+                  <Text style={styles.sumSub}>
+                    상품 {lastOrder.lineCount}종 · 수량 {lastOrder.itemCount}개
                   </Text>
-                ))}
-              </View>
+                  {lastOrder.items.slice(0, 4).map((it, i) => (
+                    <Text key={`${it.name}-${i}`} style={styles.sumItem} numberOfLines={1}>
+                      {it.name} × {it.qty}
+                    </Text>
+                  ))}
+                </View>
+
+                {lastPay?.method === 'bank_transfer' ? (
+                  <View style={styles.donePay} testID="shop-done-pay">
+                    <View style={styles.donePayRow}>
+                      <Text style={styles.donePayLabel}>결제 방법</Text>
+                      <Text style={styles.donePayValue}>계좌이체 (무통장 입금)</Text>
+                    </View>
+                    <View style={styles.donePayRow}>
+                      <Text style={styles.donePayLabel}>입금자명</Text>
+                      <Text style={styles.donePayValue}>{lastPay.depositor}</Text>
+                    </View>
+                    <Text style={styles.donePayPending}>입금 계좌 안내 대기 · 접수번호로 확인</Text>
+                    <Text style={styles.donePaySub}>
+                      {bankReady ? `입금 계좌 · ${bankText}` : SHOP_BANK_EMPTY_TEXT}
+                    </Text>
+                  </View>
+                ) : null}
 
               <Text style={styles.doneNote}>
                 내 주문에 저장했어요.{'\n'}확정 견적과 입금·배송 방법은 남겨 주신 연락처로 안내드려요.
@@ -599,19 +723,75 @@ const makeStyles = () =>
     inputErr: { borderColor: colors.danger },
     fieldError: { ...type.small, fontSize: 12.5, color: colors.danger, fontWeight: '600' },
 
-    payNote: {
-      flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: 9,
+    /* ── 결제 방법 (계좌이체 · 카드 준비 중) ── */
+    payBox: {
+      gap: 8,
       borderRadius: radius.lg,
-      backgroundColor: colors.inset,
+      backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.cardBorder2,
-      paddingHorizontal: 13,
+      padding: 12,
+    },
+    payBoxLabel: { ...type.chip, fontSize: 14, lineHeight: 19, color: colors.ink, fontWeight: '800' },
+    payOpt: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      borderRadius: radius.md,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.line2,
+      paddingHorizontal: 12,
       paddingVertical: 11,
     },
-    payTitle: { ...type.chip, fontSize: 13.5, lineHeight: 19, color: colors.ink, fontWeight: '800' },
-    payText: { ...type.small, fontSize: 12.5, lineHeight: 18, color: colors.ink3, marginTop: 2 },
+    payOptOn: { backgroundColor: colors.limeDim, borderColor: colors.limeLine },
+    payOptOff: { opacity: 0.78 },
+    payOptTitle: { ...type.chip, fontSize: 14.5, lineHeight: 19, color: colors.ink, fontWeight: '800' },
+    payOptSub: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.ink3, marginTop: 2 },
+    payOptOffTitle: { ...type.chip, fontSize: 14.5, lineHeight: 19, color: colors.ink3, fontWeight: '700' },
+    radio: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 2,
+      borderColor: colors.ink3,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    radioOn: { borderColor: colors.limeInk },
+    radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.limeInk },
+    radioOff: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      borderWidth: 2,
+      borderColor: colors.ink4,
+      opacity: 0.6,
+    },
+    payCheck: {
+      width: 22,
+      height: 22,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.lime,
+    },
+    soonBadge: {
+      alignSelf: 'flex-start',
+      marginTop: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface2,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+    },
+    soonBadgeText: { ...type.badge, fontSize: 11.5, lineHeight: 15, color: colors.ink3, fontWeight: '700' },
+    depoField: { gap: 6, marginTop: 2 },
+    fieldHint: { ...type.small, fontSize: 12, lineHeight: 17, color: colors.ink3 },
+    bankHint: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.limeInk, fontWeight: '700' },
+    payFoot: { flexDirection: 'row', alignItems: 'flex-start', gap: 7, paddingHorizontal: 2 },
+    payFootText: { ...type.small, flex: 1, fontSize: 12, lineHeight: 17, color: colors.ink3 },
     errBox: {
       borderRadius: radius.md,
       backgroundColor: colors.dangerDim,
@@ -657,6 +837,33 @@ const makeStyles = () =>
     statusDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.limeInk },
     statusText: { fontSize: 12, lineHeight: 16, fontWeight: '700', color: colors.ink },
     noDate: { ...type.small, color: colors.ink3 },
+    donePay: {
+      alignSelf: 'stretch',
+      gap: 4,
+      borderRadius: radius.lg,
+      backgroundColor: colors.inset,
+      borderWidth: 1,
+      borderColor: colors.cardBorder2,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    donePayRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
+    donePayLabel: { ...type.small, color: colors.ink3, fontWeight: '600' },
+    donePayValue: { ...type.chip, fontSize: 14, color: colors.ink, fontWeight: '800' },
+    donePayPending: {
+      ...type.chip,
+      fontSize: 13.5,
+      lineHeight: 19,
+      color: colors.limeInk,
+      fontWeight: '800',
+      marginTop: 4,
+    },
+    donePaySub: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.ink3 },
     doneNote: { ...type.sub, color: colors.ink3, textAlign: 'center', lineHeight: 19 },
     doneBtns: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
     doneBtn: { flex: 1 },

@@ -27,17 +27,24 @@ import {
   isShopPhone,
   parseShopCart,
   serializeShopCart,
+  shopOrderMemoWithPayment,
   shopOrderPayload,
+  shopPaymentMemoTag,
   shopPhoneDigits,
   validateShopOrderForm,
 } from '../src/domain/shopCart.ts';
 import {
   SHOP_ALL_CATEGORY,
+  SHOP_BANK_EMPTY_TEXT,
+  SHOP_BANK_INFO,
+  SHOP_BANK_PENDING_TEXT,
   SHOP_PAYMENT_NOTE,
   SHOP_PRICE_NOTICE,
   SHOP_WEB_BASE,
   filterShopProducts,
   parseShopCatalog,
+  shopBankInfoReady,
+  shopBankInfoText,
   shopCategoryByKey,
   shopImageUrl,
   shopUnitShort,
@@ -507,17 +514,32 @@ test('「내 주문 보기」 — 자재 편집샵 화면에서 신호를 남기
 
 test('상세 시트 · 장바구니/주문 시트 — 요구한 구성이 모두 있다', () => {
   const detail = read('src/components/ShopDetailSheet.tsx');
-  for (const s of ['BottomSheet', 'ShopPhoto', '참고가(예시)', '입고 예상', '수량 줄이기', '수량 늘리기', '장바구니 담기', 'p.sku', 'p.categoryLabel', 'p.details']) {
+  for (const s of ['BottomSheet', 'ShopPhoto', '참고가(예시)', '입고 예상', '수량 줄이기', '수량 늘리기', '장바구니 담기', '바로구매', 'onBuyNow', 'p.sku', 'p.categoryLabel', 'p.details']) {
     assert.ok(detail.includes(s), `ShopDetailSheet: ${s}`);
   }
+  // 하단 버튼 두 개 나란히 — 장바구니 담기(보조 유리 GhostButton) + 바로구매(라임 PrimaryButton)
+  assert.ok(detail.includes('<GhostButton'));
+  assert.ok(detail.includes('label="바로구매"'));
+  assert.ok(detail.includes('onPress={() => onBuyNow(p.sku, qty)}'));
+  assert.ok(detail.includes('onPress={() => onAdd(p.sku, qty)}'));
   const cart = read('src/components/ShopCartSheet.tsx');
   for (const s of [
     'BottomSheet',
     '주문/견적 요청하기',
-    '주문/견적 요청 보내기',
+    '주문·견적 요청 접수',
     '내 주문 보기',
     '계속 둘러보기',
-    '온라인 결제 준비 중 · 확정 견적 별도 안내',
+    '결제 방법',
+    '계좌이체 (무통장 입금)',
+    '카드·간편결제',
+    '준비 중 (PG 연동 후 오픈)',
+    '입금자명',
+    '비워 두면 주문자 이름과 동일하게 접수돼요.',
+    '입금 계좌 안내 대기 · 접수번호로 확인',
+    'shop-pay-methods',
+    'shop-done-pay',
+    'directLine',
+    '바로구매 · 연락처와 현장 정보를 남겨 주세요',
     'apiCreateShopOrder',
     'saveShopOrder',
     'clearShopCart',
@@ -537,7 +559,84 @@ test('상세 시트 · 장바구니/주문 시트 — 요구한 구성이 모두
   assert.ok(cart.includes("view === 'done'"));
   assert.ok(cart.includes('setShopCartQty'));
   assert.ok(cart.includes('removeShopCartItem'));
+  // 바로구매(단건)로 연 주문은 기존 장바구니를 비우지 않는다
+  assert.ok(cart.includes('if (!direct) clearShopCart();'));
+  assert.ok(cart.includes("setView(directLine ? 'form' : 'cart')"));
+  assert.ok(cart.includes("payMethod === 'bank_transfer'"));
   assert.ok(!cart.includes('expo-web-browser'));
+  // 가짜 계좌 금지 — 계좌이체는 요청 접수 후 안내, 카드·간편결제는 선택 불가
+  assert.ok(cart.includes('SHOP_BANK_INFO'));
+  assert.ok(cart.includes('SHOP_BANK_PENDING_TEXT'));
+  assert.ok(cart.includes('shopBankInfoReady'));
+});
+
+test('바로구매 — 상세에서 연 단건 주문은 기존 장바구니를 건드리지 않는다 (소스 검사)', () => {
+  const shop = read('src/app/shop.tsx');
+  assert.ok(shop.includes('const [directLine, setDirectLine] = useState<ShopCartLine | null>(null)'));
+  assert.ok(shop.includes('const buyNowFromDetail = (sku: string, qty: number) => {'));
+  assert.ok(shop.includes('setDirectLine({ sku, qty });'));
+  assert.ok(shop.includes('onBuyNow={buyNowFromDetail}'));
+  assert.ok(shop.includes('directLine={directLine}'));
+  // 장바구니 알약을 누르면 바로구매 단건 상태를 지운다
+  assert.ok(shop.includes('setDirectLine(null);'));
+  assert.ok(shop.includes('const openCart = () => {'));
+  assert.ok(shop.includes('onPress={openCart}'));
+});
+
+test('SHOP_BANK_INFO — 계좌는 비어 있다(가짜 계좌 금지) · 계좌주는 법인명 · 비면 정직한 안내', () => {
+  // 임의 계좌번호를 넣지 않는다 — 실제 계좌가 정해지기 전까지 비어 있어야 한다
+  assert.equal(SHOP_BANK_INFO.bankName, '');
+  assert.equal(SHOP_BANK_INFO.accountNumber, '');
+  assert.equal(SHOP_BANK_INFO.accountHolder, '주식회사 아무것도두려워말라');
+  assert.equal(shopBankInfoReady(SHOP_BANK_INFO), false);
+  assert.equal(shopBankInfoText(SHOP_BANK_INFO), SHOP_BANK_EMPTY_TEXT);
+  assert.equal(SHOP_BANK_EMPTY_TEXT, '주문 접수 후 입금 계좌를 안내해 드려요');
+  assert.equal(SHOP_BANK_PENDING_TEXT, '입금 계좌 준비 중 · 접수 시 안내');
+
+  // 계좌가 채워지면 그대로 보여 준다
+  const filled = { bankName: '○○은행', accountNumber: '000-000-000000', accountHolder: '주식회사 아무것도두려워말라' };
+  assert.equal(shopBankInfoReady(filled), true);
+  assert.equal(shopBankInfoText(filled), '○○은행 000-000-000000 (주식회사 아무것도두려워말라)');
+  // 은행명·계좌번호 중 하나만 있으면 아직 안내 전
+  assert.equal(shopBankInfoReady({ ...filled, accountNumber: '  ' }), false);
+  assert.equal(shopBankInfoReady(null), false);
+});
+
+test('shopPaymentMemoTag · shopOrderMemoWithPayment — 메모 끝에 [결제: 계좌이체 / 입금자: …] 를 붙인다', () => {
+  assert.equal(shopPaymentMemoTag({ method: 'bank_transfer', depositorName: '강경민' }), '[결제: 계좌이체 / 입금자: 강경민]');
+  // 입금자명이 비면 주문자 이름과 동일하게
+  assert.equal(shopPaymentMemoTag({ method: 'bank_transfer', depositorName: '  ', customerName: '강경민' }), '[결제: 계좌이체 / 입금자: 강경민]');
+  assert.equal(shopOrderMemoWithPayment('주방 손잡이 12개', { method: 'bank_transfer', depositorName: '', customerName: '강경민' }), '주방 손잡이 12개\n[결제: 계좌이체 / 입금자: 강경민]');
+  // 메모가 비어 있으면 표식만
+  assert.equal(shopOrderMemoWithPayment('', { method: 'bank_transfer', customerName: '강경민' }), '[결제: 계좌이체 / 입금자: 강경민]');
+  // 다른 분이 입금하는 경우
+  assert.equal(shopOrderMemoWithPayment('메모', { method: 'bank_transfer', depositorName: '김철수', customerName: '강경민' }), '메모\n[결제: 계좌이체 / 입금자: 김철수]');
+
+  // 긴 메모는 앞쪽 메모만 잘라 전체 500자 안에 맞추고 표식은 반드시 남긴다
+  const long = shopOrderMemoWithPayment('가'.repeat(600), { method: 'bank_transfer', depositorName: '강경민' });
+  assert.ok(long.length <= 500, `길이 ${long.length}`);
+  assert.ok(long.endsWith('\n[결제: 계좌이체 / 입금자: 강경민]'));
+  assert.equal(long.length, 500);
+});
+
+test('shopOrderPayload — 결제(계좌이체)를 주면 memo 에만 표식이 붙는다(새 필드 없음)', () => {
+  const form = {
+    customerName: '강경민',
+    phone: '010-9497-8540',
+    email: '',
+    companyName: '수공간',
+    siteAddress: '',
+    memo: '주방 하부장 손잡이 12개',
+  };
+  const payload = shopOrderPayload([{ sku: 'LM-HW-01', qty: 1 }], form, { method: 'bank_transfer', depositorName: '' });
+  assert.deepEqual(Object.keys(payload).sort(), ['companyName', 'customerName', 'email', 'items', 'memo', 'phone', 'siteAddress']);
+  assert.equal(payload.memo, '주방 하부장 손잡이 12개\n[결제: 계좌이체 / 입금자: 강경민]');
+  // 입금자명을 적으면 그 이름으로
+  const withDep = shopOrderPayload([{ sku: 'LM-HW-01', qty: 1 }], form, { method: 'bank_transfer', depositorName: '김철수' });
+  assert.ok(withDep.memo.endsWith('[결제: 계좌이체 / 입금자: 김철수]'));
+  // payment 를 주지 않으면 예전과 똑같다
+  const plain = shopOrderPayload([{ sku: 'LM-HW-01', qty: 1 }], form);
+  assert.equal(plain.memo, '주방 하부장 손잡이 12개');
 });
 
 test('대비 검사 목록에 새 자재 편집샵 화면이 들어 있다', () => {

@@ -4,7 +4,7 @@
  *  · GET /api/shop/products 응답을 앱 화면이 쓰는 모양으로 다듬는다(깨진 값은 조용히 버린다).
  *  · 상품 사진은 API 가 상대 경로(`/shop/img/...`)로 내려 주므로 https://laim.co.kr 기준 절대 주소로 바꾼다.
  *  · 검색 · 카테고리 필터는 웹 자재 편집샵(shop.js)과 같은 규칙 — 공백으로 나눈 검색어가 모두 들어 있어야 한다.
- *  · 가격은 모두 참고가(예시) · 실제 결제 없음.
+ *  · 가격은 모두 참고가(예시) · 카드 결제 없음 · 계좌이체(무통장 입금)는 요청 접수 후 계좌 안내.
  *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/shopCart.test.mjs`.
  */
 
@@ -18,6 +18,42 @@ export const SHOP_ALL_CATEGORY = 'all';
 export const SHOP_PRICE_NOTICE = '참고가(예시) 기준 · 확정 견적 별도 안내';
 export const SHOP_PAYMENT_NOTE =
   '아직 온라인 결제는 받지 않습니다. 요청을 주시면 확인 후 확정 견적과 입금·배송 방법을 안내드립니다.';
+
+/**
+ * 무통장 입금(계좌이체) 계좌 안내 — 2027-01-02 대표님 "pg는 아니고 계좌이체만이라도 넣고"
+ *
+ *  · 지금은 계좌가 정해지지 않아 bankName · accountNumber 가 비어 있다(임의·가짜 계좌 금지).
+ *    실제 계좌가 정해지면 이 두 값만 채우면 화면이 그대로 그 계좌를 보여 준다.
+ *  · 비어 있으면 화면은 "주문 접수 후 입금 계좌를 안내해 드려요" 로 정직하게 안내한다.
+ */
+export const SHOP_BANK_INFO = {
+  bankName: '',
+  accountNumber: '',
+  accountHolder: '주식회사 아무것도두려워말라',
+} as const;
+
+/** 계좌가 아직 비어 있을 때의 안내 문구 */
+export const SHOP_BANK_EMPTY_TEXT = '주문 접수 후 입금 계좌를 안내해 드려요';
+/** 계좌이체 항목 아래 한 줄 — 계좌가 비어 있으면 이렇게 정직하게 표시한다 */
+export const SHOP_BANK_PENDING_TEXT = '입금 계좌 준비 중 · 접수 시 안내';
+
+export interface ShopBankInfo {
+  bankName: string;
+  accountNumber: string;
+  accountHolder: string;
+}
+
+/** 계좌를 안내할 수 있는 상태인가 — 은행명·계좌번호가 모두 있어야 한다 */
+export function shopBankInfoReady(info: ShopBankInfo | null | undefined = SHOP_BANK_INFO): boolean {
+  return !!(info && String(info.bankName || '').trim() && String(info.accountNumber || '').trim());
+}
+
+/** 화면에 보여 줄 계좌 안내 — 비어 있으면 "주문 접수 후 입금 계좌를 안내해 드려요" */
+export function shopBankInfoText(info: ShopBankInfo | null | undefined = SHOP_BANK_INFO): string {
+  if (!info || !shopBankInfoReady(info)) return SHOP_BANK_EMPTY_TEXT;
+  const holder = String(info.accountHolder || '').trim();
+  return `${String(info.bankName).trim()} ${String(info.accountNumber).trim()}${holder ? ` (${holder})` : ''}`;
+}
 
 export interface ShopProductDetail {
   label: string;
