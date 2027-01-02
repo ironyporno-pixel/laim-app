@@ -444,6 +444,8 @@ const styles = StyleSheet.create({
   },
   terms: {
     marginTop: 13,
+    // 카드 안쪽 여백(22)보다 조금 넓게 — 약관 한 줄이 「…합니 / 다」처럼 한 글자만 다음 줄로 넘어가지 않게
+    marginHorizontal: -8,
     fontSize: 10.5,
     lineHeight: 16,
     letterSpacing: -0.1,
