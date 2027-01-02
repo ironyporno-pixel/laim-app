@@ -82,18 +82,18 @@ export function getShopCart(): ShopCartLine[] {
   return lines;
 }
 
-/** 담기 — 이미 있으면 수량을 더한다(최대 999) */
-export function addShopCartItem(sku: string, qty: number = 1) {
-  commit(cartAdd(lines, sku, qty));
+/** 담기 — 옵션까지 같으면 수량을 더한다(최대 999). 옵션이 다르면 별도 줄 */
+export function addShopCartItem(sku: string, qty: number = 1, options?: Record<string, string> | null) {
+  commit(cartAdd(lines, sku, qty, options));
 }
 
-/** 수량 바꾸기 — 1 미만이면 뺀다 */
-export function setShopCartQty(sku: string, qty: number) {
-  commit(cartSetQty(lines, sku, qty));
+/** 수량 바꾸기 — key 는 cartLineKey(줄). 1 미만이면 뺀다 */
+export function setShopCartQty(key: string, qty: number) {
+  commit(cartSetQty(lines, key, qty));
 }
 
-export function removeShopCartItem(sku: string) {
-  commit(cartRemove(lines, sku));
+export function removeShopCartItem(key: string) {
+  commit(cartRemove(lines, key));
 }
 
 /** 주문/견적 요청을 접수하면 장바구니를 비운다 */

@@ -6,7 +6,10 @@
  *    (이름 2~40자 · 연락처 숫자 9~11자리 0으로 시작 · 이메일 형식(선택) · 업체명 60 · 현장 주소 200 · 메모 500)
  *  · 가격은 모두 참고가(예시) · 카드 결제 없음 · 계좌이체(무통장 입금)는 요청 접수 후 계좌 안내.
  *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/shopCart.test.mjs`.
+ *  · 옵션(2027-01-02): 줄은 { sku, qty, options? } — 옵션이 다르면 같은 SKU 라도 별도 줄이다(cartLineKey).
  */
+
+import { shopOptionKey, shopUnitPrice, type ShopOptionGroup, type ShopProduct } from './shopCatalog.ts';
 
 /** 기기 안 장바구니 저장 키 (웹 쇼핑몰 localStorage 와 같은 이름이지만 서로 다른 저장소다) */
 export const SHOP_CART_KEY = 'laim:shop:cart:v1';
@@ -21,6 +24,28 @@ export const SHOP_MAX_LINES = 40;
 export interface ShopCartLine {
   sku: string;
   qty: number;
+  /** 고른 옵션 { 그룹id: 선택지id } — 없으면 기본 옵션 */
+  options?: Record<string, string>;
+}
+
+/** 망가진 옵션 값을 버리고 정렬된 { 그룹: 선택지 } 로 다듬는다 — 비어 있으면 undefined */
+export function normalizeShopLineOptions(v: unknown): Record<string, string> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  const src = v as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const k of Object.keys(src).sort()) {
+    const key = k.trim().slice(0, 40);
+    const val = typeof src[k] === 'string' ? (src[k] as string).trim().slice(0, 60) : '';
+    if (key && val) out[key] = val;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** 장바구니 한 줄의 저장 키 — 같은 SKU 라도 옵션이 다르면 다른 키(별도 줄)다 */
+export function cartLineKey(line: { sku: string; options?: Record<string, string> | null } | null | undefined): string {
+  const sku = normalizeSku(line?.sku);
+  if (!sku) return '';
+  return shopOptionKey(sku, normalizeShopLineOptions(line?.options));
 }
 
 /* ───────────── 장바구니 ───────────── */
@@ -62,12 +87,14 @@ export function parseShopCart(raw: string | null | undefined, knownSkus?: Iterab
     const qty = lineQty(o.qty);
     if (!sku || qty < 1) continue;
     if (known && !known.has(sku)) continue;
-    const at = index.get(sku);
+    const options = normalizeShopLineOptions(o.options);
+    const key = cartLineKey({ sku, options });
+    const at = index.get(key);
     if (at !== undefined) {
       out[at].qty = Math.min(SHOP_MAX_QTY, out[at].qty + qty);
     } else if (out.length < SHOP_MAX_LINES) {
-      index.set(sku, out.length);
-      out.push({ sku, qty });
+      index.set(key, out.length);
+      out.push(options ? { sku, qty, options } : { sku, qty });
     }
   }
   return out;
@@ -78,38 +105,47 @@ export function serializeShopCart(lines: ShopCartLine[]): string {
   for (const l of (lines || []).slice(0, SHOP_MAX_LINES)) {
     const sku = normalizeSku(l?.sku);
     const qty = lineQty(l?.qty);
-    if (sku && qty > 0) out.push({ sku, qty });
+    if (!sku || qty <= 0) continue;
+    const options = normalizeShopLineOptions(l?.options);
+    out.push(options ? { sku, qty, options } : { sku, qty });
   }
   return JSON.stringify(out);
 }
 
-/** 담기 — 이미 있으면 수량을 더한다(최대 999). 수량이 1 미만이거나 빈 sku 면 그대로 */
-export function cartAdd(lines: ShopCartLine[], sku: string, qty: number = 1): ShopCartLine[] {
+/** 담기 — 옵션까지 같은 줄이 있으면 수량을 더한다(최대 999). 옵션이 다르면 새 줄 */
+export function cartAdd(lines: ShopCartLine[], sku: string, qty: number = 1, options?: Record<string, string> | null): ShopCartLine[] {
   const cur = lines || [];
-  const key = normalizeSku(sku);
+  const skuKey = normalizeSku(sku);
   const add = lineQty(qty);
-  if (!key || add < 1) return cur;
-  const at = cur.findIndex((l) => l.sku === key);
+  if (!skuKey || add < 1) return cur;
+  const opts = normalizeShopLineOptions(options);
+  const key = cartLineKey({ sku: skuKey, options: opts });
+  const at = cur.findIndex((l) => cartLineKey(l) === key);
   if (at >= 0) {
     return cur.map((l, i) => (i === at ? { ...l, qty: Math.min(SHOP_MAX_QTY, l.qty + add) } : l));
   }
   if (cur.length >= SHOP_MAX_LINES) return cur;
-  return [...cur, { sku: key, qty: add }];
+  return [...cur, opts ? { sku: skuKey, qty: add, options: opts } : { sku: skuKey, qty: add }];
 }
 
-/** 수량 바꾸기 — 1 미만이면 장바구니에서 뺀다(최대 999) */
-export function cartSetQty(lines: ShopCartLine[], sku: string, qty: number): ShopCartLine[] {
+/** 수량 바꾸기 — key 는 cartLineKey(줄) 또는 옵션 없는 줄의 SKU. 1 미만이면 장바구니에서 뺀다(최대 999) */
+export function cartSetQty(lines: ShopCartLine[], key: string, qty: number): ShopCartLine[] {
   const cur = lines || [];
-  const key = normalizeSku(sku);
-  if (!key) return cur;
+  const k = String(key ?? '').trim();
+  if (!k) return cur;
+  const ku = normalizeSku(k);
+  const match = (l: ShopCartLine) => cartLineKey(l) === k || cartLineKey(l) === ku;
+  if (!cur.some(match)) return cur;
   const n = lineQty(qty);
-  if (n < 1) return cur.filter((l) => l.sku !== key);
-  return cur.map((l) => (l.sku === key ? { ...l, qty: n } : l));
+  if (n < 1) return cur.filter((l) => !match(l));
+  return cur.map((l) => (match(l) ? { ...l, qty: n } : l));
 }
 
-export function cartRemove(lines: ShopCartLine[], sku: string): ShopCartLine[] {
-  const key = normalizeSku(sku);
-  return (lines || []).filter((l) => l.sku !== key);
+export function cartRemove(lines: ShopCartLine[], key: string): ShopCartLine[] {
+  const k = String(key ?? '').trim();
+  if (!k) return lines || [];
+  const ku = normalizeSku(k);
+  return (lines || []).filter((l) => !(cartLineKey(l) === k || cartLineKey(l) === ku));
 }
 
 export function cartClear(): ShopCartLine[] {
@@ -129,13 +165,14 @@ export function cartLineCount(lines: ShopCartLine[] | null | undefined): number 
 /** 참고가 합계 — 카탈로그 단가 × 수량 (모르는 sku 는 0으로 센다 · 서버가 최종 합계를 다시 계산한다) */
 export function cartSubtotal(
   lines: ShopCartLine[] | null | undefined,
-  bySku: Record<string, { refPriceKrw: number } | undefined> | null | undefined,
+  bySku: Record<string, { refPriceKrw: number; options?: ShopOptionGroup[] } | undefined> | null | undefined,
 ): number {
   return (lines || []).reduce((s, l) => {
     const p = bySku ? bySku[l.sku] : undefined;
     if (!p) return s;
-    const price = Math.max(0, Number(p.refPriceKrw) || 0);
-    return s + price * Math.max(0, Math.floor(Number(l.qty) || 0));
+    // 옵션 추가금까지 더한 단가 — 서버가 최종 합계를 다시 계산한다
+    const unit = shopUnitPrice(p as ShopProduct, l.options);
+    return s + unit * Math.max(0, Math.floor(Number(l.qty) || 0));
   }, 0);
 }
 
@@ -321,7 +358,7 @@ export function shopOrderMemoWithPayment(
 }
 
 export interface ShopOrderPayload {
-  items: { sku: string; qty: number }[];
+  items: { sku: string; qty: number; options?: Record<string, string> }[];
   customerName: string;
   phone: string;
   email: string;
@@ -345,7 +382,11 @@ export function shopOrderPayload(
   return {
     items: (lines || [])
       .filter((l) => l && l.sku && Number(l.qty) >= 1)
-      .map((l) => ({ sku: l.sku, qty: Math.min(SHOP_MAX_QTY, Math.floor(Number(l.qty))) })),
+      .map((l) => {
+        const qty = Math.min(SHOP_MAX_QTY, Math.floor(Number(l.qty)));
+        const options = normalizeShopLineOptions(l.options);
+        return options ? { sku: l.sku, qty, options } : { sku: l.sku, qty };
+      }),
     customerName,
     phone: shopPhoneDigits(form.phone),
     email: clean(form.email, SHOP_FORM_LIMITS.emailMax),

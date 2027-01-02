@@ -407,7 +407,7 @@ export function apiGetShopProducts(): Promise<ShopProductsResponse> {
 
 /** POST /api/shop/orders 본문 — 가격·합계는 보내지 않는다(서버가 카탈로그 단가로 다시 계산) */
 export interface ShopOrderSubmitBody {
-  items: { sku: string; qty: number }[];
+  items: { sku: string; qty: number; options?: Record<string, string> }[];
   customerName: string;
   phone: string;
   email: string;

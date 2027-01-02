@@ -15,6 +15,7 @@ import {
   cartCount,
   cartLineCount,
   cartLimitError,
+  cartLineKey,
   cartSubtotal,
   shopOrderPayload,
   validateShopOrderForm,
@@ -30,6 +31,8 @@ import {
   SHOP_PAYMENT_NOTE,
   shopBankInfoReady,
   shopBankInfoText,
+  shopOptionText,
+  shopUnitPrice,
   shopUnitShort,
   type ShopProduct,
   type ShopCatalog,
@@ -119,14 +122,14 @@ export function ShopCartSheet({
   const direct = !!directLine;
   /** 이번 주문의 품목 — 바로구매면 누른 한 품목만, 장바구니면 담아 둔 전체 */
   const orderLines = useMemo<ShopCartLine[]>(
-    () => (directLine ? [{ sku: directLine.sku, qty: directLine.qty }] : lines),
+    () => (directLine ? [directLine] : lines),
     [directLine, lines],
   );
   const count = cartCount(orderLines);
   const lineCount = cartLineCount(orderLines);
   const subtotal = cartSubtotal(orderLines, bySku);
   const details = useMemo(
-    () => orderLines.map((line) => ({ line, product: bySku[line.sku] ?? null })),
+    () => orderLines.map((line) => ({ line, key: cartLineKey(line), product: bySku[line.sku] ?? null })),
     [orderLines, bySku],
   );
   // 지금은 계좌이체(무통장 입금)만 고를 수 있다 — 카드·간편결제는 PG 연동 후
@@ -215,7 +218,7 @@ export function ShopCartSheet({
           ? '바로구매 · 연락처와 현장 정보를 남겨 주세요'
           : '연락처와 현장 정보를 남겨 주세요'
         : lineCount > 0
-          ? `${count}개 · 참고가(예시) ${wonText(subtotal)}`
+          ? `수량 ${count}개 · 합계 ${wonText(subtotal)}`
           : '담은 자재가 없어요';
 
   const footer =
@@ -255,12 +258,15 @@ export function ShopCartSheet({
           </View>
         ) : (
           <>
-            {details.map(({ line, product }) => (
-              <View key={line.sku} style={styles.item}>
+            {details.map(({ line, key, product }) => {
+              const optText = product ? shopOptionText(product, line.options) : '';
+              const unitPrice = product ? shopUnitPrice(product, line.options) : 0;
+              return (
+              <View key={key} style={styles.item}>
                 <ShopPhoto
                   path={product?.image ?? ''}
                   style={styles.thumb}
-                  recyclingKey={`shop-cart-${line.sku}`}
+                  recyclingKey={`shop-cart-${key}`}
                 />
                 <View style={styles.itemBody}>
                   <Text style={styles.itemBrand} numberOfLines={1}>
@@ -269,15 +275,20 @@ export function ShopCartSheet({
                   <Text style={styles.itemName} numberOfLines={2}>
                     {product?.name || line.sku}
                   </Text>
+                  {optText ? (
+                    <Text style={styles.itemOpts} numberOfLines={2}>
+                      {optText}
+                    </Text>
+                  ) : null}
                   <Text style={styles.itemUnit} numberOfLines={1}>
                     {product
-                      ? `${wonText(product.refPriceKrw)} / ${shopUnitShort(product.unit) || product.unit}`
+                      ? `${wonText(unitPrice)} / ${shopUnitShort(product.unit) || product.unit}`
                       : '지금 취급하지 않는 품목이에요'}
                   </Text>
                   <View style={styles.itemFoot}>
                     <View style={styles.stepSmall}>
                       <PressableScale
-                        onPress={() => setShopCartQty(line.sku, line.qty - 1)}
+                        onPress={() => setShopCartQty(key, line.qty - 1)}
                         haptic="light"
                         pressedScale={0.9}
                         style={styles.stepSmallBtn}
@@ -287,7 +298,7 @@ export function ShopCartSheet({
                       </PressableScale>
                       <Text style={styles.stepSmallQty}>{line.qty}</Text>
                       <PressableScale
-                        onPress={() => setShopCartQty(line.sku, line.qty + 1)}
+                        onPress={() => setShopCartQty(key, line.qty + 1)}
                         disabled={line.qty >= SHOP_MAX_QTY}
                         haptic="light"
                         pressedScale={0.9}
@@ -300,11 +311,11 @@ export function ShopCartSheet({
                     <View style={styles.spacer} />
                     {product ? (
                       <Text style={styles.itemSum} numberOfLines={1}>
-                        {wonText(product.refPriceKrw * line.qty)}
+                        {wonText(unitPrice * line.qty)}
                       </Text>
                     ) : null}
                     <PressableScale
-                      onPress={() => removeShopCartItem(line.sku)}
+                      onPress={() => removeShopCartItem(key)}
                       haptic="light"
                       pressedScale={0.9}
                       style={styles.removeBtn}
@@ -315,11 +326,12 @@ export function ShopCartSheet({
                   </View>
                 </View>
               </View>
-            ))}
+              );
+            })}
 
             <View style={styles.sumBox}>
               <View style={styles.sumRow}>
-                <Text style={styles.sumLabel}>참고가 합계 (예시)</Text>
+                <Text style={styles.sumLabel}>합계</Text>
                 <Text style={styles.sumValue}>{wonText(subtotal)}</Text>
               </View>
               <Text style={styles.sumSub}>
@@ -328,7 +340,7 @@ export function ShopCartSheet({
               <Text style={styles.sumNote}>온라인 결제 준비 중 · 확정 견적 별도 안내</Text>
             </View>
             <Text style={styles.footNote}>
-              모든 가격은 참고가(예시)예요. 요청을 남기면 확인 후 확정 견적과 입금·배송 방법을 안내드려요.
+              요청을 남기면 확인 후 확정 견적과 입금·배송 방법을 안내드려요.
             </Text>
           </>
         )
@@ -354,15 +366,19 @@ export function ShopCartSheet({
                 {lineCount}종 · 수량 {count}개
               </Text>
             </View>
-            {details.slice(0, 3).map(({ line, product }) => (
-              <Text key={line.sku} style={styles.sumItem} numberOfLines={1}>
-                {product ? `${product.name} × ${line.qty}` : `${line.sku} × ${line.qty}`}
-              </Text>
-            ))}
+            {details.slice(0, 3).map(({ line, key, product }) => {
+              const opt = product ? shopOptionText(product, line.options) : '';
+              return (
+                <Text key={key} style={styles.sumItem} numberOfLines={2}>
+                  {product ? `${product.name} × ${line.qty}` : `${line.sku} × ${line.qty}`}
+                  {opt ? `\n${opt}` : ''}
+                </Text>
+              );
+            })}
             {details.length > 3 ? <Text style={styles.sumItem}>외 {details.length - 3}종</Text> : null}
             <View style={styles.sumDivider} />
             <View style={styles.sumRow}>
-              <Text style={styles.sumLabel}>참고가 합계 (예시)</Text>
+              <Text style={styles.sumLabel}>합계</Text>
               <Text style={styles.sumValue}>{wonText(subtotal)}</Text>
             </View>
           </View>
@@ -535,15 +551,16 @@ export function ShopCartSheet({
 
                 <View style={styles.sumBox}>
                   <View style={styles.sumRow}>
-                    <Text style={styles.sumLabel}>참고가 합계 (예시)</Text>
+                    <Text style={styles.sumLabel}>합계</Text>
                     <Text style={styles.sumValue}>{wonText(lastOrder.subtotalKrw)}</Text>
                   </View>
                   <Text style={styles.sumSub}>
                     상품 {lastOrder.lineCount}종 · 수량 {lastOrder.itemCount}개
                   </Text>
                   {lastOrder.items.slice(0, 4).map((it, i) => (
-                    <Text key={`${it.name}-${i}`} style={styles.sumItem} numberOfLines={1}>
+                    <Text key={`${it.name}-${i}`} style={styles.sumItem} numberOfLines={2}>
                       {it.name} × {it.qty}
+                      {it.optionsText ? `\n${it.optionsText}` : ''}
                     </Text>
                   ))}
                 </View>
@@ -657,6 +674,7 @@ const makeStyles = () =>
     itemBody: { flex: 1, minWidth: 0, gap: 2 },
     itemBrand: { ...type.badge, fontSize: 11.5, fontWeight: '800', letterSpacing: 0.3, color: colors.limeInk },
     itemName: { ...type.chip, fontSize: 14.5, lineHeight: 19, color: colors.ink, fontWeight: '700' },
+    itemOpts: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.ink2, fontWeight: '700' },
     itemUnit: { ...type.small, fontSize: 12, color: colors.ink3 },
     itemFoot: { marginTop: 4, flexDirection: 'row', alignItems: 'center', gap: 8 },
     stepSmall: {
@@ -678,7 +696,7 @@ const makeStyles = () =>
       fontWeight: '800',
       color: colors.ink,
     },
-    itemSum: { ...type.chip, fontSize: 14.5, fontWeight: '800', color: colors.ink },
+    itemSum: { ...type.chip, fontSize: 15.5, fontWeight: '900', letterSpacing: -0.2, color: colors.ink },
     removeBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
 
     sumBox: {
@@ -694,9 +712,9 @@ const makeStyles = () =>
     sumRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 },
     sumLabel: { ...type.sub, fontSize: 13, color: colors.ink2, fontWeight: '600' },
     sumCount: { ...type.sub, fontSize: 13, color: colors.ink2, fontWeight: '700' },
-    sumValue: { fontSize: 19, lineHeight: 25, fontWeight: '800', letterSpacing: -0.3, color: colors.ink },
+    sumValue: { fontSize: 22, lineHeight: 28, fontWeight: '900', letterSpacing: -0.4, color: colors.ink },
     sumSub: { ...type.small, color: colors.ink3 },
-    sumItem: { ...type.small, fontSize: 12.5, lineHeight: 18, color: colors.ink3 },
+    sumItem: { ...type.small, fontSize: 12.5, lineHeight: 17, color: colors.ink3 },
     sumDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line2, marginVertical: 5 },
     sumNote: { ...type.small, fontSize: 12, fontWeight: '700', color: colors.limeInk, marginTop: 2 },
     footNote: { ...type.small, color: colors.ink3, lineHeight: 17, textAlign: 'center', marginTop: 2 },

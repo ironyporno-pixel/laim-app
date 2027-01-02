@@ -60,6 +60,19 @@ export interface ShopProductDetail {
   value: string;
 }
 
+/** 선택지 — 추가금 priceDeltaKrw (0 또는 +금액). 첫 선택지가 기본값(추가금 0). */
+export interface ShopOptionChoice {
+  id: string;
+  label: string;
+  priceDeltaKrw: number;
+}
+
+export interface ShopOptionGroup {
+  id: string;
+  label: string;
+  choices: ShopOptionChoice[];
+}
+
 export interface ShopProduct {
   sku: string;
   category: string;
@@ -76,6 +89,8 @@ export interface ShopProduct {
   isSamplePrice: boolean;
   description: string;
   details: ShopProductDetail[];
+  /** 선택 그룹(마감·색상·규격…) — 옵션이 없는 상품은 빈 배열 (2027-01-02) */
+  options: ShopOptionGroup[];
 }
 
 export interface ShopCategory {
@@ -130,6 +145,30 @@ function parseDetail(raw: unknown): ShopProductDetail | null {
   return { label, value };
 }
 
+function parseOptionGroup(raw: unknown): ShopOptionGroup | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const o = raw as Record<string, unknown>;
+  const id = text(o.id, 40);
+  const label = text(o.label, 40);
+  if (!id || !label) return null;
+  const rawChoices = Array.isArray(o.choices) ? (o.choices as unknown[]) : [];
+  const choices: ShopOptionChoice[] = [];
+  const seenC = new Set<string>();
+  for (const c of rawChoices) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) continue;
+    const co = c as Record<string, unknown>;
+    const cid = text(co.id, 60);
+    const clabel = text(co.label, 60);
+    if (!cid || !clabel || seenC.has(cid)) continue;
+    seenC.add(cid);
+    const delta = Number(co.priceDeltaKrw);
+    choices.push({ id: cid, label: clabel, priceDeltaKrw: Number.isFinite(delta) && delta > 0 ? Math.round(delta) : 0 });
+    if (choices.length >= 20) break;
+  }
+  if (choices.length === 0) return null;
+  return { id, label, choices };
+}
+
 function parseProduct(raw: unknown): ShopProduct | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
@@ -137,6 +176,16 @@ function parseProduct(raw: unknown): ShopProduct | null {
   const name = text(o.name, 160);
   if (!sku || !name) return null;
   const detailsRaw = Array.isArray(o.details) ? (o.details as unknown[]) : [];
+  const optionsRaw = Array.isArray(o.options) ? (o.options as unknown[]) : [];
+  const options: ShopOptionGroup[] = [];
+  const seenG = new Set<string>();
+  for (const g of optionsRaw) {
+    const grp = parseOptionGroup(g);
+    if (!grp || seenG.has(grp.id)) continue;
+    seenG.add(grp.id);
+    options.push(grp);
+    if (options.length >= 10) break;
+  }
   const category = text(o.category, 40);
   return {
     sku,
@@ -152,6 +201,7 @@ function parseProduct(raw: unknown): ShopProduct | null {
     isSamplePrice: o.isSamplePrice !== false,
     description: text(o.description, 600),
     details: detailsRaw.map(parseDetail).filter((d): d is ShopProductDetail => d !== null),
+    options,
   };
 }
 
@@ -237,4 +287,73 @@ export function filterShopProducts(
 export function shopCategoryByKey(catalog: ShopCatalog | null | undefined, key: string): ShopCategory | null {
   if (!catalog) return null;
   return catalog.categories.find((c) => c.key === key) ?? null;
+}
+
+
+/* ───────────── 옵션 선택 · 추가금 (2027-01-02) ───────────── */
+
+/** 기본 옵션 — 모든 그룹의 첫 선택지 */
+export function shopDefaultOptions(product: ShopProduct | null | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const g of product?.options || []) {
+    if (g.choices.length > 0) out[g.id] = g.choices[0].id;
+  }
+  return out;
+}
+
+/** 고른 옵션을 상품의 그룹 기준으로 다듬는다 — 빠진 그룹은 기본값, 모르는 그룹·선택지는 버린다 */
+export function shopNormalizeOptions(
+  product: ShopProduct | null | undefined,
+  selection: Record<string, unknown> | null | undefined,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const g of product?.options || []) {
+    if (g.choices.length === 0) continue;
+    const raw = selection && typeof selection === 'object' ? selection[g.id] : undefined;
+    const found = typeof raw === 'string' ? g.choices.find((c) => c.id === raw) : undefined;
+    out[g.id] = (found ?? g.choices[0]).id;
+  }
+  return out;
+}
+
+/** 고른 선택지의 그룹 목록 — [{ groupId, groupLabel, choiceId, choiceLabel, priceDeltaKrw }] */
+export function shopSelectedOptions(
+  product: ShopProduct | null | undefined,
+  selection: Record<string, unknown> | null | undefined,
+) {
+  const sel = shopNormalizeOptions(product, selection);
+  const out: Array<{ groupId: string; groupLabel: string; choiceId: string; choiceLabel: string; priceDeltaKrw: number }> = [];
+  for (const g of product?.options || []) {
+    const c = g.choices.find((x) => x.id === sel[g.id]);
+    if (!c) continue;
+    out.push({ groupId: g.id, groupLabel: g.label, choiceId: c.id, choiceLabel: c.label, priceDeltaKrw: Math.max(0, c.priceDeltaKrw || 0) });
+  }
+  return out;
+}
+
+/** 옵션 추가금 합계 (단가에 더하는 금액) */
+export function shopOptionDelta(product: ShopProduct | null | undefined, selection: Record<string, unknown> | null | undefined): number {
+  return shopSelectedOptions(product, selection).reduce((s, o) => s + o.priceDeltaKrw, 0);
+}
+
+/** 옵션을 고른 단가 — 기본가 + 추가금 */
+export function shopUnitPrice(product: ShopProduct | null | undefined, selection?: Record<string, unknown> | null): number {
+  if (!product) return 0;
+  return Math.max(0, Number(product.refPriceKrw) || 0) + shopOptionDelta(product, selection);
+}
+
+/** '마감: 무광 블랙 (+2,000원) · 규격: 256mm' — 주문 줄·장바구니에 보이는 옵션 글자 (서버와 같은 규칙) */
+export function shopOptionText(product: ShopProduct | null | undefined, selection: Record<string, unknown> | null | undefined): string {
+  return shopSelectedOptions(product, selection)
+    .map((o) => `${o.groupLabel}: ${o.choiceLabel}${o.priceDeltaKrw > 0 ? ` (+${o.priceDeltaKrw.toLocaleString('ko-KR')}원)` : ''}`)
+    .join(' · ');
+}
+
+/** 옵션까지 같은지를 비교하는 키 — 서버 shopLineOptionKey 와 같은 규칙 (정렬된 그룹=선택지) */
+export function shopOptionKey(sku: string, selection: Record<string, string> | null | undefined): string {
+  const parts = Object.entries(selection || {})
+    .filter(([, v]) => typeof v === 'string' && v !== '')
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `${k}=${v}`);
+  return parts.length ? `${sku}#${parts.join('&')}` : sku;
 }

@@ -450,7 +450,10 @@ test('네이티브 라우트 /shop — 스택 등록 · 화면 · API 재사용 
   assert.ok(shop.includes('flexWrap: \'wrap\''));
   assert.ok(shop.includes('placeholder="브랜드 · 상품명 · 규격 검색"'));
   assert.ok(shop.includes('accessibilityState={{ selected: on }}'));
-  assert.ok(shop.includes('참고가(예시) · 견적 요청'));
+  assert.ok(shop.includes('자재를 고르고 견적을 요청하세요'));
+  // 2027-01-02 디자인 지시 — 화면에 참고가(예시) 단서 문구를 두지 않는다
+  assert.ok(!shop.includes('참고가(예시)'));
+  assert.ok(!shop.includes('cardPriceLabel'));
 });
 
 test('입구 — 오브 퀵 메뉴 · 마이 「내 주문」 모두 네이티브 router.push(\'/shop\')', () => {
@@ -514,14 +517,17 @@ test('「내 주문 보기」 — 자재 편집샵 화면에서 신호를 남기
 
 test('상세 시트 · 장바구니/주문 시트 — 요구한 구성이 모두 있다', () => {
   const detail = read('src/components/ShopDetailSheet.tsx');
-  for (const s of ['BottomSheet', 'ShopPhoto', '참고가(예시)', '입고 예상', '수량 줄이기', '수량 늘리기', '장바구니 담기', '바로구매', 'onBuyNow', 'p.sku', 'p.categoryLabel', 'p.details']) {
+  for (const s of ['BottomSheet', 'ShopPhoto', '입고 예상', '수량 줄이기', '수량 늘리기', '장바구니 담기', '바로구매', 'onBuyNow', 'p.sku', 'p.categoryLabel', 'p.details', 'optionGroups', 'shopDefaultOptions', 'shopOptionDelta', 'optChipOn', '✓ ']) {
     assert.ok(detail.includes(s), `ShopDetailSheet: ${s}`);
   }
   // 하단 버튼 두 개 나란히 — 장바구니 담기(보조 유리 GhostButton) + 바로구매(라임 PrimaryButton)
   assert.ok(detail.includes('<GhostButton'));
   assert.ok(detail.includes('label="바로구매"'));
-  assert.ok(detail.includes('onPress={() => onBuyNow(p.sku, qty)}'));
-  assert.ok(detail.includes('onPress={() => onAdd(p.sku, qty)}'));
+  assert.ok(detail.includes('onPress={() => onBuyNow(p.sku, qty, optionDelta > 0 || optionGroups.length > 0 ? selected : undefined)}'));
+  assert.ok(detail.includes('onPress={() => onAdd(p.sku, qty, optionDelta > 0 || optionGroups.length > 0 ? selected : undefined)}'));
+  // 참고가(예시) 단서 문구는 화면에서 뺐다 · 금액은 '원' 표기
+  assert.ok(!detail.includes('참고가(예시)'));
+  assert.ok(detail.includes('✓ '));
   const cart = read('src/components/ShopCartSheet.tsx');
   for (const s of [
     'BottomSheet',
@@ -573,8 +579,8 @@ test('상세 시트 · 장바구니/주문 시트 — 요구한 구성이 모두
 test('바로구매 — 상세에서 연 단건 주문은 기존 장바구니를 건드리지 않는다 (소스 검사)', () => {
   const shop = read('src/app/shop.tsx');
   assert.ok(shop.includes('const [directLine, setDirectLine] = useState<ShopCartLine | null>(null)'));
-  assert.ok(shop.includes('const buyNowFromDetail = (sku: string, qty: number) => {'));
-  assert.ok(shop.includes('setDirectLine({ sku, qty });'));
+  assert.ok(shop.includes('const buyNowFromDetail = (sku: string, qty: number, options?: Record<string, string>) => {'));
+  assert.ok(shop.includes('setDirectLine(options ? { sku, qty, options } : { sku, qty });'));
   assert.ok(shop.includes('onBuyNow={buyNowFromDetail}'));
   assert.ok(shop.includes('directLine={directLine}'));
   // 장바구니 알약을 누르면 바로구매 단건 상태를 지운다
@@ -649,4 +655,159 @@ test('대비 검사 목록에 새 자재 편집샵 화면이 들어 있다', () 
   ]) {
     assert.ok(script.includes(`'${f}'`), f);
   }
+});
+
+/* ───────────── 옵션 (2027-01-02) ───────────── */
+
+import {
+  shopDefaultOptions,
+  shopNormalizeOptions,
+  shopOptionDelta,
+  shopOptionKey,
+  shopOptionText,
+  shopSelectedOptions,
+  shopUnitPrice,
+} from '../src/domain/shopCatalog.ts';
+import { cartLineKey, normalizeShopLineOptions } from '../src/domain/shopCart.ts';
+import { shopOrderFromApi } from '../src/domain/shopOrders.ts';
+
+const hwOpts = [
+  { id: 'finish', label: '마감', choices: [
+    { id: 'steel', label: '브러시드 스테인리스', priceDeltaKrw: 0 },
+    { id: 'matte-black', label: '무광 블랙', priceDeltaKrw: 2000 },
+    { id: 'brass', label: '브러시드 브라스', priceDeltaKrw: 6000 },
+  ] },
+  { id: 'size', label: '규격', choices: [
+    { id: '192', label: '192mm (센터 160mm)', priceDeltaKrw: 0 },
+    { id: '256', label: '256mm (센터 224mm)', priceDeltaKrw: 4000 },
+  ] },
+];
+const hw = { sku: 'LM-HW-01', refPriceKrw: 24000, options: hwOpts };
+
+test('카탈로그 파서 — 옵션 그룹/선택지 파싱 · 망가진 값은 버림 · 옵션 없는 상품은 []', () => {
+  const cat = parseShopCatalog({
+    ok: true,
+    items: [
+      { sku: 'LM-HW-01', name: '손잡이', refPriceKrw: 24000, options: hwOpts },
+      { sku: 'LM-TL-01', name: '타일', refPriceKrw: 34000 },
+      { sku: 'LM-X-01', name: '이상한 옵션', refPriceKrw: 1000, options: [
+        { id: 'g1', label: '그룹', choices: [{ id: 'a', label: 'A', priceDeltaKrw: -500 }, { id: 'a', label: '중복', priceDeltaKrw: 9 }, { id: 'b', label: 'B', priceDeltaKrw: '3000' }, { id: 'c', label: '' }, null] },
+        { id: 'g2', label: '빈그룹', choices: [] },
+        { id: '', label: 'id 없음', choices: [{ id: 'x', label: 'X' }] },
+        'nope',
+      ] },
+    ],
+  });
+  const h = cat.bySku['LM-HW-01'];
+  assert.equal(h.options.length, 2);
+  assert.deepEqual(h.options[0].choices.map((c) => c.id), ['steel', 'matte-black', 'brass']);
+  assert.equal(h.options[1].choices[1].priceDeltaKrw, 4000);
+  assert.deepEqual(cat.bySku['LM-TL-01'].options, [], '옵션 없는 상품');
+  const x = cat.bySku['LM-X-01'];
+  assert.equal(x.options.length, 1);
+  assert.deepEqual(x.options[0].choices.map((c) => [c.id, c.priceDeltaKrw]), [['a', 0], ['b', 3000]], '음수는 0 · 중복 id 제거 · 빈 label 버림');
+  // 서버 응답에 모르는 새 필드가 와도 파서가 견딘다 (앱 OTA 없이 상품 추가 대비)
+  const cat2 = parseShopCatalog({ ok: true, items: [{ sku: 'LM-NEW-01', name: '신상품', refPriceKrw: 5000, tags: ['new'], stock: 3, options: [{ id: 'g', label: '컬러', extra: { a: 1 }, choices: [{ id: 'a', label: 'A', stock: 5 }] }] }] });
+  assert.equal(cat2.items.length, 1);
+  assert.equal(cat2.bySku['LM-NEW-01'].options[0].choices[0].priceDeltaKrw, 0);
+});
+
+test('옵션 기본값 · 정규화 · 단가 · 옵션 글자', () => {
+  assert.deepEqual(shopDefaultOptions(hw), { finish: 'steel', size: '192' });
+  assert.deepEqual(shopDefaultOptions({ refPriceKrw: 1, options: [] }), {});
+  assert.deepEqual(shopNormalizeOptions(hw, { finish: 'brass', bogus: 'x' }), { finish: 'brass', size: '192' });
+  assert.deepEqual(shopNormalizeOptions(hw, { finish: 'nope', size: '256' }), { finish: 'steel', size: '256' });
+  assert.equal(shopOptionDelta(hw, undefined), 0);
+  assert.equal(shopOptionDelta(hw, { finish: 'matte-black', size: '256' }), 6000);
+  assert.equal(shopOptionDelta(hw, { finish: 'matte-black', priceDeltaKrw: 999 }), 2000, '모르는 키·금액은 무시');
+  assert.equal(shopUnitPrice(hw), 24000);
+  assert.equal(shopUnitPrice(hw, { finish: 'brass', size: '256' }), 24000 + 6000 + 4000);
+  assert.equal(shopUnitPrice(null), 0);
+  assert.equal(shopSelectedOptions(hw, { finish: 'matte-black' }).length, 2);
+  assert.equal(shopOptionText(hw, { finish: 'matte-black', size: '256' }), '마감: 무광 블랙 (+2,000원) · 규격: 256mm (센터 224mm) (+4,000원)');
+  assert.equal(shopOptionText(hw, {}), '마감: 브러시드 스테인리스 · 규격: 192mm (센터 160mm)');
+  assert.equal(shopOptionText({ refPriceKrw: 1, options: [] }, {}), '');
+  assert.equal(shopOptionKey('LM-HW-01', { size: '192', finish: 'steel' }), 'LM-HW-01#finish=steel&size=192');
+  assert.notEqual(shopOptionKey('LM-HW-01', { finish: 'steel' }), shopOptionKey('LM-HW-01', { finish: 'brass' }));
+});
+
+test('장바구니 — 같은 SKU 라도 옵션이 다르면 별도 줄 · 같은 옵션은 수량 합침', () => {
+  const a = cartAdd([], 'LM-HW-01', 1, { finish: 'matte-black', size: '192' });
+  const b = cartAdd(a, 'lm-hw-01', 2, { size: '192', finish: 'matte-black' });
+  assert.equal(b.length, 1, '같은 옵션(순서 달라도)은 한 줄로 합침');
+  assert.equal(b[0].qty, 3);
+  const c = cartAdd(b, 'LM-HW-01', 1, { finish: 'steel', size: '192' });
+  assert.equal(c.length, 2, '옵션이 다르면 별도 줄');
+  // 화면은 카드·상세 모두 기본 옵션을 명시해 보낸다 — 같은 기본 옵션이면 한 줄로 합쳐진다
+  const d = cartAdd(c, 'LM-HW-01', 1, { finish: 'steel', size: '192' });
+  assert.equal(d.length, 2);
+  assert.equal(d[1].qty, 2);
+  const keyA = cartLineKey({ sku: 'LM-HW-01', options: { finish: 'matte-black', size: '192' } });
+  assert.equal(keyA, 'LM-HW-01#finish=matte-black&size=192');
+  const keyB = cartLineKey({ sku: 'LM-HW-01', options: { finish: 'steel', size: '192' } });
+  assert.notEqual(keyA, keyB);
+  // 수량 변경 · 삭제는 줄 키로
+  const q = cartSetQty(c, keyB, 4);
+  assert.equal(q.find((l) => cartLineKey(l) === keyB).qty, 4);
+  assert.equal(q.find((l) => cartLineKey(l) === keyA).qty, 3, '다른 옵션 줄은 그대로');
+  assert.equal(cartSetQty(c, keyB, 0).length, 1, '0이면 그 줄만 삭제');
+  assert.equal(cartRemove(c, keyA).length, 1);
+  assert.equal(cartLineKey(cartRemove(c, keyA)[0]), keyB);
+});
+
+test('장바구니 저장 — 옵션 포함해 저장·복원 · 같은 옵션 합침 · 모르는 값은 버림', () => {
+  const lines = [
+    { sku: 'LM-HW-01', qty: 1, options: { finish: 'matte-black', size: '192' } },
+    { sku: 'LM-HW-01', qty: 2, options: { finish: 'steel', size: '192' } },
+    { sku: 'LM-HW-01', qty: 4, options: { finish: 'matte-black', size: '192' } },
+    { sku: 'LM-TL-01', qty: 3 },
+  ];
+  const raw = serializeShopCart(lines);
+  const parsed = parseShopCart(raw);
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[0].qty, 5, '같은 옵션 줄 합침');
+  assert.deepEqual(parsed[0].options, { finish: 'matte-black', size: '192' });
+  assert.equal(parsed[2].options, undefined);
+  // 옛 장바구니(옵션 없음)도 그대로 읽는다
+  assert.deepEqual(parseShopCart('[{"sku":"LM-HW-01","qty":2}]'), [{ sku: 'LM-HW-01', qty: 2 }]);
+  // 망가진 옵션 값은 버린다
+  assert.equal(normalizeShopLineOptions({ finish: 5, size: '' }), undefined);
+  assert.equal(parseShopCart('[{"sku":"LM-HW-01","qty":1,"options":"bad"}]')[0].options, undefined);
+});
+
+test('cartSubtotal — 옵션 추가금까지 단가에 반영', () => {
+  const bySku = { 'LM-HW-01': hw, 'LM-TL-01': { refPriceKrw: 34000 } };
+  const lines = [
+    { sku: 'LM-HW-01', qty: 2, options: { finish: 'matte-black', size: '256' } }, // 30,000 × 2 = 60,000
+    { sku: 'LM-HW-01', qty: 1 }, // 24,000
+    { sku: 'LM-TL-01', qty: 3 }, // 102,000
+  ];
+  assert.equal(cartSubtotal(lines, bySku), 60000 + 24000 + 102000);
+});
+
+test('shopOrderPayload — 옵션을 {sku,qty,options} 로 보낸다 · 가격은 보내지 않는다', () => {
+  const form = { ...SHOP_ORDER_FORM_EMPTY, customerName: '강경민', phone: '010-9497-8540' };
+  const p = shopOrderPayload(
+    [
+      { sku: 'LM-HW-01', qty: 1, options: { finish: 'matte-black', size: '192' } },
+      { sku: 'LM-TL-01', qty: 2 },
+    ],
+    form,
+  );
+  assert.deepEqual(p.items, [
+    { sku: 'LM-HW-01', qty: 1, options: { finish: 'matte-black', size: '192' } },
+    { sku: 'LM-TL-01', qty: 2 },
+  ]);
+  assert.ok(!('subtotalKrw' in p) && !JSON.stringify(p).includes('price'));
+});
+
+test('내 주문 기록 — 항목에 옵션 글자(optionsText) 보존', () => {
+  const rec = shopOrderFromApi({
+    orderNo: 'LM-20270102-ABCD', createdAt: 1, status: 'requested', statusLabel: '접수됨',
+    subtotalKrw: 60000, itemCount: 2, lineCount: 1,
+    items: [{ brand: 'Häfele', name: '가구 손잡이', qty: 2, optionsText: '마감: 무광 블랙 (+2,000원)' }],
+  });
+  assert.equal(rec.items[0].optionsText, '마감: 무광 블랙 (+2,000원)');
+  const noOpt = shopOrderFromApi({ orderNo: 'LM-20270102-ABCD', items: [{ brand: 'A', name: 'B', qty: 1 }] });
+  assert.equal(noOpt.items[0].optionsText, undefined);
 });

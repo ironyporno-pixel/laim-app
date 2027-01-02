@@ -132,7 +132,7 @@ test('표시 문구 — 요약 · 금액 · 날짜 · 타일 부제', () => {
   const rec = shopOrderFromApi(sampleApiOrder);
   assert.equal(shopOrderSummaryText(rec), '가구 손잡이 — 아키텍처 바 풀 192 외 1종 · 수량 3개');
   assert.equal(shopOrderSummaryText({ ...rec, items: [], itemCount: 0 }), '주문/견적 요청');
-  assert.equal(wonText(69000), '₩69,000');
+  assert.equal(wonText(69000), '69,000원');
   assert.match(shopOrderDateText(1798819275574), /^\d{4}\.\d{2}\.\d{2} \d{2}:\d{2}$/);
   assert.equal(shopOrderDateText(0), '');
   assert.equal(shopOrderTileSub(0), '주문 · 견적 요청');

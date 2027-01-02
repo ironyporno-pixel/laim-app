@@ -27,6 +27,7 @@ import {
   filterShopProducts,
   parseShopCatalog,
   shopCategoryByKey,
+  shopDefaultOptions,
   type ShopCatalog,
   type ShopProduct,
 } from '@/domain/shopCatalog';
@@ -47,12 +48,12 @@ const CONTENT_MAX = 760;
  *    지금은 이 화면이 앱 안에서 바로 열린다(WebBrowser 없음) — 라우트는 `router.push('/shop')`.
  *  · 데이터는 웹과 같은 API 를 그대로 쓴다: GET /api/shop/products · POST /api/shop/orders · GET /api/shop/orders?orderNo=
  *    (새 네이티브 패키지 0개 · laim-web 수정 없음).
- *  · 화면 구성 — 상단 헤더(뒤로가기 · 「자재 편집샵」 · 참고가 부제 · 장바구니 유리 알약) ·
+ *  · 화면 구성 — 상단 헤더(뒤로가기 · 「자재 편집샵」 · 부제 · 장바구니 유리 알약) ·
  *    검색 입력칸 · 카테고리 알약 가로 스크롤 · 2열 상품 그리드(유리 카드) ·
  *    상품 상세 바텀 시트(ShopDetailSheet) · 장바구니/주문/접수 완료 바텀 시트(ShopCartSheet).
  *  · 장바구니는 기기 AsyncStorage(`laim:shop:cart:v1`, ShopCartStore)에 저장돼 앱을 껐다 켜도 유지되고,
  *    접수한 주문은 「내 주문」(`laim:shop:orders:v1`)에 즉시 저장된다.
- *  · 가격은 모두 참고가(예시) · 실제 결제 없음.
+ *  · 금액은 '12,000원' 표기 · 실제 결제 없음 · 화면에 단서 문구(참고가 등)를 두지 않는다.
  *  · 스킨(white-lime · black-lime · laser)에 실시간 반응한다 — useThemeVersion · useThemedStyles.
  */
 export default function ShopScreen() {
@@ -135,12 +136,13 @@ function ShopScreenBody() {
   const openDetail = (p: ShopProduct) => setDetail(p);
 
   const addFromCard = (p: ShopProduct) => {
-    addShopCartItem(p.sku, 1);
+    // 카드의 빠른 담기 — 기본 옵션으로 담는다 (옵션을 고르려면 상세에서)
+    addShopCartItem(p.sku, 1, p.options.length > 0 ? shopDefaultOptions(p) : undefined);
     notify('장바구니에 담았어요');
   };
 
-  const addFromDetail = (sku: string, qty: number) => {
-    addShopCartItem(sku, qty);
+  const addFromDetail = (sku: string, qty: number, options?: Record<string, string>) => {
+    addShopCartItem(sku, qty, options);
     setDetail(null);
     notify('장바구니에 담았어요');
   };
@@ -149,9 +151,9 @@ function ShopScreenBody() {
    * 바로구매 — 상세 시트를 붙고, 스테퍼에 고른 수량 그대로 그 상품 한 품목만의 주문/견적 요청 폼을 연다.
    * 장바구니(ShopCartStore)는 건드리지 않고, 접수해도 기존 장바구니를 비우지 않는다.
    */
-  const buyNowFromDetail = (sku: string, qty: number) => {
+  const buyNowFromDetail = (sku: string, qty: number, options?: Record<string, string>) => {
     setDetail(null);
-    setDirectLine({ sku, qty });
+    setDirectLine(options ? { sku, qty, options } : { sku, qty });
     setCartOpen(true);
   };
 
@@ -203,7 +205,7 @@ function ShopScreenBody() {
                   자재 편집샵
                 </Text>
                 <Text style={styles.titleSub} numberOfLines={1}>
-                  참고가(예시) · 견적 요청
+                  자재를 고르고 견적을 요청하세요
                 </Text>
               </View>
               <PressableScale
@@ -364,8 +366,7 @@ function ShopScreenBody() {
                 )}
 
                 <Text style={styles.footNote}>
-                  {notice}
-                  {'\n'}모든 가격은 참고가(예시)이며 실제 결제는 받지 않아요.
+                  요청을 남기면 확인 후 확정 견적과 입금·배송 방법을 안내드려요.
                 </Text>
               </>
             )}
@@ -397,7 +398,7 @@ function ShopScreenBody() {
   );
 }
 
-/** 2열 그리드 상품 카드 — 유리 카드 · 스튜디오 사진 · 브랜드 · 상품명 · 규격 · 참고가 · + 담기 */
+/** 2열 그리드 상품 카드 — 유리 카드 · 사진 · 브랜드 · 상품명 · 규격 · 금액 · + 담기 */
 function ProductCard({
   product,
   width,
@@ -418,7 +419,7 @@ function ProductCard({
         pressedScale={0.985}
         style={styles.cardTap}
         accessibilityRole="button"
-        accessibilityLabel={`${product.brand} ${product.name}, 참고가 ${wonText(product.refPriceKrw)}, 상세 보기`}>
+        accessibilityLabel={`${product.brand} ${product.name}, ${wonText(product.refPriceKrw)}, 상세 보기`}>
         <View style={styles.cardMedia}>
           <ShopPhoto path={product.image} style={styles.cardImg} recyclingKey={`shop-card-${product.sku}`} />
           <View style={styles.cardCat}>
@@ -441,7 +442,6 @@ function ProductCard({
       </PressableScale>
       <View style={styles.cardFoot}>
         <View style={styles.cardPriceBox}>
-          <Text style={styles.cardPriceLabel}>참고가</Text>
           <Text style={styles.cardPrice} numberOfLines={1}>
             {wonText(product.refPriceKrw)}
           </Text>
@@ -645,12 +645,11 @@ const makeStyles = () =>
       paddingBottom: 11,
     },
     cardPriceBox: { flex: 1, minWidth: 0 },
-    cardPriceLabel: { fontSize: 10.5, lineHeight: 13, fontWeight: '600', color: colors.ink4 },
     cardPrice: {
-      fontSize: 14.5,
-      lineHeight: 19,
-      fontWeight: '800',
-      letterSpacing: -0.2,
+      fontSize: 16.5,
+      lineHeight: 21,
+      fontWeight: '900',
+      letterSpacing: -0.3,
       color: colors.ink,
     },
     addBtn: {

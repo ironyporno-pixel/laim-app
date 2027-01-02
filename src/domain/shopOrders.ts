@@ -29,6 +29,8 @@ export interface ShopOrderItem {
   brand: string;
   name: string;
   qty: number;
+  /** 고른 옵션 글자 (예: '마감: 무광 블랙 (+2,000원) · 규격: 192mm') — 옵션 없으면 '' */
+  optionsText?: string;
 }
 
 export interface ShopOrderRecord {
@@ -70,7 +72,10 @@ export function shopOrderFromApi(raw: unknown): ShopOrderRecord | null {
   const rawItems = Array.isArray(o.items) ? (o.items as unknown[]) : [];
   const items: ShopOrderItem[] = rawItems.slice(0, 40).map((it) => {
     const i = it && typeof it === 'object' ? (it as Record<string, unknown>) : {};
-    return { brand: str(i.brand, 40), name: str(i.name, 120), qty: int(i.qty) };
+    const optionsText = str(i.optionsText, 200);
+    return optionsText
+      ? { brand: str(i.brand, 40), name: str(i.name, 120), qty: int(i.qty), optionsText }
+      : { brand: str(i.brand, 40), name: str(i.name, 120), qty: int(i.qty) };
   }).filter((i) => i.name.length > 0 && i.qty > 0);
   const itemCount = int(o.itemCount) || items.reduce((s, i) => s + i.qty, 0);
   return {
@@ -144,8 +149,9 @@ export function upsertShopOrder(list: ShopOrderRecord[], rec: ShopOrderRecord): 
   return [rec, ...rest].sort((a, b) => b.createdAt - a.createdAt).slice(0, SHOP_MAX_RECORDS);
 }
 
+/** 금액 표기 — '12,000원' (2027-01-02 대표님 지시: 자릿수 콤마 + 원, 화면마다 같은 표기) */
 export function wonText(n: number): string {
-  return '₩' + Math.round(Number(n) || 0).toLocaleString('ko-KR');
+  return Math.round(Number(n) || 0).toLocaleString('ko-KR') + '원';
 }
 
 /** '2027.01.02 00:45' (기기 현지 시간) */

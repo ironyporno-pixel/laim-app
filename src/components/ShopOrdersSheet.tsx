@@ -122,7 +122,7 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
             <Text style={styles.emptyBtnText}>자재 편집샵에서 담아 보기</Text>
           </PressableScale>
           <Text style={styles.note}>
-            앱에서 연 자재 편집샵에서 주문·견적 요청을 접수하면 이곳에 저장돼요.{'\n'}가격은 참고가(예시), 지금은 온라인 결제가 없습니다.
+            앱에서 연 자재 편집샵에서 주문·견적 요청을 접수하면 이곳에 저장돼요.{'\n'}지금은 온라인 결제가 없습니다.
           </Text>
         </View>
       ) : (
@@ -154,7 +154,7 @@ export function ShopOrdersSheet({ onOpenShop }: ShopOrdersSheetProps) {
             </PressableScale>
           ))}
           <Text style={styles.note}>
-            주문번호를 누르면 최신 접수 상태를 다시 확인해요.{'\n'}이 목록은 이 기기에만 저장되며, 가격은 참고가(예시)입니다.
+            주문번호를 누르면 최신 접수 상태를 다시 확인해요.{'\n'}이 목록은 이 기기에만 저장됩니다.
           </Text>
         </>
       )}
