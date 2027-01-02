@@ -12,7 +12,7 @@
  *  · 페이드 곡선은 `t^curve`(ease-in) — 위쪽은 아주 옅고 도크에 가까워질수록 빠르게 가라앉는다.
  *  · 도크 윗선 아래(도크 뒤 ~ 화면 맨 아래 홈 인디케이터)는 `peakAlpha`(55%) → `bottomAlpha`(100%)로 이어져
  *    화면 맨 끝(세이프 에어리어)에서는 스크롤 글씨가 완전히 가려진다.
- *  · 스크림 바탕색은 스킨 배경색 계열(`colors.dockScrim` — black-lime·laser `#050608`, white-lime `#F1EADB`).
+ *  · 스크림 바탕색은 스킨 배경색 계열(`colors.dockScrim` — black-lime·laser `#050608`, white-lime `#E9EDF0`).
  *  · React Native 를 쓰지 않는 순수 모듈 — 단위 테스트 `tests/dockScrim.test.mjs`.
  */
 import { DOCK_HEIGHT } from './plusMenuLayout.ts';

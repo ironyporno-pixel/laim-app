@@ -23,7 +23,7 @@ import {
   orbRowDelayMs,
   type OrbQuickKey,
 } from '@/domain/orbDock';
-import { colors, useThemedStyles } from '@/theme/tokens';
+import { colors, useThemedStyles, getThemeSkin } from '@/theme/tokens';
 
 /**
  * 중앙 오브 퀵 액션 메뉴 (2027-01-01 대표님 확정 — 5번 에디토리얼 레이아웃 + 검색창 맨 위)
@@ -174,7 +174,7 @@ export function OrbQuickMenu({
   const { width: winW } = useWindowDimensions();
   const wide = winW >= 600;
   /** 윗선 림 하이라이트 색 — 밝은 스킨은 흰빛, 어두운 스킨은 옅은 흰빛 */
-  const rimHi = colors.bg === '#F1EADB' ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.10)';
+  const rimHi = getThemeSkin() === 'white-lime' ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.10)';
 
   const scrim = useSharedValue(0);
   const panel = useSharedValue(0);

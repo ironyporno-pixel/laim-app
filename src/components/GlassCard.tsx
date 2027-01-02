@@ -3,6 +3,7 @@ import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { GLASS } from '@/theme/spatial';
+import { getThemeSkin, useThemeVersion } from '@/theme/tokens';
 
 /**
  * 공간형 AI OS — 떠 있는 다크 에메랄드 반투명 유리 카드 (2026-12-28 6탭 디자인 패키지)
@@ -21,20 +22,36 @@ export function GlassCard({
   glow?: boolean;
   radius?: number;
 }) {
+  // 2027-01-02 — 라이트 테마(white-lime): 쿨 그레이 스튜디오 위 화이트 반투명 유리 카드 + 흰 스페큘러 림
+  useThemeVersion();
+  const light = getThemeSkin() === 'white-lime';
+  const sheen = light
+    ? (['rgba(255,255,255,0.60)', 'rgba(255,255,255,0.16)', 'rgba(255,255,255,0)'] as const)
+    : GLASS.sheen;
+  const rim = light
+    ? (['rgba(255,255,255,0)', 'rgba(255,255,255,0.98)', 'rgba(255,255,255,0)'] as const)
+    : GLASS.rim;
   return (
-    <View style={[styles.card, { borderRadius: radius }, glow && styles.glow, style]}>
+    <View
+      style={[
+        styles.card,
+        light ? styles.cardLight : null,
+        { borderRadius: radius },
+        glow && (light ? styles.glowLight : styles.glow),
+        style,
+      ]}>
       {/* 유리 결 — 위에서 아래로 스치는 밝은 광택 */}
       <LinearGradient
-        colors={GLASS.sheen}
+        colors={sheen}
         locations={[0, 0.42, 1]}
         start={{ x: 0, y: 0 }}
         end={{ x: 0.7, y: 1 }}
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
-      {/* 상단 1px 라임 림 글로우 — 가운데가 밟고 양끝으로 사라진다 */}
+      {/* 상단 1px 림 글로우 — 가운데가 밝고 양끝으로 사라진다 */}
       <LinearGradient
-        colors={GLASS.rim}
+        colors={rim}
         locations={[0, 0.5, 1]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 0 }}
@@ -68,6 +85,25 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     shadowOffset: { width: 0, height: 6 },
     elevation: 6,
+  },
+  /* 라이트 리퀴드 글래스 — 흰 반투명 유리 · 흰 림 · 부드러운 쿨 그림자 */
+  cardLight: {
+    backgroundColor: 'rgba(255,255,255,0.78)',
+    borderColor: 'rgba(255,255,255,0.95)',
+    shadowColor: '#5B6B7C',
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 4,
+  },
+  glowLight: {
+    backgroundColor: 'rgba(255,255,255,0.88)',
+    borderColor: 'rgba(47,92,0,0.24)',
+    shadowColor: '#9CCB3A',
+    shadowOpacity: 0.28,
+    shadowRadius: 22,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 7,
   },
 });
 

@@ -81,6 +81,10 @@ const HS: HomePalette = new Proxy({} as HomePalette, {
     return pal[prop as keyof typeof SPATIAL];
   },
 });
+/** 라이트(white-lime)면 light, 아니면 dark — 홈 스타일시트의 색 상수를 스킨에 맞춘다 */
+const lt = (light: string, dark: string): string => (getThemeSkin() === 'white-lime' ? light : dark);
+/** 라임 채움(버튼·점) — 라이트는 라임 젤리(#B9F03A), 다크는 #C8FF3E. 글씨·아이콘은 HS.lime(라이트 올리브) */
+const limeFill = (): string => (getThemeSkin() === 'white-lime' ? '#B9F03A' : SPATIAL.lime);
 
 
 /** 구인구직 한눈에 — 최근 올라온 구인 · 구직을 섞어서 보여 줄 줄 */
@@ -1063,9 +1067,9 @@ const styles = themedStyles(() => StyleSheet.create({
     gap: 10,
   },
   headerSolid: {
-    backgroundColor: 'rgba(5,6,8,0.72)',
+    backgroundColor: lt('rgba(233,237,240,0.92)', 'rgba(5,6,8,0.72)'),
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.08)',
+    borderBottomColor: lt('rgba(23,33,45,0.08)', 'rgba(255,255,255,0.08)'),
   },
   headerScrim: {
     position: 'absolute',
@@ -1084,7 +1088,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 30,
     fontWeight: '900',
     letterSpacing: -0.6,
-    color: '#FFFFFF',
+    color: lt('#17212D', '#FFFFFF'),
   },
   brandDot: {
     width: 7,
@@ -1092,8 +1096,8 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 4,
     marginLeft: 3,
     marginTop: 1,
-    backgroundColor: HS.lime,
-    shadowColor: HS.lime,
+    backgroundColor: limeFill(),
+    shadowColor: limeFill(),
     shadowOpacity: 0.9,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 0 },
@@ -1114,9 +1118,9 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingLeft: 10,
     paddingRight: 8,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: lt('rgba(255,255,255,0.70)', 'rgba(255,255,255,0.07)'),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.11)',
+    borderColor: lt('rgba(255,255,255,0.95)', 'rgba(255,255,255,0.11)'),
   },
   locName: {
     fontSize: 13.5,
@@ -1144,7 +1148,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 40,
     fontWeight: '900',
     letterSpacing: -1.0,
-    color: '#FFFFFF',
+    color: lt('#17212D', '#FFFFFF'),
     textAlign: 'center',
     textShadowColor: 'rgba(0,0,0,0.55)',
     textShadowRadius: 14,
@@ -1232,7 +1236,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 26,
     fontWeight: '900',
     letterSpacing: -0.4,
-    color: '#FFFFFF',
+    color: lt('#17212D', '#FFFFFF'),
     textShadowColor: 'rgba(0,0,0,0.6)',
     textShadowRadius: 10,
     textShadowOffset: { width: 0, height: 1 },
@@ -1252,11 +1256,11 @@ const styles = themedStyles(() => StyleSheet.create({
 
   divider: {
     height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: lt('rgba(23,33,45,0.08)', 'rgba(255,255,255,0.08)'),
   },
   rowDivider: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(255,255,255,0.08)',
+    borderBottomColor: lt('rgba(23,33,45,0.08)', 'rgba(255,255,255,0.08)'),
   },
 
   /* 오늘 구인구직 카드 */
@@ -1277,13 +1281,13 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 14,
     backgroundColor: HS.limeDim,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.26)',
+    borderColor: lt('rgba(47,92,0,0.30)', 'rgba(200,255,62,0.26)'),
   },
   jobsChipDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: HS.lime,
+    backgroundColor: limeFill(),
   },
   jobsChipText: {
     fontSize: 12.5,
@@ -1296,7 +1300,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 25,
     fontWeight: '900',
     letterSpacing: -0.4,
-    color: '#FFFFFF',
+    color: lt('#17212D', '#FFFFFF'),
   },
   jobsHeadRight: {
     flexDirection: 'row',
@@ -1327,16 +1331,16 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
   },
-  kindPillUrgent: { backgroundColor: HS.lime },
+  kindPillUrgent: { backgroundColor: limeFill() },
   kindPillJob: {
-    backgroundColor: 'rgba(200,255,62,0.12)',
+    backgroundColor: lt('rgba(185,240,58,0.30)', 'rgba(200,255,62,0.12)'),
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.30)',
+    borderColor: lt('rgba(47,92,0,0.35)', 'rgba(200,255,62,0.30)'),
   },
   kindPillSeeker: {
-    backgroundColor: 'rgba(255,255,255,0.07)',
+    backgroundColor: lt('rgba(255,255,255,0.70)', 'rgba(255,255,255,0.07)'),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.13)',
+    borderColor: lt('rgba(23,33,45,0.14)', 'rgba(255,255,255,0.13)'),
   },
   kindPillDot: {
     width: 5,
@@ -1358,7 +1362,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 22,
     fontWeight: '800',
     letterSpacing: -0.3,
-    color: '#FFFFFF',
+    color: lt('#17212D', '#FFFFFF'),
   },
   hireMeta: {
     marginTop: 3,
@@ -1381,7 +1385,7 @@ const styles = themedStyles(() => StyleSheet.create({
     gap: 2,
     paddingVertical: 11,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255,255,255,0.08)',
+    borderTopColor: lt('rgba(23,33,45,0.08)', 'rgba(255,255,255,0.08)'),
   },
   deckFooterText: {
     fontSize: 13,
@@ -1409,7 +1413,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: HS.lime,
+    backgroundColor: limeFill(),
   },
   emptyCtaText: { fontSize: 13.5, fontWeight: '900', color: HS.onLime },
   emptyCtaGhost: {
@@ -1418,20 +1422,20 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: lt('rgba(23,33,45,0.06)', 'rgba(255,255,255,0.06)'),
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: lt('rgba(23,33,45,0.14)', 'rgba(255,255,255,0.14)'),
   },
   emptyCtaGhostText: { fontSize: 13.5, fontWeight: '800', color: HS.text2 },
 
   /* 내 최근 3D 스캔 */
   scanList: { gap: 10 },
   scanCardActive: {
-    borderColor: 'rgba(200,255,62,0.34)',
+    borderColor: lt('rgba(47,92,0,0.32)', 'rgba(200,255,62,0.34)'),
   },
   scanCardErr: {
     borderColor: 'rgba(255,138,122,0.45)',
-    backgroundColor: 'rgba(30,18,16,0.86)',
+    backgroundColor: lt('rgba(255,235,232,0.92)', 'rgba(30,18,16,0.86)'),
   },
   scanRow: {
     flexDirection: 'row',
@@ -1446,9 +1450,9 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#09110C',
+    backgroundColor: lt('#FFFFFF', '#09110C'),
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.24)',
+    borderColor: lt('rgba(47,92,0,0.26)', 'rgba(200,255,62,0.24)'),
     overflow: 'hidden',
   },
   scanThumbImg: { width: 46, height: 40 },
@@ -1458,7 +1462,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 22,
     fontWeight: '800',
     letterSpacing: -0.3,
-    color: '#FFFFFF',
+    color: lt('#17212D', '#FFFFFF'),
   },
   scanStatusRow: {
     marginTop: 4,
@@ -1470,7 +1474,7 @@ const styles = themedStyles(() => StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: HS.lime,
+    backgroundColor: limeFill(),
   },
   scanStatus: {
     flex: 1,
@@ -1497,7 +1501,7 @@ const styles = themedStyles(() => StyleSheet.create({
     fontSize: 15.5,
     lineHeight: 21,
     fontWeight: '800',
-    color: '#FFFFFF',
+    color: lt('#17212D', '#FFFFFF'),
   },
   scanEmptySub: {
     fontSize: 12.5,
@@ -1513,7 +1517,7 @@ const styles = themedStyles(() => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: HS.lime,
+    backgroundColor: limeFill(),
   },
   scanStartText: {
     fontSize: 14,
@@ -1543,7 +1547,7 @@ const styles = themedStyles(() => StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: HS.limeDim,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.34)',
+    borderColor: lt('rgba(47,92,0,0.32)', 'rgba(200,255,62,0.34)'),
     marginBottom: 9,
   },
   toolLabel: {
@@ -1577,7 +1581,7 @@ const styles = themedStyles(() => StyleSheet.create({
   newsSep: {
     width: 1,
     height: 12,
-    backgroundColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: lt('rgba(23,33,45,0.16)', 'rgba(255,255,255,0.16)'),
   },
   newsTitle: {
     flex: 1,
@@ -1605,7 +1609,7 @@ const styles = themedStyles(() => StyleSheet.create({
     borderRadius: 7,
     backgroundColor: HS.limeDim,
     borderWidth: 1,
-    borderColor: 'rgba(200,255,62,0.24)',
+    borderColor: lt('rgba(47,92,0,0.26)', 'rgba(200,255,62,0.24)'),
   },
   commChipText: {
     fontSize: 11,
@@ -1617,7 +1621,7 @@ const styles = themedStyles(() => StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: lt('rgba(23,33,45,0.08)', 'rgba(255,255,255,0.08)'),
   },
   commMineText: { fontSize: 10.5, lineHeight: 13, fontWeight: '700', color: HS.text2 },
   commMeta: {
@@ -1632,7 +1636,7 @@ const styles = themedStyles(() => StyleSheet.create({
     lineHeight: 21,
     fontWeight: '800',
     letterSpacing: -0.2,
-    color: '#FFFFFF',
+    color: lt('#17212D', '#FFFFFF'),
   },
 
   /* 브랜드 푸터 */

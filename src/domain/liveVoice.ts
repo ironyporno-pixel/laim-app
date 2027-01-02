@@ -86,15 +86,14 @@ export function buildLiveTokenVoicePayload(value: unknown): { voice?: string } {
   return isSupportedLiveVoiceId(id) ? { voice: id } : {};
 }
 
-/* ─────────────────────────── 홈 AI 비서(현장비서 라임) 목소리 ─────────────────────────── */
+/* ─────────────────────────── 홈 AI 비서(미스리) 목소리 ─────────────────────────── */
 
 /**
- * 홈 AI 비서 기본 목소리 — laim-web `POST /api/home/live-token` 의 기본값과 같은
- * '또렷하고 친절한 서울 상담원(33세 여성)' 목소리(ko-kr-csagent-9).
- *  · 매핑 코치 기본값(LIVE_DEFAULT_VOICE_ID = ko-kr-concierge-1)과는 다른 기본값이라
- *    목록은 같은 5종(LIVE_VOICE_OPTIONS)을 그대로 쓰고, 기본값 · 저장 키만 홈 전용으로 따로 둔다.
+ * 홈 AI 비서(미스리) 목소리 — 2027-01-02 대표님: "목소리 선택은 안 해도 될 것 같고, 그중에서 나레이터 목소리 있거든."
+ *  · 항상 '나레이터' — ko-kr-storyteller-4 (자연 다큐 내레이터 27세 여성 · 따뜻하고 정다운 목소리)
+ *  · laim-web POST /api/home/live-token 도 같은 목소리로 잠근다(요청값과 무관). 목록(LIVE_VOICE_OPTIONS)은 매핑 코치가 그대로 쓴다.
  */
-export const HOME_LIVE_DEFAULT_VOICE_ID = 'ko-kr-csagent-9';
+export const HOME_LIVE_DEFAULT_VOICE_ID = 'ko-kr-storyteller-4';
 
 /** AsyncStorage 키 — 홈 AI 비서가 마지막으로 고른 목소리 ID (매핑 코치 키와 따로 저장한다) */
 export const HOME_LIVE_VOICE_STORAGE_KEY = 'laim:home:live-voice:v1';
@@ -111,7 +110,7 @@ export const HOME_LIVE_VOICE_SHORT_NAMES: Record<string, string> = {
 export type HomeLiveVoiceOption = LiveVoiceOption & {
   /** 헤더 알약 · 목록 제목의 짧은 이름 */
   shortName: string;
-  /** 홈 AI 비서 기본 목소리인지 (맑은 상담원) */
+  /** 홈 AI 비서 목소리인지 (항상 나레이터 ko-kr-storyteller-4) */
   isDefault: boolean;
 };
 
@@ -122,15 +121,13 @@ export const HOME_LIVE_VOICE_OPTIONS: HomeLiveVoiceOption[] = LIVE_VOICE_OPTIONS
   isDefault: opt.id === HOME_LIVE_DEFAULT_VOICE_ID,
 }));
 
-/** 저장값 · 요청값 → 홈 AI 비서 목소리 ID. 빈 문자열 · 미지원 값이면 기본(맑은 상담원)으로 되돌린다 */
-export function resolveHomeLiveVoiceId(value: unknown): string {
-  if (typeof value !== 'string') return HOME_LIVE_DEFAULT_VOICE_ID;
-  const id = value.trim();
-  return isSupportedLiveVoiceId(id) ? id : HOME_LIVE_DEFAULT_VOICE_ID;
+/** 홈 AI 비서 목소리는 항상 나레이터로 잠근다 — 저장값 · 요청값(예전 선택 · laim:home:live-voice:v1)은 무시한다 */
+export function resolveHomeLiveVoiceId(_value?: unknown): string {
+  return HOME_LIVE_DEFAULT_VOICE_ID;
 }
 
-/** ID → 홈 목록의 항목 (없으면 기본 '맑은 상담원' 항목) */
-export function homeLiveVoiceOptionById(value: unknown): HomeLiveVoiceOption {
-  const id = resolveHomeLiveVoiceId(value);
-  return HOME_LIVE_VOICE_OPTIONS.find((v) => v.id === id) ?? HOME_LIVE_VOICE_OPTIONS.find((v) => v.isDefault) ?? HOME_LIVE_VOICE_OPTIONS[0];
+/** ID → 홈 목록의 항목 — 무엇을 넘겨도 나레이터 항목 */
+export function homeLiveVoiceOptionById(_value?: unknown): HomeLiveVoiceOption {
+  const id = resolveHomeLiveVoiceId();
+  return HOME_LIVE_VOICE_OPTIONS.find((v) => v.id === id) ?? HOME_LIVE_VOICE_OPTIONS[0];
 }

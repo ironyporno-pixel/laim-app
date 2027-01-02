@@ -4,8 +4,7 @@
  * 스킨 3종을 지원한다 — 관리자 콘솔(/ops-k9m2)의 스킨 스위치가 /api/config 로 내려 주는
  * themeSkin 값에 따라 앱 전체가 실시간으로 바뀐다.
  *  · black-lime : 딥 차콜(#0E0F10) + 애시드 라임(#C8FF3E) — 기본 스킨
- *  · white-lime : 따뜻한 미색/아이보리 바탕(#F1EADB) + 순백 화이트 카드(#FFFFFF) + 흑갈색 글씨(#1C1810) + 라임 포인트(#B6EE14)
- *                  — 박스 외곽선(cardBorder)을 완전히 없애고 미색 바탕과 흰 박스의 면 대비로 나눈다
+ *  · white-lime : 라이트 리퀴드 글래스(2027-01-02) — 쿨 라이트 그레이 스튜디오(#E9EDF0) + 화이트 반투명 유리 카드(rgba(255,255,255,0.80)) + 흰 림 + 쿨 잉크 글씨(#17212D) + 라임 젤리(#B9F03A · 글씨는 올리브 #3E6800)
  *  · laser      : 매트 옵시디언 블랙(#090A0B) + 그린 레이저 레벨 빔(#B9FF1E / #C8FF3E) — 정밀 장비 감성
  *
  * `colors` 와 `type` 은 현재 스킨을 읽는 동적 프록시다.
@@ -41,7 +40,7 @@ export interface Palette {
   ink4: string;
   lime: string;
   lime2: string;
-  /** 글씨·아이콘용 라임 — black-lime 에서는 lime 과 같고, white-lime 에서는 고대비 진한 라임(#365C00) */
+  /** 글씨·아이콘용 라임 — black-lime 에서는 lime 과 같고, white-lime 에서는 고대비 진한 올리브-라임(#3E6800) */
   limeInk: string;
   /** 공정 바·펼침 격자의 비선택 칸 — 채도를 낮춘 은은한 어두운 라임 (2027-01-01 04:35 대표님: 흰/회색은 색이 빠져 보인다) */
   limeMute: string;

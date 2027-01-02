@@ -61,7 +61,7 @@ test('통화 문구 — 연결 중… / 듣고 있어요 / 말하는 중 · 경�
   assert.equal(homeCallClock(75_000), '01:15');
   assert.ok(HOME_CALL_OPENING_TEXT.includes('인사'));
   assert.ok(
-    HOME_CALL_OPENING_TEXT.includes('"안녕하세요! 현장비서 라임이에요. 오늘은 어떤 거 도와드릴까요?"'),
+    HOME_CALL_OPENING_TEXT.includes('"안녕하세요. 현장 비서 미스리예요. 오늘은 어떤 거 도와드릴까요?"'),
     '첫 인사는 대표님이 정한 문장 그대로',
   );
   assert.ok(HOME_CALL_OPENING_TEXT.includes('상냥하고 친근하게'));
@@ -242,46 +242,33 @@ test('스킨 3종 · 동작 줄이기 존중 — 흰 라임/어두운 유리 색
   assert.ok(sheet.includes('normalizeMeteringDb'));
 });
 
-/* ─────────────────────────── AI 비서 목소리 5종 선택 (2027-01-01) ─────────────────────────── */
+/* ─────────────────────────── AI 비서 목소리 — 선택기 없음 · 나레이터 고정 (2027-01-02) ─────────────────────────── */
 
-test('AI 비서 목소리 5종 — 헤더 알약 · 목록 패널 · 저장 · useHomeLiveCall 연결', () => {
+test('AI 비서 목소리 — 5종 선택기 UI 없음 · 항상 나레이터(ko-kr-storyteller-4) · useHomeLiveCall 연결', () => {
   const sheet = read('src/components/HomeCommandSheet.tsx');
   const hook = read('src/hooks/useHomeLiveCall.ts');
-  const domain = read('src/domain/homeLiveCall.ts');
-  // 기본 '맑은 상담원'(ko-kr-csagent-9) · 홈 전용 저장 키(laim:home:live-voice:v1)
-  assert.ok(sheet.includes("import AsyncStorage from '@react-native-async-storage/async-storage';"));
-  assert.ok(sheet.includes('const [voiceId, setVoiceId] = useState<string>(HOME_LIVE_DEFAULT_VOICE_ID);'));
-  assert.ok(sheet.includes('HOME_LIVE_VOICE_STORAGE_KEY'));
-  assert.ok(sheet.includes('resolveHomeLiveVoiceId(stored)'));
-  assert.ok(sheet.includes('AsyncStorage.setItem(HOME_LIVE_VOICE_STORAGE_KEY, next)'));
-  assert.ok(sheet.includes('homeLiveVoiceOptionById(voiceId)'));
-  // 고른 목소리가 토큰 요청까지 이어진다 — useHomeLiveCall({ voice }) → apiHomeLiveToken(voice, context)
+  // 선택 알약 · 5행 패널 제거
+  assert.ok(!sheet.includes('testID="voice-pill"'));
+  assert.ok(!sheet.includes('testID="voice-panel"'));
+  assert.ok(!sheet.includes('HOME_LIVE_VOICE_OPTIONS.map'));
+  assert.ok(!sheet.includes('setVoiceMenuOpen'));
+  // 항상 기본(나레이터) 목소리 하나로 통화한다
+  assert.ok(sheet.includes('const voiceId = HOME_LIVE_DEFAULT_VOICE_ID;'));
   assert.ok(sheet.includes('useHomeLiveCall({ voice: voiceId, context: callContext, onExchange: handleCallExchange })'));
+  // 예전에 고른 목소리 저장값은 나레이터로 덮어 둔다(무시)
+  assert.ok(sheet.includes('AsyncStorage.setItem(HOME_LIVE_VOICE_STORAGE_KEY, HOME_LIVE_DEFAULT_VOICE_ID)'));
+  assert.ok(!sheet.includes('resolveHomeLiveVoiceId(stored)'));
+  // 고른 목소리가 토큰 요청까지 이어진다 — useHomeLiveCall({ voice }) → apiHomeLiveToken(voice, context)
   assert.ok(hook.includes('voice?: string;'));
   assert.ok(hook.includes('apiHomeLiveToken(voiceRef.current, contextRef.current)'));
-  // 헤더 왼쪽 알약 — 닫기(×) 반대쪽 · 지금 목소리 짧은 이름 + chevron
-  const headRow = sheet.slice(sheet.indexOf('<View style={styles.headRow}>'), sheet.indexOf('{/* AI 비서 목소리 고르기'));
-  assert.ok(headRow.includes('testID="voice-pill"'));
-  assert.ok(headRow.includes('{voiceOption.shortName}'));
-  assert.ok(headRow.includes("voiceMenuOpen ? 'chevron-up' : 'chevron-down'"));
-  assert.ok(headRow.indexOf('styles.voicePill') < headRow.indexOf('styles.headClose'), '알약은 닫기 버튼보다 먼저(왼쪽)');
-  // 5종 목록 — 번호 · 짧은 이름 · 설명 · 기본 태그 · 활성 체크
-  assert.ok(sheet.includes('testID="voice-panel"'));
-  assert.ok(sheet.includes('HOME_LIVE_VOICE_OPTIONS.map((opt, idx) => {'));
-  assert.ok(sheet.includes('testID={`voice-option-${opt.id}`}'));
-  assert.ok(sheet.includes('{opt.shortName}'));
-  assert.ok(sheet.includes('{opt.description}'));
-  assert.ok(sheet.includes('{opt.isDefault ? ('));
-  assert.ok(sheet.includes('name="checkmark-circle"'));
-  assert.ok(sheet.includes('accessibilityState={{ selected: active }}'));
-  assert.ok(sheet.includes('onPress={() => selectVoice(opt.id)}'));
-  // 통화 중(idle 이외)에는 목소리를 바꿀 수 없다 — 알약 잠금 · 패널 닫힘
-  assert.ok(domain.includes("export function isHomeVoicePickerLocked(state: HomeCallState): boolean {\n  return state !== 'idle';\n}"));
-  assert.ok(sheet.includes('const voiceLocked = isHomeVoicePickerLocked(call.state);'));
-  assert.ok(sheet.includes('disabled={voiceLocked}'));
-  assert.ok(sheet.includes('{voiceMenuOpen && !voiceLocked ? ('));
-  assert.ok(sheet.includes('if (voiceLocked) setVoiceMenuOpen(false);'));
-  assert.ok(sheet.includes("name={voiceLocked ? 'lock-closed' : 'headset-outline'}"));
+});
+
+test('AI 비서 이름 = 미스리 · 첫 인사 "안녕하세요. 현장 비서 미스리예요." (2027-01-02 18:20 정정)', () => {
+  const domain = read('src/domain/homeLiveCall.ts');
+  assert.ok(domain.includes('"안녕하세요. 현장 비서 미스리예요. 오늘은 어떤 거 도와드릴까요?"'));
+  assert.ok(!domain.includes('현장비서 라임'));
+  const liveVoice = read('src/domain/liveVoice.ts');
+  assert.ok(!liveVoice.includes('현장비서 라임'));
 });
 
 /* ─────────────────────────── 실시간 통화 훅 · API 클라이언트 ─────────────────────────── */

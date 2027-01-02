@@ -67,12 +67,12 @@ function toneFor(skin: string, _themeVersion: number): Tone {
   void _themeVersion;
   if (skin === 'white-lime') {
     return {
-      backdrop: '#EEF6D6',
+      backdrop: '#EAF0F3',
       shadow: 'rgba(52,84,0,0.45)',
-      x: '#365C00',
+      x: '#3E6800',
       xGlow: 'rgba(120,170,0,0.55)',
-      xDisc: 'rgba(255,252,240,0.82)',
-      xDiscBorder: 'rgba(54,92,0,0.35)',
+      xDisc: 'rgba(255,255,255,0.86)',
+      xDiscBorder: 'rgba(47,92,0,0.35)',
     };
   }
   if (skin === 'laser') {

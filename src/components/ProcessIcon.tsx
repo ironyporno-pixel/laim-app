@@ -119,7 +119,7 @@ export function processTint(process: Process | ProcessFilter): ProcessTint {
     bg: rgba(hue, light ? 0.1 : 0.13),
     chip: rgba(hue, light ? 0.16 : 0.2),
     border: rgba(hue, light ? 0.34 : 0.36),
-    icon: light ? mixHex(hue, '#1C1810', 0.42) : mixHex(hue, '#FFFFFF', 0.12),
-    label: light ? mixHex(hue, '#1C1810', 0.46) : mixHex(hue, '#FFFFFF', 0.34),
+    icon: light ? mixHex(hue, '#17212D', 0.42) : mixHex(hue, '#FFFFFF', 0.12),
+    label: light ? mixHex(hue, '#17212D', 0.46) : mixHex(hue, '#FFFFFF', 0.34),
   };
 }

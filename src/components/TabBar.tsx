@@ -19,6 +19,7 @@ import { HomeCommandSheet } from './HomeCommandSheet';
 import { LoginSheet } from './LoginSheet';
 import { OrbDockButton } from './OrbDockButton';
 import { OrbQuickMenu } from './OrbQuickMenu';
+import { playOrbAiOpen } from '@/utils/orbAiSound';
 import { PressableScale } from './PressableScale';
 import type { IoniconName } from './Buttons';
 import { WriteFab } from './WriteFab';
@@ -53,7 +54,7 @@ import { setHeaderOverlay, useHeaderOverlay } from '@/store/HeaderOverlayStore';
 import { setSettingsSheetOpen, useSettingsSheetOpen } from '@/store/SettingsSheetStore';
 import { setShopOrdersOpen, useShopOrdersOpen } from '@/store/ShopOrdersStore';
 import { GLASS } from '@/theme/spatial';
-import { colors, useThemedStyles } from '@/theme/tokens';
+import { colors, useThemedStyles, useThemeVersion } from '@/theme/tokens';
 
 const TAB_META: Record<DockTabName, { icon: IoniconName; active: IoniconName }> = {
   home: { icon: 'home-outline', active: 'home' },
@@ -126,6 +127,7 @@ function ChatBadge({ count, reduceMotion }: { count: number; reduceMotion: boole
  *    도크 높이(62)는 그대로다. `pointerEvents="none"` 이라 스크롤·탭 터치를 가로채지 않는다.
  */
 export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabBarProps) {
+  useThemeVersion(); // 스킨이 바뀌면 도크·오브를 바로 다시 그린다
   // 스킨(black-lime ↔ white-lime)이 바뀌면 도크 유리 바탕·글씨 색을 다시 그린다
   // (React Compiler 가 JSX 를 메모해도 스타일이 스킨 버전에 묶여 다시 만들어진다)
   const styles = useThemedStyles(makeStyles);
@@ -150,6 +152,19 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
   const [menuOpen, setMenuOpen] = useState(false);
   /** 오브 메뉴 맨 위 AI 검색 → 기존 HomeCommandSheet(규칙 파서 + AI 해석 + 음성 마이크) */
   const [commandOpen, setCommandOpen] = useState(false);
+  /** 오브 탭 → 퀵 메뉴(AI) 가 커지며 열리는 순간 "트링~" 올라오는 효과음 (연타하면 끊고 다시) */
+  const toggleOrbMenu = useCallback(() => {
+    setMenuOpen((v) => {
+      if (!v) {
+        try {
+          playOrbAiOpen();
+        } catch {
+          /* 효과음 실패는 무시 */
+        }
+      }
+      return !v;
+    });
+  }, []);
   const commandFlow = useHomeCommandFlow();
   const [tabLayouts, setTabLayouts] = useState<Partial<Record<DockTabName, { x: number; w: number }>>>({});
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -406,7 +421,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
       <View style={styles.railTabs}>{DOCK_TAB_NAMES.map(renderRailTab)}</View>
       <View style={{ flex: 1 }} />
       <PressableScale
-        onPress={() => setMenuOpen((v) => !v)}
+        onPress={toggleOrbMenu}
         haptic="medium"
         pressedScale={0.94}
         style={styles.railOrb}
@@ -512,7 +527,7 @@ export function LaimTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
             bottomSpace={bottomSpace}
             reduceMotion={reduceMotion}
             hot={menuOpen}
-            onPress={() => setMenuOpen((v) => !v)}
+            onPress={toggleOrbMenu}
           />
         </View>
       )}
