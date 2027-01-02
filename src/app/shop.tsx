@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import {
   ActivityIndicator,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -43,6 +44,12 @@ import { colors, getThemeSkin, radius, type, useThemeVersion, useThemedStyles } 
 /** 카드 사이 간격 · 내용 최대 너비(태블릿) — info.tsx 등 다른 스택 화면과 같은 760 */
 const GRID_GAP = 12;
 const CONTENT_MAX = 760;
+/**
+ * 시트 하나를 닫고 다음 시트를 열 때의 폴백(ms).
+ * iOS 는 앞 Modal 이 완전히 내려가면 RN Modal 의 onDismiss 가 먼저 오고 그때 이 타이머를 지운다.
+ * onDismiss 가 오지 않는 Android·웹(그리고 만일의 지연)만 이 시간 뒤에 대신 이어 연다 (TabBar.openOrbSearch 와 같은 규칙).
+ */
+const SHEET_HANDOFF_FALLBACK_MS = Platform.OS === 'ios' ? 900 : 450;
 
 /**
  * 자재 편집샵 — 앱 안 네이티브 화면 `/shop` (2027-01-02, 대표님 "앱안에서 작동되고 현재 라임느낌으로")
@@ -88,6 +95,15 @@ function ShopScreenBody() {
   const [directLine, setDirectLine] = useState<ShopCartLine | null>(null);
   /** 입금 계좌 — 관리자 콘솔 설정(GET /api/shop/config). 비어 있으면 SHOP_BANK_INFO(빈 계좌) */
   const [bankInfo, setBankInfo] = useState<ShopBankInfo>(SHOP_BANK_INFO);
+  /**
+   * 시트를 이어 열 때의 대기 자리들 (2027-01-02 iOS 모달 겹침 핫픽스)
+   *  · pendingBuy : 「바로구매」로 누른 단건 품목 — 상세 시트 Modal 이 완전히 내려간 뒤에 연다
+   *  · pendingOrders : 「내 주문 보기」 — 장바구니 시트 Modal 이 완전히 내려간 뒤에 탭 화면으로 돌아가 「내 주문」을 연다
+   */
+  const pendingBuyRef = useRef<ShopCartLine | null>(null);
+  const pendingBuyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingOrdersRef = useRef(false);
+  const pendingOrdersTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadCatalog = useCallback(async () => {
     setFailed(false);
@@ -109,6 +125,19 @@ function ShopScreenBody() {
     void hydrateShopCart();
     void loadCatalog();
   }, [loadCatalog]);
+
+  // 화면을 떠나면 남은 타이머를 지운다 — 다른 화면으로 돌아간 뒤에 시트가 뒤늦게 열리지 않게
+  useEffect(
+    () => () => {
+      if (pendingBuyTimerRef.current) clearTimeout(pendingBuyTimerRef.current);
+      if (pendingOrdersTimerRef.current) clearTimeout(pendingOrdersTimerRef.current);
+      pendingBuyTimerRef.current = null;
+      pendingOrdersTimerRef.current = null;
+      pendingBuyRef.current = null;
+      pendingOrdersRef.current = false;
+    },
+    [],
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -142,7 +171,62 @@ function ShopScreenBody() {
   const contentW = Math.min(winW, CONTENT_MAX) - 32;
   const cardW = Math.floor((contentW - GRID_GAP * (cols - 1)) / cols);
 
-  const openDetail = (p: ShopProduct) => setDetail(p);
+  /** 대기 중인 바로구매 전환 취소 — 다른 상품을 열거나 장바구니 알약을 누르면 남은 타이머가 뒤늦게 시트를 열지 않게 */
+  const clearPendingBuy = useCallback(() => {
+    if (pendingBuyTimerRef.current) {
+      clearTimeout(pendingBuyTimerRef.current);
+      pendingBuyTimerRef.current = null;
+    }
+    pendingBuyRef.current = null;
+  }, []);
+
+  /**
+   * 상세 시트가 완전히 내려간 뒤(onDismiss · 폴백 타이머)에만 부른다 — 대기 중인 바로구매가 있으면
+   * 그때 단건 주문/견적 요청 폼(ShopCartSheet directLine)을 연다. onDismiss 와 타이머 중 먼저 온 쪽이
+   * ref 를 비우므로 어느 쪽이든 단 한 번만 열린다.
+   */
+  const flushPendingBuy = useCallback(() => {
+    if (pendingBuyTimerRef.current) {
+      clearTimeout(pendingBuyTimerRef.current);
+      pendingBuyTimerRef.current = null;
+    }
+    const line = pendingBuyRef.current;
+    if (!line) return;
+    pendingBuyRef.current = null;
+    setDirectLine(line);
+    setCartOpen(true);
+  }, []);
+
+  /**
+   * 장바구니 시트가 완전히 내려간 뒤(onDismiss · 폴백 타이머)에만 부른다 — 「내 주문」 신호를 남기고
+   * 탭 화면으로 돌아간다. 탭 화면의 헤더 오버레이 호스트(HeaderOverlayHost)가 경로가 바뀐 순간
+   * 그 신호를 받아 「내 주문」 시트(ShopOrdersSheet)를 연다.
+   */
+  const flushPendingOrders = useCallback(() => {
+    if (pendingOrdersTimerRef.current) {
+      clearTimeout(pendingOrdersTimerRef.current);
+      pendingOrdersTimerRef.current = null;
+    }
+    if (!pendingOrdersRef.current) return;
+    pendingOrdersRef.current = false;
+    requestShopOrdersOpen();
+    if (router.canGoBack()) router.back();
+    else router.replace('/(tabs)/home' as never);
+  }, [router]);
+
+  /** 대기 중인 「내 주문 보기」 취소 — 시트가 닫히는 동안 「계속 둘러보기」·닫기를 누르면 예약을 되돌린다 */
+  const clearPendingOrders = useCallback(() => {
+    if (pendingOrdersTimerRef.current) {
+      clearTimeout(pendingOrdersTimerRef.current);
+      pendingOrdersTimerRef.current = null;
+    }
+    pendingOrdersRef.current = false;
+  }, []);
+
+  const openDetail = (p: ShopProduct) => {
+    clearPendingBuy();
+    setDetail(p);
+  };
 
   const addFromCard = (p: ShopProduct) => {
     // 카드의 빠른 담기 — 기본 옵션으로 담는다 (옵션을 고르려면 상세에서)
@@ -157,17 +241,31 @@ function ShopScreenBody() {
   };
 
   /**
-   * 바로구매 — 상세 시트를 붙고, 스테퍼에 고른 수량 그대로 그 상품 한 품목만의 주문/견적 요청 폼을 연다.
-   * 장바구니(ShopCartStore)는 건드리지 않고, 접수해도 기존 장바구니를 비우지 않는다.
+   * 바로구매 — 상세 시트를 먼저 닫고, 그 Modal 이 실제로 완전히 내려간 뒤에 이 상품 한 품목만의
+   * 주문/견적 요청 폼을 연다.
+   * · ShopDetailSheet 와 ShopCartSheet 는 같은 화면 VC 에서 각자 RN Modal 을 present 한다. iOS 는
+   *   앞 Modal 이 내려가는 중에 두 번째 Modal 을 present 하면 UIKit 이 그 요청을 무시한다 —
+   *   2027-01-02 iPhone 실기기에서 「바로구매」를 눌러도 아무 반응이 없던 원인이다.
+   *   그래서 여기서 바로 setCartOpen(true) 하지 않고, 상세 Modal 의 onDismiss(BottomSheet → RN Modal
+   *   onDismiss)를 기다려 flushPendingBuy 가 연다. onDismiss 가 오지 않는 Android·웹은
+   *   SHEET_HANDOFF_FALLBACK_MS 폴백 타이머가 대신 부른다(먼저 온 쪽만 연다).
+   * · 장바구니(ShopCartStore)는 건드리지 않고, 접수해도 기존 장바구니를 비우지 않는다.
    */
   const buyNowFromDetail = (sku: string, qty: number, options?: Record<string, string>) => {
+    // 닫히는 동안 같은 버튼을 두 번 눌러도 한 번만 연다
+    if (pendingBuyRef.current) return;
+    pendingBuyRef.current = options ? { sku, qty, options } : { sku, qty };
     setDetail(null);
-    setDirectLine(options ? { sku, qty, options } : { sku, qty });
-    setCartOpen(true);
+    if (pendingBuyTimerRef.current) clearTimeout(pendingBuyTimerRef.current);
+    pendingBuyTimerRef.current = setTimeout(() => {
+      pendingBuyTimerRef.current = null;
+      flushPendingBuy();
+    }, SHEET_HANDOFF_FALLBACK_MS);
   };
 
   /** 장바구니 알약 — 바로구매로 열었던 단건 상태를 지우고 평소 장바구니 시트를 연다 */
   const openCart = () => {
+    clearPendingBuy();
     setDirectLine(null);
     setCartOpen(true);
   };
@@ -175,19 +273,26 @@ function ShopScreenBody() {
   const closeCart = () => {
     setCartOpen(false);
     setDirectLine(null);
+    clearPendingOrders();
   };
 
   /**
-   * 접수 완료의 「내 주문 보기」 — 장바구니 시트를 닫고, 신호(requestShopOrdersOpen)를 남긴 뒤
-   * 탭 화면으로 돌아간다. 탭 화면의 헤더 오버레이 호스트(HeaderOverlayHost)가 경로가 바뀐 순간
-   * 그 신호를 받아 「내 주문」 시트(ShopOrdersSheet)를 연다.
+   * 접수 완료의 「내 주문 보기」 — 장바구니 시트가 실제로 완전히 내려간 뒤(onDismiss · 폴백 타이머)에
+   * 신호(requestShopOrdersOpen)를 남기고 탭 화면으로 돌아간다. 닫히는 중인 Modal 위에 「내 주문」 시트
+   * Modal 이 겹쳐 present 되지 않게 — ShopOrdersSheet.openShop(시트를 내린 뒤 /shop 열기)과 같은 규칙.
+   * 화면이 먼저 떠나면(뒤로가기) 정리 effect 가 타이머를 지워, 돌아간 뒤 시트가 뒤늦게 열리지 않는다.
    */
   const viewOrders = () => {
     setCartOpen(false);
     setDirectLine(null);
-    requestShopOrdersOpen();
-    if (router.canGoBack()) router.back();
-    else router.replace('/(tabs)/home' as never);
+    clearPendingBuy();
+    if (pendingOrdersRef.current) return;
+    pendingOrdersRef.current = true;
+    if (pendingOrdersTimerRef.current) clearTimeout(pendingOrdersTimerRef.current);
+    pendingOrdersTimerRef.current = setTimeout(() => {
+      pendingOrdersTimerRef.current = null;
+      flushPendingOrders();
+    }, SHEET_HANDOFF_FALLBACK_MS);
   };
 
   const notice = catalog?.notice || SHOP_PRICE_NOTICE;
@@ -382,18 +487,21 @@ function ShopScreenBody() {
           </ScrollView>
         </SafeAreaView>
 
-        {/* 상품 상세 바텀 시트 */}
+        {/* 상품 상세 바텀 시트 — 완전히 내려간 순간(onDismiss)에 바로구매가 이어서 장바구니 시트를 연다 */}
         <ShopDetailSheet
           product={detail}
           onClose={() => setDetail(null)}
           onAdd={addFromDetail}
           onBuyNow={buyNowFromDetail}
+          onDismiss={flushPendingBuy}
         />
 
-        {/* 장바구니 · 주문/견적 요청 · 접수 완료 바텀 시트 (directLine 이 있으면 바로구매 단건 폼) */}
+        {/* 장바구니 · 주문/견적 요청 · 접수 완료 바텀 시트 (directLine 이 있으면 바로구매 단건 폼).
+            완전히 내려간 순간(onDismiss)에 「내 주문 보기」가 이어서 「내 주문」 시트를 연다 */}
         <ShopCartSheet
           visible={cartOpen}
           onClose={closeCart}
+          onDismiss={flushPendingOrders}
           lines={cartLines}
           directLine={directLine}
           bySku={bySku}

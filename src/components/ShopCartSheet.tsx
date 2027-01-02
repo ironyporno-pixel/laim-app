@@ -69,6 +69,11 @@ export interface ShopCartSheetProps {
   onBrowse: () => void;
   /** 접수 완료에서 「내 주문 보기」 — 내 주문 시트를 연다 */
   onViewOrders: () => void;
+  /**
+   * iOS 장바구니 시트 Modal 이 완전히 내려간 뒤 한 번 불린다 (BottomSheet onDismiss 를 그대로 전달).
+   * 「내 주문 보기」처럼 시트를 닫고 바로 다음 Modal 을 여는 쪽이 이 시점에 연다 — 겹쳐 열면 iOS 가 무시한다.
+   */
+  onDismiss?: () => void;
   notify: (text: string) => void;
 }
 
@@ -96,6 +101,7 @@ export function ShopCartSheet({
   bankInfo,
   onBrowse,
   onViewOrders,
+  onDismiss,
   notify,
 }: ShopCartSheetProps) {
   useThemeVersion();
@@ -243,7 +249,7 @@ export function ShopCartSheet({
     ) : null;
 
   return (
-    <BottomSheet visible={visible} onClose={onClose} title={title} subtitle={subtitle} showClose footer={footer}>
+    <BottomSheet visible={visible} onClose={onClose} onDismiss={onDismiss} title={title} subtitle={subtitle} showClose footer={footer}>
       {view === 'cart' ? (
         lineCount === 0 ? (
           <View style={styles.empty}>

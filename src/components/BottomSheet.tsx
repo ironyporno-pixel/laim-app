@@ -80,6 +80,14 @@ interface BottomSheetProps {
    * 탭 상단 고정 헤더(TAB_HEADER_BAR) 자리는 가리지 않게 해서 헤더의 X 를 계속 보이게 한다.
    */
   topReserve?: number;
+  /**
+   * iOS 네이티브 Modal 이 완전히 내려간 뒤 한 번 불린다 (RN Modal 의 onDismiss — UIKit dismiss 완료 뒤).
+   * 같은 화면에서 시트를 이어 열 때, 앞 Modal 이 내려가는 중에 다음 Modal 을 present 하면 iOS 가 그 요청을 무시하므로
+   * (2027-01-02 자재 편집샵 「바로구매」 반응 없음) 그 안전한 시점을 알리는 용도다.
+   * · Android·웹에서는 오지 않는다 — 부르는 쪽이 짧은 폴백 타이머를 함께 둔다.
+   * · 값을 주지 않으면 예전과 완전히 같게 동작한다.
+   */
+  onDismiss?: () => void;
 }
 
 /** 올라올 때 살짝 튀며 자리 잡는 스프링 */
@@ -108,6 +116,7 @@ export function BottomSheet({
   glass = false,
   aboveDock = false,
   topReserve = 0,
+  onDismiss,
 }: BottomSheetProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -480,6 +489,7 @@ export function BottomSheet({
       animationType="none"
       onRequestClose={() => closeSheet(true)}
       onShow={playEnter}
+      onDismiss={onDismiss}
       statusBarTranslucent>
       {floating ? (
         // 떠 있는 판(＋ 메뉴 등): 키보드가 뜨면 판을 키보드만큼 올린다 (검색 결과가 키보드 뒤로 가리지 않게 · 2026-12-31)

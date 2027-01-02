@@ -581,7 +581,9 @@ test('바로구매 — 상세에서 연 단건 주문은 기존 장바구니를 
   const shop = read('src/app/shop.tsx');
   assert.ok(shop.includes('const [directLine, setDirectLine] = useState<ShopCartLine | null>(null)'));
   assert.ok(shop.includes('const buyNowFromDetail = (sku: string, qty: number, options?: Record<string, string>) => {'));
-  assert.ok(shop.includes('setDirectLine(options ? { sku, qty, options } : { sku, qty });'));
+  // 2027-01-02 iOS 모달 겹침 핫픽스 — 누른 품목을 대기 자리에 담아 두고, 상세 시트가 완전히 내려간 뒤에 연다
+  assert.ok(shop.includes('pendingBuyRef.current = options ? { sku, qty, options } : { sku, qty };'));
+  assert.ok(shop.includes('setDirectLine(line);'));
   assert.ok(shop.includes('onBuyNow={buyNowFromDetail}'));
   assert.ok(shop.includes('directLine={directLine}'));
   // 장바구니 알약을 누르면 바로구매 단건 상태를 지운다

@@ -25,6 +25,11 @@ export interface ShopDetailSheetProps {
   onAdd: (sku: string, qty: number, options?: Record<string, string>) => void;
   /** 바로구매 — 스테퍼에 고른 수량·옵션 그대로, 이 상품 하나만 주문/견적 요청 폼을 연다 */
   onBuyNow: (sku: string, qty: number, options?: Record<string, string>) => void;
+  /**
+   * iOS 상세 시트 Modal 이 완전히 내려간 뒤 한 번 불린다 (BottomSheet onDismiss 를 그대로 전달).
+   * 바로구매처럼 상세를 닫고 바로 다음 시트(ShopCartSheet)를 여는 쪽이 이 시점에 연다 — 겹쳐 열면 iOS 가 무시한다.
+   */
+  onDismiss?: () => void;
 }
 
 /**
@@ -37,7 +42,7 @@ export interface ShopDetailSheetProps {
  *  · 아래 고정 footer: 수량 스테퍼(− qty +) + 합계 → 「장바구니 담기」(보조 유리) + 「바로구매」(라임 주)
  *  · BottomSheet(공용) 를 그대로 쓴다 — 스킨(white-lime · black-lime · laser)에 맞춰 판·글씨가 바뀐다.
  */
-export function ShopDetailSheet({ product, onClose, onAdd, onBuyNow }: ShopDetailSheetProps) {
+export function ShopDetailSheet({ product, onClose, onAdd, onBuyNow, onDismiss }: ShopDetailSheetProps) {
   useThemeVersion();
   const styles = useThemedStyles(makeStyles);
   const [shown, setShown] = useState<ShopProduct | null>(product);
@@ -65,6 +70,7 @@ export function ShopDetailSheet({ product, onClose, onAdd, onBuyNow }: ShopDetai
     <BottomSheet
       visible={visible}
       onClose={onClose}
+      onDismiss={onDismiss}
       showClose
       footer={
         p ? (
